@@ -234,36 +234,50 @@ function layout() {
   const bh2 = Math.round(Math.max(52, 50 * U));
   const side = W > H * 1.3;
   let ax0 = 0, aw = W, topY = 18, botY;
-  if (side) {
-    const bw = Math.round(Math.min(W * 0.24, Math.max(120, 116 * U))), bx = W - bw - g, gap = Math.min(16, (H - g * 2 - bh2 * 4) / 3);
-    const y0 = (H - (bh2 * 4 + gap * 3)) / 2;
-    btns = labels.map(([id, label], k) => ({ id, label, x: bx, y: y0 + k * (bh2 + gap), w: bw, h: bh2 }));
-    aw = bx - g; botY = H - 8;
-  } else {
-    const gap = 8, bw = Math.min(170, (W - 20 - gap * 3) / 4), tot = labels.length * bw + (labels.length - 1) * gap;
-    btns = labels.map(([id, label], k) => ({ id, label, x: (W - tot) / 2 + k * (bw + gap), y: H - bh2 - 12, w: bw, h: bh2 }));
-    botY = H - bh2 - 28;
-  }
+  const toolbar = col => {
+    if (col) {
+      const bw = Math.round(Math.min(W * 0.24, Math.max(120, 116 * U))), bx = W - bw - g, gap = Math.min(16, (H - g * 2 - bh2 * 4) / 3);
+      const y0 = (H - (bh2 * 4 + gap * 3)) / 2;
+      btns = labels.map(([id, label], k) => ({ id, label, x: bx, y: y0 + k * (bh2 + gap), w: bw, h: bh2 }));
+      aw = bx - g; botY = H - 8;
+    } else {
+      const gap = 8, bw = Math.min(170, (W - 20 - gap * 3) / 4), tot = labels.length * bw + (labels.length - 1) * gap;
+      btns = labels.map(([id, label], k) => ({ id, label, x: (W - tot) / 2 + k * (bw + gap), y: H - bh2 - 12, w: bw, h: bh2 }));
+      aw = W; botY = H - bh2 - 28;
+    }
+  };
   const cellW = BW + 26, cellH = bh() + NECK + 46 + (R.tap && R.tap.some(v => v) ? STAND : 0) + (R.fin && R.fin.some(v => v) ? FUNH : 0);
-  // the 🪣 bucket takes a wider cell; split the bottles into rows by width, keep the layout that makes them biggest
-  const ws = bottles.map((_, i) => isBig(R, i) ? (BKW + 26) / cellW : 1), tot = ws.reduce((a, b) => a + b, 0);
-  const split = rows => { const rw = Array(rows).fill(0), ri = []; let acc = 0; ws.forEach(w => { const r = Math.min(rows - 1, Math.floor((acc + w / 2) / (tot / rows))); ri.push(r); rw[r] += w; acc += w; }); return { rw, ri }; };
-  let best = null;
-  for (let rows = 1; rows <= n; rows++) {
-    const sp = split(rows), s = Math.min((aw - 20) / (Math.max(...sp.rw) * cellW), (botY - topY) / (rows * cellH), 3);
-    if (!best || s > best.s + 1e-6) best = { rows, s, ...sp };
-  }
+  // the 🪣 bucket takes a wider cell; split the bottles into rows by width, keep the layout that makes them biggest.
+  // The gap between bottles is elastic (GAP0…GAP1): squeezed a little when the width is what limits the size (few bottles
+  // on a wide tablet get bigger), stretched when the height limits it (the row spreads out instead of huddling in the middle).
+  const GAP0 = 16, GAP1 = 48, SMAX = 3.4;
+  const bodyW = i => isBig(R, i) ? BKW : BW;
+  const ws = bottles.map((_, i) => (bodyW(i) + 26) / cellW), tot = ws.reduce((a, b) => a + b, 0);
+  const split = rows => { const rb = Array(rows).fill(0), rn = Array(rows).fill(0), ri = []; let acc = 0; ws.forEach((w, i) => { const r = Math.min(rows - 1, Math.floor((acc + w / 2) / (tot / rows))); ri.push(r); rb[r] += bodyW(i); rn[r]++; acc += w; }); return { rb, rn, ri }; };
+  const fitRows = () => {
+    const availW = aw - 20; let best = null;
+    for (let rows = 1; rows <= n; rows++) {
+      const sp = split(rows), s = Math.min(...sp.rb.map((b, r) => sp.rn[r] ? availW / (b + sp.rn[r] * GAP0) : 99), (botY - topY) / (rows * cellH), SMAX);
+      if (!best || s > best.s + 1e-6) best = { rows, s, availW, ...sp };
+    }
+    return best;
+  };
+  toolbar(side); let best = fitRows();
+  // a few bottles in one wide row (the first levels on a landscape tablet): the buttons go under the bottles when that makes them clearly bigger
+  if (side) { toolbar(false); const alt = fitRows(); if (alt.s > best.s * 1.12) best = alt; else toolbar(true); }
+  const availW = best.availW;
   scale = best.s; pos = [];
   const rows = best.rows;
+  gapX = Math.max(GAP0, Math.min(GAP1, ...best.rb.map((b, r) => best.rn[r] ? (availW / scale - b) / best.rn[r] : GAP1)));
   const usedH = rows * cellH * scale, y0 = topY + (botY - topY - usedH) / 2;
   const accs = Array(rows).fill(0);
-  ws.forEach((w, i) => {
-    const r = best.ri[i], x0 = ax0 + (aw - best.rw[r] * cellW * scale) / 2;
-    pos.push({ cx: x0 + (accs[r] + w / 2) * cellW * scale, by: y0 + (r + 1) * cellH * scale - 26 * scale }); accs[r] += w;
+  bottles.forEach((_, i) => {
+    const r = best.ri[i], w = bodyW(i) + gapX, x0 = ax0 + (aw - (best.rb[r] + best.rn[r] * gapX) * scale) / 2;
+    pos.push({ cx: x0 + (accs[r] + w / 2) * scale, by: y0 + (r + 1) * cellH * scale - 26 * scale }); accs[r] += w;
   });
   shelfW = [ax0 + 10, aw - 20];
 }
-let shelfW = [10, 300];
+let shelfW = [10, 300], gapX = 26;   // gapX: the gap between neighbouring bottles (local units), set by layout()
 // the canvas takes the whole stage (1 logical px ≈ 1 CSS px), the bottles are scaled up to fill it
 MG.fit(cv, (sw, sh) => {
   const cs = getComputedStyle(cv.parentElement);
@@ -416,7 +430,7 @@ function reset() { if (anim) return; startLevel(level, false); MG.sfx('whoosh');
 function hitBottle(p) {
   for (let i = 0; i < bottles.length; i++) {
     if (gone[i] || fade[i] > 0) continue;
-    const q = pos[i], w = (halfW(i) + 12) * scale, h = (mouthY(i) + 30) * scale;
+    const q = pos[i], w = (halfW(i) + Math.min(12, gapX / 2)) * scale, h = (mouthY(i) + 30) * scale;
     if (p.x > q.cx - w && p.x < q.cx + w && p.y > q.by - h && p.y < q.by + 14 * scale) return i;
   }
   return -1;
@@ -909,7 +923,7 @@ function menu() {
 // sample puzzle behind the start panel
 cap = 4; R = { k: 4, caps: [], one: false, tags: null, lock: -1, tap: null, big: null, fin: null, wait: 0 }; bottles = makePuzzle(4, 4).b; hid = bottles.map(b => b.map(() => false)); gone = bottles.map(() => false); fade = bottles.map(() => 0); shake = bottles.map(() => 0); layout();
 menu();
-window.PRT = { get state() { return state; }, get sel() { return sel; }, floats: () => floats.map(f => f.text), bottles: () => bottles.map(b => b.slice()), get cap() { return cap; }, rules: () => JSON.parse(JSON.stringify(R)), get lockOpen() { return lockOpen; }, solveNow: () => solveAlive(), tryPour: (i, j) => tryPour(i, j), start: lv => startLevel(lv), hintNow: () => { showHint(); return hint ? [hint.i, hint.j] : null; }, get anim() { return !!anim; }, gone: () => gone.slice(), get levels() { return LEVELS.length; }, get moves() { return moves; }, get lvMark() { return lvMark; }, get ok() { return !!(puzzle && puzzle.ok); }, melted: () => melts.length, genSpec(spec) { const L = specOf(spec), { c, k, e } = L; const t0 = performance.now(), p = makePuzzle(c, k, e, L); return { ms: performance.now() - t0, ok: p.ok, tries: p.tries, extra: p.extra }; }, demo: k => demoImg(k),
+window.PRT = { get state() { return state; }, get sel() { return sel; }, floats: () => floats.map(f => f.text), bottles: () => bottles.map(b => b.slice()), get cap() { return cap; }, rules: () => JSON.parse(JSON.stringify(R)), get lockOpen() { return lockOpen; }, solveNow: () => solveAlive(), tryPour: (i, j) => tryPour(i, j), start: lv => startLevel(lv), hintNow: () => { showHint(); return hint ? [hint.i, hint.j] : null; }, get anim() { return !!anim; }, gone: () => gone.slice(), get levels() { return LEVELS.length; }, lay: () => ({ scale, gapX, W: cv.lw, H: cv.lh, pos: pos.map((q, i) => [Math.round(q.cx - halfW(i) * scale), Math.round(q.cx + halfW(i) * scale), Math.round(q.by - (mouthY(i) + 20) * scale), Math.round(q.by + 26 * scale)]), btns: btns.map(b => [b.x, b.y, b.w, b.h]) }), get moves() { return moves; }, get lvMark() { return lvMark; }, get ok() { return !!(puzzle && puzzle.ok); }, melted: () => melts.length, genSpec(spec) { const L = specOf(spec), { c, k, e } = L; const t0 = performance.now(), p = makePuzzle(c, k, e, L); return { ms: performance.now() - t0, ok: p.ok, tries: p.tries, extra: p.extra }; }, demo: k => demoImg(k),
   gen(lv) { const L = LV(lv), t0 = performance.now(), p = makePuzzle(L.c, L.k, L.e, L), ms = performance.now() - t0; const rs = p.rs; return { ms, ok: p.ok, tries: p.tries, extra: p.extra, verified: !!solve(p.b, rs, rs.lock < 0, 400000), n: p.b.length, rain: p.b.flat().filter(v => v === RAIN).length, fin: rs.fin ? rs.fin.filter(v => v).length : 0, wait: rs.wait, ice: p.b.flat().filter(fz).length, tap: rs.tap ? rs.tap.filter(v => v).length : 0, big: rs.big ? rs.big.filter(v => v).length : 0 }; },
   at(i) { const q = pos[i], rc = cv.getBoundingClientRect(), B = 3, lx = q.cx, ly = q.by - BH(i) / 2 * scale; return { x: rc.left + B + lx * (rc.width - 2 * B) / cv.lw, y: rc.top + B + ly * (rc.height - 2 * B) / cv.lh }; } };
 
