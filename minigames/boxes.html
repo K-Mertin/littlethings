@@ -23,12 +23,13 @@ const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
 // r y b coloured boxes · R Y B coloured star spots · ~ ice · : star spot on ice · O hole · W water (a hole that becomes a stepping stone)
 // k key · D door · f fruit · c hidden bonus star (not needed to win) · P button · G gate (open while every button is pressed)
 // > v < ^ conveyor arrows · 1 2 3 teleport pairs · o rolling ball
+// x bomb box · X big rock (only a bomb box breaks it) · J spring pad (a box landing on it hops over the next cell) · 4 5 6 paint puddles red / yellow / blue (a box passing takes the colour)
 const ARROW = { '>': 0, 'v': 1, '<': 2, '^': 3 };
 function parseLevel(rows) {
   const H = rows.length, W = Math.max(...rows.map(r => r.length)), N = W * H;
   const L = { W, H, N, wall: new Uint8Array(N), out: new Uint8Array(N), ice: new Uint8Array(N), goal: new Int8Array(N).fill(-1),
     hole: new Int16Array(N).fill(-1), door: new Int16Array(N).fill(-1), key: new Int16Array(N).fill(-1), fruit: new Int16Array(N).fill(-1),
-    arrow: new Int8Array(N).fill(-1), portTo: new Int16Array(N).fill(-1), plate: new Uint8Array(N), gate: new Uint8Array(N), prop: new Uint8Array(N),
+    arrow: new Int8Array(N).fill(-1), portTo: new Int16Array(N).fill(-1), plate: new Uint8Array(N), gate: new Uint8Array(N), prop: new Uint8Array(N), spring: new Uint8Array(N), paint: new Uint8Array(N),
     holes: [], wet: [], doors: [], keys: [], fruits: [], goals: [], bc: [], ball: [], h0: [], b0: [], plates: [], gates: [], ports: [], bonus: [] };
   const COL = { r: 1, y: 2, b: 3 }, GCOL = { R: 1, Y: 2, B: 3 }, pend = {};
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -41,11 +42,14 @@ function parseLevel(rows) {
     if (ch === '$' || ch === '*') { L.b0.push(p); L.bc.push(0); L.ball.push(0); }
     if (COL[ch]) { L.b0.push(p); L.bc.push(COL[ch]); L.ball.push(0); }
     if (ch === 'o') { L.b0.push(p); L.bc.push(0); L.ball.push(1); }
+    if (ch === 'x') { L.b0.push(p); L.bc.push(0); L.ball.push(2); }
+    if (ch === 'J') L.spring[p] = 1;
+    if (ch >= '4' && ch <= '6') L.paint[p] = +ch - 3;
     if (ch === '@' || ch === '+') L.h0[0] = p;
     if (ch === '&') L.h0[1] = p;
     if (ch === '~' || ch === ':') L.ice[p] = 1;
     if (ch === ':') L.goal[p] = 0;
-    if (ch === 'O' || ch === 'W') { L.hole[p] = L.holes.length; L.holes.push(p); L.wet.push(ch === 'W' ? 1 : 0); }
+    if (ch === 'O' || ch === 'W' || ch === 'X') { L.hole[p] = L.holes.length; L.holes.push(p); L.wet.push(ch === 'W' ? 1 : ch === 'X' ? 2 : 0); }
     if (ch === 'D') { L.door[p] = L.doors.length; L.doors.push(p); }
     if (ch === 'k') { L.key[p] = L.keys.length; L.keys.push(p); }
     if (ch === 'f') { L.fruit[p] = L.fruits.length; L.fruits.push(p); }
@@ -62,15 +66,17 @@ function parseLevel(rows) {
     const p = q[i], x = p % W, y = (p / W) | 0;
     const nbs = [0, 1, 2, 3].map(d => { const nx = x + DX[d], ny = y + DY[d]; return nx < 0 || ny < 0 || nx >= W || ny >= H ? -1 : ny * W + nx; });
     if (L.portTo[p] >= 0) nbs.push(L.portTo[p]);
+    if (L.spring[p]) for (let d = 0; d < 4; d++) { const nx = x + 2 * DX[d], ny = y + 2 * DY[d]; if (nx >= 0 && ny >= 0 && nx < W && ny < H) nbs.push(ny * W + nx); }
     for (const n of nbs) if (n >= 0 && !seen[n] && !L.wall[n] && !L.out[n]) { seen[n] = 1; q.push(n); }
   }
   for (let p = 0; p < N; p++) if (!L.wall[p] && !seen[p]) L.out[p] = 1;
   L.kind = { color: L.bc.some(c => c > 0), ice: L.ice.some(Boolean), hole: L.wet.some(w => !w), key: L.keys.length > 0, two: L.h0.length > 1, fruit: L.fruits.length > 0,
-    water: L.wet.some(Boolean), plate: L.plates.length > 0, arrow: L.arrow.some(a => a >= 0), port: L.ports.length > 0, ball: L.ball.some(Boolean) };
+    water: L.wet.some(w => w === 1), plate: L.plates.length > 0, arrow: L.arrow.some(a => a >= 0), port: L.ports.length > 0, ball: L.ball.some(b => b === 1),
+    bomb: L.wet.some(w => w === 2), spring: L.spring.some(Boolean), paint: L.paint.some(Boolean) };
   return L;
 }
-const initState = L => ({ h: L.h0.slice(), b: L.b0.slice(), f: 0, k: 0, d: 0, e: 0, kh: 0 });
-const cloneS = s => ({ h: s.h.slice(), b: s.b.slice(), f: s.f, k: s.k, d: s.d, e: s.e, kh: s.kh });
+const initState = L => ({ h: L.h0.slice(), b: L.b0.slice(), c: L.bc.slice(), f: 0, k: 0, d: 0, e: 0, kh: 0 });
+const cloneS = s => ({ h: s.h.slice(), b: s.b.slice(), c: s.c.slice(), f: s.f, k: s.k, d: s.d, e: s.e, kh: s.kh });
 function stepCell(L, p, d) { const x = p % L.W + DX[d], y = ((p / L.W) | 0) + DY[d]; return x < 0 || y < 0 || x >= L.W || y >= L.H ? -1 : y * L.W + x; }
 const boxAt = (s, p) => s.b.indexOf(p);
 const holeOpen = (L, s, p) => L.hole[p] >= 0 && !(s.f >> L.hole[p] & 1);
@@ -79,7 +85,8 @@ const doorShut = (L, s, p) => L.door[p] >= 0 && !(s.d >> L.door[p] & 1);
 function gateOpen(L, s) { for (const p of L.plates) if (!s.b.includes(p) && !s.h.includes(p)) return false; return true; }
 const gateShut = (L, s, p) => L.gate[p] === 1 && !gateOpen(L, s);
 // can a box move onto p (an open hole counts: the box drops in)
-function boxFree(L, s, p) {
+function boxFree(L, s, p, bi) {
+  if (p >= 0 && holeOpen(L, s, p) && L.wet[L.hole[p]] === 2 && L.ball[bi] !== 2) return false;   // only a bomb box goes into a rock
   if (p < 0 || L.wall[p] || L.out[p] || s.b.includes(p) || s.h.includes(p) || doorShut(L, s, p) || gateShut(L, s, p)) return false;
   if (L.key[p] >= 0 && !(s.k >> L.key[p] & 1)) return false;
   if (L.fruit[p] >= 0 && !(s.e >> L.fruit[p] & 1)) return false;
@@ -90,12 +97,17 @@ function travel(L, ns, bi, b, d, ev) {
   // (a box that came out of a teleport pops one more step out of the door, so the way stays clear)
   const path = [b]; let tele = false, guard = 0;
   for (;;) {
+    if (L.paint[b] && !L.ball[bi] && ns.c[bi] !== L.paint[b]) { ns.c[bi] = L.paint[b]; ev.paint = L.paint[b]; }
     if (holeOpen(L, ns, b)) { ns.f |= 1 << L.hole[b]; ev.fill = L.hole[b]; ev.path = path; return -1; }
-    if (!tele && L.portTo[b] >= 0 && boxFree(L, ns, L.portTo[b])) { b = L.portTo[b]; path.push(b); ev.tj = path.length; tele = true; continue; }
-    const nd = L.arrow[b] >= 0 ? L.arrow[b] : (L.ball[bi] || L.ice[b] || tele) ? d : -1;
+    if (L.spring[b] && guard < 80) {       // spring pad: hop over the next cell (whatever it is) if the cell behind it is free
+      const j0 = stepCell(L, b, d), j = j0 < 0 ? -1 : stepCell(L, j0, d);
+      if (j >= 0 && boxFree(L, ns, j, bi)) { b = j; path.push(b); (ev.hops || (ev.hops = [])).push(path.length); guard++; tele = false; continue; }
+    }
+    if (!tele && L.portTo[b] >= 0 && boxFree(L, ns, L.portTo[b], bi)) { b = L.portTo[b]; path.push(b); ev.tj = path.length; tele = true; continue; }
+    const nd = L.arrow[b] >= 0 ? L.arrow[b] : (L.ball[bi] === 1 || L.ice[b] || tele) ? d : -1;
     if (nd < 0) break;
     const nb = stepCell(L, b, nd);
-    if (!boxFree(L, ns, nb)) break;
+    if (!boxFree(L, ns, nb, bi)) break;
     b = nb; d = nd; path.push(b); tele = false;
     if (++guard > 80) break;
   }
@@ -105,7 +117,7 @@ function travel(L, ns, bi, b, d, ev) {
 function move(L, s, hi, d) {
   const p = s.h[hi], n = stepCell(L, p, d);
   if (n < 0 || L.wall[n] || L.out[n]) return { fail: 'wall' };
-  if (holeOpen(L, s, n)) return { fail: L.wet[L.hole[n]] ? 'water' : 'hole' };
+  if (holeOpen(L, s, n)) return { fail: ['hole', 'water', 'rock'][L.wet[L.hole[n]]] };
   if (s.h.includes(n)) return { fail: 'hero' };
   const bi = boxAt(s, n);
   if (bi < 0 && gateShut(L, s, n)) return { fail: 'gate' };
@@ -113,7 +125,7 @@ function move(L, s, hi, d) {
   if (doorShut(L, s, n)) { if (!s.kh) return { fail: 'door' }; ns.kh--; ns.d |= 1 << L.door[n]; ev.door = true; }
   if (bi >= 0) {
     const b = stepCell(L, n, d);
-    if (!boxFree(L, ns, b)) return { fail: 'box' };
+    if (!boxFree(L, ns, b, bi)) return { fail: 'box' };
     ns.b[bi] = travel(L, ns, bi, b, d, ev);
     ev.push = bi;
   }
@@ -125,11 +137,11 @@ function move(L, s, hi, d) {
   if (L.fruit[m] >= 0 && !(ns.e >> L.fruit[m] & 1)) { ns.e |= 1 << L.fruit[m]; ev.fruit = true; }
   return ev;
 }
-function goalOK(L, s, g) { const bi = s.b.indexOf(g); return bi >= 0 && (L.goal[g] === 0 || L.goal[g] === L.bc[bi]); }
+function goalOK(L, s, g) { const bi = s.b.indexOf(g); return bi >= 0 && L.ball[bi] !== 2 && (L.goal[g] === 0 || L.goal[g] === s.c[bi]); }
 function isWon(L, s) { return L.goals.every(g => goalOK(L, s, g)) && s.e === (1 << L.fruits.length) - 1; }
 function stateKey(L, s) {
   // heroes, then every box as kind·256 + cell (sorted: two boxes of one kind are the same), then the small masks
-  const b = s.b.map((p, i) => (L.bc[i] + 4 * L.ball[i]) * 256 + p + 1).sort((a, c) => a - c);
+  const b = s.b.map((p, i) => (s.c[i] + 4 * L.ball[i]) * 256 + p + 1).sort((a, c) => a - c);
   return String.fromCharCode(...s.h, 0, ...b, 0, s.f, s.k, s.d, s.e, s.kh);
 }
 // breadth-first search over every move → the shortest list of [hero, dir] that wins (null = no way; .full tells if the search finished)
@@ -156,7 +168,7 @@ function solve(L, s0, limit = 400000) {
 }
 // a box in a wall corner that is not on a fitting star is lost (doors / fruit / keys / gates are not walls: they can open or go away)
 function deadCorner(L, s, p, bi) {
-  if (L.goal[p] >= 0 && (L.goal[p] === 0 || L.goal[p] === L.bc[bi])) return false;
+  if (L.goal[p] >= 0 && (L.goal[p] === 0 || L.goal[p] === s.c[bi])) return false;
   // a spare box (more boxes than stars, used for holes or buttons) may be parked anywhere → only prune when it's needed
   if (s.b.length > L.goals.length) return false;
   const solid = c => c < 0 || L.wall[c] || L.out[c];
@@ -445,6 +457,85 @@ const LEVELS = [
     '# o 1#1  .#',
     '#    # . c#',
     '###########'] },
+  // ---- 37–46: 💥 bomb & rock · 🦘 spring pad · 🖌️ paint, then two grand finales ----
+  { th: 3, nm: '砰！炸石頭', min: 16, m: [
+    '#########',
+    '#@   #c #',
+    '# x  X .#',
+    '# $  #  #',
+    '#    ####',
+    '#########'] },
+  { th: 1, nm: '兩顆大石頭', min: 19, m: [
+    '##########',
+    '#@   #  c#',
+    '# x  X   #',
+    '# $  #####',
+    '# x  X  .#',
+    '#    #   #',
+    '##########'] },
+  { th: 0, nm: '跳過矮牆', min: 9, m: [
+    '#########',
+    '#@   #c #',
+    '# $ J#. #',
+    '#       #',
+    '# $ J#. #',
+    '#    #  #',
+    '#########'] },
+  { th: 3, nm: '跳過小河', min: 16, m: [
+    '##########',
+    '#@  W   c#',
+    '# $JW  . #',
+    '#   W    #',
+    '# $ W    #',
+    '#        #',
+    '##########'] },
+  { th: 5, nm: '油漆刷刷', min: 18, m: [
+    '#########',
+    '#@     c#',
+    '# $ 4  R#',
+    '#       #',
+    '# $ 6  B#',
+    '#########'] },
+  { th: 2, nm: '換個顏色', min: 19, m: [
+    '#########',
+    '#@   c  #',
+    '# r   Y #',
+    '#   5   #',
+    '# $ 4 R #',
+    '#       #',
+    '#########'] },
+  { th: 4, nm: '石頭後面的彈簧', min: 20, m: [
+    '###########',
+    '#@   #   c#',
+    '# x  X J#.#',
+    '# $  #  # #',
+    '#    # $ .#',
+    '###########'] },
+  { th: 5, nm: '油漆輸送帶', min: 27, m: [
+    '###########',
+    '#@  #    c#',
+    '# $ >>6>> #',
+    '# $ #   B.#',
+    '#   #     #',
+    '###########'] },
+  { th: 6, nm: '農場大魔王', min: 38, m: [
+    '###########',
+    '#@   #  c #',
+    '# x  X4  R#',
+    '# $  ##J###',
+    '# $  #    #',
+    '#    # .  #',
+    '###########'] },
+  { th: 4, nm: '城堡大魔王', min: 40, m: [
+    '###########',
+    '#@  #   c #',
+    '# x # 4  R#',
+    '#   X     #',
+    '# $ # 5   #',
+    '#  $##J####',
+    '#   #  1  #',
+    '# 1 # Y   #',
+    '###########'] },
 ];
 
 // ---------- 🔀 換一題 variants, one list per level (same order as LEVELS): same things to do and about as hard; min = fewest moves (checked by the solver in the tests) ----------
@@ -665,6 +756,66 @@ const VARS = [
     { min: 19, m: ['###########', '#@P  #  .p#', '#    G>>^ #', '#  c #   .#', '# $  #$ $ #', '# o 1#1   #', '#    #   .#', '###########'] },
     { min: 24, m: ['###########', '#@   #  .p#', '#    G>>^ #', '#    #    #', '# $  #  $ #', '#  o1#1  c#', '#$   #P. .#', '###########'] },
   ],
+  [ // 37
+    { min: 18, m: ['#########', '#    #c #', '# x@ X. #', '# $  #  #', '#    ####', '#########'] },
+    { min: 20, m: ['#########', '#  @ #c #', '#    X .#', '# $ x#  #', '#    ####', '#########'] },
+    { min: 19, m: ['#########', '#    #c #', '# x  X  #', '#   $# .#', '# @  ####', '#########'] },
+    { min: 17, m: ['#########', '#    #c #', '#    Xx.#', '# $  #@ #', '#    ####', '#########'] },
+  ],
+  [ // 38
+    { min: 26, m: ['##########', '#    #  c#', '#  x X x #', '# $  #####', '#    X  .#', '#   @#   #', '##########'] },
+    { min: 22, m: ['##########', '#    #x c#', '#    X   #', '# $ @#####', '# x  X  .#', '#    #   #', '##########'] },
+    { min: 23, m: ['##########', '#@   #  c#', '# x .X   #', '#    #####', '# x  X$  #', '#    #   #', '##########'] },
+    { min: 16, m: ['##########', '# @  #  c#', '# x  X.  #', '#    #####', '# x $X   #', '#    #   #', '##########'] },
+  ],
+  [ // 39
+    { min: 12, m: ['#########', '#    #c #', '# $ J#. #', '#       #', '# $ J#  #', '#  .@#  #', '#########'] },
+    { min: 10, m: ['#########', '#   @#c #', '#   J#. #', '#  $    #', '#  $J#. #', '#    #  #', '#########'] },
+    { min: 7, m: ['#########', '#    #c #', '#   J#. #', '#       #', '# $ J#  #', '#.$@ #  #', '#########'] },
+    { min: 8, m: ['#########', '#@   #c #', '#.$ J#. #', '# $     #', '#   J#  #', '#    #  #', '#########'] },
+  ],
+  [ // 40
+    { min: 20, m: ['##########', '#   W   c#', '# $JW  . #', '#   W    #', '#  $W @  #', '#        #', '##########'] },
+    { min: 22, m: ['##########', '#   W   c#', '# $JW .  #', '#   W    #', '# $ W    #', '#       @#', '##########'] },
+    { min: 22, m: ['##########', '#   W   c#', '#  JW    #', '#   W    #', '# $ W.   #', '#    @ $ #', '##########'] },
+    { min: 15, m: ['##########', '#@  W   c#', '# $JW    #', '#   W.   #', '#   W   $#', '#        #', '##########'] },
+  ],
+  [ // 41
+    { min: 21, m: ['#########', '#      c#', '# $ 4@R #', '# $     #', '#   6  B#', '#########'] },
+    { min: 15, m: ['#########', '#@     c#', '# R$4   #', '#       #', '# $ 6B  #', '#########'] },
+    { min: 14, m: ['#########', '#@     c#', '# $ 4 R #', '#       #', '# $ 6B  #', '#########'] },
+    { min: 19, m: ['#########', '#      c#', '# $@4  R#', '#       #', '#   6$ B#', '#########'] },
+  ],
+  [ // 42
+    { min: 25, m: ['#########', '#@   c  #', '# r     #', '#   5   #', '# $ 4   #', '#    Y R#', '#########'] },
+    { min: 17, m: ['#########', '#@   c  #', '#  Yr   #', '#   5   #', '# $ 4 R #', '#       #', '#########'] },
+    { min: 15, m: ['#########', '#    c  #', '#    r @#', '#   5Y  #', '# $ 4R  #', '#       #', '#########'] },
+    { min: 22, m: ['#########', '#    c  #', '# r   Y #', '#   5   #', '#@$ 4   #', '#      R#', '#########'] },
+  ],
+  [ // 43
+    { min: 26, m: ['###########', '#    #   c#', '# x  X J# #', '#@$  #  # #', '#    # $..#', '###########'] },
+    { min: 18, m: ['###########', '#@   # $.c#', '# x  X J#.#', '# $  #  # #', '#    #    #', '###########'] },
+    { min: 14, m: ['###########', '#@   #   c#', '#.x  X$J#.#', '# $  #  # #', '#    #    #', '###########'] },
+    { min: 28, m: ['###########', '#@   #   c#', '#  $ X J#.#', '# x  #  # #', '#    # $ .#', '###########'] },
+  ],
+  [ // 44
+    { min: 26, m: ['###########', '#   #    c#', '#@$ >>6>> #', '#  $#   B.#', '#   #     #', '###########'] },
+    { min: 34, m: ['###########', '#  @#    c#', '# $ >>6>> #', '# $ #    .#', '#   #    B#', '###########'] },
+    { min: 30, m: ['###########', '#   #    c#', '# $ >>6>> #', '#   #$   .#', '#   #B   @#', '###########'] },
+    { min: 33, m: ['###########', '#   #    c#', '# $ >>6>> #', '# $ #  .B #', '# @ #     #', '###########'] },
+  ],
+  [ // 45
+    { min: 46, m: ['###########', '#@   #  c #', '#  $ X4  R#', '#  x ##J###', '# $  #    #', '#    # .  #', '###########'] },
+    { min: 45, m: ['###########', '# @  #  c #', '#    X4  R#', '# $  ##J###', '# $ x#    #', '#    # .  #', '###########'] },
+    { min: 50, m: ['###########', '#    #  c #', '# x  X4   #', '# $  ##J###', '#@$  #    #', '#    # . R#', '###########'] },
+    { min: 42, m: ['###########', '#    #  c #', '#  x X4  R#', '# $@ ##J###', '# $  #    #', '#    # .  #', '###########'] },
+  ],
+  [ // 46
+    { min: 42, m: ['###########', '#   #  @c #', '# x # 4  R#', '#   X     #', '# $ # 5$  #', '#   ##J####', '#   #  1  #', '# 1 # Y   #', '###########'] },
+    { min: 42, m: ['###########', '#@  #   c #', '# x # 4   #', '#   X   R #', '# $$# 5   #', '#   ##J####', '#   #  1  #', '# 1 # Y   #', '###########'] },
+    { min: 44, m: ['###########', '#@  # R c #', '#   #x4 $ #', '#   X     #', '#   # 5   #', '#  $##J####', '#   #  1  #', '# 1 # Y   #', '###########'] },
+    { min: 44, m: ['###########', '#@  #   c #', '# x # 4   #', '#  $X  R  #', '# $ # 5   #', '#   ##J####', '#   #  1  #', '# 1 # Y   #', '###########'] },
+  ],
 ];
 
 const THEMES = [
@@ -701,6 +852,9 @@ const KINDS = [
   ['plate', '🔘', '機關按鈕', '把箱子推到 🔘 按鈕上壓住，<b>柵欄就會打開</b>！箱子離開按鈕，柵欄又會關起來。噗噗自己站在按鈕上也可以喔。'],
   ['arrow', '➡️', '輸送帶', '箱子推上輸送帶，就會被<b>載到箭頭指的方向</b>，送到盡頭才停。噗噗走在上面不會被載走喔！'],
   ['port', '🌀', '傳送門', '走進 🌀 傳送門，會<b>咻～跑到一樣顏色的另一個門</b>！箱子推進去也會被傳過去喔。'],
+  ['bomb', '💥', '砰砰炸彈和大石頭', '大石頭睡著了，擋住了路！把紅色的 💣 <b>砰砰炸彈推到石頭上</b>，砰！石頭就不見了。別的箱子推不動石頭喔。'],
+  ['spring', '🦘', '彈簧墊', '箱子推上綠色的彈簧墊，就會<b>咚～跳過一格</b>！可以跳過矮牆、小河和別的箱子。噗噗自己走上去不會跳喔。'],
+  ['paint', '🖌️', '油漆', '箱子<b>推過油漆</b>，就會變成油漆的顏色！想一想：要先塗成什麼顏色，才能配上一樣顏色的星星？'],
   ['ball', '⚽', '滾滾球', '球輕輕一推就會<b>一直滾</b>，撞到東西才停下來。想一想，要先在哪裡擋住它？'],
 ];
 const PL = LEVELS.map(lv => parseLevel(lv.m));
@@ -709,7 +863,7 @@ const PL = LEVELS.map(lv => parseLevel(lv.m));
 const mapP = (F, p) => p < 0 ? -1 : (p % F.W) * F.H + ((p / F.W) | 0);
 function transposeL(F) {
   const T = { W: F.H, H: F.W, N: F.N, bc: F.bc, kind: F.kind };
-  for (const k of ['wall', 'out', 'ice', 'goal', 'hole', 'door', 'key', 'fruit', 'arrow', 'portTo', 'plate', 'gate', 'prop']) { const a = new F[k].constructor(F.N); for (let p = 0; p < F.N; p++) a[mapP(F, p)] = F[k][p]; T[k] = a; }
+  for (const k of ['wall', 'out', 'ice', 'goal', 'hole', 'door', 'key', 'fruit', 'arrow', 'portTo', 'plate', 'gate', 'prop', 'spring', 'paint']) { const a = new F[k].constructor(F.N); for (let p = 0; p < F.N; p++) a[mapP(F, p)] = F[k][p]; T[k] = a; }
   // turned on its side: right ↔ down and left ↔ up, and a teleport points at its partner's new cell
   for (let p = 0; p < T.N; p++) { if (T.arrow[p] >= 0) T.arrow[p] = [1, 0, 3, 2][T.arrow[p]]; if (T.portTo[p] >= 0) T.portTo[p] = mapP(F, T.portTo[p]); }
   for (const k of ['holes', 'doors', 'keys', 'fruits', 'h0', 'b0', 'plates', 'gates', 'ports', 'bonus']) T[k] = F[k].map(p => mapP(F, p));
@@ -724,7 +878,7 @@ const PV = PUZ.map((a, i) => a.map((_, v) => v ? null : { P: PL[i], T: PLT[i] })
 function puzzle(n, v) { if (!PV[n - 1][v]) { const P = parseLevel(PUZ[n - 1][v].m); PV[n - 1][v] = { P, T: transposeL(P) }; } return PV[n - 1][v]; }
 const varCount = n => PUZ[n - 1].length;
 const varOf = n => { const v = MG.store.get('boxes.var', {})[n] | 0; return v >= 0 && v < varCount(n) ? v : 0; };
-const mapS = (F, s) => ({ h: s.h.map(p => mapP(F, p)), b: s.b.map(p => mapP(F, p)), f: s.f, k: s.k, d: s.d, e: s.e, kh: s.kh });
+const mapS = (F, s) => ({ h: s.h.map(p => mapP(F, p)), b: s.b.map(p => mapP(F, p)), c: s.c, f: s.f, k: s.k, d: s.d, e: s.e, kh: s.kh });
 const kindsOf = n => KINDS.filter(k => PL[n - 1].kind[k[0]]);
 const markOf = n => { const k = kindsOf(n); return k.length ? k[k.length - 1][1] : ''; };
 const COLS = [null, { a: '#ff8a8a', b: '#f04d55', d: '#a8222c', l: '#ffd3d3' }, { a: '#ffe27a', b: '#ffc21a', d: '#a87400', l: '#fff3c2' }, { a: '#8cc8ff', b: '#3d8bf0', d: '#1d4f9e', l: '#d6ebff' }];
@@ -861,11 +1015,12 @@ function tryMove(d, hi = act) {
   anim = { hi, d, from, to: S.h[hi], t: 0, dur: r.tele ? 0.36 : 0.15, ev: r, old, tele: r.tele };
   if (r.push >= 0) {
     // every leg of the box's trip: the push, then slides / belt rides (quick), a teleport jump (a bit longer)
-    const path = [old.b[r.push], ...r.path], segs = path.slice(1).map((c, i) => i === 0 ? 0.17 : r.tj === i + 1 ? 0.28 : 0.085);
-    anim.box = { bi: r.push, path, segs, tj: r.tj, fell: r.s.b[r.push] < 0, hole: r.fill >= 0 ? L.holes[r.fill] : -1 };
+    const path = [old.b[r.push], ...r.path], segs = path.slice(1).map((c, i) => i === 0 ? 0.17 : r.tj === i + 1 ? 0.28 : r.hops && r.hops.includes(i + 1) ? 0.34 : 0.085);
+    anim.box = { bi: r.push, path, segs, tj: r.tj, hops: r.hops || null, fell: r.s.b[r.push] < 0, hole: r.fill >= 0 ? L.holes[r.fill] : -1 };
     anim.dur = Math.max(anim.dur, 0.17); anim.boxDur = segs.reduce((a, b) => a + b, 0) + (anim.box.fell ? 0.12 : 0);
     MG.sfx('place'); if (path.length > 2) MG.sfx('whoosh');
-    if (L.ball[r.push]) { MG.sfx('boing'); }
+    if (L.ball[r.push] === 1) { MG.sfx('boing'); }
+    if (r.hops) setTimeout(() => { MG.sfx('boing'); MG.sfx('jump'); }, 150);
     if (r.path.some(c => L.arrow[c] >= 0)) { MG.sfx('tick'); setTimeout(() => MG.sfx('tick'), 90); setTimeout(() => MG.sfx('tick'), 180); }
     if (r.tj > 0) setTimeout(() => { MG.sfx('jump'); MG.sfx('sparkle'); }, 170);
   } else MG.sfx('step');
@@ -879,6 +1034,7 @@ function failBump(hi, d, why) {
   if (why === 'door') { MG.sfx('miss'); say(cellC(stepCell(L, S.h[hi], d)), '🔑?', '#b07a00'); }
   else if (why === 'hole') { MG.sfx('miss'); say(cellC(stepCell(L, S.h[hi], d)), '🕳️', '#6a4a2a'); }
   else if (why === 'water') { MG.sfx('miss'); MG.sfx('whoosh'); say(cellC(stepCell(L, S.h[hi], d)), '💦', '#2f8ad8'); }
+  else if (why === 'rock') { MG.sfx('hit'); say(cellC(stepCell(L, S.h[hi], d)), '💣?', '#6a5a4a'); }
   else if (why === 'gate') { MG.sfx('hit'); say(cellC(stepCell(L, S.h[hi], d)), '🔘?', '#c0503a'); }
   else if (why === 'box') { MG.sfx('hit'); const b = stepCell(L, S.h[hi], d), bi = S.b.indexOf(b); if (bi >= 0) bumpBox = { bi, d, t: 0.28 }; }
   else MG.sfx('hit');
@@ -889,13 +1045,14 @@ function landed(a) {
   const r = a.ev; squashT[a.hi] = 0.22;
   if (r.push >= 0) {
     const bi = r.push, p = S.b[bi];
-    if (r.fill >= 0 && L.wet[r.fill]) { MG.sfx('whoosh'); MG.sfx('boing'); setTimeout(() => MG.sfx('good'), 120); const c = cellC(L.holes[r.fill]); MG.fx.burst(c.x, c.y, { n: 22, colors: ['#5cc8ff', '#ffffff', '#2f9ad8', '#bfe9ff'], speed: 190, up: 160, size: cs * 0.07 }); say(c, 'Splash! 💦', '#2f8ad8'); }
+    if (r.fill >= 0 && L.wet[r.fill] === 2) { MG.sfx('hit'); MG.sfx('whoosh'); setTimeout(() => { MG.sfx('pop'); MG.sfx('good'); }, 110); const c = cellC(L.holes[r.fill]); MG.fx.burst(c.x, c.y, { n: 26, colors: ['#9a8f84', '#c9bfb2', '#ffd23f', '#ff8a3a', '#fff'], shape: 'sq', speed: 260, up: 170, size: cs * 0.09 }); say(c, 'Boom! 💥', '#e0602a'); }
+    else if (r.fill >= 0 && L.wet[r.fill]) { MG.sfx('whoosh'); MG.sfx('boing'); setTimeout(() => MG.sfx('good'), 120); const c = cellC(L.holes[r.fill]); MG.fx.burst(c.x, c.y, { n: 22, colors: ['#5cc8ff', '#ffffff', '#2f9ad8', '#bfe9ff'], speed: 190, up: 160, size: cs * 0.07 }); say(c, 'Splash! 💦', '#2f8ad8'); }
     else if (r.fill >= 0) { MG.sfx('boing'); MG.sfx('good'); const c = cellC(L.holes[r.fill]); MG.fx.burst(c.x, c.y, { n: 16, colors: ['#c98d4c', '#ffe7a8', '#8a5a20'], shape: 'sq', speed: 160, up: 90, size: cs * 0.08 }); say(c, 'Bridge! 🌉', '#8a5a20'); }
     else if (p >= 0 && L.goal[p] >= 0) {
       if (goalOK(L, S, p)) {
         happyT[bi] = 1; const n = filled(), c = cellC(p);
         MG.sfx('match', n); MG.sfx('sparkle');
-        MG.fx.burst(c.x, c.y - cs * 0.1, { n: 20, colors: ['#ffd23f', '#fff', '#ff9cc2', L.bc[bi] ? COLS[L.bc[bi]].b : '#ffb02e'], shape: 'star', speed: 200, up: 120, size: cs * 0.1 });
+        MG.fx.burst(c.x, c.y - cs * 0.1, { n: 20, colors: ['#ffd23f', '#fff', '#ff9cc2', S.c[bi] ? COLS[S.c[bi]].b : '#ffb02e'], shape: 'star', speed: 200, up: 120, size: cs * 0.1 });
         const fr = friends.find(f => f.g === p);
         if (fr) { fr.happy = 2.2; const fc = friendXY(fr); setTimeout(() => { MG.sfx('pop'); say({ x: fc.x, y: fc.y - cs * 0.2 }, 'Thanks! ' + ANIMOJI[fr.kind], '#e0508a'); MG.fx.burst(fc.x, fc.y - cs * 0.2, { n: 10, colors: ['#ff6f9a', '#ffb3cc', '#fff'], speed: 120, up: 120, size: cs * 0.07 }); }, 260); }
         else say(c, n === L.goals.length ? MG.WORDS.great : MG.praise(Math.min(5, n + 1)), '#ff7a00');
@@ -903,6 +1060,9 @@ function landed(a) {
       } else { MG.sfx('miss'); say(cellC(p), '🎨❓', '#7a52d0'); }
     }
     else if (a.box && a.box.tj > 0 && p >= 0) say(cellC(p), 'Zoom! 🌀', '#7a52d0');
+    else if (r.paint && p >= 0) say(cellC(p), 'Paint! 🖌️', COLS[r.paint].d);
+    else if (r.hops && p >= 0) say(cellC(p), 'Boing! 🦘', '#2f9a48');
+    if (r.paint && p >= 0) { MG.sfx('pop'); const c = cellC(p); MG.fx.burst(c.x, c.y, { n: 14, colors: [COLS[r.paint].a, COLS[r.paint].b, '#fff'], speed: 150, up: 90, size: cs * 0.08 }); }
   }
   if (a.tele) { const c = cellC(a.tele[1]); say(c, 'Whoosh! 🌀', '#7a52d0'); MG.fx.burst(c.x, c.y, { n: 16, colors: portalCol(a.tele[1]), shape: 'star', speed: 150, up: 60, size: cs * 0.08 }); }
   if (a.gate != null && L.gates.length) { const c = cellC(L.gates[0]); say(c, a.gate ? 'Open! 🔓' : 'Shut! 🔒', a.gate ? '#2f9a48' : '#c0503a'); if (a.gate) L.gates.forEach(g => { const q = cellC(g); MG.fx.burst(q.x, q.y, { n: 8, colors: ['#ffd23f', '#fff'], shape: 'star', speed: 110, up: 80, size: cs * 0.07 }); }); }
@@ -1092,6 +1252,7 @@ function boxXY(bi) {
     const fall = B.fell ? Math.max(0, Math.min(1, (el - slideEnd) / 0.12)) : 0;
     if (B.tj === i + 1) { const c = cellC(B.path[k0 < 0.5 ? i : i + 1]); return { x: c.x, y: c.y, fall, moving: true, sc: Math.abs(1 - k0 * 2) * 0.9 + 0.1, spin: k0 }; }
     const a = cellC(B.path[i]), b = cellC(B.path[i + 1]);
+    if (B.hops && B.hops.includes(i + 1)) return { x: a.x + (b.x - a.x) * k0, y: a.y + (b.y - a.y) * k0, fall, moving: true, lift: Math.sin(k0 * Math.PI) * cs * 0.85, front: true };
     return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, fall, moving: true };
   }
   const p = S.b[bi]; if (p < 0) return null;
@@ -1675,7 +1836,7 @@ function drawFlyby() {
 // ---------- floor mechanics: river, buttons, gates, belts, teleports, the hidden star ----------
 function drawWater(p) {
   const X = cellX(p), Y = cellY(p), c = cellC(p), filledNow = (S.f >> L.hole[p] & 1) && !(anim && anim.box && anim.box.hole === p);
-  const wet = q => q >= 0 && L.hole[q] >= 0 && L.wet[L.hole[q]], R0 = cs * 0.22;
+  const wet = q => q >= 0 && L.hole[q] >= 0 && L.wet[L.hole[q]] === 1, R0 = cs * 0.22;
   const r = [!wet(p - L.W) && !wet(p - 1), !wet(p - L.W) && !wet(p + 1), !wet(p + L.W) && !wet(p + 1), !wet(p + L.W) && !wet(p - 1)].map(b => b ? R0 : 0);
   const gr = x.createLinearGradient(X, Y, X, Y + cs); gr.addColorStop(0, '#6fd0f5'); gr.addColorStop(1, '#2f9ad8');
   x.fillStyle = gr; rr(x, X - 0.3, Y - 0.3, cs + 0.6, cs + 0.6, r); x.fill();
@@ -1765,6 +1926,50 @@ function drawGoal(p) {
   x.fillStyle = 'rgba(255,255,255,.7)'; dot(x, -R0 * 0.25, -R0 * 0.3, R0 * 0.12);
   x.restore();
 }
+// 🪨 a big rock in the way (only a bomb box breaks it) — afterwards a few pebbles on the floor
+const rockDone = p => (S.f >> L.hole[p] & 1) && !(anim && anim.box && anim.box.hole === p);
+function drawRock(p) {
+  const X = cellX(p), Y = cellY(p), c = cellC(p), lw = Math.max(1.6, cs * 0.045);
+  if (rockDone(p)) {
+    for (const [dx, dy, r, k] of [[-0.26, 0.2, 0.07, 0], [0.22, 0.26, 0.085, 1], [0.3, -0.22, 0.05, 0], [-0.3, -0.24, 0.06, 1], [0.02, 0.32, 0.045, 0]]) { x.fillStyle = 'rgba(60,40,20,.16)'; x.beginPath(); x.ellipse(c.x + dx * cs, c.y + dy * cs + r * cs * 0.6, r * cs * 1.1, r * cs * 0.4, 0, 0, 7); x.fill(); x.fillStyle = k ? '#b9aea2' : '#9d9186'; dot(x, c.x + dx * cs, c.y + dy * cs, r * cs); x.fillStyle = 'rgba(255,255,255,.4)'; dot(x, c.x + dx * cs - r * cs * 0.3, c.y + dy * cs - r * cs * 0.3, r * cs * 0.35); }
+    return;
+  }
+  x.fillStyle = 'rgba(60,40,20,.22)'; x.beginPath(); x.ellipse(c.x, Y + cs * 0.9, cs * 0.46, cs * 0.12, 0, 0, 7); x.fill();
+  const gr = x.createLinearGradient(X, Y - cs * 0.1, X + cs, Y + cs); gr.addColorStop(0, '#d2c8bc'); gr.addColorStop(0.6, '#a69a8e'); gr.addColorStop(1, '#7f7468');
+  x.fillStyle = gr; x.strokeStyle = '#5f554b'; x.lineWidth = lw; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(X + cs * 0.1, Y + cs * 0.88); x.quadraticCurveTo(X + cs * 0.0, Y + cs * 0.4, X + cs * 0.22, Y + cs * 0.1); x.quadraticCurveTo(X + cs * 0.45, Y - cs * 0.14, X + cs * 0.72, Y + cs * 0.04); x.quadraticCurveTo(X + cs * 1.02, Y + cs * 0.3, X + cs * 0.92, Y + cs * 0.88); x.quadraticCurveTo(X + cs * 0.5, Y + cs * 0.98, X + cs * 0.1, Y + cs * 0.88); x.closePath(); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.45)'; x.beginPath(); x.ellipse(X + cs * 0.34, Y + cs * 0.16, cs * 0.16, cs * 0.07, -0.5, 0, 7); x.fill();
+  x.strokeStyle = '#6b6056'; x.lineWidth = lw * 0.8; x.lineCap = 'round'; x.beginPath(); x.moveTo(X + cs * 0.62, Y + cs * 0.06); x.lineTo(X + cs * 0.7, Y + cs * 0.24); x.lineTo(X + cs * 0.62, Y + cs * 0.34); x.moveTo(X + cs * 0.7, Y + cs * 0.24); x.lineTo(X + cs * 0.82, Y + cs * 0.28); x.stroke();
+  // a sleepy face
+  const ink = '#4a4038', fy = Y + cs * 0.52; x.strokeStyle = ink; x.lineWidth = Math.max(1.4, cs * 0.04);
+  for (const sd of [-1, 1]) { x.beginPath(); x.arc(c.x + sd * cs * 0.15, fy, cs * 0.055, 0.2, Math.PI - 0.2); x.stroke(); }
+  x.beginPath(); x.arc(c.x, fy + cs * 0.13, cs * 0.04, 0, 7); x.stroke();
+  x.fillStyle = 'rgba(255,130,140,.4)'; for (const sd of [-1, 1]) { x.beginPath(); x.ellipse(c.x + sd * cs * 0.27, fy + cs * 0.09, cs * 0.06, cs * 0.035, 0, 0, 7); x.fill(); }
+  const z = (t * 0.6 + p * 0.3) % 1; x.globalAlpha = 1 - z; txt('z', X + cs * (0.78 + z * 0.12), Y + cs * (0.2 - z * 0.3), cs * (0.16 + z * 0.1), '#7a8fb0', 'center', 900); x.globalAlpha = 1;
+}
+// 🦘 spring pad: a box that lands on it hops over the next cell
+function drawSpring(p) {
+  const X = cellX(p), Y = cellY(p), c = cellC(p), lw = Math.max(1.5, cs * 0.04);
+  const used = anim && anim.box && anim.box.hops && anim.box.path.includes(p) ? Math.sin(Math.min(1, anim.t / 0.5) * Math.PI) : 0, bob = Math.sin(t * 3 + p) * 0.02 + used * 0.1;
+  x.fillStyle = 'rgba(60,40,20,.16)'; rr(x, X + cs * 0.1, Y + cs * 0.14, cs * 0.8, cs * 0.8, cs * 0.16); x.fill();
+  x.fillStyle = '#7a8aa0'; x.strokeStyle = '#4a5a70'; x.lineWidth = lw; rr(x, X + cs * 0.12, Y + cs * 0.62, cs * 0.76, cs * 0.24, cs * 0.08); x.fill(); x.stroke();
+  x.strokeStyle = '#9fb0c6'; x.lineWidth = lw * 1.4; x.lineCap = 'round';
+  for (let k = 0; k < 3; k++) { const yy = Y + cs * (0.6 - k * (0.1 - bob * 0.4)); x.beginPath(); x.moveTo(X + cs * 0.28, yy); x.lineTo(X + cs * 0.72, yy - cs * 0.05); x.stroke(); }
+  const ty = Y + cs * (0.2 - bob * 0.9);
+  x.fillStyle = '#2f9a48'; rr(x, X + cs * 0.1, ty + cs * 0.06, cs * 0.8, cs * 0.2, cs * 0.09); x.fill();
+  x.fillStyle = '#7ee08a'; x.strokeStyle = '#2f9a48'; x.lineWidth = lw; rr(x, X + cs * 0.1, ty, cs * 0.8, cs * 0.2, cs * 0.09); x.fill(); x.stroke();
+  x.fillStyle = '#fff'; const a = (t * 1.5 + p) % 1; x.globalAlpha = 0.5 + 0.5 * Math.sin(a * Math.PI);
+  x.beginPath(); x.moveTo(c.x, ty - cs * (0.16 + a * 0.08)); x.lineTo(c.x + cs * 0.13, ty - cs * (0.02 + a * 0.08)); x.lineTo(c.x - cs * 0.13, ty - cs * (0.02 + a * 0.08)); x.closePath(); x.fillStyle = '#2f9a48'; x.fill(); x.globalAlpha = 1;
+}
+// 🖌️ paint puddle: a box pushed through takes its colour
+function drawPaint(p) {
+  const c = cellC(p), C = COLS[L.paint[p]], lw = Math.max(1.5, cs * 0.04), h = (p * 2654435761 >>> 0) / 4294967296 * 6.28;
+  x.fillStyle = C.d; x.beginPath(); for (let k = 0; k <= 16; k++) { const a = k / 16 * Math.PI * 2, r = cs * (0.4 + 0.05 * Math.sin(a * 3 + h) + 0.03 * Math.sin(a * 5 + h * 2)); x.lineTo(c.x + Math.cos(a) * r, c.y + cs * 0.04 + Math.sin(a) * r * 0.88); } x.closePath(); x.fill();
+  x.fillStyle = C.b; x.strokeStyle = C.d; x.lineWidth = lw; x.beginPath(); for (let k = 0; k <= 16; k++) { const a = k / 16 * Math.PI * 2, r = cs * (0.4 + 0.05 * Math.sin(a * 3 + h) + 0.03 * Math.sin(a * 5 + h * 2)); x.lineTo(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r * 0.88); } x.closePath(); x.fill(); x.stroke();
+  x.fillStyle = C.a; x.beginPath(); x.ellipse(c.x - cs * 0.05, c.y - cs * 0.05, cs * 0.24, cs * 0.17, -0.3, 0, 7); x.fill();
+  x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.ellipse(c.x - cs * 0.14, c.y - cs * 0.12, cs * 0.09, cs * 0.045, -0.5, 0, 7); x.fill();
+  const k = (t * 0.7 + h) % 1; x.fillStyle = C.l; x.globalAlpha = 1 - k; dot(x, c.x + Math.cos(h) * cs * 0.18, c.y + cs * 0.06 - k * cs * 0.16, cs * 0.035 * (0.6 + k)); x.globalAlpha = 1;
+}
 function drawHole(p) {
   const X = cellX(p), Y = cellY(p), c = cellC(p), on = (S.f >> L.hole[p] & 1) && !(anim && anim.box && anim.box.hole === p);
   if (on) {    // filled: a little wooden bridge
@@ -1830,14 +2035,21 @@ function drawFruit(p, i) {
 }
 // the boxes: a toy chest, a watermelon or a present — all with a little face that beams on a star
 function drawBox(bi, at) {
-  const th = TH(), col = L.bc[bi], kind = L.ball[bi] ? 'ball' : col ? 'gift' : th.box, s = cs * 0.84, h = s / 2;
+  const th = TH(), col = (at.moving && anim && anim.old ? anim.old : S).c[bi], kind = L.ball[bi] === 1 ? 'ball' : L.ball[bi] === 2 ? 'bomb' : col ? 'gift' : th.box, s = cs * 0.84, h = s / 2;
   const onStar = !at.moving && S.b[bi] >= 0 && goalOK(L, S, S.b[bi]);
-  const fall = at.fall || 0, sc = (1 - fall * 0.35) * (at.sc || 1), hop = happyT[bi] > 0 ? Math.sin((1 - happyT[bi]) * Math.PI * 2) * cs * 0.06 * happyT[bi] : 0;
+  const fall = at.fall || 0, sc = (1 - fall * 0.35) * (at.sc || 1), hop = (at.lift || 0) + (happyT[bi] > 0 ? Math.sin((1 - happyT[bi]) * Math.PI * 2) * cs * 0.06 * happyT[bi] : 0);
   x.save(); x.translate(at.x, at.y + fall * cs * 0.12);
   x.fillStyle = 'rgba(60,40,20,.2)'; x.beginPath(); x.ellipse(0, h * 0.86, h * 1.0 * sc, h * 0.24 * sc, 0, 0, 7); x.fill();
   x.translate(0, -hop); x.scale(sc, sc); if (at.spin) x.rotate(at.spin * Math.PI * 2); x.globalAlpha = 1 - fall * 0.2;
   const lw = Math.max(1.6, cs * 0.045); x.lineWidth = lw; x.lineJoin = 'round';
-  if (kind === 'ball') {          // a beach ball that turns as it rolls
+  if (kind === 'bomb') {          // a round cherry-red bomb with a sparkling fuse
+    const R0 = h * 0.86, gr = x.createRadialGradient(-R0 * 0.35, -R0 * 0.3, R0 * 0.1, 0, h * 0.08, R0 * 1.1); gr.addColorStop(0, '#ff9a8a'); gr.addColorStop(0.55, '#f0503f'); gr.addColorStop(1, '#b02a2a');
+    x.strokeStyle = '#8a5a20'; x.lineWidth = lw * 1.3; x.lineCap = 'round'; x.beginPath(); x.moveTo(h * 0.2, -h * 0.72); x.quadraticCurveTo(h * 0.34, -h * 1.1, h * 0.62, -h * 1.08); x.stroke();
+    x.fillStyle = '#7a3a3a'; rr(x, -h * 0.1, -h * 0.92, h * 0.5, h * 0.3, h * 0.08); x.fill();
+    x.fillStyle = gr; x.strokeStyle = '#8a1f24'; x.lineWidth = lw; x.beginPath(); x.arc(0, h * 0.08, R0, 0, 7); x.fill(); x.stroke();
+    x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.ellipse(-h * 0.42, -h * 0.36, h * 0.2, h * 0.1, -0.7, 0, 7); x.fill();
+    const fl = 0.75 + 0.25 * Math.sin(t * 14 + bi); x.fillStyle = '#ff8a1a'; star4(x, h * 0.66, -h * 1.08, h * 0.3 * fl); x.fillStyle = '#fff6a0'; star4(x, h * 0.66, -h * 1.08, h * 0.16 * fl);
+  } else if (kind === 'ball') {          // a beach ball that turns as it rolls
     const R0 = h * 0.9, rot = (at.x + at.y) / (R0 * 1.2);
     x.save(); x.beginPath(); x.arc(0, 0, R0, 0, 7); x.clip();
     const cols = ['#ff5a5a', '#ffffff', '#ffcf2a', '#ffffff', '#3d9bf0', '#ffffff'];
@@ -2053,7 +2265,8 @@ function draw() {
   drawDecor();
   // floor things
   for (let p = 0; p < L.N; p++) if (L.arrow[p] >= 0) drawBelt(p);
-  L.holes.forEach((p, i) => L.wet[i] ? drawWater(p) : drawHole(p));
+  for (let p = 0; p < L.N; p++) { if (L.paint[p]) drawPaint(p); else if (L.spring[p]) drawSpring(p); }
+  L.holes.forEach((p, i) => L.wet[i] === 1 ? drawWater(p) : L.wet[i] === 2 ? (rockDone(p) && drawRock(p)) : drawHole(p));
   for (const p of L.plates) drawPlate(p);
   for (const p of L.ports) drawPortal(p);
   for (const p of L.goals) drawGoal(p);
@@ -2063,9 +2276,10 @@ function draw() {
   L.keys.forEach((p, i) => { if (!(S.k >> i & 1)) items.push({ y: cellY(p), f: () => { const c = cellC(p); x.fillStyle = 'rgba(60,40,20,.15)'; x.beginPath(); x.ellipse(c.x, c.y + cs * 0.28, cs * 0.24, cs * 0.07, 0, 0, 7); x.fill(); keyIcon(c.x, c.y - Math.sin(t * 3 + i) * cs * 0.05, cs * 0.6); if ((t + i) % 1.6 < 0.3) { x.fillStyle = '#fff'; star4(x, c.x + cs * 0.25, c.y - cs * 0.2, cs * 0.07); } } }); });
   L.fruits.forEach((p, i) => { if (!(S.e >> i & 1)) items.push({ y: cellY(p), f: () => drawFruit(p, i) }); });
   L.doors.forEach(p => items.push({ y: cellY(p) - 0.1, f: () => drawDoor(p) }));
+  L.holes.forEach((p, i) => { if (L.wet[i] === 2 && !rockDone(p)) items.push({ y: cellY(p) - 0.1, f: () => drawRock(p) }); });
   L.gates.forEach(p => items.push({ y: cellY(p) - 0.1, f: () => drawGate(p) }));
   friends.forEach(f => items.push({ y: cellY(f.c) - 0.05, f: () => drawFriend(f) }));
-  S.b.forEach((p, i) => { const at = boxXY(i); if (at) items.push({ y: at.y - cs / 2 + 0.2, f: () => drawBox(i, at) }); });
+  S.b.forEach((p, i) => { const at = boxXY(i); if (at) items.push({ y: at.front ? 1e6 : at.y - cs / 2 + 0.2, f: () => drawBox(i, at) }); });
   S.h.forEach((p, i) => { const at = heroXY(i); items.push({ y: at.y - cs / 2 + 0.3, f: () => drawHero(i) }); });
   items.sort((a, b) => a.y - b.y).forEach(it => it.f());
   drawHint();
@@ -2117,6 +2331,7 @@ function menu() {
     html: `<p>幫噗噗把箱子推到 ⭐ 星星上！<b>滑一下</b>、<b>點旁邊的格子</b>或按<b>方向鍵</b>就會走一步，走到箱子就會推它。</p>` +
       `<p>推錯了沒關係，按 ↩️ 復原想退幾步都可以，卡住了就按 💡 提示 ^_^ 每一關都有好幾題，按 🔀 換一題就能玩不一樣的題目！</p>` +
       `<p>後面有 🎨 彩色禮物、🧊 滑溜溜的冰、🕳️ 地洞、🔑 鑰匙門、👥 兩個好朋友、🍓 撿水果，還有 💧 小河、🔘 機關按鈕、➡️ 輸送帶、🌀 傳送門、⚽ 滾滾球！</p>` +
+      `<p>新的關卡：💥 用砰砰炸彈炸開大石頭、🦘 彈簧墊讓箱子跳過牆、🖌️ 推過油漆換顏色，最後還有兩關大魔王！</p>` +
       `<p>去 🏖️ 沙灘、🏰 城堡、🍭 糖果工廠、🐮 農場幫動物朋友送箱子，每一關都藏著一顆 🌟 隱藏星星喔！</p>`,
     levels: { count: LEVELS.length, max: LEVELS.length, label: lvLabel, short: n => `${n}${markOf(n)}${stars()[n] ? '✓' : ''}` },
     keys: '滑一下／點格子／方向鍵走路　<kbd>Z</kbd> 復原　<kbd>R</kbd> 重來　<kbd>H</kbd> 提示　<kbd>N</kbd> 換一題　<kbd>Tab</kbd> 換人',
