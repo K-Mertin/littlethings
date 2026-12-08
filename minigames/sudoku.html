@@ -62,10 +62,23 @@ const LEVELS = [
   { t: 'jig', n: 6, set: 'dino', blanks: 12, sc: 'dino', pre: 'odd' },
   { t: 'grand', n: 4, set: 'vehicle', sc: 'city', pre: 'miss', boards: [{ t: 'queue', blanks: 8 }, { t: 'reveal', set: 'weather', sc: 'sky', blanks: 9, night: 1 }] },
   { t: 'grand', n: 4, set: 'sweet', sc: 'bakery', pre: 'odd', boards: [{ t: 'gift', blanks: 9 }, { t: 'queue', set: 'sea', sc: 'sea', blanks: 9 }, { t: 'reveal', n: 6, set: 'dino', sc: 'dino', blanks: 12 }] },
+  // ---- 第三波：🔦 手電筒（燈照到哪格就選那格的圖案）· 🕵️ 抓淘氣鬼（滿滿的格子裡有人坐錯，m = 幾個）· 🌈 彩虹斜線（兩條斜線也要每種一個）
+  { t: 'spot', n: 4, set: 'fruit', blanks: 7, sc: 'market', night: 1 },
+  { t: 'fix', n: 4, set: 'animal', m: 2, sc: 'farm' },
+  { t: 'diag', n: 4, set: 'shape', blanks: 7, sc: 'toys' },
+  { t: 'spot', n: 4, set: 'dino', blanks: 9, sc: 'dino', pre: 'odd' },
+  { t: 'fix', n: 4, set: 'sweet', m: 3, sc: 'bakery' },
+  { t: 'diag', n: 4, set: 'sea', blanks: 9, sc: 'sea', pre: 'miss' },
+  { t: 'spot', n: 6, set: 'vehicle', blanks: 14, sc: 'city', night: 1 },
+  { t: 'fix', n: 6, set: 'animal', m: 3, sc: 'bus' },
+  { t: 'diag', n: 6, set: 'weather', blanks: 12, sc: 'sky' },
+  { t: 'fix', n: 6, set: 'fruit', m: 4, sc: 'orchard', pre: 'odd' },
+  { t: 'grand', n: 4, set: 'animal', sc: 'farm', pre: 'miss', boards: [{ t: 'spot', blanks: 8, night: 1 }, { t: 'fix', set: 'vehicle', sc: 'city', m: 3 }, { t: 'diag', set: 'sweet', sc: 'bakery', blanks: 9 }] },
+  { t: 'grand', n: 6, set: 'fruit', sc: 'garden', pre: 'odd', boards: [{ t: 'fix', n: 4, m: 3 }, { t: 'spot', set: 'sea', sc: 'sea', blanks: 14, night: 1 }, { t: 'diag', set: 'dino', sc: 'dino', blanks: 13 }, { t: 'queue', set: 'weather', sc: 'sky', blanks: 14 }] },
 ];
-const TYPE = { warm: ['🔍', '找找少了誰'], row1: ['☝️', '每排少一個'], std: ['▦', '圖案數獨'], color: ['🎨', '只看顏色'], shadow: ['👤', '影子關'], jig: ['🧩', '拼圖房間'], queue: ['🚌', '排隊入座'], reveal: ['🖼️', '翻開大圖畫'], gift: ['🎁', '驚喜禮物'], grand: ['🏆', '大挑戰'] };
+const TYPE = { warm: ['🔍', '找找少了誰'], row1: ['☝️', '每排少一個'], std: ['▦', '圖案數獨'], color: ['🎨', '只看顏色'], shadow: ['👤', '影子關'], jig: ['🧩', '拼圖房間'], queue: ['🚌', '排隊入座'], reveal: ['🖼️', '翻開大圖畫'], gift: ['🎁', '驚喜禮物'], spot: ['🔦', '手電筒'], fix: ['🕵️', '抓淘氣鬼'], diag: ['🌈', '彩虹斜線'], grand: ['🏆', '大挑戰'] };
 const SETS = { fruit: ['🍎', '水果'], animal: ['🐱', '動物'], color: ['🎨', '顏色'], shape: ['⭐', '形狀'], number: ['🔢', '數字'], vehicle: ['🚗', '交通工具'], sea: ['🐠', '海洋'], dino: ['🦕', '恐龍'], sweet: ['🧁', '點心'], weather: ['🌤️', '天氣'] };
-const MARK = { warm: '🔍', row1: '☝️', std: '', color: '🎨', shadow: '👤', jig: '🧩', queue: '🚌', reveal: '🖼️', gift: '🎁', grand: '🏆' };
+const MARK = { warm: '🔍', row1: '☝️', std: '', color: '🎨', shadow: '👤', jig: '🧩', queue: '🚌', reveal: '🖼️', gift: '🎁', spot: '🔦', fix: '🕵️', diag: '🌈', grand: '🏆' };
 // the list of things to do in a level: an optional warm-up, then one or more boards
 function stepsOf(L) {
   const base = { ...L }; delete base.more; delete base.boards; delete base.pre;
@@ -168,11 +181,24 @@ function countSolutions(n, grid, groups, limit = 2) {
   };
   rec(); return found;
 }
+// 🕵️ 把畫面上的格子改 m 格以內變成全對，一共有幾種結果？（每一對衝突一定要改其中一格 → 分支搜尋）
+function fixCount(n, shown, groups, m) {
+  const PP = peersOf(shown.length, groups), v = shown.slice(), seen = new Set(), ch = new Set();
+  const rec = left => {
+    let a = -1, b = -1;
+    for (let i = 0; i < v.length && a < 0; i++) { const j = PP[i].find(q => v[q] === v[i]); if (j != null) { a = i; b = j; } }
+    if (a < 0) { seen.add(v.join()); return; }
+    if (!left || seen.size > 2) return;
+    for (const c of [a, b]) { if (ch.has(c)) continue; const old = v[c]; ch.add(c); for (let k = 0; k < n; k++) if (k !== old) { v[c] = k; rec(left - 1); } v[c] = old; ch.delete(c); }
+  };
+  rec(m); return seen.size;
+}
 function makePuzzle(L) {
   const n = L.n, warm = L.t === 'warm', rows = warm ? 3 : n, cols = n, cells = rows * cols;
   let rooms = [];
   if (!warm) rooms = L.t === 'jig' ? jigRooms(n) : boxGroups(n);
   const groups = groupsFor(rows, cols, warm).concat(rooms);
+  if (L.t === 'diag') groups.push(Array.from({ length: n }, (_, r) => r * n + r), Array.from({ length: n }, (_, r) => r * n + n - 1 - r));   // 🌈 兩條斜線也是一組
   let sol = null;
   if (warm) {   // three shelves, each a different order, no column rule
     sol = [];
@@ -188,6 +214,18 @@ function makePuzzle(L) {
       if (c == null) { const used = new Set(); for (let rr = 0; rr < r; rr++) used.add(given.slice(rr * cols, rr * cols + cols).indexOf(-1)); const opts = [...Array(cols).keys()].filter(q => !used.has(q)); c = MG.pick(opts.length ? opts : [...Array(cols).keys()]); }
       given[r * cols + c] = -1;
     }
+  } else if (L.t === 'fix') {   // 🕵️ 格子是滿的，有 m 個坐錯了（不同排、不同列）；用 fixCount 確認「改 m 格以內」只有這一種改法
+    let imp = null;
+    for (let tries = 0; tries < 400 && !imp; tries++) {
+      const pick = [], shown = sol.slice();
+      for (const i of MG.shuffle([...Array(cells).keys()])) { if (pick.length >= L.m) break; if (pick.some(j => ((j / n) | 0) === ((i / n) | 0) || j % n === i % n)) continue; pick.push(i); }
+      if (pick.length < L.m) continue;
+      for (const i of pick) shown[i] = MG.pick([...Array(n).keys()].filter(k => k !== sol[i]));
+      if (fixCount(n, shown, groups, L.m) === 1) imp = new Map(pick.map(i => [i, shown[i]]));
+    }
+    if (!imp) { const i = Math.floor(Math.random() * cells); imp = new Map([[i, (sol[i] + 1) % n]]); }
+    for (const i of imp.keys()) given[i] = -1;
+    var imp0 = imp;
   } else {
     const want = Math.min(L.blanks, cells - n);
     let blanks = 0;
@@ -198,6 +236,8 @@ function makePuzzle(L) {
     }
   }
   const Pz = { n, rows, cols, cells, rooms, groups, sol, given, set: L.set, t: L.t };
+  if (L.t === 'fix') { Pz.imp0 = imp0; Pz.imp = new Set(imp0.keys()); }
+  if (L.t === 'spot') { Pz.qCells = solveOrder(Pz); Pz.spotI = 0; }
   if (L.t === 'queue') { Pz.qCells = solveOrder(Pz); Pz.queue = Pz.qCells.map(i => sol[i]); }
   if (L.t === 'gift') { const gv = given.map((v, i) => v >= 0 ? i : -1).filter(i => i >= 0); Pz.wrapped = new Set(gv); Pz.bonus = MG.pick(gv); }
   if (L.t === 'reveal') Pz.bigK = Math.floor(Math.random() * n);
@@ -624,10 +664,11 @@ const FRAME_EX = { bus: [0, 0.34], shelf: [0.3, 0], window: [0, 0.16] };   // ex
 
 // ---------- state ----------
 let level = 1, L = LEVELS[0], steps = stepsOf(L), stepI = 0, B = steps[0], SC = SCENE[B.sc], P = null, Q = null, cur = [], peers = [], state = 'menu', t = 0;
-let sel = -1, brush = null, hints = 0, oops = 0, drag = null, hinted = new Set();
+let sel = -1, brush = null, hints = 0, oops = 0, drag = null, hinted = new Set(), spotShake = 0;
 let pop = [], shake = [], wave = [], flip = [], flashes = [], floats = [], heroMood = 'happy', heroT = 0, heroBounce = 0, winT = 0, palPop = [], qShake = 0;
-let critters = [], peek = null, winFx = null, notes = [];
+let critters = [], peek = null, winFx = null, notes = [], flyers = [];
 let G = null;   // layout
+let impCue = -1, idleT = 0;   // 幾秒沒碰了（給淘氣鬼的小提示用）
 const stars = () => { const s = MG.store.get('sudoku.stars', {}); return s && typeof s === 'object' ? s : {}; };
 const stickers = () => { const s = MG.store.get('sudoku.stickers', {}); return s && typeof s === 'object' ? s : {}; };
 const isWon = () => state === 'won' || state === 'done' || state === 'stepwin';
@@ -637,7 +678,7 @@ let U = 1;
 function layout() {
   const W = cv.lw, H = cv.lh; if (!P) return;
   U = Math.max(1, Math.min(1.45, Math.min(W, H) / 430)) * MG.textScale;
-  const pad = 10, gap = 12, nP = P.n + 1, warm = P.t === 'warm';
+  const pad = 10, gap = 12, nP = P.n + (P.t === 'spot' ? 0 : 1), warm = P.t === 'warm';
   const [et, eb] = FRAME_EX[SC.frame] || [0, 0];
   const shelfGap = c => warm ? c * 0.42 : 0;
   // the cell size that fits w × h: wooden frame (≈ 0.14 cell each side), shelf gaps and frame extras (bus wheels, awning) included
@@ -836,13 +877,24 @@ function buildBoard() {
     else col = (q.r + q.c) % 2 ? '#fff6e2' : '#fffdf6';
     if (warm) col = q.c % 2 ? '#fff6e2' : '#fffdf6';
     g.fillStyle = col; g.fillRect(q.x, q.y, q.s, q.s);
-    if (P.given[i] >= 0) {   // clue tiles: a little raised wooden button
+    if (P.given[i] >= 0 || (P.imp && P.imp.has(i))) {   // clue tiles: a little raised wooden button
       const m = q.s * 0.08; g.fillStyle = 'rgba(160,110,50,.16)'; g.beginPath(); g.roundRect(q.x + m, q.y + m + 2, q.s - m * 2, q.s - m * 2, q.s * 0.18); g.fill();
       g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.roundRect(q.x + m, q.y + m, q.s - m * 2, q.s - m * 2, q.s * 0.18); g.fill();
     } else {   // empty spots: a soft dashed dip
       const m = q.s * 0.12; g.fillStyle = 'rgba(200,170,120,.12)'; g.beginPath(); g.roundRect(q.x + m, q.y + m, q.s - m * 2, q.s - m * 2, q.s * 0.2); g.fill();
       g.setLineDash([q.s * 0.07, q.s * 0.06]); g.strokeStyle = 'rgba(190,150,90,.45)'; g.lineWidth = Math.max(1.5, q.s * 0.025); g.stroke(); g.setLineDash([]);
     }
+  }
+  if (P.t === 'diag') {   // 🌈 兩條彩帶：斜線上的格子
+    const cols2 = [['#ff6a6a', '#ffb03a', '#ffe14a'], ['#5ccf6a', '#4ea8f5', '#9a72f0']], bw0 = G.cell * 0.2;
+    g.save(); g.lineCap = 'butt'; g.globalAlpha = 0.34;
+    for (let d = 0; d < 2; d++) for (let b = 0; b < 3; b++) {
+      const o = (b - 1) * bw0 * 0.72; g.strokeStyle = cols2[d][b]; g.lineWidth = bw0;
+      g.beginPath(); if (d === 0) { g.moveTo(G.bx + o, G.by - o); g.lineTo(G.bx + G.bw + o, G.by + G.bh - o); } else { g.moveTo(G.bx + G.bw + o, G.by + o); g.lineTo(G.bx + o, G.by + G.bh + o); } g.stroke();
+    }
+    g.globalAlpha = 1; g.fillStyle = '#fff';
+    for (let r = 0; r < P.n; r++) for (const cc of [r, P.n - 1 - r]) { const q = cellXY(r * P.n + cc); drawStarG(g, q.x + q.s * 0.14, q.y + q.s * 0.14, q.s * 0.06); }
+    g.restore();
   }
   g.strokeStyle = 'rgba(190,150,100,.45)'; g.lineWidth = Math.max(1, G.cell * 0.02);
   for (let i = 0; i < P.cells; i++) { const q = cellXY(i); if (q.c) { g.beginPath(); g.moveTo(q.x, q.y + 3); g.lineTo(q.x, q.y + q.s - 3); g.stroke(); } if (q.r && !warm) { g.beginPath(); g.moveTo(q.x + 3, q.y); g.lineTo(q.x + q.s - 3, q.y); g.stroke(); } }
@@ -1027,6 +1079,9 @@ const NEWS = {
   queue: ['🚌 排隊入座', '朋友們排成一排在等位子！<b>最前面那一位</b>要坐哪裡呢？直接點它該坐的空格（或把它拖過去）。每一橫排、直排、小房間還是每種各一個喔！'],
   reveal: ['🖼️ 翻開大圖畫', '格子下面藏著一幅<b>大圖畫</b>！每放對一個圖案就會翻開一小塊，全部放好就看得到是誰躲在下面！'],
   gift: ['🎁 驚喜禮物', '題目的圖案都<b>包成禮物</b>了！點一點禮物打開看看裡面是誰，再把空格填好。有一個禮物裡還藏著<b>小驚喜</b>喔！'],
+  spot: ['🔦 手電筒', '<b>手電筒照到哪一格</b>，就從旁邊選出那一格該放的圖案！一次只要想一格，照完全部就過關。'],
+  fix: ['🕵️ 抓淘氣鬼', '格子都坐滿了，可是有幾個<b>淘氣鬼坐錯位子</b>！找找看哪一排有<b>兩個一樣的</b>，點坐錯的那一個把它請走，再放上對的圖案。'],
+  diag: ['🌈 彩虹斜線', '這關多了兩條<b>彩虹斜線</b>：斜線上的格子也要每種圖案<b>各一個</b>喔！'],
   grand: ['🏆 大挑戰', '這一關有<b>好幾個任務</b>連在一起：暖身、排隊、禮物、大圖畫……最上面的小圓點會告訴你做到第幾個。'],
 };
 function introKeys() {
@@ -1037,7 +1092,7 @@ function introKeys() {
     keys.push(S.t === 'warm' ? 'warm' : 'grid');
     if (S.t !== 'warm' && S.n >= 4 && S.t !== 'jig') keys.push('box');
     if (S.n === 6 && S.t !== 'warm') keys.push('six');
-    if (['color', 'shadow', 'jig', 'queue', 'reveal', 'gift'].includes(S.t)) keys.push(S.t);
+    if (['color', 'shadow', 'jig', 'queue', 'reveal', 'gift', 'spot', 'fix', 'diag'].includes(S.t)) keys.push(S.t);
   }
   return [...new Set(keys)];
 }
@@ -1054,13 +1109,16 @@ function fakeP(S) { const n = S.n, cells = n * n; return { n, rows: n, cols: n, 
 function resetExtras() {
   if (P.t === 'queue') P.queue = P.qCells.map(i => P.sol[i]);
   if (P.t === 'gift') P.wrapped = new Set(P.given.map((v, i) => v >= 0 ? i : -1).filter(i => i >= 0));
+  if (P.t === 'spot') P.spotI = 0;
+  if (P.imp0) P.imp = new Set(P.imp0.keys());
 }
 function startStep(fresh = true) {
   B = steps[stepI]; SC = SCENE[B.sc] || SCENE.orchard;
   if (B.kind === 'board') { if (fresh || !P || P._st !== B) { P = makePuzzle(B); P._st = B; } else resetExtras(); Q = null; }
   else { P = fakeP(B); P._st = B; Q = makeQuiz(B, 0); }
   peers = peersOf(P.cells, P.groups);
-  cur = P.given.slice(); sel = -1; brush = null; drag = null; hinted = new Set();
+  cur = P.given.slice(); sel = -1; brush = null; drag = null; hinted = new Set(); idleT = 0;
+  if (P.imp0) for (const [i, k] of P.imp0) if (P.imp.has(i)) cur[i] = k;
   pop = cur.map(() => 0); shake = cur.map(() => 0); wave = cur.map(() => 0); flip = cur.map(() => 0); P.unwrapT = cur.map(() => 0);
   flashes = []; floats = []; notes = []; palPop = Array(P.n + 1).fill(0); winT = 0; winFx = null; qShake = 0;
   heroMood = 'happy'; heroT = 0;
@@ -1070,17 +1128,27 @@ function nextStep() { stepI++; MG.sfx('whoosh'); startStep(true); MG.toast('Next
 function hud() {
   MG.stat('level', `第 ${level} 關`);
   if (Q) { MG.stat('info', `${Q.kind === 'odd' ? '🧐' : '❓'} ${Q.round + 1}/${Q.rounds}`); return; }
+  if (P.imp && P.imp.size) { MG.stat('info', `🕵️ ${P.imp.size}`); return; }
   const left = cur.filter(v => v < 0).length; MG.stat('info', left ? `${P.t === 'queue' ? '🚌' : '⬜'} ${left}` : '✅');
 }
 const filled = () => cur.every(v => v >= 0);
 function conflictsOf(i) { const k = cur[i]; if (k < 0) return []; return peers[i].filter(j => cur[j] === k); }
-function badSet() { const s = new Set(); for (let i = 0; i < P.cells; i++) if (cur[i] >= 0 && P.given[i] < 0 && conflictsOf(i).length) s.add(i); return s; }
+function badSet() { const s = new Set(); for (let i = 0; i < P.cells; i++) if (cur[i] >= 0 && P.given[i] < 0 && !(P.imp && P.imp.has(i)) && conflictsOf(i).length) s.add(i); return s; }
 function unwrap(i, quiet = false) {
   if (!P.wrapped || !P.wrapped.has(i)) return; P.wrapped.delete(i); P.unwrapT[i] = 0.001; pop[i] = 1;
   const q = cellXY(i); if (!quiet) { MG.sfx('pop'); MG.sfx('sparkle'); }
   MG.fx.burst(q.x + q.s / 2, q.y + q.s / 2, { n: 14, colors: [...GIFT_COL[i % 4], '#fff'], shape: 'sq', speed: 170, up: 110, size: 5 });
   if (i === P.bonus && !quiet) { say(q.x + q.s / 2, q.y, 'Bonus! ⭐', '#ff7a00'); MG.sfx('coin'); MG.fx.burst(q.x + q.s / 2, q.y, { n: 24, colors: ['#ffd23f', '#fff6a0'], shape: 'star', speed: 240, up: 160, size: 7 }); MG.store.set('sudoku.friends', (MG.store.get('sudoku.friends', 0) | 0) + 1); mood('love', 1.2); }
 }
+function catchImp(i, quiet = false) {   // 🕵️ 找到一個坐錯的：請它離開
+  const q = cellXY(i), cx = q.x + q.s / 2, cy = q.y + q.s / 2, k = cur[i];
+  P.imp.delete(i); cur[i] = -1; boardC = null; hud();
+  MG.fx.burst(cx, cy, { n: 16, colors: [SYM_COL[P.set][k][1], '#fff', '#ffd23f'], shape: 'star', speed: 190, up: 120, size: 6 });
+  flyers.push({ set: P.set, k, x: cx, y: cy, vx: (cx < cv.lw / 2 ? -1 : 1) * (120 + Math.random() * 80), vy: -420, r: G.cell * 0.36, life: 1.2 });
+  if (!quiet) { MG.sfx('pop'); MG.sfx('coin'); say(cx, q.y, 'Found! 🔍', '#ff7a00'); mood('wow', 0.9); }
+  if (!P.imp.size && !quiet) setTimeout(() => { if (state === 'play') MG.sfx('sparkle'); }, 250);
+}
+const spotCell = () => P.t === 'spot' ? (P.qCells[P.spotI] ?? -1) : -1;
 function seat(i) {   // 🚌 the friend at the front of the line sits down here (if it is its seat)
   const k = P.queue[0]; if (k == null || state !== 'play') return;
   if (P.given[i] >= 0 || cur[i] >= 0) { shake[i] = 0.25; MG.sfx('tick'); return; }
@@ -1091,11 +1159,18 @@ function seat(i) {   // 🚌 the friend at the front of the line sits down here 
 }
 function place(i, k, how = 'tap') {
   if (state !== 'play' || i < 0 || P.given[i] >= 0) { if (i >= 0 && P.given[i] >= 0) { shake[i] = 0.3; MG.sfx('tick'); } return; }
+  if (k < 0 && P.t === 'spot') return;
+  if (k < 0 && P.imp && P.imp.has(i)) return;
   if (k < 0) { if (cur[i] >= 0) { cur[i] = -1; hinted.delete(i); MG.sfx('whoosh'); const q = cellXY(i); MG.fx.burst(q.x + q.s / 2, q.y + q.s / 2, { n: 8, colors: ['#fff', '#ffd6e6', '#e0e6ff'], speed: 90, up: 30, size: 4 }); hud(); } return; }
+  if (P.t === 'spot') {   // 🔦 只能放在燈照到的那一格，而且要放對
+    if (i !== spotCell() || k < 0) return;
+    if (k !== P.sol[i]) { const q = cellXY(i); oops++; shake[i] = 0.4; spotShake = 0.4; MG.sfx('boing'); say(q.x + q.s / 2, q.y, MG.WORDS.tryAgain, '#e0507a'); mood('ouch', 0.8); return; }
+    P.spotI++;
+  }
   if (cur[i] === k) { pop[i] = 1; MG.sfx('tick'); return; }
   cur[i] = k; hinted.delete(i); pop[i] = 1; hud();
   const q = cellXY(i), cx = q.x + q.s / 2, cy = q.y + q.s / 2;
-  const bad = conflictsOf(i);
+  let bad = conflictsOf(i); if (P.imp && P.imp.size && k === P.sol[i]) bad = [];   // 放對了，只是旁邊還有沒抓到的淘氣鬼
   if (bad.length) {
     oops++; shake[i] = 0.5; bad.forEach(j => { shake[j] = 0.5; unwrap(j, true); });
     MG.sfx('boing'); say(cx, q.y, MG.WORDS.oops, '#e0507a'); mood('ouch', 0.9);
@@ -1147,7 +1222,7 @@ function win() {
   const K = stickers(), newSticker = !K[level]; K[level] = 1; MG.store.set('sudoku.stickers', K);
   MG.record('sudoku', level);
   const sk = stickerOf(level), url = stickerURL(sk.set, sk.k, 96);
-  const msg = { shadow: '影子都變回彩色了！', reveal: '大圖畫全部翻開了！', queue: '大家都坐好位子了！', gift: '禮物全部打開了！' }[P.t] || (L.t === 'grand' ? '大挑戰全部完成！' : '每一排都排好了 ^_^');
+  const msg = { spot: '手電筒把每一格都照亮了！', fix: '淘氣鬼都抓到了，大家都坐對位子！', diag: '彩虹斜線也排好了！', shadow: '影子都變回彩色了！', reveal: '大圖畫全部翻開了！', queue: '大家都坐好位子了！', gift: '禮物全部打開了！' }[P.t] || (L.t === 'grand' ? '大挑戰全部完成！' : '每一排都排好了 ^_^');
   setTimeout(() => {
     if (state !== 'won' && state !== 'done') return;
     const next = level < LEVELS.length;
@@ -1178,6 +1253,7 @@ function hint() {
   const wrong = []; for (let i = 0; i < P.cells; i++) if (P.given[i] < 0 && cur[i] >= 0 && cur[i] !== P.sol[i]) wrong.push(i);
   if (wrong.length) {
     const bad = badSet(), i = wrong.find(j => bad.has(j)) ?? wrong[0], q = cellXY(i);
+    if (P.imp && P.imp.has(i)) { hints++; catchImp(i); return; }
     hints++; shake[i] = 0.5; cur[i] = -1; MG.sfx('whoosh'); say(q.x + q.s / 2, q.y, '🔁', '#5a6fd0');
     MG.fx.burst(q.x + q.s / 2, q.y + q.s / 2, { n: 10, colors: ['#fff', '#e0e6ff'], speed: 100, up: 30, size: 4 }); hud(); return;
   }
@@ -1203,11 +1279,17 @@ function hitPal(p) { for (let k = 0; k < G.pal.length; k++) { const s = G.pal[k]
 function tapPal(slot) {
   if (P.t === 'queue') { palPop[0] = 1; const k = P.queue[0]; if (k == null) return; if (sel >= 0) { const i = sel; sel = -1; seat(i); return; } brush = brush == null ? k : null; MG.sfx(brush == null ? 'tick' : 'flip'); return; }
   const k = G.pal[slot].k; palPop[slot] = 1;
+  if (P.t === 'spot') { place(spotCell(), k); return; }
   if (sel >= 0) { const i = sel; sel = -1; place(i, k); return; }
   brush = brush === k ? null : k; MG.sfx(brush == null ? 'tick' : 'flip');
 }
 function tapCell(i) {
   if (P.wrapped && P.wrapped.has(i)) { unwrap(i); return; }
+  if (P.t === 'spot') { if (i !== spotCell()) { shake[i] = 0.2; } MG.sfx('tick'); spotShake = 0.3; return; }
+  if (P.imp && P.imp.size) {
+    if (P.imp.has(i)) { catchImp(i); return; }
+    if (P.given[i] >= 0) { const q = cellXY(i); oops++; shake[i] = 0.35; MG.sfx('boing'); say(q.x + q.s / 2, q.y, MG.WORDS.tryAgain, '#e0507a'); mood('ouch', 0.7); return; }
+  }
   if (P.given[i] >= 0) { shake[i] = 0.25; MG.sfx('tick'); sel = -1; return; }
   if (P.t === 'queue') { if (cur[i] < 0) seat(i); else { shake[i] = 0.25; MG.sfx('tick'); } return; }
   if (brush != null) { place(i, brush); return; }
@@ -1219,6 +1301,7 @@ function tapBackground(p) {
 }
 cv.addEventListener('pointerdown', e => {
   if (state !== 'play' || MG.panelOpen()) return;
+  idleT = 0;
   const p = cv.logical(e);
   const b = G.btns.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
   if (b) { MG.sfx('click'); b.id === 'hint' ? hint() : resetBoard(); return; }
@@ -1232,7 +1315,7 @@ cv.addEventListener('pointerdown', e => {
   }
   const i = hitCell(p);
   if (i >= 0) {
-    if (P.t !== 'queue' && P.given[i] < 0 && cur[i] >= 0 && brush == null) { drag = { k: cur[i], slot: -1, from: i, x: p.x, y: p.y, x0: p.x, y0: p.y, moved: false, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch {} return; }
+    if (P.t !== 'queue' && P.t !== 'spot' && !(P.imp && P.imp.has(i)) && P.given[i] < 0 && cur[i] >= 0 && brush == null) { drag = { k: cur[i], slot: -1, from: i, x: p.x, y: p.y, x0: p.x, y0: p.y, moved: false, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch {} return; }
     tapCell(i); return;
   }
   if (tapBackground(p)) return;
@@ -1250,6 +1333,7 @@ const endDrag = e => {
   if (state !== 'play') return;
   if (!d.moved) { if (d.slot >= 0) tapPal(d.slot); else tapCell(d.from); return; }
   const i = hitCell({ x: d.x, y: d.y });
+  if (i >= 0 && P.imp && P.imp.has(i)) { catchImp(i); return; }
   if (P.t === 'queue') { if (i >= 0) { if (P.wrapped && P.wrapped.has(i)) return; seat(i); } return; }
   if (d.from >= 0) {   // moving a picture: drop it on another spot, or off the board to take it away
     if (i === d.from) return;
@@ -1302,7 +1386,8 @@ function drawStrip() {
     if (done) { x.fillStyle = '#fff'; drawStarG(x, cx, cy, dr * 0.6); }
   }
   // the title (and on a tall card: stickers & friends found)
-  const title = Q ? (Q.kind === 'odd' ? '🧐 哪一個不一樣？' : '❓ 架子上少了誰？') : (L.t === 'grand' ? '🏆 ' : '') + SC.title;
+  const how = P.t === 'spot' ? '🔦 燈照到的格子要放誰？' : P.t === 'fix' && P.imp.size ? '🕵️ 誰坐錯位子了？點它！' : P.t === 'diag' ? '🌈 彩虹斜線也要每種一個' : '';
+  const title = Q ? (Q.kind === 'odd' ? '🧐 哪一個不一樣？' : '❓ 架子上少了誰？') : how || (L.t === 'grand' ? '🏆 ' : '') + SC.title;
   const tx = ix + ir + 10, tw = s.x + s.w - 14 - dw - tx, two = s.h > 74;
   let fs = Math.round(Math.min(s.h * (two ? 0.27 : 0.36), 24 * U)); x.font = `900 ${fs}px ${FONT}`;
   while (fs > 11 && x.measureText(title).width > tw) { fs--; x.font = `900 ${fs}px ${FONT}`; }
@@ -1367,8 +1452,10 @@ function draw() {
       let cx = q.x + q.s / 2, cy = q.y + q.s / 2, sc = 1, rot = 0;
       if (shake[i] > 0) { cx += Math.sin(shake[i] * 55) * q.s * 0.07 * (shake[i] / 0.5); rot = Math.sin(shake[i] * 40) * 0.12 * (shake[i] / 0.5); }
       if (pop[i] > 0) sc = 1 + Math.sin(pop[i] * Math.PI) * 0.22;
+      const isImp = P.imp && P.imp.has(i);
+      if (isImp && idleT > 9 && i === impCue && (idleT % 3.2) < 0.7) { rot = Math.sin(idleT * 28) * 0.13; sc *= 1.06; }   // 好久沒動：一個淘氣鬼偷偷扭一下
       if (won) { const w = wave[i]; if (w > 0 && w < 0.6) { cy -= Math.sin(w / 0.6 * Math.PI) * q.s * 0.22; sc *= 1 + Math.sin(w / 0.6 * Math.PI) * 0.12; } else if (w >= 0.6) cy += Math.sin(t * 5 + i * 0.7) * q.s * 0.03; }
-      else if (P.given[i] < 0) cy += Math.sin(t * 2 + i * 1.3) * q.s * 0.012;   // placed pictures breathe a little
+      else if (P.given[i] < 0 && !isImp) cy += Math.sin(t * 2 + i * 1.3) * q.s * 0.012;   // placed pictures breathe a little
       if (bad.has(i)) { const pu = 0.5 + Math.sin(t * 5) * 0.5; x.fillStyle = `rgba(255,120,140,${0.18 + pu * 0.14})`; x.strokeStyle = `rgba(230,80,110,${0.55 + pu * 0.3})`; x.lineWidth = Math.max(2.5, q.s * 0.045); x.beginPath(); x.roundRect(q.x + 4, q.y + 4, q.s - 8, q.s - 8, q.s * 0.2); x.fill(); x.stroke(); }
       const isGiven = P.given[i] >= 0, sil = P.t === 'shadow' && isGiven && !(won && wave[i] > 0.3);
       if (rev && cur[i] === P.sol[i]) {   // on the painting: a small badge that fades away at the end
@@ -1377,6 +1464,13 @@ function draw() {
       const ut = P.unwrapT ? P.unwrapT[i] : 0; if (ut > 0 && ut < 1) { drawLid(cx + ut * q.s * 0.4, q.y + q.s * 0.36 - ut * q.s * 0.9, q.s, i, ut * 2.2, 1 - ut); }
       if (hinted.has(i) && !won) { x.fillStyle = '#ffc93a'; drawStar(q.x + q.s * 0.82, q.y + q.s * 0.18, q.s * 0.09); }
     }
+    if (P.t === 'spot' && state === 'play' && sel >= 0) {   // 🔦 其他格子暗一點，燈照的那格亮亮的
+      const q = cellXY(sel), m = q.s * 0.04, rr2 = Math.max(10, G.cell * 0.16), sx = spotShake > 0 ? Math.sin(spotShake * 50) * q.s * 0.03 : 0;
+      x.fillStyle = 'rgba(30,34,80,.26)'; x.beginPath(); x.roundRect(G.bx, G.by, G.bw, G.bh, rr2); x.roundRect(q.x + m + sx, q.y + m, q.s - m * 2, q.s - m * 2, q.s * 0.2); x.fill('evenodd');
+      const pu = 0.5 + Math.sin(t * 5) * 0.5; x.strokeStyle = `rgba(255,236,140,${0.75 + pu * 0.25})`; x.lineWidth = Math.max(4, q.s * 0.07) + pu * 2; x.beginPath(); x.roundRect(q.x + m + sx, q.y + m, q.s - m * 2, q.s - m * 2, q.s * 0.2); x.stroke();
+      x.fillStyle = '#5a3a18'; x.font = `900 ${Math.round(q.s * 0.42)}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.globalAlpha = 0.3 + pu * 0.2; x.fillText('?', q.x + q.s / 2 + sx, q.y + q.s / 2 + 2); x.globalAlpha = 1;
+    }
+    for (const f of flyers) putSym(f.set, f.k, f.x, f.y, f.r, false, Math.max(0.2, f.life / 1.2), (1.2 - f.life) * 9, Math.min(1, f.life * 2));
     if (peek) drawPeekFound();
   }
   // palette (or the queue)
@@ -1421,7 +1515,7 @@ function menu() {
   MG.choose({
     id: 'sudoku', title: '圖案數獨',
     html: `<p>把圖案放進空格：<b>每一橫排、每一直排</b>，每種圖案都要剛好一個！點空格再點下面的圖案，或直接拖過去。放錯了會搖一搖，換一個就好，不會失敗 ^_^</p>` +
-      `<p>坐校車、種菜園、麵包店、海底學校、恐龍公園……36 關有 🚌 排隊入座、🖼️ 翻開大圖畫、🎁 驚喜禮物、🧐 暖身小遊戲，還有 🏆 大挑戰！看到有朋友從框框後面偷看，快點它！</p>` +
+      `<p>坐校車、種菜園、麵包店、海底學校、恐龍公園……${LEVELS.length} 關有 🚌 排隊入座、🖼️ 翻開大圖畫、🎁 驚喜禮物、🔦 手電筒、🕵️ 抓淘氣鬼、🌈 彩虹斜線、🧐 暖身小遊戲，還有 🏆 大挑戰！看到有朋友從框框後面偷看，快點它！</p>` +
       `<p class="sd-small">📒 我的貼紙 ${got.length} / ${LEVELS.length}　👀 找到躲貓貓朋友 ${MG.store.get('sudoku.friends', 0) | 0} 次</p>` + book,
     levels: { count: LEVELS.length, max: LEVELS.length, label: n => `${n}（${TYPE[LEVELS[n - 1].t][0]} ${lvName(n)}）${S[n] ? ' ' + '⭐'.repeat(S[n]) : ''}`, short: n => `${n}${MARK[LEVELS[n - 1].t]}${S[n] ? '✓' : ''}` },
     keys: '點空格再點圖案，或把圖案拖進去　電腦：<kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> 選格子、<kbd>1</kbd>～<kbd>6</kbd> 放圖案、<kbd>H</kbd> 提示',
@@ -1438,15 +1532,16 @@ window.SDKT = {
   get state() { return state; }, get level() { return level; }, levels: LEVELS.length, LEVELS,
   start: lv => startLevel(lv), menu: () => menu(),
   step: () => ({ i: stepI, n: steps.length, kind: B.kind, t: B.t, set: B.set, sc: B.sc }),
-  puzzle: () => P && P.t !== 'quiz' && { n: P.n, rows: P.rows, cols: P.cols, t: P.t, set: P.set, given: P.given.slice(), sol: P.sol.slice(), groups: P.groups.map(g => g.slice()), rooms: P.rooms.map(g => g.slice()), queue: P.queue ? P.queue.slice() : null, wrapped: P.wrapped ? [...P.wrapped] : null, bonus: P.bonus },
+  puzzle: () => P && P.t !== 'quiz' && { n: P.n, rows: P.rows, cols: P.cols, t: P.t, set: P.set, given: P.given.slice(), sol: P.sol.slice(), groups: P.groups.map(g => g.slice()), rooms: P.rooms.map(g => g.slice()), queue: P.queue ? P.queue.slice() : null, imp: P.imp ? [...P.imp] : null, spot: spotCell(), order: P.qCells ? P.qCells.slice() : null, wrapped: P.wrapped ? [...P.wrapped] : null, bonus: P.bonus },
   quiz: () => Q && { kind: Q.kind, ans: Q.ans, round: Q.round, rounds: Q.rounds, items: Q.items.slice(), shelf: Q.shelf ? Q.shelf.slice() : null },
   quizAt(i) { const r = quizRects().items[i]; return this.toClient(r.x, r.y); }, answer: i => answerQuiz(i),
   cur: () => cur.slice(), get sel() { return sel; }, get brush() { return brush; }, get hints() { return hints; }, get oops() { return oops; }, bad: () => [...badSet()],
   countSolutions: () => countSolutions(P.n, P.given, P.groups, 3),
-  solveCheck: (lv, tries = 5) => { const out = []; for (const S of stepsOf(LEVELS[lv - 1]).filter(s => s.kind === 'board')) for (let k = 0; k < tries; k++) { const q = makePuzzle(S); const ok = q.sol.every((v, i) => q.given[i] < 0 || q.given[i] === v) && q.groups.every(g => new Set(g.map(i => q.sol[i])).size === g.length); let qok = true; if (q.qCells) { qok = q.qCells.length === q.given.filter(v => v < 0).length && new Set(q.qCells).size === q.qCells.length && q.qCells.every(i => q.given[i] < 0); } out.push({ t: S.t, unique: countSolutions(q.n, q.given, q.groups, 3), ok: ok && qok, blanks: q.given.filter(v => v < 0).length }); } return out; },
+  solveCheck: (lv, tries = 5) => { const out = []; for (const S of stepsOf(LEVELS[lv - 1]).filter(s => s.kind === 'board')) for (let k = 0; k < tries; k++) { const q = makePuzzle(S); const ok = q.sol.every((v, i) => q.given[i] < 0 || q.given[i] === v) && q.groups.every(g => new Set(g.map(i => q.sol[i])).size === g.length); let qok = true; if (q.qCells) { qok = q.qCells.length === q.given.filter(v => v < 0).length && new Set(q.qCells).size === q.qCells.length && q.qCells.every(i => q.given[i] < 0); } const shown = q.given.slice(); if (q.imp0) for (const [i, k] of q.imp0) shown[i] = k; out.push({ t: S.t, n: q.n, given: q.given.slice(), shown, sol: q.sol.slice(), groups: q.groups.map(g => g.slice()), m: S.m | 0, fix: q.imp0 ? fixCount(q.n, shown, q.groups, S.m) : null, order: q.qCells ? q.qCells.slice() : null, unique: countSolutions(q.n, q.given, q.groups, 3), ok: ok && qok, blanks: q.given.filter(v => v < 0).length }); } return out; },
+  skip() { if (state === 'stepwin') nextStep(); }, tapCell: i => tapCell(i), fixCount: (sh, g, m) => fixCount(P.n, sh, g, m),
   place: (i, k) => place(i, k), seat: i => seat(i), hint: () => hint(), unwrap: i => unwrap(i), findFriend: () => findFriend(),
   peekAt() { if (!peek || peek.found) return null; return this.toClient(peek.x, peek.y + peek.r * 0.95 - peek.r * 1.25); }, get peekH() { return peekH(); },
-  win() { if (Q) { answerQuiz(Q.ans); return; } if (P.t === 'queue') { while (P.queue.length && state === 'play') { const k = P.queue[0], i = P.qCells.find(j => cur[j] < 0 && P.sol[j] === k); seat(i); } return; } for (let i = 0; i < P.cells; i++) if (P.given[i] < 0 && cur[i] !== P.sol[i]) place(i, P.sol[i]); },
+  win() { if (Q) { answerQuiz(Q.ans); return; } if (P.t === 'queue') { while (P.queue.length && state === 'play') { const k = P.queue[0], i = P.qCells.find(j => cur[j] < 0 && P.sol[j] === k); seat(i); } return; } if (P.imp) [...P.imp].forEach(i => catchImp(i, true)); if (P.t === 'spot') { while (state === 'play' && spotCell() >= 0) place(spotCell(), P.sol[spotCell()]); return; } for (let i = 0; i < P.cells; i++) if (P.given[i] < 0 && cur[i] !== P.sol[i]) place(i, P.sol[i]); },
   toClient(lx, ly) { const rc = cv.getBoundingClientRect(), B0 = 3; return { x: rc.left + B0 + lx * (rc.width - 2 * B0) / cv.lw, y: rc.top + B0 + ly * (rc.height - 2 * B0) / cv.lh }; },
   cellAt(i) { const q = cellXY(i); return this.toClient(q.x + q.s / 2, q.y + q.s / 2); }, palAt(k) { const s = P.t === 'queue' ? G.pal[0] : G.pal.find(p => p.k === k); return this.toClient(s.x, s.y); },
   btnAt(id) { const b = G.btns.find(b => b.id === id); return this.toClient(b.x + b.w / 2, b.y + b.h / 2); }, layout: () => JSON.parse(JSON.stringify(G)),
@@ -1459,7 +1554,10 @@ MG.loop(dt => {
   for (let s = 0; s < palPop.length; s++) palPop[s] = Math.max(0, palPop[s] - dt * 4);
   for (const f of flashes) f.t += dt; flashes = flashes.filter(f => f.t < f.d + 1);
   for (const n of notes) { if (n.d > 0) { n.d -= dt; continue; } n.y += n.vy * dt; n.life -= dt; } notes = notes.filter(n => n.life > 0);
-  qShake = Math.max(0, qShake - dt);
+  qShake = Math.max(0, qShake - dt); spotShake = Math.max(0, spotShake - dt); idleT += dt;
+  if (P && P.t === 'spot' && state === 'play') { sel = spotCell(); brush = null; }
+  if (P && P.imp && P.imp.size && !P.imp.has(impCue)) impCue = [...P.imp][0];
+  for (const f of flyers) { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 900 * dt; f.life -= dt; } if (flyers.length) flyers = flyers.filter(f => f.life > 0);
   if (winFx) winFx.t += dt;
   if (peek) { if (!peek.found) peek.t += dt; else peek.jt += dt; }
   if (Q) { for (let i = 0; i < Q.shake.length; i++) { Q.shake[i] = Math.max(0, Q.shake[i] - dt); Q.pop[i] = Math.max(0, Q.pop[i] - dt * 2.5); } Q.glow = Math.max(0, Q.glow - dt); if (Q.doneT > 0) { Q.doneT -= dt; if (Q.doneT <= 0 && state === 'play') quizNext(); } }
