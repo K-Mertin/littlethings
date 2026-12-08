@@ -1341,6 +1341,7 @@ cv.addEventListener('pointerdown', e => {
   if (phase === 'story') { if (phaseT > 0.5) endStory(); return; }
   if (phase === 'pharm') { phTap(p); return; }
   if (phase === 'pick') { const c = pickCells().find(c => Math.hypot(p.x - c.x, p.y - c.y) < c.r * 1.15); if (c) pickPatient(c.sp); return; }
+  { const sb = swapBtn(); if (sb && p.x >= sb.x - 4 && p.x <= sb.x + sb.w + 4 && p.y >= sb.y - 4 && p.y <= sb.y + sb.h + 6) { swapPatient(); return; } }
   if (phase === 'find') { tapFind(p); return; }
   if (phase === 'pickbed') { tapBed(p); return; }
   if (phase !== 'treat' && phase !== 'enter' && phase !== 'dance') return;
@@ -2173,6 +2174,23 @@ function startFree() {
   layout(); phase = 'pick'; phaseT = 0; hud();
   if (!MG.store.get('doctor.seen.play', false)) { MG.store.set('doctor.seen.play', true); MG.panel({ title: NEWS.play[0], html: NEWS.play[1], buttons: [{ label: '開始玩', on: () => MG.hide() }] }); }
 }
+// 🎈 自由模式：看病看到一半想換人 → 左上角的「換病人」按鈕（只有自由模式才有）。小病人自己走出去，再回到選病人的畫面；
+// 已經看完的病人數（💌）、貼紙、牆上的卡片都不會少。
+function swapBtn() {
+  if (RT !== 'play' || !pat || !['enter', 'treat', 'find'].includes(phase)) return null;
+  const h = Math.round(clamp(50 * U, 50, 68)), w = Math.round(Math.min(h * 2.75, Math.max(h * 2.2, W * 0.31)));   // 窄手機縮短一點，不要碰到上面的想法泡泡
+  return { x: S.x + 10, y: S.y + 10, w, h };
+}
+function swapPatient() { if (!swapBtn()) return false; drag = null; hintA = null; idleT = 0; phase = 'leave'; phaseT = 0; mgs('flip'); mgs('pop'); return true; }
+function drawSwapBtn() {
+  const c = swapBtn(); if (!c) return;
+  const lip = 4, r = c.h * 0.44, cy = c.y + (c.h - lip) / 2;
+  rr(c.x, c.y + lip, c.w, c.h - lip, r); fs('#e58fb0'); rr(c.x, c.y, c.w, c.h - lip, r); fs(lgr(0, c.y, 0, c.y + c.h, '#ffffff', '#ffe3ee'), '#e58fb0', 2.5);
+  // two round arrows chasing each other
+  const ix = c.x + c.h * 0.52, ir = c.h * 0.22; x.strokeStyle = '#ff5f93'; x.fillStyle = '#ff5f93'; x.lineWidth = Math.max(3, c.h * 0.075); x.lineCap = 'round';
+  for (const a0 of [0.35, 0.35 + Math.PI]) { x.beginPath(); x.arc(ix, cy, ir, a0, a0 + 2.1); x.stroke(); const a1 = a0 + 2.1, ex = ix + Math.cos(a1) * ir, ey = cy + Math.sin(a1) * ir, tx = -Math.sin(a1), ty = Math.cos(a1), nx = Math.cos(a1), ny = Math.sin(a1), q = ir * 0.62; x.beginPath(); x.moveTo(ex + tx * q, ey + ty * q); x.lineTo(ex + nx * q * 0.8, ey + ny * q * 0.8); x.lineTo(ex - nx * q * 0.8, ey - ny * q * 0.8); x.closePath(); x.fill(); }
+  x.fillStyle = '#b8456f'; x.font = `900 ${Math.round(Math.min(c.h * 0.36, (c.w - c.h * 0.95) / 3.5))}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('換病人', c.x + c.h * 0.9 + (c.w - c.h * 0.9) / 2 - c.h * 0.08, cy + 1);
+}
 function pickCells() { const list = Object.keys(SP), cols = land ? 7 : 4, rows = Math.ceil(list.length / cols), top = H * 0.15, cw = W / cols, ch = (H - top - 8) / rows; return list.map((sp, i) => { const r = Math.floor(i / cols), inRow = Math.min(cols, list.length - r * cols); return { sp, x: W / 2 + (i % cols - (inRow - 1) / 2) * cw, y: top + ch * (r + 0.5), r: Math.min(cw, ch) * 0.43 }; }); }
 function pickPatient(sp) {
   const ps = MG.shuffle(PLAY_PROBS.slice()).slice(0, 2);
@@ -2753,6 +2771,7 @@ function draw() {
   drawCue();
   drawBubble();
   drawTray();
+  drawSwapBtn();
   drawStickSheet();
   drawHint();
   MG.fx.draw(x);
@@ -2824,7 +2843,7 @@ window.DOCT = {
   surpriseXY() { if (!surprise || !surprise.on || surprise.got) return null; surprise.on = Math.max(surprise.on, 1); const q = surprisePos(); return this.client(q.x, q.y); },
   showSurprise() { if (surprise) surprise.on = Math.max(surprise.on, 1); },
   // v3
-  get mode() { return MODE; }, startFree: () => startFree(), pick(sp) { pickPatient(sp || 'bunny'); }, pickXY(i) { const c = pickCells()[i || 0]; return this.client(c.x, c.y); }, get page() { return toolPage; }, pagerXY() { return pager && this.client(pager.x + pager.w / 2, pager.y + pager.h / 2); },
+  get mode() { return MODE; }, startFree: () => startFree(), swapBtn() { const b = swapBtn(); if (!b) return null; const a = this.client(b.x, b.y), c = this.client(b.x + b.w, b.y + b.h); return { cx: (a.x + c.x) / 2, cy: (a.y + c.y) / 2, w: c.x - a.x, h: c.y - a.y }; }, swap: () => swapPatient(), pick(sp) { pickPatient(sp || 'bunny'); }, pickXY(i) { const c = pickCells()[i || 0]; return this.client(c.x, c.y); }, get page() { return toolPage; }, pagerXY() { return pager && this.client(pager.x + pager.w / 2, pager.y + pager.h / 2); },
   finds: () => finds.map(f => ({ id: f.id, got: f.got })), findXY(i) { const f = finds.filter(f => !f.got && !f.fly)[i || 0]; if (!f) return null; const q = findPos(f); return this.client(q.x, q.y); }, findAll() { finds.forEach(f => f.got = true); },
   pharm() { if (!PH) return null; const c = PH.cust[PH.ci]; return { st: PH.st, ci: PH.ci, n: PH.cust.length, want: c.want.filter(j => !c.got.includes(j)), shelf: PH.shelf.length }; }, bottleXY(i) { const q = phGeo().cells[i]; return this.client(q.x, q.y); }, serve(i) { return phServe(i); }, get stickers() { return stickers.length; }, props: () => props.map(p => p.k), propXY(k) { const q = props.find(p => p.k === k); return q && this.client(q.x, q.k === 'plant' ? q.y - q.s * 1.2 : q.y); },
 };
