@@ -7,8 +7,9 @@ const cv = $('cv'); let c = cv.getContext('2d');
 
 // ───────── 存檔 ─────────
 const SAVE_KEY = 'boom:v1';
-const save = Object.assign({ stars: [], best: 0, look: { c: 0, hat: 0 }, look2: { c: 1, hat: 0 }, kid: false, mute: false, music: true, bt: { h: 1, b: 3, l: 1, w: 2 } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })());
+const save = Object.assign({ stars: [], best: 0, look: { c: 0, hat: 0 }, look2: { c: 1, hat: 0 }, daily: { date: '', best: 0, streak: 0, last: '' }, kid: false, mute: false, music: true, bt: { h: 1, b: 3, l: 1, w: 2 } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })());
 if (!Array.isArray(save.stars)) save.stars = [];
+if (!save.daily || typeof save.daily !== 'object') save.daily = { date: '', best: 0, streak: 0, last: '' };
 for (const k of ['look', 'look2']) if (!save[k] || typeof save[k] !== 'object') save[k] = { c: k === 'look' ? 0 : 1, hat: 0 };
 function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 
@@ -428,7 +429,7 @@ function draw(G, dim) {
       }
     }
   }
-  if (!dim && G.mode === 'adv' && (G.kid || (!G.endless && S.stage < 3))) {      // 小朋友模式和前三關：先畫出火焰會到哪裡
+  if (!dim && G.mode === 'adv' && (G.kid || (!G.endless && !G.daily && S.stage < 3))) {      // 小朋友模式和前三關：先畫出火焰會到哪裡
     c.fillStyle = `rgba(239,75,63,${(.16 + .08 * Math.sin(tNow * 8)).toFixed(3)})`;
     for (const b of G.bombs) for (const i of reach(G, b)) { rr(ox + (i % W) * ts + ts * .1, oy + ((i / W) | 0) * ts + ts * .1, ts * .8, ts * .8, ts * .16); c.fill(); }
   }
@@ -451,7 +452,7 @@ function draw(G, dim) {
     const px = ox + (p.x + .5) * ts, py = oy + (p.y - .25) * ts - Math.abs(Math.sin(tNow * 5)) * ts * .1;
     c.fillStyle = COLORS[p.id]; rr(px - ts * .32, py - ts * .22, ts * .64, ts * .44, ts * .14); c.fill(); c.fillStyle = '#fff'; c.fillText(label, px, py + 1);
   }
-  if (G.mode === 'adv' && !G.endless && S.stage === 0 && !G.over && S.intro <= 0) {
+  if (G.mode === 'adv' && !G.endless && !G.daily && S.stage === 0 && !G.over && S.intro <= 0) {
     const p = G.players[0];
     const tip = G.doorOpen ? (G.doorShown ? '走進發亮的出口！' : '出口藏在閃 ✨ 的木箱底下，把它炸開') : G.bombs.length ? '快躲到轉角後面，別站在紅色格子上！' : G.time < 12 && !p.lost ? (touch ? '走到木箱旁邊，按 💣 放炸彈' : '走到木箱旁邊，按空白鍵放炸彈') : '用炸彈把怪物全部炸掉';
     const fs = Math.round(Math.max(13, Math.min(ts * .42, 22)));
@@ -480,7 +481,7 @@ function fmt(t) { t = Math.max(0, Math.ceil(t)); return ((t / 60) | 0) + ':' + S
 function updateHud(G) {
   if (G.mode === 'adv') {
     const p = G.players[0], w = (S.stage / C.PER_WORLD) | 0, max = G.kid ? 5 : 3;
-    setHtml('cTitle', G.endless ? `<span class="t">無盡迷宮</span>第 ${G.endless} 層` : `<span class="t">${C.WORLDS[w].name}</span>${w + 1}-${S.stage % C.PER_WORLD + 1}`);
+    setHtml('cTitle', G.daily ? `<span class="t">每日挑戰</span>${+G.daily.slice(5, 7)}/${+G.daily.slice(8)}` : G.endless ? `<span class="t">無盡迷宮</span>第 ${G.endless} 層` : `<span class="t">${C.WORLDS[w].name}</span>${w + 1}-${S.stage % C.PER_WORLD + 1}`);
     let h = ''; for (let k = 0; k < Math.max(max, p.hearts); k++) h += k < p.hearts ? '♥' : '<span class="lost">♥</span>';
     setHtml('cHearts', h);
     setHtml('cKit', `<span>💣${p.bombsMax}</span><span>🔥${p.range}</span><i class="${p.shoes ? 'on' : ''}">👟${p.shoes || ''}</i><i class="${p.kick ? 'on' : ''}">🥾</i><i class="${p.shield ? 'on' : ''}">🛡️</i>${p.pierce ? '<span>🌟</span>' : ''}`);
@@ -604,6 +605,16 @@ function startEndless(floor, carry) {
   if (/[?&]auto=1/.test(location.search)) G.players[0].bot = C.mkBot(2);
   enterPlay(G);
 }
+// 每日挑戰：同一天每個人都是同一張地圖（用日期當種子），比誰快；連續幾天有過關會累計
+function dayStr(off) { const d = new Date(Date.now() + (off || 0) * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function startDaily() {
+  const day = dayStr(), n = +day.replace(/-/g, '');
+  S.match = null; S.endless = null;
+  const G = C.newEndless(4 + n % 5, { bombsMax: 2, range: 2, shoes: 0, kick: false, pierce: false, hearts: save.kid ? 5 : 3 }, { seed: n, kid: save.kid });
+  G.endless = 0; G.daily = day;
+  if (/[?&]auto=1/.test(location.search)) G.players[0].bot = C.mkBot(2);
+  enterPlay(G);
+}
 function startMatch() {
   const b = save.bt, humans = b.h, bots = Math.min(b.b, 4 - humans);
   S.match = { humans, bots, level: b.l, target: b.w, wins: [0, 0, 0, 0], round: 0 };
@@ -617,13 +628,28 @@ function togglePause() {
   const adv = S.G.mode === 'adv';
   dlg('暫停', '', [
     { label: '繼續', pri: true, fn: () => { S.paused = false; } },
-    { label: '重新開始', fn: () => S.G.endless ? startEndless() : adv ? startStage(S.stage) : startMatch() },
-    { label: S.G.endless ? '回主選單' : adv ? '回選關' : '回對戰設定', fn: () => toMenu(S.G.endless ? '' : adv ? 'sStages' : 'sBattle') },
+    { label: '重新開始', fn: () => S.G.daily ? startDaily() : S.G.endless ? startEndless() : adv ? startStage(S.stage) : startMatch() },
+    { label: S.G.endless || S.G.daily ? '回主選單' : adv ? '回選關' : '回對戰設定', fn: () => toMenu(S.G.endless || S.G.daily ? '' : adv ? 'sStages' : 'sBattle') },
   ]);
 }
 $('bPause').onclick = togglePause;
 function starsHtml(n) { return '★'.repeat(n) + '<i>' + '★'.repeat(3 - n) + '</i>'; }
 function onOver(G) {
+  if (G.daily) {
+    const o = G.over, D = save.daily;
+    if (o.win) {
+      sfx.win(); const t = Math.round(o.time * 10) / 10;
+      if (D.date !== G.daily) { D.streak = D.last === dayStr(-1) || D.last === G.daily ? D.streak + (D.last === G.daily ? 0 : 1) : 1; D.date = D.last = G.daily; D.best = t; }
+      else if (t < D.best) D.best = t;
+      store();
+      dlg('今天的挑戰過關！', `用了 <b>${t} 秒</b>，今天最快 <b>${D.best} 秒</b>。<br>已經連續 <b>${D.streak}</b> 天過關 🔥`, [
+        { label: '再跑一次（拚更快）', pri: true, fn: startDaily }, { label: '回主選單', fn: () => toMenu() }]);
+    } else {
+      sfx.lose();
+      dlg(o.timeout ? '時間到了' : '被打倒了', '今天的地圖都一樣，多試幾次就會熟。', [{ label: '再試一次', pri: true, fn: startDaily }, { label: '回主選單', fn: () => toMenu() }]);
+    }
+    return;
+  }
   if (G.endless) {
     const o = G.over, f = G.endless, p = G.players[0];
     if (o.win) {
@@ -703,7 +729,12 @@ if (save.bt.m == null) save.bt.m = -1; if (save.bt.i == null) save.bt.i = 1;
 seg('oH', 'h', fixBots); seg('oB', 'b', fixBots); seg('oL', 'l'); seg('oW', 'w'); seg('oM', 'm'); seg('oI', 'i'); fixBots();
 $('mAdv').onclick = () => { sfx.ui(); let i = 0; while (i < C.STAGES.length - 1 && (save.stars[i] || 0) > 0) i++; curWorld = (i / C.PER_WORLD) | 0; show('sStages'); renderStages(); };
 $('mEnd').onclick = () => { sfx.ui(); startEndless(); };
-function paintBest() { $('mEndBest').textContent = save.best ? `最高過了第 ${save.best} 層` : '一層一層往下闖'; }
+function paintBest() {
+  $('mEndBest').textContent = save.best ? `最高第 ${save.best} 層` : '一層層往下闖';
+  const D = save.daily, done = D.date === dayStr(), live = done || D.last === dayStr(-1);
+  $('mDayInfo').textContent = done ? `✓ 今天 ${D.best} 秒 · 連續 ${D.streak} 天` : live && D.streak ? `連續 ${D.streak} 天，今天還沒玩` : '每天一張新地圖';
+}
+$('mDay').onclick = () => { sfx.ui(); startDaily(); };
 function drawPreview() {
   const pv = $('lookPv'), keep = [c, ts, ox, oy], L = resolveLook(save[lookKey]), sk = SKINS[L.c];
   COLORS[0] = sk.col; DARK[0] = sk.dark; LIGHT[0] = sk.light; PHAT[0] = L.hat;
@@ -779,7 +810,7 @@ function frame(ms) {
   updateHud(G); draw(G, false);
   if (G.over && !S.shownOver) { S.shownOver = true; setTimeout(() => onOver(G), 500); }
 }
-S.dev = { stage: startStage, battle: startMatch, menu: toMenu, endless: startEndless };
+S.dev = { stage: startStage, battle: startMatch, menu: toMenu, endless: startEndless, daily: startDaily };
 toMenu();
 requestAnimationFrame(frame);
 })();
