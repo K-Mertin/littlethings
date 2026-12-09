@@ -8,6 +8,7 @@ three.js **0.187.0** WebGPURenderer；沒有 WebGPU 時改用 CPU 跑同一套�
 |---|---|
 | `index.html` | 版面：載入畫面、頂列（快轉、聲音）、任務清單、工具列、說明 |
 | `js/main.js` | 渲染器、天空（也拿來當環境光、下雨變灰）、太陽和陰影、工具與筆刷、鏡頭、小地圖、點選地面（沿視線走、用讀回來的高度）、泉水、復原、任務、存島、雨滴、村莊名牌、聲音、測試掛勾 |
+| （畫面細節） | 樹有兩種（高的地方針葉樹、低的地方多半是圓的闊葉樹，少數秋天黃紅色，`instanceColor` 深淺不一）；村莊旁邊有田（黃色麥田、綠色菜田、翻過的土，跟著房子數變大，`world.farm`）；岸邊一道道白色浪花（地面 emissive）；火山（`world.volc`，最多 4 座）：玄武岩變黑、熱的時候火山口和幾條往下的岩漿發光、冒黑煙噴火星；火山口積水就慢慢冷掉、冒白色蒸氣 |
 | `js/villages.js` | 村莊：附近有淡水（河、湖）每 4 秒多一間房子、只有海每 12 秒、沒水每 15 秒少一間；淹水（附近平均水深 > 0.3）房子被沖走；地面被沖到海平面就整個不見。牆和屋頂兩個 InstancedMesh（屋頂用 instanceColor） |
 | `js/sim.js` | **GPU 模擬**（TSL compute，四個 pass）：A 水管流量、B 水量＋速度＋雨＋泉水＋海、C 沖刷與沉積＋堆高挖低筆刷、D 泥沙順流搬運＋把結果寫進 `StorageTexture`（r 地面高、g 水深、b 泥沙、a 流速）。`read()` 用 `getArrayBufferAsync` 把高度和水深讀回 CPU |
 | `js/simcpu.js` | 沒有 WebGPU 時：同一套模擬的 JavaScript 版本，結果寫進 `DataTexture`（格式一樣，畫面程式不用改） |
@@ -37,7 +38,7 @@ three.js **0.187.0** WebGPURenderer；沒有 WebGPU 時改用 CPU 跑同一套�
 
 ## 存檔
 - `localStorage['mwLabTerra.v1']` = `{ done: { <任務 id>: true }, seed: 島的種子, soundOff, size: 筆刷大小 0–2 }`。
-- `localStorage['mwLabTerra.world.v1']` = `{ seed, N, h: base64(Int16 地面高度 × 400), springs, villages: [{x, y, pop, name, seed}], touched: base64 }`：每 15 秒和離開頁面時存。種子不一樣就不讀；格子數不一樣（換畫質）用最近的格子換算。水不存。按「新的島」會清掉。
+- `localStorage['mwLabTerra.world.v1']` = `{ seed, N, h: base64(Int16 地面高度 × 400), springs, villages: [{x, y, pop, name, seed}], volcs: [{x, y, r, heat}], touched: base64 }`：每 15 秒和離開頁面時存。種子不一樣就不讀；格子數不一樣（換畫質）用最近的格子換算。水不存。按「新的島」會清掉。
 
 ## 測試
 - `?q=low|high`、`?gl=1`（CPU 模擬）、`?n=128`、`?offscreen=1&paused=1`。
