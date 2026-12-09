@@ -7,7 +7,7 @@ const cv = $('cv'); let c = cv.getContext('2d');
 
 // ───────── 存檔 ─────────
 const SAVE_KEY = 'boom:v1';
-const save = Object.assign({ stars: [], best: 0, look: { c: 0, hat: 0 }, look2: { c: 1, hat: 0 }, daily: { date: '', best: 0, streak: 0, last: '' }, st: { kill: {}, crate: 0, item: 0, wins: 0 }, kid: false, mute: false, music: true, bt: { h: 1, b: 3, l: 1, w: 2 } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })());
+const save = Object.assign({ stars: [], best: 0, bestKid: 0, look: { c: 0, hat: 0 }, look2: { c: 1, hat: 0 }, daily: { date: '', best: 0, streak: 0, last: '' }, st: { kill: {}, crate: 0, item: 0, wins: 0 }, kid: false, mute: false, music: true, bt: { h: 1, b: 3, l: 1, w: 2 } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })());
 if (!Array.isArray(save.stars)) save.stars = [];
 if (!save.st || typeof save.st !== 'object') save.st = {}; save.st = Object.assign({ kill: {}, crate: 0, item: 0, wins: 0 }, save.st); if (!save.st.kill || typeof save.st.kill !== 'object') save.st.kill = {};
 if (!save.daily || typeof save.daily !== 'object') save.daily = { date: '', best: 0, streak: 0, last: '' };
@@ -581,7 +581,8 @@ function applyInput(G) {
 function show(id) { for (const s of document.querySelectorAll('.scr')) s.hidden = s.id !== id; }
 function dlg(title, body, btns) {
   $('dT').textContent = title; $('dB').innerHTML = body || ''; const box = $('dBtn'); box.innerHTML = '';
-  for (const b of btns) { const el = document.createElement('button'); el.className = 'big' + (b.pri ? ' pri' : ''); el.textContent = b.label; el.onclick = () => { sfx.ui(); $('dlg').hidden = true; b.fn(); }; box.appendChild(el); }
+  for (const b of btns) { const el = document.createElement('button'); el.className = 'big' + (b.pri ? ' pri' : ''); const lab = () => typeof b.label === 'function' ? b.label() : b.label;
+    el.textContent = lab(); el.onclick = () => { sfx.ui(); if (!b.keep) $('dlg').hidden = true; b.fn(); if (b.keep) el.textContent = lab(); }; box.appendChild(el); }
   $('dlg').hidden = false;
 }
 function enterPlay(G) {
@@ -634,6 +635,7 @@ function togglePause() {
   const adv = S.G.mode === 'adv';
   dlg('暫停', '', [
     { label: '繼續', pri: true, fn: () => { S.paused = false; } },
+    { label: () => '聲音：' + (save.mute ? '靜音' : save.music ? '音樂＋音效' : '只有音效'), keep: true, fn: () => $('bMute').onclick() },
     { label: '重新開始', fn: () => S.G.daily ? startDaily() : S.G.endless ? startEndless() : adv ? startStage(S.stage) : startMatch() },
     { label: S.G.endless || S.G.daily ? '回主選單' : adv ? '回選關' : '回對戰設定', fn: () => toMenu(S.G.endless || S.G.daily ? '' : adv ? 'sStages' : 'sBattle') },
   ]);
@@ -659,14 +661,14 @@ function onOver(G) {
   if (G.endless) {
     const o = G.over, f = G.endless, p = G.players[0];
     if (o.win) {
-      sfx.win(); if (f > save.best) { save.best = f; store(); }
+      sfx.win(); const bk = G.kid ? 'bestKid' : 'best'; if (f > save[bk]) { save[bk] = f; store(); }
       const bonus = f % 5 === 0 && p.hearts < 5;
       dlg(`第 ${f} 層過關！`, (bonus ? '打倒大王，補一顆 ❤️<br>' : '') + '道具和愛心會帶到下一層。', [
         { label: `往第 ${f + 1} 層 →`, pri: true, fn: () => startEndless(f + 1, { bombsMax: p.bombsMax, range: p.range, shoes: p.shoes, kick: p.kick, pierce: p.pierce, hearts: p.hearts + (bonus ? 1 : 0) }) },
         { label: '先到這裡', fn: () => toMenu() }]);
     } else {
       sfx.lose();
-      dlg(o.timeout ? '時間到了' : '被打倒了', `這次到了<b>第 ${f} 層</b>，最高紀錄是第 ${Math.max(save.best + 1, f)} 層。`, [
+      dlg(o.timeout ? '時間到了' : '被打倒了', `這次到了<b>第 ${f} 層</b>，${G.kid ? '小朋友模式' : ''}最高紀錄是第 ${Math.max(save[G.kid ? 'bestKid' : 'best'] + 1, f)} 層。`, [
         { label: '再挑戰一次', pri: true, fn: () => startEndless() }, { label: '回主選單', fn: () => toMenu() }]);
     }
     return;
@@ -737,7 +739,8 @@ seg('oH', 'h', fixBots); seg('oB', 'b', fixBots); seg('oL', 'l'); seg('oW', 'w')
 $('mAdv').onclick = () => { sfx.ui(); let i = 0; while (i < C.STAGES.length - 1 && (save.stars[i] || 0) > 0) i++; curWorld = (i / C.PER_WORLD) | 0; show('sStages'); renderStages(); };
 $('mEnd').onclick = () => { sfx.ui(); startEndless(); };
 function paintBest() {
-  $('mEndBest').textContent = save.best ? `最高第 ${save.best} 層` : '一層層往下闖';
+  const eb = save.kid ? save.bestKid : save.best;
+  $('mEndBest').textContent = eb ? `${save.kid ? '小朋友模式 ' : ''}最高第 ${eb} 層` : '一層層往下闖';
   const D = save.daily, done = D.date === dayStr(), live = done || D.last === dayStr(-1);
   $('mDayInfo').textContent = done ? `✓ 今天 ${D.best} 秒 · 連續 ${D.streak} 天` : live && D.streak ? `連續 ${D.streak} 天，今天還沒玩` : '每天一張新地圖';
 }
@@ -822,7 +825,7 @@ $('mHelp').onclick = () => { sfx.ui(); show('sHelp'); };
 $('bGo').onclick = () => { sfx.ui(); startMatch(); };
 for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => { sfx.ui(); show('sTitle'); };
 function paintKid() { $('mKid').classList.toggle('on', save.kid); }
-$('mKid').onclick = () => { save.kid = !save.kid; store(); paintKid(); sfx.ui(); }; paintKid();
+$('mKid').onclick = () => { save.kid = !save.kid; store(); paintKid(); paintBest(); sfx.ui(); }; paintKid();
 // 聲音鈕輪流切：全部 → 只有音效 → 靜音
 function paintMute() { $('bMute').textContent = save.mute ? '🔇' : save.music ? '🔊' : '🔈'; $('mMusic').classList.toggle('on', save.music && !save.mute); }
 $('bMute').onclick = () => { if (save.mute) { save.mute = false; save.music = true; } else if (save.music) save.music = false; else save.mute = true; store(); paintMute(); };
