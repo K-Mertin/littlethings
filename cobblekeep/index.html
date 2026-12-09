@@ -1476,7 +1476,7 @@ return { make, animate, BUILD, bake, ENV };
    weapons are dressed on here, and a bone rig drives walk / attack poses. Until a file arrives (or if
    it can't be fetched, e.g. from file://) the older hand-built model stands in. */
 const SCULPT = (() => {
-  const LOD = touchMode ? 'lo' : 'hi', PROTO = {}, WANT = ['goblin', 'goblinChief', 'imp', 'darkWizard', 'bat', 'batQueen', 'knight', 'wisp', 'totem', 'mummy', 'giant', 'cactus', 'lampPost', 'frostCrystal', 'flower', 'cursedCrystal', 'pHeart', 'pWard', 'pPotion', 'pElixir', 'pQuiver', 'pEmbers', 'pKey', 'prRock', 'prShard', 'prIcicle', 'prScarab', 'prObsidian', 'prEmber', 'prRune', 'barrel', 'keg', 'chestBody', 'chestLid', 'wSword', 'wGlove', 'wBracer', 'wWand', 'wCrossbow', 'wStaff'];
+  const LOD = touchMode || /look=facet/.test(location.search) ? 'lo' : 'hi', PROTO = {}, WANT = ['goblin', 'goblinChief', 'imp', 'darkWizard', 'bat', 'batQueen', 'knight', 'wisp', 'totem', 'mummy', 'giant', 'cactus', 'lampPost', 'frostCrystal', 'flower', 'cursedCrystal', 'pHeart', 'pWard', 'pPotion', 'pElixir', 'pQuiver', 'pEmbers', 'pKey', 'prRock', 'prShard', 'prIcicle', 'prScarab', 'prObsidian', 'prEmber', 'prRune', 'barrel', 'keg', 'chestBody', 'chestLid', 'wSword', 'wGlove', 'wBracer', 'wWand', 'wCrossbow', 'wStaff'];
   const KIND = { cactus: 'prop', lampPost: 'prop', frostCrystal: 'prop', flower: 'prop', cursedCrystal: 'prop', pHeart: 'prop', pWard: 'prop', pPotion: 'prop', pElixir: 'prop', pQuiver: 'prop', pEmbers: 'prop', pKey: 'prop', prRock: 'prop', prShard: 'prop', prIcicle: 'prop', prScarab: 'prop', prObsidian: 'prop', prEmber: 'prop', prRune: 'prop', barrel: 'prop', keg: 'prop', chestBody: 'prop', chestLid: 'prop', wSword: 'prop', wGlove: 'prop', wBracer: 'prop', wWand: 'prop', wCrossbow: 'prop', wStaff: 'prop', mummy: 'mummy', giant: 'giant', knight: 'knight', wisp: 'wisp', totem: 'totem', goblin: 'goblin', goblinChief: 'goblin', imp: 'imp', darkWizard: 'imp', bat: 'bat', batQueen: 'bat' };
   const C = h => new THREE.Color(h);
   const E = () => ({ envMap: CAST.ENV });
@@ -1738,9 +1738,35 @@ const SCULPT = (() => {
   function load() {
     if (ready) return ready;
     if (location.protocol === 'file:') return ready = Promise.resolve();   // fetch can't read local files; keep the stand-ins
-    ready = Promise.all(WANT.map(n => fetch(`assets/cast/${n}.${/^w[A-Z]/.test(n) ? 'hi' : LOD}.bin`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => { const P = parse(b); DRESS[n] && DRESS[n](P); P.root.traverse(o => { if (o.isMesh) o.castShadow = LOD === 'hi'; }); PROTO[n] = P; }).catch(err => console.warn('sculpt', n, err.message))))
+    ready = Promise.all(WANT.map(n => fetch(`assets/cast/${n}.${/^w[A-Z]/.test(n) ? 'hi' : LOD}.bin`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => { const P = parse(b); DRESS[n] && DRESS[n](P); restyle(P.root); P.root.traverse(o => { if (o.isMesh) o.castShadow = LOD === 'hi'; }); PROTO[n] = P; }).catch(err => console.warn('sculpt', n, err.message))))
       .then(() => { for (const f of onReady) f(); onReady = []; });
     return ready;
+  }
+  /* ---------- look experiments: ?look=toon | paint | facet ---------- */
+  const LOOK = new URLSearchParams(location.search).get('look') || '';
+  const RAMP = (() => { const d = new Uint8Array([95, 95, 95, 255, 170, 170, 170, 255, 255, 255, 255, 255]), t = new THREE.DataTexture(d, 3, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
+  const inkMat = w => { const m = new THREE.MeshBasicMaterial({ color: '#170f14', side: THREE.BackSide }); m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normalize(normal) * ${w.toFixed(4)};`); }; return m; };
+  const INK = { toon: inkMat(.009), facet: inkMat(.008), paint: inkMat(.0045) }[LOOK];
+  function restyle(root) {
+    if (!LOOK) return; const list = [], conv = new Map();
+    root.traverse(o => { if (o.isMesh && !o.material.isMeshBasicMaterial && !o.material.transparent) list.push(o); });
+    for (const o of list) {
+      const m = o.material; let n = conv.get(m);
+      if (!n) {
+        const base = { color: m.color, map: m.map, vertexColors: m.vertexColors, emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity, side: m.side };
+        if (LOOK === 'toon') { n = new THREE.MeshToonMaterial({ ...base, gradientMap: RAMP }); if (m.metalness > .5) n.color = m.color.clone().multiplyScalar(1.25); }
+        else if (LOOK === 'facet') n = new THREE.MeshLambertMaterial({ ...base, flatShading: true });
+        else { n = m; n.envMapIntensity = m.metalness > .5 ? m.envMapIntensity * .8 : .2; if (!(m.metalness > .5)) n.roughness = Math.max(m.roughness, .7); if (n.sheen !== undefined) { n.sheen = 0; n.clearcoat = 0; }
+          n.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+            float ndv = saturate(dot(normal, normalize(vViewPosition))), lum = dot(outgoingLight, vec3(.3, .6, .1));
+            outgoingLight = mix(outgoingLight * vec3(.62, .58, 1.05), outgoingLight * vec3(1.08, 1.02, .94), smoothstep(.02, .3, lum));   // cool shadows, warm lights
+            outgoingLight += pow(1. - ndv, 3.) * vec3(1., .82, .6) * .55 * saturate(normal.y * .5 + .8);   // warm rim light
+            #include <opaque_fragment>`); }; }
+        conv.set(m, n);
+      }
+      o.material = n;
+      const ink = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, INK) : new THREE.Mesh(o.geometry, INK); if (o.isSkinnedMesh) ink.bind(o.skeleton, o.bindMatrix); ink.name = 'ink'; ink.frustumCulled = o.frustumCulled; o.add(ink);
+    }
   }
   function make(key) {
     const P = PROTO[key], g = SkeletonUtils.clone(P.root), own = new Map(), mats = [], bones = {};
