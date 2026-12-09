@@ -554,8 +554,8 @@ const EN = { 1: 'Green', 2: 'Pink' }, DOT = { 1: '🟢', 2: '🩷' };
 const isTouch = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || navigator.maxTouchPoints > 0;
 // stone colours: green = darker jelly, pink = light jelly (strong light/dark contrast, not only hue)
 const PAL = {
-  1: { hi: '#d9ffd9', a: '#6fdc83', b: '#2fa04e', c: '#1f7a3a', line: '#124d24', ink: '#0d2a14', ui: '#2a9447' },
-  2: { hi: '#ffffff', a: '#ffe3ee', b: '#ffb3cf', c: '#f483ae', line: '#b23a6d', ink: '#5a1a35', ui: '#e0548a' },
+  1: { hi: '#d9ffd9', a: '#6fdc83', b: '#2fa04e', c: '#1f7a3a', w: '#17642e', line: '#124d24', ink: '#0d2a14', ui: '#2a9447' },
+  2: { hi: '#ffffff', a: '#ffe3ee', b: '#ffb3cf', c: '#f483ae', w: '#e0689a', line: '#b23a6d', ink: '#5a1a35', ui: '#e0548a' },
 };
 
 // ---------- state ----------
@@ -567,6 +567,8 @@ let hover = -1, press = null, ghost = -1, hint = null, sayMsg = null, banner = n
 let showDots = MG.store.get('chess.dots', true) !== false;
 let W = 600, H = 900, land = false, U = 1, BRD = { x: 6, y: 6, s: 588 }, P = { x: 6, y: 600, w: 588, h: 290 }, btns = [], cards = [], mid = null, cs = 60, gx = 0, gy = 0;
 let layer = null, layerKey = '';
+let puffs = [], idleCue = { key: -1, cell: -1 }, DT = 0.016, confT = 0;
+const grow = { 1: 1, 2: 1 };   // 輪到誰，誰就站得大一點（慢慢變）
 const sprites = new Map();
 const thinkTimes = [];
 
@@ -587,11 +589,11 @@ function layout() {
   W = cv.lw; H = cv.lh; land = W > H;
   U = clamp(0.8 / cssScale(), 1, 1.5);
   const m = 6;
-  if (land) { BRD = { x: m, y: m, s: H - 2 * m }; P = { x: H + 2, y: m, w: W - H - 2 - m, h: H - 2 * m }; }
+  if (land) { BRD = { x: 10, y: 7, s: H - 22 }; P = { x: H + 4, y: m, w: W - H - 4 - m, h: H - 2 * m }; }
   else {
     // tall tablets: give the panel enough room for the characters by making the board a little smaller
-    const s = Math.round(clamp(H - 400 * U - 2 * m, W * 0.8, W - 2 * m));
-    BRD = { x: (W - s) / 2, y: m, s }; P = { x: m, y: s + m + 2, w: W - 2 * m, h: H - s - 2 * m - 2 };
+    const s = Math.round(clamp(H - 400 * U - 2 * m, W * 0.8, W - 20));
+    BRD = { x: (W - s) / 2, y: 7, s }; P = { x: m, y: s + 19, w: W - 2 * m, h: H - s - 19 - m };
   }
   const pad = kind === 'rv' ? BRD.s * 0.05 : kind === 'c4' ? BRD.s * 0.03 : kind === 'tt' ? BRD.s * 0.07 : BRD.s * 0.03;
   cs = (BRD.s - 2 * pad) / N; gx = BRD.x + pad; gy = BRD.y + pad + (N - NR) * cs / 2;
@@ -599,7 +601,11 @@ function layout() {
   const ids = puz ? (kind === 'rv' ? ['hint', 'dots'] : ['hint']) : kind === 'rv' ? ['undo', 'hint', 'dots'] : ['undo', 'hint'];
   cards = []; btns = [];
   let y0 = P.y + 8;
-  if (P.w >= 2 * 215 * U) { const cw = (P.w - 16 - g) / 2; cards.push({ p: 1, x: P.x + 8, y: y0, w: cw, h: ch }, { p: 2, x: P.x + 8 + cw + g, y: y0, w: cw, h: ch }); y0 += ch + g; }
+  if (land && P.w < 2 * 215 * U) {
+    // 橫向窄面板：兩張小卡並排成一塊「計分板」，把位置留給大大的角色
+    const cw = (P.w - 16 - g) / 2, c2 = Math.round(60 * U);
+    cards.push({ p: 1, x: P.x + 8, y: y0, w: cw, h: c2, mini: true }, { p: 2, x: P.x + 8 + cw + g, y: y0, w: cw, h: c2, mini: true }); y0 += c2 + g;
+  } else if (P.w >= 2 * 215 * U) { const cw = (P.w - 16 - g) / 2; cards.push({ p: 1, x: P.x + 8, y: y0, w: cw, h: ch }, { p: 2, x: P.x + 8 + cw + g, y: y0, w: cw, h: ch }); y0 += ch + g; }
   else for (const p of [1, 2]) { cards.push({ p, x: P.x + 8, y: y0, w: P.w - 16, h: ch }); y0 += ch + g; }
   const perRow = Math.max(1, Math.min(ids.length, Math.floor((P.w - 16 + g) / (128 * U + g))));
   const rows = Math.ceil(ids.length / perRow), bw = (P.w - 16 - g * (perRow - 1)) / perRow;
@@ -668,7 +674,13 @@ function stoneSprite(col, rL, face = 'happy') {
   c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d'), pl = PAL[col];
   g.translate(S / 2, S / 2 + oy);
-  g.fillStyle = 'rgba(30,30,50,.28)'; g.beginPath(); g.ellipse(R * 0.06, R * 0.8, R * 0.9, R * 0.26, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(30,30,50,.16)'; g.beginPath(); g.ellipse(R * 0.1, R * 0.98, R * 1.06, R * 0.3, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(30,30,50,.26)'; g.beginPath(); g.ellipse(R * 0.06, R * 0.94, R * 0.9, R * 0.24, 0, 0, 7); g.fill();
+  // 厚厚的側邊（像一顆有厚度的棋子）
+  g.fillStyle = pl.w; g.beginPath(); g.ellipse(0, R * 0.17, R, R * 0.93, 0, 0, 7); g.fill();
+  g.strokeStyle = pl.line; g.lineWidth = Math.max(1, R * 0.09); g.stroke();
+  g.strokeStyle = col === 1 ? 'rgba(190,255,190,.35)' : 'rgba(255,255,255,.55)'; g.lineWidth = Math.max(1, R * 0.05);
+  g.beginPath(); g.ellipse(0, R * 0.17, R * 0.9, R * 0.86, 0, Math.PI * 0.62, Math.PI * 0.86); g.stroke();
   const body = () => { g.beginPath(); g.ellipse(0, 0, R, R * 0.93, 0, 0, 7); };
   const gr = g.createRadialGradient(-R * 0.35, -R * 0.42, R * 0.08, 0, R * 0.12, R * 1.08);
   gr.addColorStop(0, pl.hi); gr.addColorStop(0.3, pl.a); gr.addColorStop(0.78, pl.b); gr.addColorStop(1, pl.c);
@@ -711,6 +723,10 @@ function stoneSprite(col, rL, face = 'happy') {
     } else if (face === 'blink') {
       for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(sd * R * 0.3 - R * 0.1, R * 0.03); g.quadraticCurveTo(sd * R * 0.3, R * 0.1, sd * R * 0.3 + R * 0.1, R * 0.03); g.stroke(); }
       g.beginPath(); g.arc(0, R * 0.2, R * 0.13, 0.25, Math.PI - 0.25); g.stroke();
+    } else if (face === 'sad') {
+      for (const sd of [-1, 1]) { g.beginPath(); g.ellipse(sd * R * 0.3, R * 0.04, R * 0.09, R * 0.12, 0, 0, 7); g.fill(); g.beginPath(); g.moveTo(sd * R * 0.44, -R * 0.14); g.lineTo(sd * R * 0.2, -R * 0.24); g.stroke(); }
+      g.beginPath(); g.arc(0, R * 0.38, R * 0.13, Math.PI + 0.35, -0.35); g.stroke();
+      g.fillStyle = 'rgba(130,205,255,.95)'; g.beginPath(); g.moveTo(R * 0.6, -R * 0.42); g.quadraticCurveTo(R * 0.72, -R * 0.2, R * 0.6, -R * 0.14); g.quadraticCurveTo(R * 0.48, -R * 0.2, R * 0.6, -R * 0.42); g.fill();
     } else if (face === 'wow') {
       for (const sd of [-1, 1]) { g.fillStyle = '#fff'; g.beginPath(); g.ellipse(sd * R * 0.3, R * 0.0, R * 0.15, R * 0.18, 0, 0, 7); g.fill(); g.fillStyle = ink; g.beginPath(); g.ellipse(sd * R * 0.3, R * 0.02, R * 0.09, R * 0.12, 0, 0, 7); g.fill(); }
       g.beginPath(); g.ellipse(0, R * 0.3, R * 0.08, R * 0.1, 0, 0, 7); g.fill();
@@ -733,7 +749,8 @@ function drawStone(cx, cy, r, col, o = {}) {
   if (o.rot) x.rotate(o.rot);
   x.scale(o.sx ?? 1, o.sy ?? 1);
   if (o.a != null) x.globalAlpha = o.a;
-  x.drawImage(sp, -sp.S / 2 * k, -(sp.S / 2 + sp.oy) * k, sp.S * k, sp.S * k);
+  if (o.ns) { const hh = Math.round(sp.S / 2 + sp.oy + sp.R * 0.6); x.drawImage(sp, 0, 0, sp.S, hh, -sp.S / 2 * k, -(sp.S / 2 + sp.oy) * k, sp.S * k, hh * k); }   // 飛在空中：不要把地上的影子一起帶走
+  else x.drawImage(sp, -sp.S / 2 * k, -(sp.S / 2 + sp.oy) * k, sp.S * k, sp.S * k);
   x.restore();
 }
 
@@ -891,32 +908,94 @@ function drawScene(g) {
     }
   }
 }
+// 棋盤下面的小桌子：花園＝野餐格子布、小房間＝木頭矮桌、海邊＝條紋大毛巾（外太空的棋架自己站在月球上）
+function drawTable(g) {
+  if (kind === 'c4') return;
+  const th = theme(), C = { garden: ['#fff6f1', '#ff9db5', '#e9a0b4', '#fff'], room: ['#c08a5c', '#a87446', '#6e4526', '#e7b98a'], beach: ['#e9fbff', '#6fd0f0', '#2f9cc4', '#fff'] }[th] || ['#eee', '#ccc', '#999', '#fff'];
+  const tw = land ? BRD.x + BRD.s + 11 : W, tH = land ? H : BRD.y + BRD.s + 11, lip = 5;
+  // 桌子落在地上的影子＋桌邊的厚度
+  g.fillStyle = 'rgba(30,20,10,.16)'; if (land) g.fillRect(tw, 0, 8, H); else g.fillRect(0, tH, W, 8);
+  g.fillStyle = C[2]; g.fillRect(0, 0, tw, tH);
+  const sw = land ? tw - lip : tw, sh = land ? tH : tH - lip;
+  g.save(); g.beginPath(); g.rect(0, 0, sw, sh); g.clip();
+  g.fillStyle = C[0]; g.fillRect(0, 0, sw, sh);
+  if (th === 'garden') {
+    g.fillStyle = 'rgba(255,140,170,.2)';
+    for (let xx = 4; xx < sw; xx += 28) g.fillRect(xx, 0, 14, sh);
+    for (let yy = 4; yy < sh; yy += 28) g.fillRect(0, yy, sw, 14);
+  } else if (th === 'room') {
+    g.strokeStyle = 'rgba(90,50,20,.28)'; g.lineWidth = 2;
+    for (let yy = 26; yy < sh; yy += 34) { g.beginPath(); g.moveTo(0, yy); g.lineTo(sw, yy); g.stroke(); }
+    g.strokeStyle = 'rgba(255,220,170,.25)'; for (let yy = 28; yy < sh; yy += 34) { g.beginPath(); g.moveTo(0, yy); g.lineTo(sw, yy); g.stroke(); }
+  } else {
+    g.fillStyle = C[1]; for (let k = -sh; k < sw + sh; k += 44) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 22, 0); g.lineTo(k + 22 - sh, sh); g.lineTo(k - sh, sh); g.fill(); }
+  }
+  g.restore();
+  // 桌邊的亮線
+  g.fillStyle = 'rgba(255,255,255,.55)'; if (land) g.fillRect(sw - 2, 0, 2, H); else g.fillRect(0, sh - 2, W, 2);
+}
+// 棋盤的厚度：往下露出一截側面，再加上落在桌上的軟影子
+function slab(g, B, rad, side) {
+  const lip = Math.max(5, B.s * 0.013);
+  g.fillStyle = 'rgba(40,25,10,.13)'; rr(g, B.x - 2, B.y + lip + 2, B.s + 9, B.s + 6, rad + 4); g.fill();
+  g.fillStyle = 'rgba(40,25,10,.2)'; rr(g, B.x + 2, B.y + lip + 1, B.s + 2, B.s + 2, rad + 1); g.fill();
+  g.fillStyle = side; rr(g, B.x, B.y + lip, B.s, B.s, rad); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.16)'; rr(g, B.x + B.s * 0.08, B.y + B.s + lip * 0.25, B.s * 0.3, lip * 0.4, lip * 0.2); g.fill();
+}
+function stud(g, cx, cy, r0) {
+  g.fillStyle = '#8a5a14'; dot(g, cx + r0 * 0.12, cy + r0 * 0.18, r0);
+  const sg = g.createRadialGradient(cx - r0 * 0.35, cy - r0 * 0.4, r0 * 0.1, cx, cy, r0); sg.addColorStop(0, '#fff6c0'); sg.addColorStop(0.5, '#f5c542'); sg.addColorStop(1, '#c98a1a');
+  g.fillStyle = sg; dot(g, cx, cy, r0 * 0.92);
+  g.fillStyle = 'rgba(255,255,255,.85)'; dot(g, cx - r0 * 0.32, cy - r0 * 0.36, r0 * 0.22);
+}
 // the board itself, on top of the scene
 function drawBoardBase(g) {
   const B = BRD, th = theme();
   if (kind === 'rv') {
-    // a wooden garden table-top with a grass-green felt
-    g.fillStyle = 'rgba(40,60,20,.3)'; rr(g, B.x + 3, B.y + 8, B.s, B.s, 22); g.fill();
-    const fr = g.createLinearGradient(B.x, B.y, B.x + B.s, B.y + B.s); fr.addColorStop(0, '#e2a868'); fr.addColorStop(1, '#a8682e');
+    // 厚厚的木頭棋盤盒：外框有斜邊，裡面凹下去一塊草綠色絨布，每一格再凹一點點
+    slab(g, B, 22, '#7a4a1c');
+    const fr = g.createLinearGradient(B.x, B.y, B.x + B.s, B.y + B.s); fr.addColorStop(0, '#edb877'); fr.addColorStop(0.55, '#cf8f4c'); fr.addColorStop(1, '#a8682e');
     g.fillStyle = fr; rr(g, B.x, B.y, B.s, B.s, 22); g.fill();
-    g.strokeStyle = '#7a4a1c'; g.lineWidth = 3; g.stroke();
-    g.strokeStyle = 'rgba(255,230,190,.55)'; g.lineWidth = 2; rr(g, B.x + 4, B.y + 4, B.s - 8, B.s - 8, 18); g.stroke();
+    g.save(); rr(g, B.x, B.y, B.s, B.s, 22); g.clip();
     g.strokeStyle = 'rgba(120,70,20,.2)'; g.lineWidth = 2;
-    for (let k = 0; k < 10; k++) { const yy = B.y + 6 + k * (B.s - 12) / 9; g.beginPath(); g.moveTo(B.x + 6, yy); g.bezierCurveTo(B.x + B.s * 0.3, yy - 4, B.x + B.s * 0.6, yy + 5, B.x + B.s - 6, yy); g.stroke(); }
-    g.fillStyle = 'rgba(30,60,10,.35)'; g.fillRect(gx - 3, gy - 1, N * cs + 6, N * cs + 6);
+    for (let k = 0; k < 12; k++) { const yy = B.y + 6 + k * (B.s - 12) / 11; g.beginPath(); g.moveTo(B.x, yy); g.bezierCurveTo(B.x + B.s * 0.3, yy - 5, B.x + B.s * 0.6, yy + 6, B.x + B.s, yy - 1); g.stroke(); }
+    g.strokeStyle = 'rgba(255,235,200,.22)'; g.lineWidth = 1.5;
+    for (let k = 0; k < 12; k++) { const yy = B.y + 8.5 + k * (B.s - 12) / 11; g.beginPath(); g.moveTo(B.x, yy); g.bezierCurveTo(B.x + B.s * 0.3, yy - 5, B.x + B.s * 0.6, yy + 6, B.x + B.s, yy - 1); g.stroke(); }
+    g.restore();
+    g.strokeStyle = '#7a4a1c'; g.lineWidth = 3; rr(g, B.x, B.y, B.s, B.s, 22); g.stroke();
+    g.strokeStyle = 'rgba(255,240,205,.7)'; g.lineWidth = 2.5; rr(g, B.x + 4, B.y + 4, B.s - 8, B.s - 8, 18); g.stroke();
+    g.strokeStyle = 'rgba(90,50,15,.25)'; g.lineWidth = 2; rr(g, B.x + 6.5, B.y + 6.5, B.s - 13, B.s - 13, 16); g.stroke();
+    const fw = N * cs, ip = Math.max(3, cs * 0.07);
+    // 凹槽：上、左是暗的（影子），下、右是亮的
+    g.fillStyle = '#5c3613'; rr(g, gx - ip - 3, gy - ip - 3, fw + 2 * ip + 6, fw + 2 * ip + 6, 12); g.fill();
+    g.fillStyle = 'rgba(255,235,195,.75)'; rr(g, gx - ip - 1, gy - ip - 1, fw + 2 * ip + 4, fw + 2 * ip + 4, 11); g.fill();
+    g.fillStyle = '#4c963c'; rr(g, gx - ip, gy - ip, fw + 2 * ip, fw + 2 * ip, 9); g.fill();
+    const gap = Math.max(1.5, cs * 0.04), rad = cs * 0.17;
     for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-      g.fillStyle = (r + c) % 2 ? '#8fd46e' : '#9ee07f';
-      g.fillRect(gx + c * cs, gy + r * cs, cs, cs);
+      const x0 = gx + c * cs + gap, y0 = gy + r * cs + gap, w0 = cs - 2 * gap;
+      g.fillStyle = 'rgba(200,255,170,.55)'; rr(g, x0 + 1, y0 + 1.5, w0, w0, rad); g.fill();          // 右下的亮邊
+      g.fillStyle = '#3a7d2f'; rr(g, x0, y0, w0, w0, rad); g.fill();                                 // 左上的影子
+      g.fillStyle = (r + c) % 2 ? '#86cf66' : '#9be07c'; rr(g, x0 + 1.6, y0 + 2.2, w0 - 1.6, w0 - 2.2, rad * 0.92); g.fill();
     }
-    // soft light from the top left
-    const lg = g.createLinearGradient(gx, gy, gx + N * cs, gy + N * cs); lg.addColorStop(0, 'rgba(255,255,220,.22)'); lg.addColorStop(1, 'rgba(20,70,20,.12)');
-    g.fillStyle = lg; g.fillRect(gx, gy, N * cs, N * cs);
-    g.strokeStyle = 'rgba(50,120,40,.5)'; g.lineWidth = 1.5;
-    for (let k = 0; k <= N; k++) { g.beginPath(); g.moveTo(gx + k * cs, gy); g.lineTo(gx + k * cs, gy + N * cs); g.stroke(); g.beginPath(); g.moveTo(gx, gy + k * cs); g.lineTo(gx + N * cs, gy + k * cs); g.stroke(); }
-    g.strokeStyle = '#3f7a2a'; g.lineWidth = 3; g.strokeRect(gx, gy, N * cs, N * cs);
-    if (N === 8) { g.fillStyle = '#3f8a3a'; for (const [a, b2] of [[2, 2], [2, 6], [6, 2], [6, 6]]) dot(g, gx + a * cs, gy + b2 * cs, Math.max(2.5, cs * 0.06)); }
-    const fs = (gx - B.x) * 0.42;
-    for (const [fx2, fy2, col] of [[B.x + (gx - B.x) / 2, B.y + (gx - B.x) / 2, '#ff7aa8'], [B.x + B.s - (gx - B.x) / 2, B.y + (gx - B.x) / 2, '#ffd23f'], [B.x + (gx - B.x) / 2, B.y + B.s - (gx - B.x) / 2, '#b48cff'], [B.x + B.s - (gx - B.x) / 2, B.y + B.s - (gx - B.x) / 2, '#fff']]) flower(g, fx2, fy2, fs * 0.55, col);
+    // 絨布的小毛點
+    const rf = srand(N * 17 + 3);
+    for (let k = 0; k < 420; k++) { g.fillStyle = k % 2 ? 'rgba(255,255,255,.1)' : 'rgba(20,80,20,.1)'; g.fillRect(gx + rf() * fw, gy + rf() * fw, 1.4, 1.4); }
+    // soft light from the top left + the shadow the frame throws into the well
+    const lg = g.createLinearGradient(gx, gy, gx + fw, gy + fw); lg.addColorStop(0, 'rgba(255,255,220,.2)'); lg.addColorStop(1, 'rgba(20,70,20,.14)');
+    g.fillStyle = lg; g.fillRect(gx - ip, gy - ip, fw + 2 * ip, fw + 2 * ip);
+    g.fillStyle = 'rgba(20,50,10,.2)'; g.fillRect(gx - ip, gy - ip, fw + 2 * ip, ip + 2); g.fillRect(gx - ip, gy - ip, ip + 2, fw + 2 * ip);
+    g.fillStyle = 'rgba(20,50,10,.1)'; g.fillRect(gx - ip, gy + 2, fw + 2 * ip, 4); g.fillRect(gx + 2, gy - ip, 4, fw + 2 * ip);
+    // 星位：四顆小小的金色花釘
+    if (N === 8) for (const [a, b2] of [[2, 2], [2, 6], [6, 2], [6, 6]]) stud(g, gx + a * cs, gy + b2 * cs, Math.max(3, cs * 0.075));
+    const fq = (gx - B.x) / 2, fs = (gx - B.x) * 0.42;
+    for (const [fx2, fy2, col] of [[B.x + fq, B.y + fq, '#ff7aa8'], [B.x + B.s - fq, B.y + fq, '#ffd23f'], [B.x + fq, B.y + B.s - fq, '#b48cff'], [B.x + B.s - fq, B.y + B.s - fq, '#fff']]) {
+      g.fillStyle = 'rgba(90,50,15,.25)'; dot(g, fx2 + 1, fy2 + 2, fs * 0.95);
+      g.fillStyle = '#5fb84a'; for (const a of [0.6, 2.7, 4.6]) { g.beginPath(); g.ellipse(fx2 + Math.cos(a) * fs * 0.75, fy2 + Math.sin(a) * fs * 0.75, fs * 0.42, fs * 0.2, a, 0, 7); g.fill(); }
+      flower(g, fx2, fy2, fs * 0.6, col);
+      g.fillStyle = 'rgba(255,255,255,.7)'; dot(g, fx2 - fs * 0.1, fy2 - fs * 0.12, fs * 0.1);
+    }
+    // 邊框中間的小金釘
+    for (const [sx2, sy2] of [[B.x + B.s / 2, B.y + fq], [B.x + B.s / 2, B.y + B.s - fq], [B.x + fq, B.y + B.s / 2], [B.x + B.s - fq, B.y + B.s / 2]]) stud(g, sx2, sy2, Math.max(3, fq * 0.26));
   } else if (kind === 'c4') {
     // a spaceship-style frame with round portholes, standing on two landing legs
     const fy0 = gy - cs * 0.12, fh = NR * cs + cs * 0.24, fx0 = gx - cs * 0.18, fw = N * cs + cs * 0.36;
@@ -941,7 +1020,7 @@ function drawBoardBase(g) {
     g.fillStyle = 'rgba(255,255,255,.45)'; for (let c = 0; c < N; c++) { const ax = gx + (c + 0.5) * cs, ay = fy0 - cs * 0.12; g.beginPath(); g.moveTo(ax - 7, ay - 7); g.lineTo(ax + 7, ay - 7); g.lineTo(ax, ay + 1); g.fill(); }
   } else if (kind === 'tt') {
     // a sandbox: wooden planks around smooth sand, with sea-blue grooves
-    g.fillStyle = 'rgba(120,80,30,.3)'; rr(g, B.x + 3, B.y + 8, B.s, B.s, 22); g.fill();
+    slab(g, B, 22, '#8a5424');
     const fr = g.createLinearGradient(B.x, B.y, B.x + B.s, B.y + B.s); fr.addColorStop(0, '#f0b878'); fr.addColorStop(1, '#c47f40');
     g.fillStyle = fr; rr(g, B.x, B.y, B.s, B.s, 22); g.fill(); g.strokeStyle = '#8a5424'; g.lineWidth = 3; g.stroke();
     const ins = (gx - B.x) * 0.55;
@@ -963,7 +1042,7 @@ function drawBoardBase(g) {
     for (const [fx2, fy2] of [[B.x + ins * 0.9, B.y + ins * 0.9], [B.x + B.s - ins * 0.9, B.y + B.s - ins * 0.9]]) { g.fillStyle = '#ff9b7a'; g.beginPath(); for (let a = 0; a < 10; a++) { const r0 = a % 2 ? sc * 0.4 : sc, an = a * Math.PI / 5 - Math.PI / 2; g.lineTo(fx2 + Math.cos(an) * r0, fy2 + Math.sin(an) * r0); } g.fill(); }
   } else {
     // five-in-a-row: a thick wooden board on the little table
-    g.fillStyle = 'rgba(80,40,10,.32)'; rr(g, B.x + 3, B.y + 8, B.s, B.s, 18); g.fill();
+    slab(g, B, 18, '#5e3410');
     const fr = g.createLinearGradient(B.x, B.y, B.x + B.s, B.y + B.s); fr.addColorStop(0, '#c98b4a'); fr.addColorStop(1, '#8a5424');
     g.fillStyle = fr; rr(g, B.x, B.y, B.s, B.s, 18); g.fill(); g.strokeStyle = '#6a3c14'; g.lineWidth = 3; g.stroke();
     const ins = (gx - B.x) * 0.45;
@@ -974,7 +1053,18 @@ function drawBoardBase(g) {
     for (let k = 0; k < 18; k++) { const yy = B.y + (k + 0.5) * B.s / 18; g.beginPath(); g.moveTo(B.x, yy); g.bezierCurveTo(B.x + B.s * 0.3, yy - 6, B.x + B.s * 0.6, yy + 7, B.x + B.s, yy - 2); g.stroke(); }
     g.restore();
     g.strokeStyle = 'rgba(255,240,200,.6)'; g.lineWidth = 2; rr(g, B.x + 3, B.y + 3, B.s - 6, B.s - 6, 16); g.stroke();
+    g.save(); rr(g, B.x + ins, B.y + ins, B.s - 2 * ins, B.s - 2 * ins, 10); g.clip();
+    g.fillStyle = 'rgba(110,60,10,.22)'; g.fillRect(B.x + ins, B.y + ins, B.s, 4); g.fillRect(B.x + ins, B.y + ins, 4, B.s);
+    g.fillStyle = 'rgba(110,60,10,.1)'; g.fillRect(B.x + ins, B.y + ins + 4, B.s, 4); g.fillRect(B.x + ins + 4, B.y + ins, 4, B.s);
+    g.fillStyle = 'rgba(255,250,220,.5)'; g.fillRect(B.x + ins, B.y + B.s - ins - 2.5, B.s, 2.5); g.fillRect(B.x + B.s - ins - 2.5, B.y + ins, 2.5, B.s);
+    const lg = g.createLinearGradient(B.x, B.y, B.x + B.s, B.y + B.s); lg.addColorStop(0, 'rgba(255,255,235,.22)'); lg.addColorStop(0.5, 'rgba(255,255,235,0)'); lg.addColorStop(1, 'rgba(120,60,0,.1)');
+    g.fillStyle = lg; g.fillRect(B.x, B.y, B.s, B.s);
+    g.restore();
+    for (const [sx2, sy2] of [[B.x + ins * 0.5, B.y + ins * 0.5], [B.x + B.s - ins * 0.5, B.y + ins * 0.5], [B.x + ins * 0.5, B.y + B.s - ins * 0.5], [B.x + B.s - ins * 0.5, B.y + B.s - ins * 0.5]]) stud(g, sx2, sy2, Math.max(2.5, ins * 0.3));
     const a0 = gx + cs / 2, a1 = gx + (N - 0.5) * cs, b0 = gy + cs / 2, b1 = gy + (N - 0.5) * cs;
+    // 刻進木頭裡的線：亮的一條在右下、深的一條在上面
+    g.strokeStyle = 'rgba(255,248,215,.55)'; g.lineWidth = Math.max(1.2, cs * 0.045);
+    for (let k = 0; k < N; k++) { const q = gx + (k + 0.5) * cs + 1.2; g.beginPath(); g.moveTo(q, b0); g.lineTo(q, b1); g.stroke(); const yy = gy + (k + 0.5) * cs + 1.2; g.beginPath(); g.moveTo(a0, yy); g.lineTo(a1, yy); g.stroke(); }
     g.strokeStyle = '#9b6a2f'; g.lineWidth = Math.max(1.2, cs * 0.045);
     for (let k = 0; k < N; k++) { const q = gx + (k + 0.5) * cs; g.beginPath(); g.moveTo(q, b0); g.lineTo(q, b1); g.stroke(); const yy = gy + (k + 0.5) * cs; g.beginPath(); g.moveTo(a0, yy); g.lineTo(a1, yy); g.stroke(); }
     g.lineWidth = Math.max(2, cs * 0.07); g.strokeRect(a0, b0, a1 - a0, b1 - b0);
@@ -990,6 +1080,7 @@ function buildLayer() {
   layer = document.createElement('canvas'); layer.width = Math.round(W * px); layer.height = Math.round(H * px);
   const g = layer.getContext('2d'); g.scale(px, px);
   drawScene(g);
+  drawTable(g);
   drawBoardBase(g);
   layerKey = `${W}x${H}:${px}:${gid}`;
 }
@@ -1039,6 +1130,9 @@ function say(text, sec = 2, who = 0) { sayMsg = { text, until: clock + sec, who 
 // 嘟嘟（電腦）的表情：mood 會維持一小段時間
 let robo = { mood: 'happy', until: 0 };
 function roboMood(m, sec = 1.6) { robo = { mood: m, until: clock + sec }; }
+// 主角（噗噗／牛牛）也會有反應：下得好會眨眼、被翻走一大片會嚇一跳
+let heroM = { mood: 'happy', until: 0 };
+function heroMood(m, sec = 1.4) { heroM = { mood: m, until: clock + sec }; }
 function doMove(i) {
   hist.push(snap());
   hint = null; ghost = -1; hover = -1;
@@ -1052,12 +1146,21 @@ function doMove(i) {
     flips.forEach((j, k) => { board[j] = p; anims.set(j, { type: 'flip', t0: clock + 0.22 + k * 0.085, from: q, to: p, snd: false }); });
   } else board[i] = p;
   anims.set(i, { type: 'drop', t0: clock, to: p });
+  // 落地的小灰塵、被翻走時的一圈「噗」
+  puffs.push({ i, t0: clock + (kind === 'c4' ? 0.2 + 0.06 * ((i / N) | 0) : 0.2), dust: true });
+  for (const j of flips) puffs.push({ i: j, t0: anims.get(j).t0 + 0.1, dust: false, col: q });
+  if (puffs.length > 80) puffs.splice(0, puffs.length - 80);
   last = i; moveNo++; lastFlipN = flips.length;
   MG.sfx('place');
   busyUntil = clock + (kind === 'rv' ? 0.22 + flips.length * 0.085 + 0.36 : kind === 'c4' ? 0.2 + 0.06 * ((i / N) | 0) + 0.25 : 0.3);
   const cpuMoved = vsCpu && p === cpuColor();
   if (kind === 'rv' && flips.length >= 4 && !puz) say(cpuMoved ? `Oh no! −${flips.length} 😵` : `Wow! +${flips.length} ✨`, 1.8, cpuMoved ? human : p);
-  if (vsCpu) { if (cpuMoved) roboMood(flips.length >= 4 ? 'laugh' : 'happy', 1.4); else if (flips.length >= 3) roboMood('wow', 1.6); }
+  if (vsCpu) {
+    if (cpuMoved) { roboMood(flips.length >= 4 ? 'laugh' : 'happy', 1.4); if (flips.length >= 4) heroMood('ouch', 1.6); }
+    else { if (flips.length >= 5) roboMood('oops', 1.8); else if (flips.length >= 3) roboMood('wow', 1.6); heroMood(flips.length >= 4 ? 'love' : 'wink', flips.length >= 4 ? 1.6 : 0.9); }
+    // 連線的棋：做出「再一顆就贏」時，對面的人會緊張
+    if (kind !== 'rv' && !puz) { turn = 0; const th = lineWinsFor(p).length; turn = p; if (th) { if (cpuMoved) heroMood('ouch', 1.6); else roboMood('oops', 1.8); } }
+  }
   // a juicy chime once the last stone has flipped (only for the player's own good moves)
   if (kind === 'rv' && flips.length >= 2 && !cpuMoved) anims.get(flips[flips.length - 1]).big = flips.length;
   if (lnKind()) {
@@ -1081,7 +1184,7 @@ function finish(w) {
   turn = 0; hud();
 }
 function celebrate() {
-  result.cel = true;
+  result.cel = true; result.celT = clock;
   const w = result.w;
   const lost = vsCpu && w && w !== human;
   if (lost) MG.sfx('over'); else { MG.sfx('win'); MG.sfx('yay'); }
@@ -1095,7 +1198,7 @@ function celebrate() {
 }
 function undo() {
   if (!canUndo()) return;
-  token++; think = null; anims.clear(); busyUntil = clock + 0.15; passNote = null; ghost = -1; hint = null;
+  token++; think = null; anims.clear(); puffs = []; busyUntil = clock + 0.15; passNote = null; ghost = -1; hint = null;
   let s = hist.pop();
   if (vsCpu) while (s.turn !== human && hist.length) s = hist.pop();
   board = s.b; turn = s.turn; last = s.last; moveNo = s.moveNo; winLine = null;
@@ -1205,6 +1308,10 @@ function update(dt) {
       const c = cellXY(j); MG.fx.burst(c.x, c.y, { n: 5, colors: [PAL[a.to].a, '#fff', '#ffe66b'], speed: 110, up: 40, size: 3, shape: 'star', life: 0.5 });
     }
     if (clock > a.t0 + (a.type === 'flip' ? 1.2 : 0.6)) anims.delete(j);
+  }
+  if (result && result.cel && !(vsCpu && result.w && result.w !== human) && clock < result.celT + 5 && (confT -= dt) <= 0) {
+    confT = 0.07;
+    MG.fx.burst(BRD.x + Math.random() * BRD.s, BRD.y + 2, { n: 2, colors: CONF[theme()], speed: 50, up: -70, grav: 210, size: 6, shape: Math.random() < 0.3 ? 'star' : 'sq', life: 1.9 });
   }
   if (state !== 'play') return;
   if (humanTurn() && turnKey !== moveNo) { turnKey = moveNo; turnT0 = clock; }
@@ -1349,7 +1456,7 @@ function puzStart(lv) {
 }
 function puzStage() {
   const st = puz.stages[puz.si];
-  token++; think = null; result = null; winLine = null; anims.clear(); hist = []; moveNo = 0; last = -1;
+  token++; think = null; result = null; winLine = null; anims.clear(); hist = []; moveNo = 0; last = -1; puffs = []; heroM.until = 0;
   hint = null; ghost = -1; hover = -1; press = null; passNote = null; sayMsg = null; banner = null; lastFlipN = 0;
   MG.fx.clear();
   board = puzBoard(st);
@@ -1375,7 +1482,7 @@ function puzStage() {
 function puzTap(i) {
   if (!puz.sols.has(i)) {
     // not this one: the stone hops in, shakes its head and goes away again (nothing is lost)
-    puz.miss++; puz.wrong = { cell: i, t0: clock, col: 1 };
+    puz.miss++; puz.wrong = { cell: i, t0: clock, col: 1 }; heroMood('ouch', 1.0);
     MG.sfx('miss'); roboMood('laugh', 1.2);
     say(puz.miss >= 2 ? 'Look! 👀 💡' : 'Oops 💦 Try again!', 1.8, 1);
     busyUntil = clock + 0.85;
@@ -1441,17 +1548,18 @@ function drawRobot(cx, fy, h, mood, o = {}) {
   const r = h / 3.1, g = x;
   g.save(); g.translate(cx, fy);
   g.fillStyle = 'rgba(30,20,60,.2)'; g.beginPath(); g.ellipse(0, 0, r * 1.05, r * 0.2, 0, 0, 7); g.fill();
-  g.translate(0, -(o.hop || 0));
+  const hopY = (o.hop || 0) + (1 + Math.sin(t * 2.6)) * r * 0.025;   // 平常也會輕輕上下浮
+  g.translate(0, -hopY);
   g.rotate(o.tilt || 0);
   const ol = '#9a2f5d';
   g.lineWidth = Math.max(1.5, r * 0.07); g.strokeStyle = ol; g.lineJoin = 'round'; g.lineCap = 'round';
   // feet
   g.fillStyle = '#e6e1f5';
-  for (const sd of [-1, 1]) { rr(g, sd * r * 0.42 - r * 0.25, -r * 0.24, r * 0.5, r * 0.24, r * 0.1); g.fill(); g.stroke(); }
+  for (const sd of [-1, 1]) { rr(g, sd * r * 0.42 - r * 0.25, -r * 0.24, r * 0.5, r * 0.24, r * 0.1); g.fill(); g.stroke(); g.fillStyle = 'rgba(120,100,180,.3)'; rr(g, sd * r * 0.42 - r * 0.2, -r * 0.11, r * 0.4, r * 0.08, r * 0.04); g.fill(); g.fillStyle = '#e6e1f5'; }
   // arms
   const up = o.arms === 'up', wave = o.wave || 0;
   for (const sd of [-1, 1]) {
-    g.save(); g.translate(sd * r * 0.7, -r * 0.8); g.rotate(sd * (up ? -2.3 : 0.35) + (sd > 0 ? wave : 0));
+    g.save(); g.translate(sd * r * 0.7, -r * 0.8); g.rotate(sd * (up || o.hold === sd ? -2.3 : 0.35) + (sd > 0 && o.hold !== sd ? wave : 0) + (o.hold === sd ? Math.sin(t * 5) * 0.12 : 0));
     g.strokeStyle = '#b8b0d8'; g.lineWidth = r * 0.14; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, r * 0.45); g.stroke();
     g.fillStyle = '#ffb3cf'; g.strokeStyle = ol; g.lineWidth = Math.max(1.5, r * 0.06); dot(g, 0, r * 0.52, r * 0.15); g.beginPath(); g.arc(0, r * 0.52, r * 0.15, 0, 7); g.stroke();
     g.restore();
@@ -1460,6 +1568,16 @@ function drawRobot(cx, fy, h, mood, o = {}) {
   const bg2 = g.createLinearGradient(-r, -r * 1.1, r, -r * 0.2); bg2.addColorStop(0, '#ffe0ee'); bg2.addColorStop(1, '#f48fb8');
   g.fillStyle = bg2; g.strokeStyle = ol; g.lineWidth = Math.max(1.5, r * 0.07);
   rr(g, -r * 0.72, -r * 1.12, r * 1.44, r * 0.95, r * 0.3); g.fill(); g.stroke();
+  // 身體的明暗：下面和右邊暗一點、左上有亮光、肚子上一塊小面板
+  g.save(); rr(g, -r * 0.72, -r * 1.12, r * 1.44, r * 0.95, r * 0.3); g.clip();
+  g.fillStyle = 'rgba(190,60,120,.22)'; g.beginPath(); g.ellipse(r * 0.35, -r * 0.2, r * 0.95, r * 0.4, -0.25, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.ellipse(-r * 0.42, -r * 1.0, r * 0.26, r * 0.08, -0.25, 0, 7); g.fill();
+  g.restore();
+  g.fillStyle = 'rgba(255,255,255,.5)'; rr(g, -r * 0.34, -r * 0.94, r * 0.68, r * 0.56, r * 0.16); g.fill();
+  g.strokeStyle = 'rgba(154,47,93,.35)'; g.lineWidth = Math.max(1, r * 0.035); g.stroke();
+  for (let k = 0; k < 3; k++) { g.fillStyle = Math.floor(t * 3 + k) % 3 === 0 ? '#ffd84a' : k === 1 ? '#8ff6ff' : '#b9a4ff'; dot(g, -r * 0.18 + k * r * 0.18, -r * 0.47, r * 0.045); }
+  g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = Math.max(1, r * 0.05); g.beginPath(); g.moveTo(r * 0.64, -r * 0.92); g.lineTo(r * 0.64, -r * 0.42); g.stroke();
+  g.strokeStyle = ol; g.lineWidth = Math.max(1.5, r * 0.07);
   const beat = 1 + 0.12 * Math.max(0, Math.sin(t * 5));
   g.fillStyle = '#ff4f8b'; g.save(); g.translate(0, -r * 0.66); g.scale(beat * r * 0.012, beat * r * 0.012);
   g.beginPath(); g.moveTo(0, 6); g.bezierCurveTo(-14, -4, -8, -14, 0, -6); g.bezierCurveTo(8, -14, 14, -4, 0, 6); g.fill(); g.restore();
@@ -1469,7 +1587,13 @@ function drawRobot(cx, fy, h, mood, o = {}) {
   for (const sd of [-1, 1]) { g.fillStyle = '#e6e1f5'; rr(g, sd * hw / 2 - (sd > 0 ? 0 : r * 0.2), hy + hh * 0.3, r * 0.2, hh * 0.4, r * 0.08); g.fill(); g.stroke(); }
   const hg = g.createLinearGradient(-hw / 2, hy, hw / 2, hy + hh); hg.addColorStop(0, '#fff0f6'); hg.addColorStop(0.5, '#ffc2dc'); hg.addColorStop(1, '#f07aaa');
   g.fillStyle = hg; rr(g, -hw / 2, hy, hw, hh, r * 0.5); g.fill(); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(-hw * 0.3, hy + hh * 0.13, r * 0.25, r * 0.08, -0.3, 0, 7); g.fill();
+  g.save(); rr(g, -hw / 2, hy, hw, hh, r * 0.5); g.clip();
+  g.fillStyle = 'rgba(200,60,130,.2)'; g.beginPath(); g.ellipse(hw * 0.2, hy + hh * 1.02, hw * 0.7, hh * 0.28, -0.12, 0, 7); g.fill();
+  g.restore();
+  g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = Math.max(1, r * 0.055); g.beginPath(); g.arc(hw / 2 - r * 0.5, hy + hh - r * 0.5, r * 0.38, 0.1, 1.3); g.stroke();
+  g.strokeStyle = ol; g.lineWidth = Math.max(1.5, r * 0.07);
+  g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.ellipse(-hw * 0.3, hy + hh * 0.13, r * 0.25, r * 0.08, -0.3, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.7)'; dot(g, -hw * 0.12, hy + hh * 0.09, r * 0.045);
   // antenna with a blinking light
   g.strokeStyle = ol; g.lineWidth = Math.max(1.5, r * 0.07); g.beginPath(); g.moveTo(0, hy); g.quadraticCurveTo(r * 0.05, hy - r * 0.3, r * 0.1, hy - r * 0.42); g.stroke();
   const glow = mood === 'think' ? 0.5 + 0.5 * Math.sin(t * 10) : 0.6 + 0.4 * Math.sin(t * 3);
@@ -1492,7 +1616,16 @@ function drawRobot(cx, fy, h, mood, o = {}) {
   } else if (mood === 'dizzy') {
     for (const sd of [-1, 1]) { g.beginPath(); for (let a = 0; a < 12; a++) { const an = a * 0.9 + t * 6 * sd, rad = r * 0.02 + a * r * 0.013; g.lineTo(sd * ex + Math.cos(an) * rad, ecy + Math.sin(an) * rad); } g.stroke(); }
     g.beginPath(); g.moveTo(-r * 0.22, sy + sh * 0.78); for (let k = 1; k <= 4; k++) g.lineTo(-r * 0.22 + k * r * 0.11, sy + sh * 0.78 + (k % 2 ? -r * 0.06 : 0)); g.stroke();
+  } else if (mood === 'oops') {
+    // 糟糕！＞＜ 眼睛、歪歪的嘴，旁邊一滴汗
+    for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(sd * ex - sd * r * 0.12, ecy - r * 0.11); g.lineTo(sd * ex + sd * r * 0.08, ecy); g.lineTo(sd * ex - sd * r * 0.12, ecy + r * 0.11); g.stroke(); }
+    g.beginPath(); g.moveTo(-r * 0.2, sy + sh * 0.8); g.quadraticCurveTo(-r * 0.1, sy + sh * 0.66, 0, sy + sh * 0.8); g.quadraticCurveTo(r * 0.1, sy + sh * 0.94, r * 0.2, sy + sh * 0.8); g.stroke();
+    const dy2 = ((t * 1.4) % 1) * r * 0.25;
+    g.fillStyle = 'rgba(130,210,255,.95)'; g.beginPath(); g.moveTo(hw * 0.5 + r * 0.14, hy + r * 0.1 + dy2); g.quadraticCurveTo(hw * 0.5 + r * 0.28, hy + r * 0.38 + dy2, hw * 0.5 + r * 0.14, hy + r * 0.44 + dy2); g.quadraticCurveTo(hw * 0.5, hy + r * 0.38 + dy2, hw * 0.5 + r * 0.14, hy + r * 0.1 + dy2); g.fill();
+    g.fillStyle = led;
   } else if (mood === 'think') {
+    // 想一想：三顆小點點一顆一顆亮起來
+    for (let k = 0; k < 3; k++) { g.globalAlpha = Math.floor(t * 4) % 4 > k ? 1 : 0.25; dot(g, hw * 0.5 + r * (0.18 + k * 0.2), hy - r * (0.05 + k * 0.2), r * (0.06 + k * 0.025)); } g.globalAlpha = 1;
     for (const sd of [-1, 1]) { g.beginPath(); g.ellipse(sd * ex + look, ecy, r * 0.08, r * 0.11, 0, 0, 7); g.fill(); }
     g.beginPath(); g.moveTo(ex - r * 0.13, ecy - r * 0.24); g.lineTo(ex + r * 0.13, ecy - r * 0.3); g.stroke();
     g.beginPath(); g.moveTo(-r * 0.12, sy + sh * 0.76); g.lineTo(r * 0.14, sy + sh * 0.72); g.stroke();
@@ -1505,6 +1638,17 @@ function drawRobot(cx, fy, h, mood, o = {}) {
   }
   g.fillStyle = 'rgba(255,120,170,.55)'; for (const sd of [-1, 1]) { rr(g, sd * sw * 0.36 - r * 0.09, sy + sh * 0.62, r * 0.18, r * 0.08, r * 0.04); g.fill(); }
   g.restore();
+  // 輪到嘟嘟：手上舉著一顆自己的棋
+  if (o.hold) drawStone(cx + o.hold * r * 1.12, fy - hopY - r * 1.5 - Math.abs(Math.sin(t * 5)) * r * 0.1, r * 0.4, o.holdCol || 2, { face: 'happy', ns: true });
+}
+// 贏家頭上的小皇冠
+function drawCrown(cx, cy, s2) {
+  x.save(); x.translate(cx, cy); x.rotate(Math.sin(t * 3) * 0.08);
+  x.fillStyle = '#ffd23f'; x.strokeStyle = '#b87a00'; x.lineWidth = Math.max(1.5, s2 * 0.08); x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(-s2, 0); x.lineTo(-s2 * 1.1, -s2 * 0.95); x.lineTo(-s2 * 0.48, -s2 * 0.45); x.lineTo(0, -s2 * 1.2); x.lineTo(s2 * 0.48, -s2 * 0.45); x.lineTo(s2 * 1.1, -s2 * 0.95); x.lineTo(s2, 0); x.closePath(); x.fill(); x.stroke();
+  x.fillStyle = '#fff3a8'; x.fillRect(-s2 * 0.8, -s2 * 0.28, s2 * 1.6, s2 * 0.12);
+  for (const [dx, dy, col] of [[-1.1, -0.95, '#ff6b9a'], [0, -1.2, '#6fd0ff'], [1.1, -0.95, '#8fe07a']]) { x.fillStyle = col; dot(x, dx * s2, dy * s2, s2 * 0.17); x.beginPath(); x.arc(dx * s2, dy * s2, s2 * 0.17, 0, 7); x.stroke(); }
+  x.restore();
 }
 
 // ---------- draw ----------
@@ -1518,6 +1662,18 @@ function drawBoard() {
     x.strokeStyle = `rgba(255,215,60,${0.55 + 0.25 * Math.sin(t * 6)})`; x.lineWidth = cs * 0.7;
     x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b2.x, b2.y); x.stroke();
     x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = cs * 0.18; x.stroke(); x.restore();
+  }
+  // 輪到誰，棋盤外框就亮誰的顏色（不用看字也知道）
+  if (state === 'play' && !result && turn && kind !== 'c4') {
+    const a = 0.55 + 0.3 * Math.sin(t * 4);
+    x.save(); x.globalAlpha = a; x.strokeStyle = turn === 1 ? '#57e07a' : '#ff8fc0'; x.lineWidth = 5; rr(x, BRD.x + 1, BRD.y + 1, BRD.s - 2, BRD.s - 2, 21); x.stroke();
+    x.globalAlpha = a * 0.6; x.strokeStyle = '#fff'; x.lineWidth = 1.5; rr(x, BRD.x + 3.5, BRD.y + 3.5, BRD.s - 7, BRD.s - 7, 19); x.stroke(); x.restore();
+  }
+  // 剛剛下的那一格：格子底下亮亮的
+  if (last >= 0 && board[last] && !(result && result.cel) && kind !== 'c4') {
+    const c = cellXY(last), hw = kind === 'gk' ? cs * 0.5 : cs * 0.46, a = 0.42 + 0.14 * Math.sin(t * 4);
+    x.fillStyle = `rgba(255,236,110,${a})`; rr(x, c.x - hw, c.y - hw, hw * 2, hw * 2, cs * 0.17); x.fill();
+    x.strokeStyle = `rgba(255,255,255,${a + 0.2})`; x.lineWidth = Math.max(1.5, cs * 0.04); x.stroke();
   }
   // stuck on a puzzle for a while: the stones that matter wiggle and glow
   const nudge = puz && !result && humanTurn() && clock - Math.max(puz.t0, lastInput) > 7 ? new Set(puz.rel) : null;
@@ -1540,15 +1696,41 @@ function drawBoard() {
       const k = clamp((clock - a.t0) / 0.32, 0, 1);
       if (k <= 0) { drawStone(c.x, c.y, r, a.from); continue; }
       if (k < 1) {
-        const sx = Math.abs(Math.cos(k * Math.PI));
-        drawStone(c.x, c.y, r, k < 0.5 ? a.from : a.to, { sx: Math.max(0.06, sx), dy: -Math.sin(k * Math.PI) * r * 0.45, rot: Math.sin(k * Math.PI) * 0.35, face: 'wow' }); continue;
+        // 有厚度的翻面：跳起來轉半圈，轉到側面時看得到厚厚的邊（一半舊顏色、一半新顏色）
+        const cz = Math.cos(k * Math.PI), sx = Math.abs(cz), up = Math.sin(k * Math.PI), dy = -up * r * 0.6, ew = r * 0.36 * up, dir = k < 0.5 ? 1 : -1;
+        x.fillStyle = `rgba(30,30,50,${0.24 - up * 0.1})`; x.beginPath(); x.ellipse(c.x, c.y + r * 0.9, r * (0.9 - up * 0.3), r * (0.24 - up * 0.08), 0, 0, 7); x.fill();
+        x.save(); x.translate(c.x, c.y + dy); x.rotate(up * 0.3 * dir);
+        const pa = PAL[a.from], pb = PAL[a.to], ry = r * 0.93, rx = Math.max(r * 0.05, sx * r);
+        for (const [pl2, off] of [[k < 0.5 ? pb : pa, ew * 0.5 * dir], [k < 0.5 ? pa : pb, 0]]) {
+          x.fillStyle = pl2.w; x.strokeStyle = pl2.line; x.lineWidth = Math.max(1, r * 0.08);
+          x.beginPath(); x.ellipse(off, 0, rx, ry, 0, 0, 7); x.fill(); x.stroke();
+          if (off) { x.fillRect(Math.min(0, off) , -ry * 0.72, Math.abs(off), ry * 1.44); }
+        }
+        x.restore();
+        drawStone(c.x - ew * 0.5 * dir, c.y, r, k < 0.5 ? a.from : a.to, { sx: Math.max(0.05, sx), dy, rot: up * 0.3 * dir, face: 'wow', ns: true }); continue;
       }
       o = { face: 'wow' };   // just flipped: still surprised for a moment
     }
     if (wl && wl.has(i) && result.cel) o = { dy: -Math.abs(Math.sin(t * 7 + winLine.indexOf(i) * 0.6)) * r * 0.35, face: 'joy' };
     else if (wave && v === result.w) { const ph = t * 5 - (c.x + c.y) / 90; o = { dy: -Math.max(0, Math.sin(ph)) * r * 0.25, face: 'joy' }; }
     else if (nudge && nudge.has(i)) o = { dy: -Math.abs(Math.sin(t * 6 + i)) * r * 0.18, rot: Math.sin(t * 9 + i) * 0.12, face: 'wow' };
+    if (result && result.cel && result.w && v !== result.w && !o.dy && kind !== 'rv') o = { face: 'sad' };
     drawStone(c.x, c.y, r, v, o);
+  }
+  // 小灰塵（落地）和一圈「噗」（被翻走）
+  for (let n = puffs.length - 1; n >= 0; n--) {
+    const pf = puffs[n], k = (clock - pf.t0) / (pf.dust ? 0.42 : 0.5);
+    if (k < 0) continue;
+    if (k >= 1) { puffs.splice(n, 1); continue; }
+    const c = cellXY(pf.i), e = 1 - (1 - k) * (1 - k);
+    if (pf.dust) {
+      x.fillStyle = `rgba(255,255,255,${0.85 * (1 - k)})`;
+      for (let j = 0; j < 6; j++) { const an = j * 1.047 + pf.i; dot(x, c.x + Math.cos(an) * r * (0.75 + 0.6 * e), c.y + r * 0.72 + Math.sin(an) * r * 0.2 * (0.6 + e) - e * r * 0.12, r * 0.17 * (1 - k * 0.6)); }
+    } else {
+      ring(c.x, c.y, r * (0.95 + 0.55 * e), `rgba(255,255,255,${0.9 * (1 - k)})`, Math.max(2, r * 0.16 * (1 - k)));
+      x.fillStyle = pf.col === 1 ? `rgba(150,240,160,${1 - k})` : `rgba(255,175,210,${1 - k})`;
+      for (let j = 0; j < 7; j++) { const an = j * 0.898 + pf.i * 1.3; dot(x, c.x + Math.cos(an) * r * (0.9 + 0.75 * e), c.y + Math.sin(an) * r * (0.9 + 0.75 * e), r * 0.15 * (1 - k * 0.7)); }
+    }
   }
   // a wrong puzzle answer: the stone hops in, shakes "no" and fades
   if (puz && puz.wrong) {
@@ -1571,10 +1753,10 @@ function drawBoard() {
   const myTurn = humanTurn();
   // legal-move dots (黑白棋): soft glowing pads in the player's colour
   if (kind === 'rv' && showDots && myTurn) {
-    const pr = r * (0.3 + 0.05 * Math.sin(t * 3));
     for (let i = 0; i < N * N; i++) if (!board[i] && LG.rvCan(board, N, i, turn)) {
-      const c = cellXY(i);
-      x.fillStyle = 'rgba(255,255,255,.55)'; dot(x, c.x, c.y, pr * 1.7);
+      const c = cellXY(i), ph = t * 2.6 + i * 0.7, pr = r * (0.38 + 0.07 * Math.sin(ph)), wv = (ph / 6.283) % 1;
+      ring(c.x, c.y, pr * (1.6 + 1.1 * wv), `rgba(255,255,255,${0.7 * (1 - wv)})`, Math.max(1.5, r * 0.07));   // 一圈一圈往外的小波紋
+      x.fillStyle = 'rgba(255,255,255,.5)'; dot(x, c.x, c.y, pr * 1.7);
       x.fillStyle = turn === 1 ? 'rgba(47,160,78,.75)' : 'rgba(240,110,160,.8)'; dot(x, c.x, c.y, pr);
       x.fillStyle = 'rgba(255,255,255,.8)'; dot(x, c.x - pr * 0.3, c.y - pr * 0.3, pr * 0.28);
     }
@@ -1592,6 +1774,15 @@ function drawBoard() {
     ring(c.x, c.y, r * 1.1 * k, '#ffb300', Math.max(2.5, cs * 0.08));
     const bob = Math.abs(Math.sin(t * 5)) * r * 0.3;
     emo('👆', c.x + r * 0.15, c.y + r * 1.15 + bob, Math.max(18, r * 1.1));
+  }
+  // 停了好一會兒：一隻小手在棋盤上點一點（輪到你囉，點這裡試試看）
+  if (!puz && myTurn && !(hint && clock - hint.t0 < 3.5) && ghost < 0 && hover < 0 && clock - Math.max(turnT0, lastInput) > 6) {
+    if (idleCue.key !== moveNo) { let m = -1; if (cueOn()) { const cu = getCues(); m = cu.mine.length ? cu.mine[0] : cu.theirs.length ? cu.theirs[0] : -1; } idleCue = { key: moveNo, cell: m >= 0 ? m : fallbackMove(turn) }; }
+    if (idleCue.cell >= 0 && !board[idleCue.cell]) {
+      const c = cellXY(idleCue.cell), bob = Math.abs(Math.sin(t * 4)) * r * 0.35, hs = Math.max(22, r * 1.2);
+      ring(c.x, c.y, r * (0.8 + 0.25 * Math.abs(Math.sin(t * 4))), 'rgba(255,255,255,.8)', Math.max(2, cs * 0.05));
+      emo('👆', clamp(c.x + r * 0.15, BRD.x + hs * 0.6, BRD.x + BRD.s - hs * 0.6), Math.min(c.y + r * 1.1 + bob, BRD.y + BRD.s - hs * 0.5), hs);
+    }
   }
   // 四子棋: a stone hovering over the column you point at, with a little arrow
   if (kind === 'c4' && myTurn && hover >= 0 && legal(hover)) {
@@ -1638,6 +1829,21 @@ function drawCards() {
   for (const cd of cards) {
     const p = cd.p, pl = PAL[p], active = state === 'play' && !result && turn === p, won = result && result.cel && result.w === p;
     card(cd.x, cd.y, cd.w, cd.h, 16, active ? (p === 1 ? '#effff0' : '#fff2f7') : 'rgba(255,255,255,.94)', active || won ? pl.ui : '#e3d9c6', active || won ? 4 : 2.5, active || won ? pl.ui : null);
+    if (cd.mini) {
+      // 小計分卡：綠色的棋在左邊、粉紅的棋在右邊，中間是數字（或名字、星星）
+      const s2 = cd.h * 0.33, hop2 = active ? Math.abs(Math.sin(t * 4)) * s2 * 0.25 : won ? Math.abs(Math.sin(t * 7)) * s2 * 0.4 : 0;
+      const sx2 = p === 1 ? cd.x + cd.h * 0.52 : cd.x + cd.w - cd.h * 0.52, tx0 = p === 1 ? cd.x + cd.h * 0.98 : cd.x + 8, tw2 = cd.w - cd.h * 0.98 - 8, tc = tx0 + tw2 / 2, cy2 = cd.y + cd.h / 2;
+      x.fillStyle = p === 1 ? '#dff7df' : '#ffe3ee'; dot(x, sx2, cy2, cd.h * 0.4);
+      drawStone(sx2, cy2 + s2 * 0.06 - hop2, s2, p, { face: won ? 'joy' : 'happy' });
+      if (kind === 'rv') {
+        x.fillStyle = p === 1 ? '#dff7df' : '#ffe3ee'; rr(x, tc - Math.min(tw2, cd.h * 1.1) / 2, cy2 - cd.h * 0.34, Math.min(tw2, cd.h * 1.1), cd.h * 0.68, cd.h * 0.2); x.fill();
+        txt(String(p === 1 ? a : c), tc, cy2 + 1, cd.h * 0.56, pl.line, 'center', 900);
+      } else if (puz && p === 1) {
+        const left = 3 - Math.min(2, puz.miss + puz.hints), s3 = Math.min(cd.h * 0.36, tw2 / 3.3);
+        for (let k = 0; k < 3; k++) { x.save(); if (k >= left) x.globalAlpha = 0.25; emo('⭐', tc + (k - 1) * s3 * 1.05, cy2, s3); x.restore(); }
+      } else fitTxt(nameOf(p), tc, cy2 + 1, tw2 - 4, 20 * U, active || won ? pl.line : '#6a5d4c', 900);
+      continue;
+    }
     const sr = cd.h * 0.3, hop = active ? Math.abs(Math.sin(t * 4)) * sr * 0.25 : won ? Math.abs(Math.sin(t * 7)) * sr * 0.4 : 0;
     x.fillStyle = p === 1 ? '#dff7df' : '#ffe3ee'; dot(x, cd.x + cd.h * 0.5, cd.y + cd.h * 0.5, cd.h * 0.38);
     drawStone(cd.x + cd.h * 0.5, cd.y + cd.h * 0.53 - hop, sr, p, { face: won ? 'joy' : 'happy' });
@@ -1779,43 +1985,64 @@ function drawMid() {
   const msg = curMsg(), fs = clamp(19 * U, 16, 26);
   const showPu = M.h >= 96;
   const bh = fs + 20;
-  const ch = showPu ? clamp(Math.min(M.h - bh - 30, M.w * 0.4), 40, 170 * U) : 0;   // character height
+  // 舞台又扁又寬（直立的平板）：對話框放在兩個角色中間，角色就能用整個高度站得大大的
+  const wide = showPu && M.w > M.h * 3;
+  const ch = !showPu ? 0 : wide ? clamp(Math.min((M.h - 6) / 1.12, M.w * 0.3), 40, 190 * U) : clamp(Math.min((M.h - bh - 30) / 1.1, M.w * 0.5), 40, 190 * U);   // character height
   const spots = { 1: M.x + M.w * 0.27, 2: M.x + M.w * 0.73 };
   const robotSide = vsCpu ? cpuColor() : 0;
   const heads = {};
+  const live = state === 'play' && !result;
   if (showPu) for (const p of [1, 2]) {
     const active = msg.who === p, won = result && result.cel && result.w === p, lost = result && result.cel && result.w && result.w !== p;
+    const myGo = live && turn === p, inner = p === 1 ? 1 : -1;
+    // 輪到誰，誰就站大一點、腳下有一圈亮亮的聚光燈、手上舉著自己的棋
+    grow[p] += ((live && !myGo ? 0.84 : 1) - grow[p]) * Math.min(1, DT * 7);
+    const k = grow[p], hgt = ch * k;
+    if (myGo || won) {
+      const a = 0.42 + 0.18 * Math.sin(t * 5), pw = 1 + 0.06 * Math.sin(t * 5);
+      x.fillStyle = `rgba(255,246,150,${a * 0.6})`; x.beginPath(); x.ellipse(spots[p], feet, ch * 0.56 * pw, ch * 0.14 * pw, 0, 0, 7); x.fill();
+      x.strokeStyle = `rgba(255,255,255,${a + 0.3})`; x.lineWidth = 3; x.beginPath(); x.ellipse(spots[p], feet, ch * 0.56 * pw, ch * 0.14 * pw, 0, 0, 7); x.stroke();
+      x.strokeStyle = PAL[p].ui; x.globalAlpha = 0.6; x.lineWidth = 2; x.setLineDash([7, 7]); x.lineDashOffset = -t * 22; x.beginPath(); x.ellipse(spots[p], feet, ch * 0.62 * pw, ch * 0.17 * pw, 0, 0, 7); x.stroke(); x.setLineDash([]); x.globalAlpha = 1;
+    }
     if (p === robotSide) {
       const mood = clock < robo.until ? robo.mood : msg.think ? 'think' : won ? 'laugh' : lost ? 'dizzy' : 'happy';
-      const hop = won || mood === 'laugh' ? Math.abs(Math.sin(t * 7)) * ch * 0.06 : 0;
-      drawRobot(spots[p], feet, ch * 0.98, mood, { look: Math.sin(t * 2.2), hop, arms: won || mood === 'laugh' ? 'up' : false, tilt: mood === 'dizzy' ? Math.sin(t * 5) * 0.08 : mood === 'think' ? 0.06 : 0, wave: mood === 'happy' ? Math.sin(t * 3) * 0.2 : 0 });
-      heads[p] = feet - ch * 1.02;
+      const hop = won || mood === 'laugh' ? Math.abs(Math.sin(t * 7)) * hgt * 0.06 : mood === 'oops' ? Math.abs(Math.sin(t * 14)) * hgt * 0.02 : 0;
+      drawRobot(spots[p], feet, hgt * 1.1, mood, { look: Math.sin(t * 2.2), hop, arms: won || mood === 'laugh' ? 'up' : false, tilt: mood === 'dizzy' ? Math.sin(t * 5) * 0.08 : mood === 'think' ? 0.06 : mood === 'oops' ? Math.sin(t * 16) * 0.03 : 0, wave: mood === 'happy' ? Math.sin(t * 3) * 0.2 : 0, hold: myGo ? inner : 0, holdCol: p });
+      heads[p] = feet - hgt * 1.2;
     } else {
-      const r = ch / 2.25;
-      const hop = won ? Math.abs(Math.sin(t * 6)) * r * 0.35 : active ? Math.abs(Math.sin(t * 3)) * r * 0.12 : 0;
+      const r = hgt / 2.15, hero = vsCpu || p === 1;
+      const hm = hero && vsCpu && clock < heroM.until ? heroM.mood : null;
+      const hop = won ? Math.abs(Math.sin(t * 6)) * r * 0.35 : hm === 'love' || hm === 'wink' ? Math.abs(Math.sin((heroM.until - clock) * 7)) * r * 0.22 : myGo ? Math.abs(Math.sin(t * 3)) * r * 0.1 : 0;
       const look = p === 1 ? 0.5 : -0.5;
-      const mood = won ? 'love' : lost ? 'ouch' : puz && puz.wrong ? 'ouch' : active && lastFlipN >= 4 && sayMsg && clock < sayMsg.until ? 'wow' : 'happy';
-      const rr2 = r * (active || won || vsCpu ? 1 : 0.85);
-      const cy = feet - rr2 * 0.97 - hop;
+      const mood = won ? 'love' : lost ? 'ouch' : puz && puz.wrong ? 'ouch' : hm ? hm : active && lastFlipN >= 4 && sayMsg && clock < sayMsg.until ? 'wow' : 'happy';
+      const cy = feet - r * 0.97 - hop;
       // the hero follows 牛牛/噗噗; in a two-player game the pink one is a pink jelly
-      const hero = vsCpu || p === 1;
-      MG.puPu(x, spots[p], cy, rr2, mood, hop ? -0.04 : Math.sin(t * 2 + p) * 0.02, { pal: hero ? MG.JELLY.green : MG.JELLY.pink, look, arms: won ? 'up' : false, leaf: !hero ? '#ff7aa8' : undefined });
-      // a little badge with the stone colour this player uses
-      if (vsCpu) drawStone(spots[p] + rr2 * 0.95, cy + rr2 * 0.55, Math.max(8, rr2 * 0.26), human, { face: won ? 'joy' : 'happy' });
-      heads[p] = cy - rr2 * 1.15;
+      MG.puPu(x, spots[p], cy, r, mood, hop ? -0.05 : hm === 'ouch' ? 0.05 + Math.sin(t * 20) * 0.015 : Math.sin(t * 2 + p) * 0.025, { pal: hero ? MG.JELLY.green : MG.JELLY.pink, look, arms: won ? 'up' : myGo ? 'up' : false, leaf: !hero ? '#ff7aa8' : undefined });
+      // 輪到我：一顆我的棋在手邊跳呀跳
+      if (myGo) {
+        const sr = r * 0.36, sx2 = spots[p] + inner * r * 1.02, sy2 = cy - r * 0.2 - Math.abs(Math.sin(t * 5)) * r * 0.14;
+        drawStone(sx2, sy2, sr, p, { face: 'happy', ns: true });
+      }
+      heads[p] = cy - r * 1.15;
     }
+    if (won) { const cs2 = hgt * 0.13; drawCrown(spots[p], heads[p] + cs2 * (p === robotSide ? 0.9 : 0.5) - Math.abs(Math.sin(t * 6)) * hgt * (p === robotSide ? 0.06 : 0.15), cs2); heads[p] -= cs2 * 1.3; }
   }
   // speech bubble
   x.font = `900 ${fs}px ${FONT}`;
-  const maxW = M.w - 12, tw = Math.min(maxW, x.measureText(msg.text).width + 34);
+  const maxW = wide ? Math.max(90, M.w * 0.46 - ch * 0.92) : M.w - 12, tw = Math.min(maxW, x.measureText(msg.text).width + 34);
   const ax = showPu ? spots[msg.who] || M.x + M.w / 2 : M.x + M.w / 2;
-  const bx = clamp(ax - tw / 2, M.x + 6, M.x + M.w - 6 - tw);
-  const by = showPu ? clamp((heads[msg.who] ?? M.y) - bh - 16, M.y + 2, M.y + M.h) : M.y + (M.h - bh) / 2;
+  const bx = wide ? M.x + M.w / 2 - tw / 2 + (msg.who === 2 ? 1 : -1) * ch * 0.04 : clamp(ax - tw / 2, M.x + 6, M.x + M.w - 6 - tw);
+  const by = wide ? clamp(feet - ch * 0.78 - bh / 2, M.y + 2, M.y + M.h - bh) : showPu ? clamp((heads[msg.who] ?? M.y) - bh - 16, M.y + 2, M.y + M.h) : M.y + (M.h - bh) / 2;
   const bc = PAL[msg.who] ? PAL[msg.who].ui : '#7fb0e0';
   x.fillStyle = 'rgba(40,30,20,.14)'; rr(x, bx + 1, by + 3, tw, bh, bh / 2); x.fill();
   x.fillStyle = '#fff'; rr(x, bx, by, tw, bh, bh / 2); x.fill();
   x.strokeStyle = bc; x.lineWidth = 3; rr(x, bx, by, tw, bh, bh / 2); x.stroke();
-  if (showPu) {
+  if (wide) {
+    // 尾巴指向旁邊正在說話的那一個
+    const sd = msg.who === 2 ? 1 : -1, ex2 = sd > 0 ? bx + tw : bx, my = by + bh / 2;
+    x.fillStyle = '#fff'; x.beginPath(); x.moveTo(ex2 - sd * 2, my - 8); x.lineTo(ex2 + sd * 12, my + 2); x.lineTo(ex2 - sd * 2, my + 8); x.closePath(); x.fill();
+    x.beginPath(); x.moveTo(ex2, my - 8); x.lineTo(ex2 + sd * 12, my + 2); x.lineTo(ex2, my + 8); x.stroke();
+  } else if (showPu) {
     const tx = clamp(ax, bx + 18, bx + tw - 18);
     x.fillStyle = '#fff';
     x.beginPath(); x.moveTo(tx - 9, by + bh - 1.5); x.lineTo(tx, by + bh + 11); x.lineTo(tx + 9, by + bh - 1.5); x.closePath(); x.fill();
@@ -1888,7 +2115,7 @@ function hud() {
 }
 function newGame() {
   puz = null;
-  token++; think = null; result = null; winLine = null; anims.clear(); hist = []; moveNo = 0; last = -1;
+  token++; think = null; result = null; winLine = null; anims.clear(); hist = []; moveNo = 0; last = -1; puffs = []; heroM.until = 0;
   hint = null; ghost = -1; hover = -1; press = null; passNote = null; sayMsg = null; banner = null; lastFlipN = 0; lastInput = clock;
   MG.fx.clear(); roboMood('happy', 0);
   board = kind === 'rv' ? LG.rvInit(N) : new Int8Array(N * NR);
@@ -2039,7 +2266,7 @@ window.CHT = {
   load(arr, tn) { board = Int8Array.from(arr); turn = tn; hist = []; last = -1; anims.clear(); think = null; token++; result = null; winLine = null; busyUntil = clock; hud(); },
 };
 
-MG.loop(dt => { clock += dt; t += dt; frames++; update(dt); draw(); });
+MG.loop(dt => { DT = dt; clock += dt; t += dt; frames++; update(dt); draw(); });
 </script>
 </body>
 </html>
