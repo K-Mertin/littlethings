@@ -386,7 +386,7 @@ function hurtMon(G, m) {
   if (!m.alive || m.inv > 0) return;
   m.hp--;
   if (m.hp <= 0) {
-    m.alive = false; m.deadT = 0; G.ev.push({ t: 'mdie', x: m.x, y: m.y, type: m.type });
+    m.alive = false; m.deadT = 0; G.ev.push({ t: 'mdie', x: m.x, y: m.y, type: m.type, boss: m.boss });
     if (m.type === 'split') for (let k = 0; k < 2; k++) {          // 分裂成兩隻小的
       const x = Math.round(m.x), y = Math.round(m.y);
       G.mons.push({ id: G.mons.length, type: 'mini', x, y, tx: x, ty: y, px: x, py: y, dx: 0, dy: 0, speed: m.speed * 1.75, hp: 1, maxHp: 1, inv: .9, alive: true, deadT: 0, wait: .55 + k * .25, bombT: 0 });

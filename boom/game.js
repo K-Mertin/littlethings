@@ -7,8 +7,9 @@ const cv = $('cv'); let c = cv.getContext('2d');
 
 // ───────── 存檔 ─────────
 const SAVE_KEY = 'boom:v1';
-const save = Object.assign({ stars: [], best: 0, look: { c: 0, hat: 0 }, look2: { c: 1, hat: 0 }, daily: { date: '', best: 0, streak: 0, last: '' }, kid: false, mute: false, music: true, bt: { h: 1, b: 3, l: 1, w: 2 } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })());
+const save = Object.assign({ stars: [], best: 0, look: { c: 0, hat: 0 }, look2: { c: 1, hat: 0 }, daily: { date: '', best: 0, streak: 0, last: '' }, st: { kill: {}, crate: 0, item: 0, wins: 0 }, kid: false, mute: false, music: true, bt: { h: 1, b: 3, l: 1, w: 2 } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })());
 if (!Array.isArray(save.stars)) save.stars = [];
+if (!save.st || typeof save.st !== 'object') save.st = {}; save.st = Object.assign({ kill: {}, crate: 0, item: 0, wins: 0 }, save.st); if (!save.st.kill || typeof save.st.kill !== 'object') save.st.kill = {};
 if (!save.daily || typeof save.daily !== 'object') save.daily = { date: '', best: 0, streak: 0, last: '' };
 for (const k of ['look', 'look2']) if (!save[k] || typeof save[k] !== 'object') save[k] = { c: k === 'look' ? 0 : 1, hat: 0 };
 function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
@@ -373,8 +374,13 @@ function puff(x, y, n, col, sp, size, life) {
   for (let k = 0; k < n; k++) { const a = Math.random() * 6.283, v = (sp || 2) * (.3 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: (life || .5) * (.6 + Math.random() * .6), col, size: (size || .12) * (.6 + Math.random() * .8) }); }
 }
 function onEvents(G, quiet) {
-  const P = PAL[G.world];
+  const P = PAL[G.world], count = S.scene === 'play' && !G.players[0].bot;      // 圖鑑和成就的統計：只算真的有人在玩的時候
   for (const e of G.ev) {
+    if (count) {
+      if (e.t === 'mdie') { const k = e.type === 'boss' ? 'boss-' + e.boss : e.type; save.st.kill[k] = (save.st.kill[k] || 0) + 1; statDirty = true; }
+      else if (e.t === 'crate' && G.mode === 'adv') { save.st.crate++; statDirty = true; }
+      else if (e.t === 'item' && G.players[e.id] && G.players[e.id].human) { save.st.item++; statDirty = true; }
+    }
     switch (e.t) {
       case 'place': if (!quiet) sfx.place(); break;
       case 'boom': puff(e.x, e.y, 6, 'rgba(90,80,90,.55)', 1.2, .2, .7); rings.push({ x: e.x, y: e.y, life: 0 }); shake = Math.min(.3, shake + .12); if (!quiet) sfx.boom(); break;
@@ -401,7 +407,7 @@ function onEvents(G, quiet) {
   }
   G.ev.length = 0;
 }
-let bannerText = '', bannerT = 0;
+let bannerText = '', bannerT = 0, statDirty = false;
 const rings = [];
 function banner(t, d) { if (S.scene !== 'play') return; bannerText = t; bannerT = d; }
 
@@ -624,7 +630,7 @@ function nextRound() { const M = S.match, b = save.bt; M.round++; enterPlay(C.ne
 function togglePause() {
   if (S.scene !== 'play' || (S.G && S.G.over)) return;
   if (S.paused) { S.paused = false; $('dlg').hidden = true; return; }
-  S.paused = true; stacks[0].length = stacks[1].length = 0;
+  S.paused = true; stacks[0].length = stacks[1].length = 0; if (statDirty) { statDirty = false; store(); }
   const adv = S.G.mode === 'adv';
   dlg('暫停', '', [
     { label: '繼續', pri: true, fn: () => { S.paused = false; } },
@@ -683,6 +689,7 @@ function onOver(G) {
   } else {
     const M = S.match, w = G.over.winner;
     if (w >= 0) M.wins[w]++;
+    if (w >= 0 && G.players[w].human && M.bots > 0) { save.st.wins++; store(); }
     const human = w >= 0 && G.players[w].human;
     const who = w < 0 ? '平手！' : (M.humans > 1 ? (human ? `${w + 1}P 贏了！` : `${NAMES[w]}（電腦）贏了`) : (human ? '你贏了！' : `${NAMES[w]}贏了`));
     const lateNote = G.over.late ? '大家都倒了，撐到最後的人贏。<br>' : '';
@@ -760,6 +767,55 @@ function renderLook() {
   mk($('lookHats'), HATS, 'hat', o => `<span>${o.icon}</span>`);
 }
 setInterval(() => { if (!$('sLook').hidden) drawPreview(); }, 50);
+// ───────── 圖鑑與成就 ─────────
+const BOOK = [
+  { k: 'slime', name: '史萊姆', d: '慢慢走，喜歡直直走。' }, { k: 'bat', name: '蝙蝠', d: '飛很快，到處亂轉。' },
+  { k: 'ghost', name: '幽靈', d: '會穿過木箱，躲在箱子裡炸不到。' }, { k: 'imp', name: '小惡魔', d: '會找路追著你跑。' },
+  { k: 'split', name: '分裂史萊姆', d: '炸掉會變成兩隻小的。' }, { k: 'mini', name: '小史萊姆', d: '分裂出來的，跑很快。' },
+  { k: 'bomber', name: '炸彈怪', d: '自己會放炸彈，放完會躲。' },
+  { k: 'boss-summon', name: '史萊姆大王', d: '青草原的大王，會召喚史萊姆。' }, { k: 'boss-dash', name: '冰雪大王', d: '雪花谷的大王，看到你會衝過來。' },
+  { k: 'boss-bomb', name: '火焰大王', d: '火山口的大王，會放大炸彈。' }, { k: 'boss-blink', name: '月影大王', d: '月光古堡的大王，會瞬間移動。' },
+];
+function achievements() {
+  const st = save.st, stars = starTotal(), kills = Object.values(st.kill).reduce((a, b) => a + b, 0), seen = BOOK.filter(b => st.kill[b.k]).length;
+  const clear = w => (save.stars[w * 8 + 7] || 0) > 0 ? 1 : 0;
+  return [
+    ['第一步', '過第一關', (save.stars[0] || 0) > 0 ? 1 : 0, 1], ['草原英雄', '打倒史萊姆大王', clear(0), 1], ['雪谷英雄', '打倒冰雪大王', clear(1), 1],
+    ['火山英雄', '打倒火焰大王', clear(2), 1], ['古堡英雄', '打倒月影大王', clear(3), 1],
+    ['星星收藏家', '拿到 30 顆星', stars, 30], ['星星大師', '拿到 96 顆星（全部三星）', stars, 96],
+    ['怪物剋星', '打倒 100 隻怪物', kills, 100], ['拆箱達人', '炸掉 500 個木箱', st.crate, 500], ['道具迷', '撿到 100 個道具', st.item, 100],
+    ['深入迷宮', '無盡迷宮過第 10 層', save.best, 10], ['天天報到', '每日挑戰連續 7 天', save.daily.streak, 7],
+    ['對戰好手', '對戰贏電腦 10 回合', st.wins, 10], ['博學多聞', '圖鑑全部解開', seen, BOOK.length],
+  ];
+}
+let bookTab = 'mon';
+function drawBook() {
+  const keep = [c, ts, ox, oy];
+  for (const cvs of document.querySelectorAll('#bookList canvas')) {
+    const b = BOOK[+cvs.dataset.k], boss = b.k.startsWith('boss-');
+    c = cvs.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cvs.width, cvs.height);
+    ts = cvs.width * (boss ? .62 : .8); ox = cvs.width / 2 - ts / 2; oy = cvs.height / 2 - ts / 2 + (boss ? ts * .16 : 0);
+    drawMon({ type: boss ? 'boss' : b.k, boss: boss ? b.k.slice(5) : null, x: 0, y: 0, dx: 0, dy: 1, alive: true, inv: 0, id: 1, hp: 3, maxHp: 3, tele: 0, bombT: 9, deadT: 0 });
+  }
+  [c, ts, ox, oy] = keep;
+}
+function renderBook() {
+  for (const b of $('bookTabs').children) { b.classList.toggle('on', b.dataset.v === bookTab); b.onclick = () => { sfx.ui(); bookTab = b.dataset.v; renderBook(); }; }
+  const box = $('bookList'); box.innerHTML = ''; box.className = bookTab === 'mon' ? 'book' : 'achs';
+  if (bookTab === 'mon') BOOK.forEach((b, k) => {
+    const n = save.st.kill[b.k] || 0, el = document.createElement('div'); el.className = 'bk' + (n ? '' : ' no');
+    el.innerHTML = n ? `<canvas width="120" height="120" data-k="${k}"></canvas><b>${b.name}</b><small>${b.d}</small><i>打倒 ${n} 隻</i>` : '<span class="q">？</span><b>？？？</b><small>還沒打倒過</small>';
+    box.appendChild(el);
+  }); else for (const [name, d, v, need] of achievements()) {
+    const ok = v >= need, el = document.createElement('div'); el.className = 'ach' + (ok ? ' ok' : '');
+    el.innerHTML = `<span>${ok ? '🏅' : '🔒'}</span><div><b>${name}</b><small>${d}</small></div><i>${ok ? '完成' : Math.min(v, need) + ' / ' + need}</i>`;
+    box.appendChild(el);
+  }
+  $('bookInfo').textContent = bookTab === 'mon' ? `${BOOK.filter(b => save.st.kill[b.k]).length} / ${BOOK.length}` : `${achievements().filter(a => a[2] >= a[3]).length} / ${achievements().length}`;
+  drawBook();
+}
+setInterval(() => { if (!$('sBook').hidden && bookTab === 'mon') drawBook(); }, 80);
+$('mBook').onclick = () => { sfx.ui(); show('sBook'); renderBook(); };
 $('mLook').onclick = () => { sfx.ui(); show('sLook'); renderLook(); };
 $('mBat').onclick = () => { sfx.ui(); show('sBattle'); };
 $('mHelp').onclick = () => { sfx.ui(); show('sHelp'); };
@@ -808,7 +864,7 @@ function frame(ms) {
   musTick(!S.paused && !G.over && S.intro <= 0, low);
   if (G.mode === 'adv' && G.timeLeft < 10 && !G.over && !S.paused) { const sec = Math.ceil(G.timeLeft); if (sec !== lastSec) { lastSec = sec; sfx.tick(); } }
   updateHud(G); draw(G, false);
-  if (G.over && !S.shownOver) { S.shownOver = true; setTimeout(() => onOver(G), 500); }
+  if (G.over && !S.shownOver) { S.shownOver = true; if (statDirty) { statDirty = false; store(); } setTimeout(() => onOver(G), 500); }
 }
 S.dev = { stage: startStage, battle: startMatch, menu: toMenu, endless: startEndless, daily: startDaily };
 toMenu();
