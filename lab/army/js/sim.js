@@ -1,6 +1,9 @@
 // 戰鬥模擬（CPU，用 typed array，幾千個士兵也跑得動）
 // 每格：重建空間格子 → 每隊算中心 → 每個士兵找敵人、移動、閃開隊友、攻擊 → 箭飛行與落地 → 判斷勝負
 // 畫面（顯示卡）只負責把結果畫出來：見 units.js。
+// 士氣（morale，0–100）：隊友倒下、被從背後或側面打、被騎兵衝到都會掉；掉到 20 以下整隊「潰散」——
+// 轉身往自己那邊逃、不打架、被打更痛；離敵人夠遠、士氣回到 50 以上就重新集合。旁邊的隊伍潰散，附近的隊友士氣也會掉。
+// 勝負看「還在打的人」：整隊都逃了也算輸。
 export const T = { SWORD: 0, ARCHER: 1, CAV: 2, SPEAR: 3 };
 export const STATS = [
   { name: '劍盾兵', hp: 100, dmg: 11, cd: 1.0, range: 1.15, speed: 3.2, look: 10, spacing: 1.3 },
@@ -22,13 +25,14 @@ export class Battle {
     });
     this.n = 0; this.squads = []; this.arrows = []; this.t = 0;
     this.head = new Int32Array(GW * GH); this.next = new Int32Array(max);
-    this.events = { clash: 0, volley: 0, deaths: [0, 0] };
+    this.events = { clash: 0, volley: 0, deaths: [0, 0], routs: [], rally: [] };
+    this.routs = 0;
     this.start = [0, 0];
   }
 
   // ---------------------------------------------------------------- 建立
-  addSquad({ team, type, n, x, z, fx = 0, fz = team === 0 ? -1 : 1, behavior = 'hold', width }) {
-    const sq = { id: this.squads.length, team, type, units: [], n0: n, behavior, mode: 'hold', order: null, cx: x, cz: z, alive: n, engaged: false, sel: false };
+  addSquad({ team, type, n, x, z, fx = 0, fz = team === 0 ? -1 : 1, behavior = 'hold', width, morale = 100 }) {
+    const sq = { id: this.squads.length, team, type, units: [], n0: n, behavior, mode: 'hold', order: null, cx: x, cz: z, alive: n, engaged: false, sel: false, morale, rout: false };
     for (let k = 0; k < n && this.n < this.MAX; k++) {
       const i = this.n++;
       this.team[i] = team; this.type[i] = type; this.squad[i] = sq.id; this.alive[i] = 1; this.hp[i] = STATS[type].hp;
@@ -104,6 +108,7 @@ export class Battle {
       for (const i of sq.units) if (this.alive[i]) { sx += this.x[i]; sz += this.z[i]; c++; }
       sq.alive = c; if (c) { sq.cx = sx / c; sq.cz = sz / c; }
     }
+    for (const sq of this.squads) if (sq.alive) this.moraleStep(sq, dt);
     for (const sq of this.squads) {
       if (sq.order && sq.order.move && (Math.hypot(sq.cx - sq.order.x, sq.cz - sq.order.z) < 4 || this.t - sq.order.t > 40)) sq.order.move = false;
       if (sq.alive) this.think(sq, dt);
@@ -124,6 +129,7 @@ export class Battle {
       // 要往哪裡走
       let gx, gz, stop = false, face = null;
       const s = this.slotPos(sq, this.slot[i]);
+      if (sq.rout) t = -1;   // 潰散：不打了，只顧著逃
       // 移動命令還沒走到：只理會貼在身上的敵人
       if (sq.order.move && t >= 0 && (this.x[t] - this.x[i]) ** 2 + (this.z[t] - this.z[i]) ** 2 > 9) t = -1;
       if (t >= 0) {
@@ -145,18 +151,22 @@ export class Battle {
             if (ty === T.CAV && sp > 4.5 && this.shotCd[i] <= 0) {
               this.shotCd[i] = 5;
               if (tt === T.SPEAR) this.hurt(i, 30 * (0.8 + Math.random() * 0.4));   // 衝進槍陣：自己被槍尖刺到，衝鋒也沒用
-              else dmg *= 2.5;   // 騎兵衝鋒：第一下特別痛，之後要跑開再衝才有
+              else { dmg *= 2.5; this.shaken(t, 1.2); }   // 騎兵衝鋒：第一下特別痛（也很嚇人），之後要跑開再衝才有
             }
             if (ty === T.SPEAR && tt === T.CAV) dmg *= 3;   // 長槍剋騎兵
             this.hurt(t, dmg, i);
+            // 被從背後或側面打：士氣掉得比較快
+            const vq = this.squads[this.squad[t]], o = vq.order;
+            if (o) { const ax = this.x[i] - this.x[t], az = this.z[i] - this.z[t], L = Math.hypot(ax, az) || 1; if ((ax * o.fx + az * o.fz) / L < -0.2) this.shaken(t, 0.35); }
             this.cd[i] = st.cd * (0.85 + Math.random() * 0.3); this.atk[i] = 1; this.events.clash++;
           }
         } else { gx = this.x[t]; gz = this.z[t]; }
-      } else { gx = s.x; gz = s.z; }
+      } else if (sq.rout) { gx = this.x[i] + sq.runX * 10; gz = this.z[i] + sq.runZ * 10; } else { gx = s.x; gz = s.z; }
       // 速度
       let dx = gx - this.x[i], dz = gz - this.z[i]; const dist = Math.hypot(dx, dz);
       let speed = st.speed * ter.speedAt(this.x[i], this.z[i]);
-      if (t < 0 && sq.mode !== 'charge') speed *= Math.min(1, dist / 1.5 + 0.15);   // 快到位置就放慢
+      if (sq.rout) speed *= 1.1;
+      else if (t < 0 && sq.mode !== 'charge') speed *= Math.min(1, dist / 1.5 + 0.15);   // 快到位置就放慢
       let wx = 0, wz = 0;
       if (!stop && dist > 0.15) { wx = dx / dist * speed; wz = dz / dist * speed; }
       // 閃開旁邊的人
@@ -187,9 +197,36 @@ export class Battle {
 
   hurt(t, dmg) {
     if (!this.alive[t]) return;
+    const sq = this.squads[this.squad[t]];
+    if (sq.rout) dmg *= 1.3;   // 逃跑的人背對敵人
     this.hp[t] -= dmg;
-    if (this.hp[t] <= 0) { this.alive[t] = 0; this.death[t] = 0.001; this.events.deaths[this.team[t]]++; }
+    if (this.hp[t] <= 0) { this.alive[t] = 0; this.death[t] = 0.001; this.events.deaths[this.team[t]]++; sq.morale -= 85 / sq.n0; }
   }
+  shaken(t, m) { this.squads[this.squad[t]].morale -= m; }
+  // ---------------------------------------------------------------- 士氣
+  moraleStep(sq, dt) {
+    const e = this.nearestSquad(sq, 1 - sq.team, true), d = e ? e.d : 999;
+    if (sq.rout) {
+      sq.morale = Math.min(100, sq.morale + dt * (d < 22 ? 0.6 : 7));
+      // 逃跑方向：離開最近的敵人，往自己的陣地（藍軍 +z、紅軍 −z）
+      let rx = e ? sq.cx - e.sq.cx : 0, rz = e ? sq.cz - e.sq.cz : 0; const L = Math.hypot(rx, rz) || 1;
+      rx = rx / L * 0.6; rz = rz / L * 0.6 + (sq.team === 0 ? 1 : -1) * 0.8; const L2 = Math.hypot(rx, rz) || 1;
+      sq.runX = rx / L2; sq.runZ = rz / L2;
+      if (sq.morale >= 50 && d > 26) {
+        sq.rout = false; sq.mode = 'hold'; this.events.rally.push(sq);
+        const fx = e ? e.sq.cx - sq.cx : 0, fz = e ? e.sq.cz - sq.cz : (sq.team === 0 ? -1 : 1);
+        this.orderSquad(sq, sq.cx, sq.cz, fx, fz);
+      }
+      return;
+    }
+    if (d > 20) sq.morale = Math.min(100, sq.morale + dt * 2.5);   // 沒在打的時候慢慢回復
+    if (sq.morale < 20 && sq.alive > 0) {
+      sq.rout = true; sq.mode = 'rout'; sq.morale = Math.max(sq.morale, 0); this.routs++; this.events.routs.push(sq);
+      for (const o of this.squads) if (o !== sq && o.team === sq.team && o.alive && !o.rout && Math.hypot(o.cx - sq.cx, o.cz - sq.cz) < 28) o.morale -= 10;
+    }
+  }
+  // 還在打（沒有潰散）的人數
+  fighting(team) { let c = 0; for (const sq of this.squads) if (sq.team === team && !sq.rout) c += sq.alive; return c; }
 
   // ---------------------------------------------------------------- 弓箭
   shoot(i, t, d) {
@@ -236,12 +273,13 @@ export class Battle {
   }
 
   // ---------------------------------------------------------------- 隊伍的大腦
-  nearestSquad(sq, team) {
+  nearestSquad(sq, team, noRout = false) {
     let best = null, bd = Infinity;
-    for (const o of this.squads) { if (o.team !== team || !o.alive) continue; const d = (o.cx - sq.cx) ** 2 + (o.cz - sq.cz) ** 2; if (d < bd) { bd = d; best = o; } }
+    for (const o of this.squads) { if (o.team !== team || !o.alive || (noRout && o.rout)) continue; const d = (o.cx - sq.cx) ** 2 + (o.cz - sq.cz) ** 2; if (d < bd) { bd = d; best = o; } }
     return best ? { sq: best, d: Math.sqrt(bd) } : null;
   }
   think(sq, dt) {
+    if (sq.rout) return;
     sq.thinkT = (sq.thinkT || 0) - dt;
     if (sq.thinkT > 0) return;
     sq.thinkT = 0.5;
