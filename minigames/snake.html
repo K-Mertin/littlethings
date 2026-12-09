@@ -840,6 +840,7 @@ function hud(force) {
 // ---------- painting helpers ----------
 function rr(g, x0, y0, w, h, r) { g.beginPath(); g.roundRect(x0, y0, w, h, r); }
 function dot(g, cx, cy, r) { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); }
+function spark4(g, sx, sy, q) { g.beginPath(); g.moveTo(sx, sy - q); g.quadraticCurveTo(sx, sy, sx + q, sy); g.quadraticCurveTo(sx, sy, sx, sy + q); g.quadraticCurveTo(sx, sy, sx - q, sy); g.quadraticCurveTo(sx, sy, sx, sy - q); g.fill(); }
 function star5(g, cx, cy, R0, r0, rot = 0) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + rot + i * Math.PI / 5, q = i % 2 ? r0 : R0; g.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q); } g.closePath(); }
 function txt(s, px, py, size, col = '#fff', align = 'center', weight = 900, stroke = null, sw = 4, g = x) {
   g.font = `${weight} ${size}px ${FONT}`; g.textAlign = align; g.textBaseline = 'middle';
@@ -878,6 +879,23 @@ function segSprite(col) {
     g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.ellipse(cx - r * 0.4, cy - r * 0.42, r * 0.24, r * 0.13, -0.7, 0, 7); g.fill();
   });
 }
+// 身體的花紋（朝 → 畫，貼上去時跟著身體方向轉）：一圈深色環節、一道亮邊、兩顆小圓點、背上的小絨毛
+function patSprite(col) {
+  return sprite('pat:' + col, cs * 1.4, (g, cx, cy) => {
+    const r = cs * 0.52, p = PAL[col] || PAL.green;
+    g.save(); g.beginPath(); g.arc(cx, cy, r * 0.94, 0, 7); g.clip();
+    g.globalAlpha = 0.5; g.strokeStyle = p[3]; g.lineWidth = r * 0.2; g.beginPath(); g.arc(cx + r * 1.0, cy, r * 1.3, Math.PI * 0.7, Math.PI * 1.3); g.stroke();
+    g.globalAlpha = 0.5; g.strokeStyle = p[0]; g.lineWidth = r * 0.09; g.beginPath(); g.arc(cx + r * 1.0, cy, r * 1.47, Math.PI * 0.75, Math.PI * 1.25); g.stroke();
+    g.globalAlpha = 1; g.restore();
+    const sc = NIU ? '#dba06c' : col === 'yellow' || col === 'gold' ? '#ffffff' : '#ffe36b', so = NIU ? '#a8703f' : p[4];
+    for (const sd of [-1, 1]) {
+      g.fillStyle = sc; dot(g, cx + r * 0.22, cy + sd * r * 0.5, r * 0.14);
+      g.strokeStyle = so; g.globalAlpha = 0.55; g.lineWidth = Math.max(1, r * 0.05); g.beginPath(); g.arc(cx + r * 0.22, cy + sd * r * 0.5, r * 0.14, 0, 7); g.stroke(); g.globalAlpha = 1;
+      g.fillStyle = 'rgba(255,255,255,.8)'; dot(g, cx + r * 0.18, cy + sd * r * 0.5 - r * 0.04, r * 0.045);
+    }
+  });
+}
+function blitRot(s, cx, cy, k, ang) { const d = s.size * k; x.save(); x.translate(cx, cy); x.rotate(ang); x.drawImage(s.c, -d / 2, -d / 2, d, d); x.restore(); }
 function paintFruit(g, kind, cx, cy, s) {
   const r = s * 0.4, lw = Math.max(1.2, s * 0.045);
   g.lineWidth = lw;
@@ -1020,7 +1038,19 @@ function paintFruit(g, kind, cx, cy, s) {
     g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.ellipse(cx - r * 0.38, cy - r * 0.05, r * 0.16, r * 0.1, -0.7, 0, 7); g.fill();
   }
 }
-const fruitSprite = kind => sprite('f:' + kind, cs * 1.4, (g, cx, cy) => paintFruit(g, kind, cx, cy, cs));
+const GLOSSY = ['apple', 'gold', 'orange', 'berry', 'pear', 'melon'];
+const FK = 1.2;   // 水果畫得比格子大一點（多汁、好認）
+const fruitSprite = kind => sprite('f:' + kind, cs * 1.4 * FK, (g, cx, cy) => { paintFruit(g, kind, cx, cy, cs * FK); if (GLOSSY.includes(kind)) fruitGloss(g, cx, cy, cs * FK * 0.4); });
+// 共用的亮面：左上一道弧形反光、右下一點反射光、兩顆小水珠
+function fruitGloss(g, cx, cy, r) {
+  g.save(); g.lineCap = 'round';
+  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = r * 0.1; g.beginPath(); g.arc(cx, cy, r * 0.72, Math.PI * 1.08, Math.PI * 1.38); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = r * 0.08; g.beginPath(); g.arc(cx, cy + r * 0.05, r * 0.74, Math.PI * 0.15, Math.PI * 0.42); g.stroke();
+  for (const [dx, dy, q] of [[0.36, 0.3, 0.09], [-0.12, 0.52, 0.06]]) {
+    g.fillStyle = 'rgba(255,255,255,.5)'; dot(g, cx + dx * r, cy + dy * r, r * q); g.fillStyle = '#fff'; dot(g, cx + (dx - q * 0.3) * r, cy + (dy - q * 0.3) * r, r * q * 0.4);
+  }
+  g.restore();
+}
 
 // ---------- background layer ----------
 function buildLayer() {
@@ -1119,7 +1149,13 @@ function paintBush(g, p, rnd) {
   g.fillStyle = BC[0]; for (const [bx, by, br] of blobs) dot(g, p.x + bx * r, p.y + by * r, br * r + 2);
   g.fillStyle = BC[1]; for (const [bx, by, br] of blobs) dot(g, p.x + bx * r, p.y + by * r - 1, br * r);
   g.fillStyle = BC[2]; for (const [bx, by, br] of blobs) dot(g, p.x + bx * r - br * r * 0.25, p.y + by * r - br * r * 0.35, br * r * 0.45);
-  if (rnd() < 0.6) { g.fillStyle = rnd() < 0.5 ? '#ff5a6e' : '#ffffff'; for (const [bx, by] of [[-0.3, -0.05], [0.25, 0.2], [0.05, -0.4]]) if (rnd() < 0.7) dot(g, p.x + bx * r, p.y + by * r, r * 0.09); }
+  // 底部的暗面、左上的亮葉片、幾片小葉子的輪廓
+  g.save(); g.beginPath(); for (const [bx, by, br] of blobs) { g.moveTo(p.x + bx * r + br * r, p.y + by * r); g.arc(p.x + bx * r, p.y + by * r, br * r, 0, 7); } g.clip();
+  g.fillStyle = 'rgba(10,50,20,.22)'; g.beginPath(); g.ellipse(p.x + r * 0.15, p.y + r * 0.85, r * 1.1, r * 0.5, 0, 0, 7); g.fill(); g.restore();
+  g.strokeStyle = BC[0]; g.globalAlpha = 0.55; g.lineWidth = Math.max(1, cs * 0.03);
+  for (const [bx, by, an] of [[-0.45, 0.25, 0.6], [0.35, 0.05, 2.4], [0.05, 0.4, 1.3], [0.1, -0.35, 4]]) { g.beginPath(); g.arc(p.x + bx * r, p.y + by * r, r * 0.16, an, an + 2.2); g.stroke(); }
+  g.globalAlpha = 1; g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.ellipse(p.x - r * 0.25, p.y - r * 0.5, r * 0.16, r * 0.08, -0.6, 0, 7); g.fill();
+  if (rnd() < 0.6) { const white = rnd() < 0.5; for (const [bx, by] of [[-0.3, -0.05], [0.25, 0.2], [0.05, -0.4]]) if (rnd() < 0.7) { g.fillStyle = white ? '#ffffff' : '#ff5a6e'; dot(g, p.x + bx * r, p.y + by * r, r * 0.11); g.fillStyle = white ? '#ffd23f' : 'rgba(255,255,255,.8)'; dot(g, p.x + bx * r - (white ? 0 : r * 0.03), p.y + by * r - (white ? 0 : r * 0.03), r * 0.04); } }
 }
 function paintRock(g, p, rnd) {
   const r = cs * 0.42, w = 0.9 + rnd() * 0.15;
@@ -1131,7 +1167,11 @@ function paintRock(g, p, rnd) {
   g.bezierCurveTo(p.x + r * 0.8, p.y - r * 0.75, p.x + r * 1.1 * w, p.y - r * 0.05, p.x + r * w, p.y + r * 0.55);
   g.closePath(); g.fill(); g.stroke();
   g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.ellipse(p.x - r * 0.35, p.y - r * 0.45, r * 0.22, r * 0.11, -0.5, 0, 7); g.fill();
-  g.fillStyle = 'rgba(95,130,60,.6)'; g.beginPath(); g.ellipse(p.x + r * 0.35, p.y + r * 0.35, r * 0.25, r * 0.1, 0, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(70,64,54,.45)'; g.lineWidth = Math.max(1, cs * 0.03); g.beginPath(); g.moveTo(p.x + r * 0.1, p.y - r * 0.7); g.lineTo(p.x + r * 0.25, p.y - r * 0.3); g.lineTo(p.x + r * 0.1, p.y - r * 0.05); g.stroke();
+  g.fillStyle = 'rgba(60,54,46,.18)'; g.beginPath(); g.ellipse(p.x + r * 0.3, p.y + r * 0.3, r * 0.6, r * 0.22, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(95,150,60,.75)'; g.beginPath(); g.ellipse(p.x + r * 0.35, p.y + r * 0.38, r * 0.3, r * 0.11, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(160,210,110,.8)'; g.beginPath(); g.ellipse(p.x + r * 0.28, p.y + r * 0.34, r * 0.14, r * 0.05, 0, 0, 7); g.fill();
+  // 旁邊的小石子
+  g.fillStyle = '#c9c3b6'; g.strokeStyle = '#5f5a50'; g.lineWidth = Math.max(1, cs * 0.035); g.beginPath(); g.ellipse(p.x - r * 0.72, p.y + r * 0.48, r * 0.26, r * 0.19, 0, 0, 7); g.fill(); g.stroke(); g.fillStyle = 'rgba(255,255,255,.6)'; dot(g, p.x - r * 0.8, p.y + r * 0.42, r * 0.06);
 }
 // ---------- the scene around the board (sky, hills, trees, meadow props) ----------
 function cloud(g, cx, cy, s, col = 'rgba(255,255,255,.92)') {
@@ -1278,22 +1318,90 @@ function paintCard(g, b, sign) {
   }
 }
 // the board: soft grass with a faint grid, clover, little flowers and pebbles; light from the top-left
+let dews = [];
+function paintLeafShape(g, lx, ly, len, rot, colA, colB, vein) {
+  g.save(); g.translate(lx, ly); g.rotate(rot);
+  g.fillStyle = colA; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(len * 0.3, -len * 0.42, len * 0.8, -len * 0.3, len, 0); g.bezierCurveTo(len * 0.8, len * 0.3, len * 0.3, len * 0.42, 0, 0); g.fill();
+  g.fillStyle = colB; g.beginPath(); g.moveTo(0, 0); g.bezierCurveTo(len * 0.3, -len * 0.42, len * 0.8, -len * 0.3, len, 0); g.closePath(); g.fill();
+  g.strokeStyle = vein; g.lineWidth = Math.max(1, len * 0.03); g.beginPath(); g.moveTo(len * 0.04, 0); g.lineTo(len * 0.94, 0);
+  for (const k of [0.3, 0.5, 0.7]) { g.moveTo(len * k, 0); g.lineTo(len * (k + 0.13), -len * 0.15); g.moveTo(len * k, 0); g.lineTo(len * (k + 0.13), len * 0.15); }
+  g.stroke(); g.restore();
+}
 function paintGround(g, rnd, bw, bh) {
+  dews = [];
   g.fillStyle = TH.gr[0]; g.fillRect(ox, oy, bw, bh);
-  g.fillStyle = TH.gr[1]; for (let r = 0; r < Rd; r++) for (let c = (r & 1); c < Cd; c += 2) { rr(g, ox + c * cs + 1, oy + r * cs + 1, cs - 2, cs - 2, cs * 0.18); g.fill(); }
-  const lg = g.createRadialGradient(ox + bw * 0.2, oy + bh * 0.15, 0, ox + bw * 0.2, oy + bh * 0.15, Math.max(bw, bh)); lg.addColorStop(0, 'rgba(255,255,220,.22)'); lg.addColorStop(0.6, 'rgba(255,255,220,0)'); lg.addColorStop(1, 'rgba(40,70,20,.12)');
-  g.fillStyle = lg; g.fillRect(ox, oy, bw, bh);
-  const aut = TH === THEMES.autumn;
-  for (let i = 0, n = Cd * Rd; i < n; i++) {
-    const px2 = ox + rnd() * bw, py = oy + rnd() * bh, q = rnd();
-    if (q < 0.3) { g.strokeStyle = 'rgba(50,120,40,.32)'; g.lineWidth = Math.max(1, cs * 0.03); for (const a of [-0.45, 0, 0.45]) { g.beginPath(); g.moveTo(px2, py); g.lineTo(px2 + Math.sin(a) * cs * 0.1, py - cs * 0.13); g.stroke(); } }
-    else if (q < 0.4) { g.fillStyle = 'rgba(70,150,60,.35)'; for (let k = 0; k < 3; k++) dot(g, px2 + Math.cos(k * 2.09) * cs * 0.06, py + Math.sin(k * 2.09) * cs * 0.06, cs * 0.06); }
-    else if (q < 0.47) { g.fillStyle = aut ? ['#e0702a', '#ffb02a', '#d84a2a'][(rnd() * 3) | 0] : ['#ffffff', '#ffe14a', '#ffb3d0'][(rnd() * 3) | 0]; if (aut) { g.save(); g.translate(px2, py); g.rotate(rnd() * 6); g.beginPath(); g.ellipse(0, 0, cs * 0.11, cs * 0.055, 0, 0, 7); g.fill(); g.restore(); } else { for (let k = 0; k < 5; k++) dot(g, px2 + Math.cos(k * 1.257) * cs * 0.05, py + Math.sin(k * 1.257) * cs * 0.05, cs * 0.035); g.fillStyle = '#ffb21f'; dot(g, px2, py, cs * 0.025); } }
-    else if (q < 0.5) { g.fillStyle = 'rgba(120,110,90,.3)'; g.beginPath(); g.ellipse(px2, py, cs * 0.06, cs * 0.04, 0, 0, 7); g.fill(); }
+  // 草皮格子：深色格有柔和的立體邊（左上亮、右下暗），淺色格有兩道割草紋
+  for (let r = 0; r < Rd; r++) for (let c = 0; c < Cd; c++) {
+    const x0 = ox + c * cs, y0 = oy + r * cs;
+    if (!((c + r) & 1)) {
+      g.fillStyle = TH.gr[1]; rr(g, x0 + 1, y0 + 1, cs - 2, cs - 2, cs * 0.2); g.fill();
+      g.lineWidth = Math.max(1, cs * 0.045);
+      g.strokeStyle = "rgba(255,255,225,.2)"; g.beginPath(); g.moveTo(x0 + cs * 0.09, y0 + cs * 0.5); g.quadraticCurveTo(x0 + cs * 0.07, y0 + cs * 0.07, x0 + cs * 0.5, y0 + cs * 0.09); g.stroke();
+      g.strokeStyle = "rgba(30,80,20,.13)"; g.beginPath(); g.moveTo(x0 + cs * 0.91, y0 + cs * 0.5); g.quadraticCurveTo(x0 + cs * 0.93, y0 + cs * 0.93, x0 + cs * 0.5, y0 + cs * 0.91); g.stroke();
+    } else {
+      g.strokeStyle = 'rgba(255,255,255,.10)'; g.lineWidth = cs * 0.12;
+      for (const k of [0.3, 0.7]) { g.beginPath(); g.moveTo(x0 + cs * 0.16, y0 + cs * k); g.lineTo(x0 + cs * 0.84, y0 + cs * k); g.stroke(); }
+    }
   }
+  // 陽光灑下來的光斑，和遠處角落的陰影
+  const lg = g.createRadialGradient(ox + bw * 0.2, oy + bh * 0.15, 0, ox + bw * 0.2, oy + bh * 0.15, Math.max(bw, bh)); lg.addColorStop(0, 'rgba(255,255,220,.24)'); lg.addColorStop(0.6, 'rgba(255,255,220,0)'); lg.addColorStop(1, 'rgba(40,70,20,.14)');
+  g.fillStyle = lg; g.fillRect(ox, oy, bw, bh);
+  g.save(); g.beginPath(); g.rect(ox, oy, bw, bh); g.clip();
+  g.fillStyle = 'rgba(255,255,215,.10)';
+  for (let i = 0; i < 9; i++) { g.beginPath(); g.ellipse(ox + rnd() * bw, oy + rnd() * bh, cs * (0.7 + rnd() * 0.9), cs * (0.35 + rnd() * 0.4), -0.5, 0, 7); g.fill(); }
+  // 邊邊的泥土和探進來的大葉子（主題色）
+  const walled = mode !== 'slow', th = THEME_ORDER.find(k => THEMES[k] === TH);
+  if (walled) {
+    g.strokeStyle = 'rgba(120,84,44,.42)'; g.lineWidth = cs * 0.26; g.strokeRect(ox, oy, bw, bh);
+    g.fillStyle = 'rgba(96,64,30,.35)'; for (let i = 0, n = (Cd + Rd) * 3; i < n; i++) { const k = rnd(), e = (rnd() * 4) | 0, q = cs * 0.07; dot(g, e < 2 ? ox + k * bw : e === 2 ? ox + q : ox + bw - q, e === 0 ? oy + q : e === 1 ? oy + bh - q : oy + k * bh, cs * (0.02 + rnd() * 0.025)); }
+    const LC = th === 'autumn' ? ['#d9a03c', '#eebb55', 'rgba(150,90,20,.45)'] : th === 'dusk' ? ['#5aa882', '#78c09a', 'rgba(30,90,70,.45)'] : ['#62b84e', '#84d36a', 'rgba(40,110,40,.45)'];
+    g.globalAlpha = 0.8;
+    for (const [qx, qy, a0] of [[0, 0, 0.25], [1, 0, 0.75], [1, 1, 1.25], [0, 1, 1.75]]) for (const da of [-0.22, 0.2]) paintLeafShape(g, ox + qx * bw + (qx ? 1 : -1) * cs * 0.1, oy + qy * bh + (qy ? 1 : -1) * cs * 0.1, cs * (0.62 + rnd() * 0.25), (a0 + da) * Math.PI, LC[0], LC[1], LC[2]);
+    for (let i = 0, n = 5 + ((rnd() * 3) | 0); i < n; i++) { const e = (rnd() * 4) | 0, k = 0.12 + rnd() * 0.76; paintLeafShape(g, e < 2 ? ox + k * bw : e === 2 ? ox - cs * 0.12 : ox + bw + cs * 0.12, e === 0 ? oy - cs * 0.12 : e === 1 ? oy + bh + cs * 0.12 : oy + k * bh, cs * (0.4 + rnd() * 0.2), [0.5, 1.5, 0, 1][e] * Math.PI + (rnd() - 0.5) * 0.7, LC[0], LC[1], LC[2]); }
+    g.globalAlpha = 1;
+  }
+  const aut = th === 'autumn';
+  for (let i = 0, n = Math.round(Cd * Rd * 1.25); i < n; i++) {
+    const px2 = ox + rnd() * bw, py = oy + rnd() * bh, q = rnd();
+    if (q < 0.34) {            // 草叢：深淺兩色的葉片
+      g.lineWidth = Math.max(1, cs * 0.035);
+      for (const [a, len, col] of [[-0.6, 0.13, 'rgba(46,118,40,.42)'], [0.55, 0.14, 'rgba(46,118,40,.42)'], [-0.15, 0.19, 'rgba(60,140,48,.5)'], [0.2, 0.16, 'rgba(225,255,190,.4)']]) { g.strokeStyle = col; g.beginPath(); g.moveTo(px2, py); g.quadraticCurveTo(px2 + Math.sin(a) * cs * len * 0.3, py - cs * len * 0.6, px2 + Math.sin(a) * cs * len, py - Math.cos(a) * cs * len); g.stroke(); }
+    }
+    else if (q < 0.44) {       // 三葉草
+      for (let k = 0; k < 3; k++) { const a = k * 2.09 - 1.57, lx = px2 + Math.cos(a) * cs * 0.065, ly = py + Math.sin(a) * cs * 0.065; g.fillStyle = 'rgba(58,146,52,.5)'; dot(g, lx, ly, cs * 0.065); g.fillStyle = 'rgba(190,240,150,.45)'; dot(g, lx - cs * 0.015, ly - cs * 0.02, cs * 0.028); }
+    }
+    else if (q < 0.53) {       // 小花（秋天是落葉）
+      if (aut) { g.fillStyle = ['#e0702a', '#ffb02a', '#d84a2a'][(rnd() * 3) | 0]; g.save(); g.translate(px2, py); g.rotate(rnd() * 6); g.beginPath(); g.ellipse(0, 0, cs * 0.12, cs * 0.06, 0, 0, 7); g.fill(); g.strokeStyle = 'rgba(120,50,10,.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(-cs * 0.12, 0); g.lineTo(cs * 0.12, 0); g.stroke(); g.restore(); }
+      else {
+        g.fillStyle = 'rgba(30,70,20,.16)'; g.beginPath(); g.ellipse(px2 + cs * 0.02, py + cs * 0.05, cs * 0.09, cs * 0.04, 0, 0, 7); g.fill();
+        g.fillStyle = ['#ffffff', '#fff2a0', '#ffc4dc', '#d9c8ff'][(rnd() * 4) | 0]; for (let k = 0; k < 5; k++) dot(g, px2 + Math.cos(k * 1.257) * cs * 0.06, py + Math.sin(k * 1.257) * cs * 0.06, cs * 0.042);
+        g.fillStyle = '#ffb21f'; dot(g, px2, py, cs * 0.034); g.fillStyle = '#fff3b0'; dot(g, px2 - cs * 0.01, py - cs * 0.012, cs * 0.014);
+      }
+    }
+    else if (q < 0.6) {        // 露珠
+      const dr = cs * (0.035 + rnd() * 0.025);
+      g.fillStyle = 'rgba(30,80,40,.2)'; g.beginPath(); g.ellipse(px2 + dr * 0.3, py + dr * 0.8, dr, dr * 0.45, 0, 0, 7); g.fill();
+      g.fillStyle = 'rgba(214,244,255,.72)'; dot(g, px2, py, dr); g.fillStyle = '#fff'; dot(g, px2 - dr * 0.35, py - dr * 0.35, dr * 0.38);
+      if (dews.length < 10) dews.push([px2, py]);
+    }
+    else if (q < 0.64) {       // 一小塊泥土和小石子
+      g.fillStyle = 'rgba(134,98,58,.22)'; g.beginPath(); g.ellipse(px2, py, cs * 0.2, cs * 0.1, rnd() * 3, 0, 7); g.fill();
+      g.fillStyle = 'rgba(120,110,95,.5)'; g.beginPath(); g.ellipse(px2 + cs * 0.05, py, cs * 0.05, cs * 0.035, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.4)'; dot(g, px2 + cs * 0.04, py - cs * 0.012, cs * 0.014);
+    }
+    else if (q < 0.68 && (th === 'forest' || th === 'dusk')) {   // 森林／夜晚：小蘑菇
+      g.fillStyle = '#fff6e6'; g.fillRect(px2 - cs * 0.02, py - cs * 0.02, cs * 0.04, cs * 0.08); g.fillStyle = th === 'dusk' ? '#b79cff' : '#ef6a5a'; g.beginPath(); g.arc(px2, py - cs * 0.02, cs * 0.07, Math.PI, 0); g.fill(); g.fillStyle = '#fff'; dot(g, px2 - cs * 0.025, py - cs * 0.05, cs * 0.014);
+    }
+    else if (q < 0.68 && (th === 'flower' || th === 'rainbow' || th === 'sunset')) {   // 花園：飄落的花瓣
+      g.fillStyle = ['rgba(255,170,205,.8)', 'rgba(255,225,240,.85)', 'rgba(255,200,150,.8)'][(rnd() * 3) | 0]; g.save(); g.translate(px2, py); g.rotate(rnd() * 6); g.beginPath(); g.ellipse(0, 0, cs * 0.07, cs * 0.04, 0, 0, 7); g.fill(); g.restore();
+    }
+    else if (q < 0.68 && th === 'pond') {   // 池塘邊：小水窪的反光
+      g.fillStyle = 'rgba(150,215,245,.4)'; g.beginPath(); g.ellipse(px2, py, cs * 0.13, cs * 0.06, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.6)'; g.beginPath(); g.ellipse(px2 - cs * 0.04, py - cs * 0.015, cs * 0.04, cs * 0.012, 0, 0, 7); g.fill();
+    }
+  }
+  g.restore();
   // inner shadow so the board sits a little lower than the meadow
-  const e = cs * 0.35;
-  for (const [x0, y0, x1, y1, w, h] of [[ox, oy, ox, oy + e, bw, e], [ox, oy, ox + e, oy, e, bh]]) { const sg = g.createLinearGradient(x0, y0, x1, y1); sg.addColorStop(0, 'rgba(30,60,10,.18)'); sg.addColorStop(1, 'rgba(30,60,10,0)'); g.fillStyle = sg; g.fillRect(ox, oy, w, h); }
+  const e = cs * 0.4;
+  for (const [x0, y0, x1, y1, w, h] of [[ox, oy, ox, oy + e, bw, e], [ox, oy, ox + e, oy, e, bh]]) { const sg = g.createLinearGradient(x0, y0, x1, y1); sg.addColorStop(0, 'rgba(30,60,10,.22)'); sg.addColorStop(1, 'rgba(30,60,10,0)'); g.fillStyle = sg; g.fillRect(ox, oy, w, h); }
 }
 function paintBorder(g, bw, bh, rnd) {
   const ed = TH.edge;
@@ -1522,7 +1630,54 @@ function drawCritter(c, sz) {
   x.restore();
   x.fillStyle = '#4a3a3a'; rr(x, c.x - s * 0.05, c.y - s * 0.3, s * 0.1, s * 0.55, s * 0.05); x.fill();
 }
-function drawCritters() { const sz = Math.max(14, cs * 0.5); for (const c of critters) { x.globalAlpha = 0.9; drawCritter(c, sz); } x.globalAlpha = 1; }
+function drawCritters() { drawAmbient(); const sz = Math.max(14, cs * 0.5); for (const c of critters) { x.globalAlpha = 0.9; drawCritter(c, sz); } x.globalAlpha = 1; }
+// 場地外面的小動物：草地上慢慢爬的蝸牛、籬笆上的小鳥；場地裡露珠偶爾閃一下
+function drawAmbient() {
+  const bw = Cd * cs, bh = Rd * cs;
+  if (dews.length) { const k = Math.floor(t * 0.9) % dews.length, u = (t * 0.9) % 1, d = dews[k]; x.fillStyle = 'rgba(255,255,255,.9)'; spark4(x, d[0], d[1], Math.sin(u * Math.PI) * cs * 0.14); }
+  const room = (A.strip ? A.strip.y : H) - (oy + bh);
+  if (room > 30) {
+    const s = Math.min(room * 0.5, cs * 0.5, 26), span = bw + s * 4, sx = ox - s * 2 + ((t * 5 + 60) % span), sy = oy + bh + room * 0.68;
+    const sp = sprite('snail', s * 2.6, (g, cx, cy) => { const keep = x; x = g; paintSnail(cx, cy, s, 0); x = keep; });
+    const sq = 1 + Math.sin(t * 2.4) * 0.05; x.drawImage(sp.c, sx - sp.size * sq / 2, sy - sp.size / 2, sp.size * sq, sp.size);
+  }
+  if (land && mode !== 'slow' && oy > cs * 0.9) {
+    const s = Math.min(cs * 0.34, 24), u = (t + 2) % 6, hop = u < 0.5 ? Math.abs(Math.sin(u * Math.PI * 4)) * s * 0.35 : 0, bx = ox + bw * 0.14 + (u < 0.5 ? u * s * 0.6 : s * 0.3), by = oy - cs * 0.14 - s * 0.62 - hop;
+    const sp = sprite('bird', s * 2.8, (g, cx, cy) => { const keep = x; x = g; paintBird(cx, cy, s); x = keep; });
+    x.strokeStyle = '#c9772e'; x.lineWidth = Math.max(1, s * 0.08); x.beginPath(); for (const k of [-0.15, 0.15]) { x.moveTo(bx + k * s, by + s * 0.5); x.lineTo(bx + k * s, by + s * 0.72 + hop * 0.3); } x.stroke();
+    blit(sp, bx, by);
+    if (((t + 0.7) % 3.1) < 0.12) { x.fillStyle = TH === THEMES.dusk ? '#b9a6e8' : TH === THEMES.autumn ? '#ffb37a' : '#8fd2ff'; dot(x, bx + s * 0.36, by - s * 0.26, s * 0.1); }
+  }
+}
+function paintSnail(sx, sy, s, st) {
+  {
+    x.fillStyle = 'rgba(30,60,20,.2)'; x.beginPath(); x.ellipse(sx, sy + s * 0.34, s * 0.8, s * 0.14, 0, 0, 7); x.fill();
+    x.fillStyle = '#ffe2b8'; x.strokeStyle = '#b98a4e'; x.lineWidth = Math.max(1, s * 0.07);
+    x.beginPath(); x.moveTo(sx - s * 0.75, sy + s * 0.3); x.quadraticCurveTo(sx - s * 0.2, sy + s * 0.05, sx + s * 0.45 + st, sy + s * 0.1); x.quadraticCurveTo(sx + s * 0.8 + st, sy - s * 0.25, sx + s * 0.72 + st, sy - s * 0.32); x.quadraticCurveTo(sx + s * 0.98 + st, sy - s * 0.1, sx + s * 0.85 + st, sy + s * 0.3); x.closePath(); x.fill(); x.stroke();
+    for (const k of [0, 1]) { const ax = sx + s * (0.72 + k * 0.16) + st, ay = sy - s * (0.62 - k * 0.06) + Math.sin(t * 3 + k) * s * 0.04; x.beginPath(); x.moveTo(sx + s * (0.74 + k * 0.08) + st, sy - s * 0.3); x.lineTo(ax, ay); x.stroke(); x.fillStyle = '#3a2a1a'; dot(x, ax, ay, s * 0.06); }
+    const sg = x.createRadialGradient(sx - s * 0.2, sy - s * 0.35, s * 0.05, sx - s * 0.05, sy - s * 0.15, s * 0.6); sg.addColorStop(0, '#ffe9a8'); sg.addColorStop(0.6, '#f2a65a'); sg.addColorStop(1, '#c9772e');
+    x.fillStyle = sg; x.strokeStyle = '#8a4c1a'; dot(x, sx - s * 0.05, sy - s * 0.15, s * 0.48); x.beginPath(); x.arc(sx - s * 0.05, sy - s * 0.15, s * 0.48, 0, 7); x.stroke();
+    x.lineWidth = Math.max(1, s * 0.06); x.beginPath(); for (let k = 0; k <= 12; k++) { const an = k * 0.7 + 1, q = s * 0.032 * k; x.lineTo(sx - s * 0.05 + Math.cos(an) * q, sy - s * 0.15 + Math.sin(an) * q); } x.stroke();
+    x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.ellipse(sx - s * 0.25, sy - s * 0.4, s * 0.12, s * 0.06, -0.6, 0, 7); x.fill();
+    x.fillStyle = 'rgba(255,120,150,.5)'; dot(x, sx + s * 0.62 + st, sy - s * 0.02, s * 0.06);
+  }
+}
+function paintBird(bx, by, s) {
+  {
+    const hop = 0, tilt = 0, t = 0;
+    const B = TH === THEMES.dusk ? ['#b9a6e8', '#8d78c9', '#5b4a94'] : TH === THEMES.autumn ? ['#ffb37a', '#e8854a', '#a8551f'] : ['#8fd2ff', '#58aee8', '#2f78b8'];
+    x.lineWidth = Math.max(1, s * 0.08);
+    x.fillStyle = B[1]; x.strokeStyle = B[2]; x.beginPath(); x.moveTo(bx - s * 0.5, by + s * 0.1); x.lineTo(bx - s * 1.05, by - s * 0.05 + Math.sin(t * 5) * s * 0.06); x.lineTo(bx - s * 0.5, by + s * 0.35); x.closePath(); x.fill(); x.stroke();
+    const bg = x.createRadialGradient(bx - s * 0.2, by - s * 0.25, s * 0.05, bx, by, s * 0.75); bg.addColorStop(0, B[0]); bg.addColorStop(1, B[1]);
+    x.fillStyle = bg; x.beginPath(); x.ellipse(bx, by, s * 0.62, s * 0.56, 0, 0, 7); x.fill(); x.stroke();
+    x.fillStyle = '#fff6e0'; x.beginPath(); x.ellipse(bx + s * 0.12, by + s * 0.2, s * 0.36, s * 0.28, 0, 0, 7); x.fill();
+    x.fillStyle = B[1]; x.beginPath(); x.ellipse(bx - s * 0.22, by + s * 0.08, s * 0.3, s * 0.2, 0.5 + Math.sin(t * 5) * 0.08, 0, 7); x.fill(); x.stroke();
+    x.save(); x.translate(bx + s * 0.3, by - s * 0.2); x.rotate(tilt);
+    x.fillStyle = '#ffb21f'; x.strokeStyle = '#b86d00'; x.beginPath(); x.moveTo(s * 0.25, -s * 0.06); x.lineTo(s * 0.52, s * 0.04); x.lineTo(s * 0.25, s * 0.14); x.closePath(); x.fill(); x.stroke();
+    { x.fillStyle = '#1c2a3a'; dot(x, s * 0.06, -s * 0.06, s * 0.085); x.fillStyle = '#fff'; dot(x, s * 0.035, -s * 0.09, s * 0.03); }
+    x.fillStyle = 'rgba(255,120,150,.6)'; dot(x, s * 0.12, s * 0.12, s * 0.07); x.restore();
+  }
+}
 function celebrate() {          // themed: butterflies (or fireflies / leaves) fly up out of the garden
   const kind = TH.bug === 'fly' ? 'fly' : TH.bug === 'leaf' ? 'leaf' : TH.bug === 'bee' ? 'bee' : 'bfly';
   for (let i = 0; i < 14; i++) celeb.push({ kind, x: ox + Math.random() * Cd * cs, y: oy + Rd * cs * (0.5 + Math.random() * 0.5), vx: (Math.random() - 0.5) * 60, vy: kind === 'leaf' ? -40 - Math.random() * 40 : -60 - Math.random() * 60, ph: Math.random() * 6, col: ['pink', 'yellow', 'blue', 'purple', 'orange', 'mint'][i % 6], s: 1 + Math.random() * 0.6, life: 4 });
@@ -1581,10 +1736,10 @@ function drawPips(cx, top, w, h) {
       x.globalAlpha = homeOpen ? 1 : 0.4; emo('🦋', px2, py + (homeOpen ? Math.sin(t * 5) * 2 : 0), sz * 0.7); x.globalAlpha = 1; continue;
     }
     const done = i < eaten, kind = seq ? order[i] : done ? eatenKinds[i] || 'apple' : food || (order ? order[i % order.length] : keyCell >= 0 && !gatesOpen && i === 0 ? 'key' : 'apple');
-    if (done) { x.fillStyle = 'rgba(255,230,120,.5)'; dot(x, px2, py, sz * 0.44); blit(fruitSprite(kind), px2, py, sz * 0.92 / cs); }
+    if (done) { x.fillStyle = 'rgba(255,230,120,.5)'; dot(x, px2, py, sz * 0.44); blit(fruitSprite(kind), px2, py, sz * 0.92 / cs / FK); }
     else {
       x.fillStyle = 'rgba(200,170,110,.18)'; dot(x, px2, py, sz * 0.36); x.strokeStyle = 'rgba(170,140,90,.5)'; x.lineWidth = 2; x.beginPath(); x.arc(px2, py, sz * 0.36, 0, 7); x.stroke();
-      if (seq) { x.globalAlpha = 0.5; blit(fruitSprite(kind), px2, py, sz * 0.75 / cs); x.globalAlpha = 1; }
+      if (seq) { x.globalAlpha = 0.5; blit(fruitSprite(kind), px2, py, sz * 0.75 / cs / FK); x.globalAlpha = 1; }
     }
   }
 }
@@ -1774,7 +1929,7 @@ function drawItems() {
   const nextK = order ? order[orderIdx] : null;
   for (const f of fruits) {
     const k = clamp((t - (f.mt || -9)) / 0.28, 0, 1), cc = f.mt > 0 ? f.pc + (f.c - f.pc) * k : f.c, rr3 = f.mt > 0 ? f.pr + (f.r - f.pr) * k : f.r, hop = f.mt > 0 && k < 1 ? Math.sin(k * Math.PI) * cs * 0.25 : 0;
-    const p = cellXY(cc, rr3), age = t - f.born, pop = age < 0.3 ? 0.5 + 0.5 * Math.sin(age / 0.3 * Math.PI / 2) * 1.1 : 1, bob = Math.sin(t * 3 + f.c + f.r) * cs * 0.04;
+    const p = cellXY(cc, rr3), age = t - f.born, pop = age < 0.3 ? 0.5 + 0.5 * Math.sin(age / 0.3 * Math.PI / 2) * 1.1 : 1, bob = Math.sin(t * 3 + f.c + f.r) * cs * 0.07;
     const isNext = nextK && f.kind === nextK;
     if (isNext || f.kind === 'key') {     // the one to eat now glows, with a little bouncing arrow
       const gl = 0.5 + 0.5 * Math.sin(t * 5);
@@ -1785,6 +1940,8 @@ function drawItems() {
     if (nextK && !isNext) x.globalAlpha = 0.6;
     blit(fruitSprite(f.kind), p.x, p.y + bob - hop, pop * (1 + Math.sin(t * 4 + f.c) * 0.03) * (nextK && !isNext ? 0.85 : 1));
     x.globalAlpha = 1;
+    const tw = (t * 0.7 + f.c * 0.37 + f.r * 0.61) % 1;     // 偶爾閃一下的小星光
+    if (tw < 0.3 && f.kind !== 'key') { const q = Math.sin(tw / 0.3 * Math.PI) * cs * 0.16; x.fillStyle = 'rgba(255,255,255,.95)'; spark4(x, p.x + cs * 0.3, p.y - cs * 0.32 + bob - hop, q); }
   }
   drawMovers();
   if (item) {
@@ -1811,17 +1968,25 @@ function drawSnake() {
     if (Math.hypot(q.x - lq.x, q.y - lq.y) < cs * 1.6) dot(x, (q.x + lq.x) / 2, (q.y + lq.y) / 2 + bodyR * 0.08, bodyR * 0.62 * tailK(i, n));   // not across an open edge
     lq = q;
   }
-  // feet first (under the jelly balls), stepping while it walks
+  // 小腳丫（在果凍球底下）：左右腳輪流往前踏、抬起來；尾巴尖有一顆會搖的小球
+  const bootA = NIU ? '#8a5a3c' : '#ffb347', bootB = NIU ? '#5a3a22' : '#b86d00';
+  x.lineWidth = Math.max(1, bodyR * 0.07);
   for (let i = n - 1; i >= 1; i--) {
     const P = segPts[i]; if (!P) continue;
-    const tx = land ? P[2] : P[3], ty = land ? P[3] : P[2], k = tailK(i, n), w0 = wv(i);
-    const wig = moving ? Math.sin(t * 16 + i * 1.4) * bodyR * 0.25 : 0, col = (PAL[segCol(i)] || PAL.green)[4];
+    const tx = land ? P[2] : P[3], ty = land ? P[3] : P[2], k = tailK(i, n), w0 = wv(i), ang = Math.atan2(ty, tx);
     drawCopies(P[0] - P[3] * w0, P[1] + P[2] * w0, q => {
-      x.fillStyle = col;
-      for (const sd of [-1, 1]) {
-        const w = wig * sd, fx = q.x - ty * sd * bodyR * 0.86 * k + tx * w, fy = q.y + tx * sd * bodyR * 0.86 * k + ty * w;
-        x.beginPath(); x.ellipse(fx, fy + bodyR * 0.25, bodyR * 0.27 * k, bodyR * 0.2 * k, 0, 0, 7); x.fill();
+      if (i === n - 1) {
+        const wg = Math.sin(t * 7) * bodyR * 0.16, bx2 = q.x - tx * bodyR * 1.02 * k - ty * wg, by2 = q.y - ty * bodyR * 1.02 * k + tx * wg;
+        x.fillStyle = (PAL[segCol(i)] || PAL.green)[2]; x.strokeStyle = (PAL[segCol(i)] || PAL.green)[4]; dot(x, bx2, by2, bodyR * 0.26); x.beginPath(); x.arc(bx2, by2, bodyR * 0.26, 0, 7); x.stroke();
+        x.fillStyle = 'rgba(255,255,255,.7)'; dot(x, bx2 - bodyR * 0.08, by2 - bodyR * 0.09, bodyR * 0.07);
       }
+      x.fillStyle = bootA; x.strokeStyle = bootB; x.beginPath();
+      for (const sd of [-1, 1]) {
+        const ph = t * 15 + i * 1.5 + (sd > 0 ? Math.PI : 0), w = moving ? Math.sin(ph) * bodyR * 0.3 : 0, lift = moving ? Math.max(0, Math.cos(ph)) * bodyR * 0.14 : 0;
+        const fx = q.x - ty * sd * bodyR * 0.96 * k + tx * w, fy = q.y + tx * sd * bodyR * 0.96 * k + ty * w + bodyR * 0.22 - lift;
+        x.moveTo(fx + tx * bodyR * 0.06 + Math.cos(ang) * bodyR * 0.3 * k, fy + Math.sin(ang) * bodyR * 0.3 * k); x.ellipse(fx + tx * bodyR * 0.06, fy, bodyR * 0.3 * k, bodyR * 0.2 * k, ang, 0, 7);
+      }
+      x.fill(); x.stroke();
     });
   }
   // body, tail first so the head is on top; a bulge runs down the body after eating; new balls ease in at the tail
@@ -1830,10 +1995,10 @@ function drawSnake() {
     const sg = segs[i], age = t - sg.born;
     let k = tailK(i, n);
     if (age < 0.6) k *= age < 0.25 ? 0.25 + 0.75 * Math.sin(age / 0.25 * Math.PI / 2) * 1.12 : 1 + Math.sin((age - 0.25) * 18) * 0.1 * (1 - (age - 0.25) / 0.35);
-    const ww = wave * 14 - i; if (ww > -1.5 && ww < 1.5) k *= 1 + 0.22 * Math.cos(ww / 1.5 * Math.PI / 2);
+    const ww = wave * 14 - i; if (ww > -1.5 && ww < 1.5) k *= 1 + 0.34 * Math.cos(ww / 1.5 * Math.PI / 2);
     k *= 1 + Math.sin(t * 6 - i * 0.7) * 0.025;   // gentle breathing
-    const spr = segSprite(segCol(i)), w0 = wv(i);
-    drawCopies(P[0] - P[3] * w0, P[1] + P[2] * w0, q => blit(spr, q.x, q.y, k));
+    const sc0 = segCol(i), spr = segSprite(sc0), pat = patSprite(sc0), w0 = wv(i), ang = Math.atan2(land ? P[3] : P[2], land ? P[2] : P[3]);
+    drawCopies(P[0] - P[3] * w0, P[1] + P[2] * w0, q => { blit(spr, q.x, q.y, k); blitRot(pat, q.x, q.y, k, ang); });
   }
   drawCopies(headP[0], headP[1], q => drawHead(q.x, q.y));
   if (clip) x.restore();
@@ -1841,12 +2006,15 @@ function drawSnake() {
 function tailK(i, n) { const fromEnd = n - 1 - i; return fromEnd >= 3 ? 1 : 0.76 + fromEnd * 0.08; }
 function segCol(i) { const c = segs[i] ? segs[i].col : 'green'; if (c === 'rainbow' || rainbowT > 0) return RAINBOW[(i + Math.floor(t * 8)) % RAINBOW.length]; return c; }
 function drawHead(hx, hy) {
-  const r = cs * 0.56, a = headAng, fx = Math.cos(a), fy = Math.sin(a), px = -fy, py = fx;
+  const r = cs * 0.6, a = headAng, fx = Math.cos(a), fy = Math.sin(a), px = -fy, py = fx;
   let bx = 0, by = 0;
   if (bumpAnim > 0) { const s = scr2can(bumpDir), k = Math.sin((0.35 - bumpAnim) * 26) * bumpAnim * cs * 0.35; bx = [k, 0, -k, 0][s]; by = [0, k, 0, -k][s]; }
   const cx = hx + bx, cy = hy + by - (munchT > 0 ? Math.sin(munchT * 18) * cs * 0.03 : 0);
   const pal = PAL.green;
   x.fillStyle = 'rgba(30,60,20,.2)'; x.beginPath(); x.ellipse(cx, cy + r * 0.45, r, r * 0.6, 0, 0, 7); x.fill();
+  // 擠壓與伸展：咬的時候一縮一放、撞到時扁一下、平常輕輕呼吸
+  const sq = munchT > 0 ? Math.sin(munchT * 28) * 0.07 : bumpAnim > 0 ? -bumpAnim * 0.4 : Math.sin(t * 3.2) * 0.015;
+  x.save(); x.translate(cx, cy + r); x.scale(1 - sq, 1 + sq); x.translate(-cx, -cy - r);
   if (NIU) {
     // 牛牛: ears out to the sides and two round horns at the back of the head
     for (const sd of [-1, 1]) {
@@ -1890,42 +2058,59 @@ function drawHead(hx, hy) {
     x.fillStyle = '#c97f86'; for (const sd of [-1, 1]) { x.beginPath(); x.ellipse(sd * r * 0.16, 0, r * 0.045, r * 0.07, sd * 0.4, 0, 7); x.fill(); }
     x.restore();
   }
-  // face looks the way it is going; the pupils look at the nearest fruit
+  // 臉朝前進的方向；眼珠看著最近的水果。表情：開心、暈暈、擔心、想睡、眨眼
   const ink = '#18261a', nf = nearestFruit();
   let lkx = fx, lky = fy;
   if (nf) { const fp = cellXY(nf.f.c, nf.f.r), dx = fp.x - cx, dy = fp.y - cy, d = Math.hypot(dx, dy) || 1; lkx = dx / d; lky = dy / d; }
-  const ez = 0.3, es = 0.34, ouch = state === 'oops' || (mood === 'ouch' && moodT > 0);
-  const blink = ((t + 1.3) % 3.4) < 0.12;
+  const ez = 0.3, es = 0.36, dizzy = state === 'oops', ouch = !dizzy && mood === 'ouch' && moodT > 0, sleepy = state === 'intro';
+  const happy = state === 'won' || munchT > 0 || mood === 'love' && moodT > 0, worried = !ouch && !dizzy && (wrongT > 0 || blockT > 0.25);
+  const blink = ((t + 1.3) % 3.4) < 0.12, lw = Math.max(1.2, r * 0.085);
   for (const sd of [-1, 1]) {
     const ex = cx + fx * r * ez + px * r * es * sd, ey = cy + fy * r * ez + py * r * es * sd - r * 0.08;
-    if (ouch) {
-      x.strokeStyle = ink; x.lineWidth = Math.max(1.2, r * 0.09); const q = r * 0.12;
-      x.beginPath(); x.moveTo(ex - q, ey - q); x.lineTo(ex + q, ey + q); x.moveTo(ex + q, ey - q); x.lineTo(ex - q, ey + q); x.stroke();
-    } else if (blink || mood === 'love' && moodT > 0) {
-      x.strokeStyle = ink; x.lineWidth = Math.max(1.2, r * 0.08); x.beginPath(); x.arc(ex, ey + r * 0.04, r * 0.12, Math.PI + 0.35, -0.35); x.stroke();
+    x.strokeStyle = ink; x.lineWidth = lw;
+    if (dizzy) {             // 轉圈圈的眼睛
+      x.fillStyle = '#fff'; dot(x, ex, ey, r * 0.22); x.lineWidth = lw * 0.8; x.beginPath();
+      for (let k = 0; k <= 14; k++) { const an = k * 0.75 + t * 9 * sd, q = r * 0.015 * k; x.lineTo(ex + Math.cos(an) * q, ey + Math.sin(an) * q); }
+      x.stroke();
+    } else if (ouch) {
+      const q = r * 0.13; x.beginPath(); x.moveTo(ex - q, ey - q * 0.7); x.lineTo(ex + q * 0.6, ey); x.lineTo(ex - q, ey + q * 0.7); x.stroke();
+    } else if (sleepy) {     // 閉著眼睛（往下彎）
+      x.beginPath(); x.arc(ex, ey - r * 0.04, r * 0.14, 0.3, Math.PI - 0.3); x.stroke();
+    } else if (blink || happy) {
+      x.beginPath(); x.arc(ex, ey + r * 0.06, r * 0.15, Math.PI + 0.3, -0.3); x.stroke();
     } else {
-      x.fillStyle = '#fff'; x.beginPath(); x.ellipse(ex, ey, r * 0.2, r * 0.23, 0, 0, 7); x.fill();
-      x.strokeStyle = 'rgba(24,38,26,.5)'; x.lineWidth = Math.max(0.8, r * 0.04); x.stroke();
-      const qx = ex + lkx * r * 0.08, qy = ey + lky * r * 0.09;
-      x.fillStyle = ink; dot(x, qx, qy, r * 0.12);
-      x.fillStyle = '#fff'; dot(x, qx - r * 0.04, qy - r * 0.05, r * 0.045);
+      x.fillStyle = '#fff'; x.beginPath(); x.ellipse(ex, ey, r * 0.23, r * 0.27, 0, 0, 7); x.fill();
+      x.strokeStyle = 'rgba(24,38,26,.55)'; x.lineWidth = Math.max(0.8, r * 0.045); x.stroke();
+      const pr = worried ? 0.1 : 0.15, qx = ex + lkx * r * 0.08, qy = ey + lky * r * 0.1;
+      x.fillStyle = ink; dot(x, qx, qy, r * pr);
+      x.fillStyle = '#fff'; dot(x, qx - r * 0.05, qy - r * 0.06, r * 0.055); dot(x, qx + r * 0.05, qy + r * 0.05, r * 0.025);
+      x.strokeStyle = ink; x.lineWidth = lw * 0.8; x.beginPath(); x.arc(ex, ey, r * 0.25, Math.PI * 1.15, Math.PI * 1.85); x.stroke();   // 上眼皮
     }
+    if (worried) { const sl = r * 0.07 * (px * sd > 0.01 ? -1 : px * sd < -0.01 ? 1 : -sd); x.strokeStyle = ink; x.lineWidth = lw; x.beginPath(); x.moveTo(ex - r * 0.15, ey - r * 0.38 - sl); x.lineTo(ex + r * 0.15, ey - r * 0.38 + sl); x.stroke(); }
   }
+  if (worried) { const dx2 = cx - r * 0.7, dy2 = cy - r * 0.55 + ((t * 1.6) % 1) * r * 0.3; x.fillStyle = '#9ad8ff'; x.strokeStyle = '#3f8fd0'; x.lineWidth = 1; x.beginPath(); x.moveTo(dx2, dy2 - r * 0.16); x.quadraticCurveTo(dx2 + r * 0.12, dy2 + r * 0.02, dx2, dy2 + r * 0.08); x.quadraticCurveTo(dx2 - r * 0.12, dy2 + r * 0.02, dx2, dy2 - r * 0.16); x.fill(); x.stroke(); }
   // cheeks
-  x.fillStyle = 'rgba(255,110,140,.45)';
-  for (const sd of [-1, 1]) { x.beginPath(); x.ellipse(cx + fx * r * 0.42 + px * r * 0.62 * sd, cy + fy * r * 0.42 + py * r * 0.62 * sd + r * 0.06, r * 0.13, r * 0.08, 0, 0, 7); x.fill(); }
-  // mouth: opens wide when a fruit is right in front, chews after eating
-  const mx = cx + fx * r * (NIU ? 0.82 : 0.62), my = cy + fy * r * (NIU ? 0.82 : 0.62) + r * (NIU ? 0.2 : 0.08);
+  x.fillStyle = happy ? 'rgba(255,100,135,.6)' : 'rgba(255,110,140,.45)';
+  for (const sd of [-1, 1]) { x.beginPath(); x.ellipse(cx + fx * r * 0.42 + px * r * 0.62 * sd, cy + fy * r * 0.42 + py * r * 0.62 * sd + r * 0.06, r * 0.14, r * 0.09, 0, 0, 7); x.fill(); }
+  // 嘴巴：水果就在前面時張大嘴（啊～），吃到以後嚼嚼嚼
+  const mx = cx + fx * r * (NIU ? 0.82 : 0.6), my = cy + fy * r * (NIU ? 0.82 : 0.6) + r * (NIU ? 0.2 : 0.1);
   const near = nf && nf.d <= 1 && state === 'play';
-  if (munchT > 0 || near || state === 'oops' || mood === 'tongue' && moodT > 0) {
-    const open = munchT > 0 ? 0.5 + 0.5 * Math.abs(Math.sin(munchT * 28)) : 1;
-    x.fillStyle = '#7a2a33'; x.beginPath(); x.ellipse(mx, my, r * 0.17, r * 0.15 * open + 0.5, 0, 0, 7); x.fill();
-    x.fillStyle = '#ff8aa0'; x.beginPath(); x.ellipse(mx, my + r * 0.06 * open, r * 0.09, r * 0.05 * open + 0.3, 0, 0, 7); x.fill();
+  if (sleepy) { x.fillStyle = '#7a2a33'; dot(x, mx, my, r * 0.06); }
+  else if (munchT > 0 || near || dizzy || worried || mood === 'tongue' && moodT > 0) {
+    const open = munchT > 0 ? 0.35 + 0.65 * Math.abs(Math.sin(munchT * 28)) : near ? 0.85 + 0.15 * Math.sin(t * 12) : worried ? 0.55 : 1, mw = r * (near || munchT > 0 ? 0.25 : worried ? 0.12 : 0.18), mh = r * (near ? 0.24 : 0.17) * open + 0.5;
+    x.fillStyle = '#7a2a33'; x.strokeStyle = '#4a1218'; x.lineWidth = Math.max(1, r * 0.05); x.beginPath(); x.ellipse(mx, my, mw, mh, 0, 0, 7); x.fill(); x.stroke();
+    if (!worried) {
+      x.save(); x.beginPath(); x.ellipse(mx, my, mw, mh, 0, 0, 7); x.clip();
+      x.fillStyle = '#ff8aa0'; x.beginPath(); x.ellipse(mx, my + mh * 0.75, mw * 0.75, mh * 0.6, 0, 0, 7); x.fill();
+      x.fillStyle = '#fff'; x.fillRect(mx - mw * 0.45, my - mh, mw * 0.9, mh * 0.42); x.restore();
+    }
   } else {
-    x.strokeStyle = ink; x.lineWidth = Math.max(1.2, r * 0.08); x.beginPath(); x.arc(mx - fx * r * 0.08, my - fy * r * 0.08, r * 0.15, a - Math.PI / 2 + 0.6, a + Math.PI / 2 - 0.6); x.stroke();
+    x.strokeStyle = ink; x.lineWidth = lw; x.beginPath(); x.arc(mx - fx * r * 0.08, my - fy * r * 0.08 - r * 0.04, r * 0.17, 0.35, Math.PI - 0.35); x.stroke();
   }
+  x.restore();
+  if (sleepy) for (let k = 0; k < 3; k++) { const u = (t * 0.5 + k / 3) % 1; x.globalAlpha = Math.sin(u * Math.PI); txt('z', cx + r * (0.7 + u * 0.7), cy - r * (0.8 + u * 1.1), r * (0.3 + u * 0.3), '#fff', 'center', 900, 'rgba(60,90,160,.8)', 3); x.globalAlpha = 1; }
   // dizzy stars after a crash
-  if (state === 'oops') for (let k = 0; k < 3; k++) { const an = t * 4 + k * 2.09; x.fillStyle = '#ffd23f'; star5(x, cx + Math.cos(an) * r * 0.9, cy - r * 1.05 + Math.sin(an) * r * 0.3, r * 0.2, r * 0.09); x.fill(); }
+  if (dizzy) for (let k = 0; k < 3; k++) { const an = t * 4 + k * 2.09; x.fillStyle = '#ffd23f'; star5(x, cx + Math.cos(an) * r * 0.9, cy - r * 1.05 + Math.sin(an) * r * 0.3, r * 0.2, r * 0.09); x.fill(); }
 }
 function drawButton(b, label, colA, colB, edge) {
   const press = pressed === b && pressT > 0;
@@ -1962,6 +2147,18 @@ function sceneCard0(x0, y0, w, stars) {
     if (st && !now) txt('★', cx + 10, cy - 10, 11, '#e8a400', 'center', 900, '#fff', 3);
   }
 }
+// 側欄的小主角：畫在自己的小畫布上，一秒只重畫 15 次（省電）
+let heroC = null;
+function heroCard(x0, y0, w, h, paint) {
+  const px = cv._mgScale || 1, tick = Math.floor(t * 15);
+  if (!heroC || heroC.w !== w || heroC.h !== h || heroC.px !== px) { const c = document.createElement('canvas'); c.width = Math.ceil(w * px); c.height = Math.ceil(h * px); heroC = { c, w, h, px, g: c.getContext('2d'), tick: -1 }; }
+  if (heroC.tick !== tick) {
+    const g = heroC.g, keep = x; heroC.tick = tick;
+    g.setTransform(px, 0, 0, px, 0, 0); g.clearRect(0, 0, w, h); g.translate(-x0, -y0); g.lineJoin = 'round'; g.lineCap = 'round';
+    x = g; try { paint(); } finally { x = keep; }
+  }
+  x.drawImage(heroC.c, x0, y0, w, h);
+}
 function bubble(word, cx, cy) {
   x.font = `900 17px ${FONT}`; const w = x.measureText(word).width + 26;
   x.fillStyle = 'rgba(60,40,0,.15)'; rr(x, cx - w / 2, cy - 15, w, 32, 16); x.fill();
@@ -1997,7 +2194,7 @@ function drawOrderRow(cx, cy, sz) {
   order.forEach((k, j) => {
     const xx = cx - (n - 1) * w / 2 + j * w, now = j === orderIdx;
     if (now) { x.fillStyle = 'rgba(255,214,90,.6)'; dot(x, xx, cy, sz * 0.62); x.strokeStyle = '#ff9a1c'; x.lineWidth = 2.5; x.beginPath(); x.arc(xx, cy, sz * 0.62, 0, 7); x.stroke(); }
-    x.globalAlpha = now ? 1 : 0.7; blit(fruitSprite(k), xx, cy, (now ? 1.05 : 0.8) * sz / cs); x.globalAlpha = 1;
+    x.globalAlpha = now ? 1 : 0.7; blit(fruitSprite(k), xx, cy, (now ? 1.05 : 0.8) * sz / cs / FK); x.globalAlpha = 1;
   });
 }
 function drawStatus(cx, y0) {     // little icons for running power-ups
@@ -2032,7 +2229,17 @@ function drawUI() {
         const word = state === 'won' ? (flyWin ? 'Wow! 🦋' : 'Yay! 🎉') : state === 'oops' ? 'Oops! 💫' : homeOpen ? 'To the 🌿!' : combo >= 2 && t - lastEatT < 1.5 ? MG.WORDS.combo(combo) : munchT > 0 ? 'Yum! 😋' : 'Go! 💪';
         bubble(word, cx, py - r * 1.5 - 16);
       }
-    } else if (PL.padTop - PL.btnEnd > 40) drawStatus(cx, (PL.padTop + PL.btnEnd) / 2);
+    } else if (PL.padTop - PL.btnEnd > 40) {
+      const gap = PL.padTop - PL.btnEnd, my2 = (PL.padTop + PL.btnEnd) / 2;
+      if (!drawStatus(cx, my2) && gap > 70) heroCard(P.x + 6, PL.btnEnd + 2, P.w - 12, gap - 4, () => {
+        const r = Math.min(26, gap * 0.26), hop = Math.abs(Math.sin(t * 3)) * 4, py = PL.btnEnd + gap * 0.5 + r * 0.25;
+        const m = state === 'won' ? 'love' : state === 'oops' ? 'ouch' : mood === 'love' || mood === 'wow' ? 'wow' : mood === 'tongue' ? 'tongue' : 'happy';
+        x.fillStyle = 'rgba(111,207,90,.35)'; x.beginPath(); x.ellipse(cx - 62, py + r * 0.95, r * 1.3, r * 0.3, 0, 0, 7); x.fill();
+        MG.puPu(x, cx - 62, py - hop, r, m, hop ? -0.03 : 0.05, { look: Math.sin(t * 0.8) * 0.6 });
+        const word = state === 'won' ? (flyWin ? 'Wow! 🦋' : 'Yay! 🎉') : state === 'oops' ? 'Oops! 💫' : homeOpen ? 'To the 🌿!' : combo >= 2 && t - lastEatT < 1.5 ? 'Combo! 🔥' : munchT > 0 ? 'Yum! 😋' : 'Go! 💪';
+        bubble(word, cx + 30, py - 8);
+      });
+    }
   } else {
     const S0 = A.strip;
     if (!padOn) {
