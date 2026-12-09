@@ -214,7 +214,7 @@ function newBattle(opts) {
   if (G.world === 'snow' || G.world === 'castle') { const a = 5 * W + 3, b = 5 * W + 9; clear(a); clear(b); clear(a + 1); clear(b - 1); addPortal(G, a, b); }
   if (G.world === 'lava' || G.world === 'castle') for (const [i, t] of [[3 * W + 6, 4], [7 * W + 6, 6.6]]) { clear(i); G.vents.push({ i, t, period: 5.2 }); }
   const bag = 'BBBBBBBFFFFFFFSSSSKKKHHPPZXX';
-  for (let i = 0; i < N; i++) if (G.grid[i] === SOFT && r() < .4) G.hidden[i] = IT[bag[(r() * bag.length) | 0]];
+  for (let i = 0; i < N; i++) if (G.grid[i] === SOFT && r() < (opts.itemRate || .4)) G.hidden[i] = IT[bag[(r() * bag.length) | 0]];
   // 兩個人時坐對角
   const order = total === 2 ? [0, 1] : [0, 1, 2, 3];
   for (let k = 0; k < total; k++) {

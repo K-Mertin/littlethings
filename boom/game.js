@@ -7,8 +7,9 @@ const cv = $('cv'); let c = cv.getContext('2d');
 
 // ───────── 存檔 ─────────
 const SAVE_KEY = 'boom:v1';
-const save = Object.assign({ stars: [], best: 0, look: { c: 0, hat: 0 }, kid: false, mute: false, music: true, bt: { h: 1, b: 3, l: 1, w: 2 } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })());
+const save = Object.assign({ stars: [], best: 0, look: { c: 0, hat: 0 }, look2: { c: 1, hat: 0 }, kid: false, mute: false, music: true, bt: { h: 1, b: 3, l: 1, w: 2 } }, (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } })());
 if (!Array.isArray(save.stars)) save.stars = [];
+for (const k of ['look', 'look2']) if (!save[k] || typeof save[k] !== 'object') save[k] = { c: k === 'look' ? 0 : 1, hat: 0 };
 function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 
 // ───────── 狀態 ─────────
@@ -26,12 +27,15 @@ const HATS = [{ name: '沒有', icon: '🚫' }, { name: '蝴蝶結', icon: '🎀
 const COLORS = SKINS.slice(0, 4).map(k => k.col), DARK = SKINS.slice(0, 4).map(k => k.dark), LIGHT = SKINS.slice(0, 4).map(k => k.light), PHAT = [0, 0, 0, 0];
 function starTotal() { return save.stars.reduce((a, b) => a + (b || 0), 0); }
 function lookOk(o) { return o.end ? save.best >= o.end : starTotal() >= (o.need || 0); }
-// 1P 用自己選的造型，其他人依序拿沒被用掉的預設顏色
+// 1P（兩個人玩時還有 2P）用自己選的造型，其他角色依序拿沒被用掉的預設顏色
+function resolveLook(L) { let lc = L ? L.c | 0 : 0, lh = L ? L.hat | 0 : 0; if (!SKINS[lc] || !lookOk(SKINS[lc])) lc = 0; if (!HATS[lh] || !lookOk(HATS[lh])) lh = 0; return { c: lc, hat: lh }; }
 function applyLooks(custom) {
-  let lc = custom ? save.look.c | 0 : 0, lh = custom ? save.look.hat | 0 : 0;
-  if (!SKINS[lc] || !lookOk(SKINS[lc])) lc = 0; if (!HATS[lh] || !lookOk(HATS[lh])) lh = 0;
-  const rest = [0, 1, 2, 3].filter(k => k !== lc), ids = [lc, ...rest];
-  for (let k = 0; k < 4; k++) { const sk = SKINS[ids[k]]; COLORS[k] = sk.col; DARK[k] = sk.dark; LIGHT[k] = sk.light; PHAT[k] = k === 0 ? lh : 0; }
+  const duoM = custom && S.match && S.match.humans > 1;
+  const a = custom ? resolveLook(save.look) : { c: 0, hat: 0 }, b = duoM ? resolveLook(save.look2) : null;
+  const ids = [a.c];
+  if (b) ids.push(b.c !== a.c ? b.c : [1, 0, 2, 3].find(k => k !== a.c));
+  for (const k of [0, 1, 2, 3]) if (ids.length < 4 && !ids.includes(k)) ids.push(k);
+  for (let k = 0; k < 4; k++) { const sk = SKINS[ids[k]]; COLORS[k] = sk.col; DARK[k] = sk.dark; LIGHT[k] = sk.light; PHAT[k] = k === 0 ? a.hat : k === 1 && b ? b.hat : 0; }
 }
 const FONT = '"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif';
 const NAMES = ['阿砰', '小藍', '阿綠', '黃黃'];
@@ -605,7 +609,7 @@ function startMatch() {
   S.match = { humans, bots, level: b.l, target: b.w, wins: [0, 0, 0, 0], round: 0 };
   nextRound();
 }
-function nextRound() { const M = S.match; M.round++; enterPlay(C.newBattle({ humans: M.humans, bots: M.bots, level: M.level })); }
+function nextRound() { const M = S.match, b = save.bt; M.round++; enterPlay(C.newBattle({ humans: M.humans, bots: M.bots, level: M.level, world: b.m >= 0 ? C.WORLDS[b.m].key : undefined, itemRate: [.22, .4, .62][b.i] })); }
 function togglePause() {
   if (S.scene !== 'play' || (S.G && S.G.over)) return;
   if (S.paused) { S.paused = false; $('dlg').hidden = true; return; }
@@ -695,26 +699,30 @@ function fixBots() {
   for (const el of $('oB').children) { const v = +el.dataset.v; el.disabled = v > max || v < min; el.classList.toggle('on', v === b.b); }
   for (const el of $('oL').children) el.disabled = b.b === 0;
 }
-seg('oH', 'h', fixBots); seg('oB', 'b', fixBots); seg('oL', 'l'); seg('oW', 'w'); fixBots();
+if (save.bt.m == null) save.bt.m = -1; if (save.bt.i == null) save.bt.i = 1;
+seg('oH', 'h', fixBots); seg('oB', 'b', fixBots); seg('oL', 'l'); seg('oW', 'w'); seg('oM', 'm'); seg('oI', 'i'); fixBots();
 $('mAdv').onclick = () => { sfx.ui(); let i = 0; while (i < C.STAGES.length - 1 && (save.stars[i] || 0) > 0) i++; curWorld = (i / C.PER_WORLD) | 0; show('sStages'); renderStages(); };
 $('mEnd').onclick = () => { sfx.ui(); startEndless(); };
 function paintBest() { $('mEndBest').textContent = save.best ? `最高過了第 ${save.best} 層` : '一層一層往下闖'; }
 function drawPreview() {
-  const pv = $('lookPv'), keep = [c, ts, ox, oy]; applyLooks(true);
+  const pv = $('lookPv'), keep = [c, ts, ox, oy], L = resolveLook(save[lookKey]), sk = SKINS[L.c];
+  COLORS[0] = sk.col; DARK[0] = sk.dark; LIGHT[0] = sk.light; PHAT[0] = L.hat;
   c = pv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, pv.width, pv.height);
   ts = pv.width * .8; ox = pv.width / 2 - ts / 2; oy = pv.height / 2 - ts / 2 + ts * .08;
   drawBuddy({ id: 0, x: 0, y: 0, fx: 0, fy: 1, alive: true, moving: true, inv: 0 });
   [c, ts, ox, oy] = keep; applyLooks(false);
 }
+let lookKey = 'look';
 function renderLook() {
   const st = starTotal();
+  for (const b of $('lookWho').children) { b.classList.toggle('on', b.dataset.v === lookKey); b.onclick = () => { sfx.ui(); lookKey = b.dataset.v; renderLook(); }; }
   $('lookInfo').textContent = `★ ${st}　♾️ 最高第 ${save.best} 層`;
   const mk = (box, list, key, html) => {
     box.innerHTML = '';
     list.forEach((o, k) => {
       const b = document.createElement('button'), ok = lookOk(o);
-      b.className = 'lk' + (save.look[key] === k ? ' on' : ''); b.disabled = !ok; b.innerHTML = html(o, ok) + (ok ? '' : `<small>🔒 ${o.end ? '無盡第 ' + o.end + ' 層' : '★ ' + o.need}</small>`);
-      b.title = o.name; b.onclick = () => { sfx.ui(); save.look[key] = k; store(); renderLook(); }; box.appendChild(b);
+      b.className = 'lk' + (save[lookKey][key] === k ? ' on' : ''); b.disabled = !ok; b.innerHTML = html(o, ok) + (ok ? '' : `<small>🔒 ${o.end ? '無盡第 ' + o.end + ' 層' : '★ ' + o.need}</small>`);
+      b.title = o.name; b.onclick = () => { sfx.ui(); save[lookKey][key] = k; store(); renderLook(); }; box.appendChild(b);
     });
   };
   mk($('lookCols'), SKINS, 'c', o => `<i style="background:${o.col};box-shadow:inset 0 0 0 4px ${o.dark}"></i>`);
