@@ -4,8 +4,9 @@ import { pass, uniform, vec3, smoothstep, uv, float } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { Bullets, FIELD, NE, PER } from './bullets.js';
 import { Bursts, Space, Sprites } from './fx.js';
+import { Backdrop } from './backdrop.js';
 import { playerShip, enemyShip, bossShip } from './ships.js';
-import { STAGES, ENEMIES, DIFFS } from './stages.js';
+import { STAGES, ENEMIES, DIFFS, SHIPS } from './stages.js';
 import { Sound } from './audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -15,7 +16,7 @@ const step = async (k, m) => { $('loadBar').style.width = Math.round(k * 100) + 
 
 const SAVE_KEY = 'mwLabBullet.v1';
 const save = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; } })();
-save.best = save.best || {}; save.cleared = save.cleared || 0; save.diff = save.diff ?? 1;
+save.best = save.best || {}; save.cleared = save.cleared || 0; save.diff = save.diff ?? 1; save.ship = save.ship ?? 0;
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { } };
 
 // ---------------------------------------------------------------- 渲染器
@@ -37,13 +38,17 @@ const rim = new THREE.DirectionalLight(0xff6ab0, 1.2); rim.position.set(8, 6, -1
 
 await step(0.25, '準備星空和子彈…');
 const space = new Space(scene);
+const backdrop = new Backdrop(scene);
 const bullets = new Bullets(scene);
 const bursts = new Bursts(scene);
 // 玩家的雷射：細長的藍白光
 const lasers = new Sprites(scene, 500, (r, q) => vec3(0.4, 0.85, 1).mul(smoothstep(1, 0.2, r)).mul(2.2).add(vec3(1).mul(smoothstep(0.35, 0, q.x.abs()).mul(smoothstep(1, 0.3, q.y.abs())))), { w: 0.22, h: 1.3 });
 // 道具：星星（金）、火力（紅）、炸彈（綠）三個 Sprites
 const itemS = [0xffd447, 0xff4a5a, 0x5aff8a].map((c) => { const col = new THREE.Color(c); return new Sprites(scene, 200, (r) => vec3(col.r, col.g, col.b).mul(smoothstep(1, 0.4, r)).mul(2.4).add(vec3(1).mul(smoothstep(0.35, 0, r))), { w: 0.8, h: 0.8, order: 8 }); });
-const player = playerShip(); scene.add(player);
+let player = playerShip(SHIPS[save.ship]); scene.add(player);
+function setShip(i) { save.ship = i; persist(); scene.remove(player); player = playerShip(SHIPS[i]); scene.add(player); }
+// 螢火號的追蹤飛彈：綠色的小光點
+const missiles = new Sprites(scene, 120, (r) => vec3(0.5, 1, 0.6).mul(smoothstep(1, 0.2, r)).mul(2.4).add(vec3(1).mul(smoothstep(0.4, 0, r))), { w: 0.45, h: 0.7 });
 // 戰場的外框（橫的螢幕兩邊有空間時，看得出哪裡是邊界）
 { const X = FIELD.x + 0.4, Z = FIELD.z + 0.6, g = new THREE.BufferGeometry().setFromPoints([[-X, -Z], [X, -Z], [X, -Z], [X, Z], [X, Z], [-X, Z], [-X, Z], [-X, -Z]].map(([x, z]) => new THREE.Vector3(x, 0.1, z)));
   scene.add(new THREE.LineSegments(g, new THREE.LineBasicNodeMaterial({ color: new THREE.Color(0x8a6aff).multiplyScalar(0.9), transparent: true, opacity: 0.55 }))); }
@@ -270,25 +275,47 @@ function updatePlayer(dt) {
   G.fireT -= dt;
   if (G.fireT <= 0 && G.phase === 'play') {
     G.fireT = 0.075;
-    const pw = G.power, streams = pw === 1 ? [[-0.3, 0], [0.3, 0]] : pw === 2 ? [[-0.4, 0], [0, 0], [0.4, 0]] : pw === 3 ? [[-0.5, -0.06], [-0.2, 0], [0.2, 0], [0.5, 0.06]] : [[-0.7, -0.12], [-0.4, -0.04], [0, 0], [0.4, 0.04], [0.7, 0.12]];
-    for (const [ox, ang] of streams) G.shots.push({ x: G.px + ox, z: G.pz - 1.2, vx: Math.sin(ang) * 42 * (slow ? 0.3 : 1), vz: -42 });
+    const pw = G.power, ship = SHIPS[save.ship].id;
+    let streams;
+    if (ship === 'lance') streams = [[[-0.15, 0], [0.15, 0]], [[-0.25, 0], [0, 0], [0.25, 0]], [[-0.35, 0], [-0.12, 0], [0.12, 0], [0.35, 0]], [[-0.45, 0], [-0.22, 0], [0, 0], [0.22, 0], [0.45, 0]]][pw - 1];
+    else if (ship === 'fire') streams = pw >= 3 ? [[-0.25, 0], [0.25, 0]] : [[0, 0]];
+    else streams = pw === 1 ? [[-0.3, 0], [0.3, 0]] : pw === 2 ? [[-0.4, 0], [0, 0], [0.4, 0]] : pw === 3 ? [[-0.5, -0.06], [-0.2, 0], [0.2, 0], [0.5, 0.06]] : [[-0.7, -0.12], [-0.4, -0.04], [0, 0], [0.4, 0.04], [0.7, 0.12]];
+    const dmg = ship === 'lance' ? 1.35 : 1;
+    for (const [ox, ang] of streams) G.shots.push({ x: G.px + ox, z: G.pz - 1.2, vx: Math.sin(ang) * 42 * (slow ? 0.3 : 1), vz: -42, dmg });
+    // 螢火號：每 0.3 秒從兩邊的飛彈莢射出追蹤飛彈（火力越高越多顆）
+    if (ship === 'fire' && (G.misT = (G.misT || 0) - 1) <= 0) {
+      G.misT = 4;
+      for (let k = 0; k < Math.min(pw + 1, 4); k++) { const s = k % 2 ? 1 : -1; G.shots.push({ x: G.px + s * 0.85, z: G.pz - 0.4, vx: s * (10 + k * 4), vz: -14, dmg: 2.2, home: true, life: 2.2 }); }
+    }
     sound.shot();
   }
 }
 function updateShots(dt) {
-  lasers.begin();
+  lasers.begin(); missiles.begin();
   for (const s of G.shots) {
+    if (s.home) {
+      // 追蹤：找最近的敵人（或魔王），慢慢轉過去、越飛越快
+      s.life -= dt; if (s.life <= 0) { s.dead = true; continue; }
+      let best = null, bd = 1e9;
+      for (const e of G.enemies) { if (e.dead || e.z < -FIELD.z) continue; const d = (e.x - s.x) ** 2 + (e.z - s.z) ** 2; if (d < bd) { bd = d; best = e; } }
+      if (G.boss && G.boss.age > 3) { const d = (G.boss.x - s.x) ** 2 + (G.boss.z - s.z) ** 2; if (d < bd) best = G.boss; }
+      const sp = Math.min(34, Math.hypot(s.vx, s.vz) + 40 * dt);
+      let a = Math.atan2(s.vx, s.vz);
+      if (best) { const want = Math.atan2(best.x - s.x, best.z - s.z); let da = want - a; da = Math.atan2(Math.sin(da), Math.cos(da)); a += Math.max(-7 * dt, Math.min(7 * dt, da)); }
+      s.vx = Math.sin(a) * sp; s.vz = Math.cos(a) * sp;
+    }
     s.x += s.vx * dt; s.z += s.vz * dt;
-    if (s.z < -FIELD.z - 2) { s.dead = true; continue; }
+    if (s.z < -FIELD.z - 2 || Math.abs(s.x) > FIELD.x + 3 || s.z > FIELD.z + 3) { s.dead = true; continue; }
+    const dmg = s.dmg || 1;
     for (const e of G.enemies) {
-      if ((e.x - s.x) ** 2 + (e.z - s.z) ** 2 < e.r * e.r) { s.dead = true; e.hp -= 1; e.flash = 1; if (e.hp <= 0 && !e.dead) killEnemy(e); break; }
+      if ((e.x - s.x) ** 2 + (e.z - s.z) ** 2 < e.r * e.r) { s.dead = true; e.hp -= dmg; e.flash = 1; if (e.hp <= 0 && !e.dead) killEnemy(e); if (s.home) bursts.add(s.x, s.z, G.T, { kind: 3, speed: 6, size: 0.25, life: 0.3 }); break; }
     }
     const B = G.boss;
-    if (!s.dead && B && (B.x - s.x) ** 2 + (B.z - s.z) ** 2 < 9) { s.dead = true; hurtBoss(1); if (Math.random() < 0.15) bursts.add(s.x, s.z, G.T, { kind: 3, speed: 5, size: 0.2, life: 0.25 }); }
-    if (!s.dead) lasers.put(s.x, s.z, Math.atan2(s.vx, s.vz) + Math.PI);
+    if (!s.dead && B && (B.x - s.x) ** 2 + (B.z - s.z) ** 2 < 9) { s.dead = true; hurtBoss(dmg); if (s.home || Math.random() < 0.15) bursts.add(s.x, s.z, G.T, { kind: 3, speed: 5, size: 0.2, life: 0.25 }); }
+    if (!s.dead) (s.home ? missiles : lasers).put(s.x, s.z, Math.atan2(s.vx, s.vz) + Math.PI, s.dmg > 1.2 && !s.home ? 1.3 : 1);
   }
   G.shots = G.shots.filter((s) => !s.dead);
-  lasers.end();
+  lasers.end(); missiles.end();
 }
 function updateItems(dt) {
   for (const s of itemS) s.begin();
@@ -322,11 +349,11 @@ function startStage(i, fresh) {
   G.stage = i; G.st = STAGES[i]; G.stT = 0; G.wave = 0; G.phase = 'play'; G.dying = false;
   if (fresh) { G.score = 0; G.graze = 0; G.lives = G.diff.lives; G.bombs = 3; G.power = 1; }
   G.px = 0; G.pz = 12; G.inv = 2;
-  space.setStage(G.st.tint[0], G.st.tint[1]);
+  space.setStage(G.st.tint[0], G.st.tint[1]); backdrop.setStage(i);
   $('boss').classList.add('hidden');
   closeAll();
   banner(`第 ${i + 1} 關 · ${G.st.name}`, G.st.intro);
-  sound.start(); sound.music([55, 49, 41.2][i]);
+  sound.start(); sound.music([55, 49, 41.2, 61.7][i]);
   if (isTouch) { $('bombBtn').classList.remove('hidden'); $('touchHint').classList.remove('hidden'); $('touchHint').style.opacity = 1; setTimeout(() => { $('touchHint').style.opacity = 0; }, 6000); }
   hud();
 }
@@ -374,12 +401,15 @@ function hud() {
 // ---------------------------------------------------------------- 選單
 function closeAll() { for (const id of ['menu', 'pause', 'result']) $(id).classList.add('hidden'); }
 function showMenu() {
-  G.phase = 'menu'; sound.stopMusic(); closeAll(); $('menu').classList.remove('hidden'); $('bombBtn').classList.add('hidden'); $('boss').classList.add('hidden');
+  G.phase = 'menu'; sound.stopMusic(); closeAll();
+  { const k = Math.min(save.cleared, 3); space.setStage(STAGES[k].tint[0], STAGES[k].tint[1]); backdrop.setStage(k); } $('menu').classList.remove('hidden'); $('bombBtn').classList.add('hidden'); $('boss').classList.add('hidden');
   const seg = $('diffSeg'); for (const b of seg.children) b.classList.toggle('on', +b.dataset.v === save.diff);
+  const SL = $('shipList'); SL.innerHTML = '';
+  SHIPS.forEach((sh, i) => { const b = document.createElement('button'); b.className = 'card' + (save.ship === i ? ' on' : ''); b.innerHTML = `<div class="h">${['🚀', '🗡️', '✨'][i]} ${sh.name}</div><p>${sh.desc}</p>`; b.onclick = () => { setShip(i); showMenu(); }; SL.appendChild(b); });
   const L = $('stageList'); L.innerHTML = '';
   STAGES.forEach((st, i) => {
     const b = document.createElement('button'); b.className = 'card'; b.disabled = i > save.cleared;
-    b.innerHTML = `<div class="h">${i + 1}. ${st.name}</div><p>魔王：${i <= save.cleared ? st.bossName : '？？？'}</p>`;
+    b.innerHTML = `<div class="h">${i + 1}. ${i === 3 && save.cleared < 3 ? '？？？（隱藏關）' : st.name}</div><p>${i === 3 && save.cleared < 3 ? '打完前三關才會出現' : '魔王：' + (i <= save.cleared ? st.bossName : '？？？')}</p>`;
     b.onclick = () => { G.show = false; bullets.gain.value = 1; G.diff = DIFFS[save.diff]; G.god = params.has('god'); startStage(i, true); }; L.appendChild(b);
   });
   const sb = document.createElement('button'); sb.className = 'card';
@@ -437,6 +467,7 @@ function update(dt) {
     hud();
   } else if (G.phase === 'menu') { G.T += dt * 0.3; bullets.update(G.T, 99, 99, 0, 0); }
   space.scroll.value += dt * (G.phase === 'paused' ? 0 : 6);
+  if (G.phase !== 'paused') backdrop.update(dt, G.T);
   bursts.update(G.T);
   flashU.value = Math.max(0, flashU.value - dt * 1.8);
   grazeGlow = Math.max(0, grazeGlow - dt * 4);
@@ -465,7 +496,7 @@ window.__ready = true;
 window.__bh = {
   G, bullets, renderer, WEBGPU, NE, PER,
   start(i = 0, d = 1) { save.diff = d; G.diff = DIFFS[d]; G.show = false; bullets.gain.value = 1; startStage(i, true); },
-  show: () => startShow(),
+  show: () => startShow(), ship: (i) => setShip(i),
   sim(sec) { for (let i = 0; i < sec * 60; i++) if (G.phase !== 'paused') update(1 / 60); },
   boss() { G.wave = G.st.waves.length; G.stT = G.st.end + 1; for (const e of G.enemies) e.dead = 'gone'; },
   async snap(sec = 0) {

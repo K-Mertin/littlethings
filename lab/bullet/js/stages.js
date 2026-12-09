@@ -87,6 +87,39 @@ export const STAGES = [
     ],
     bossHp: 1800,
   },
+  {
+    id: 's4', name: '日冕熔爐', tint: [0xa0300c, 0xff8a2a], boss: 'phoenix', bossName: '烈焰火鳥',
+    intro: '隱藏關：太陽旁邊的熔爐！火鳥的翅膀會從兩邊灑火雨，翅膀拍下來的時候最危險。',
+    waves: [
+      ...row(1, 'fighter', [-9, -5, 5, 9], { gap: 0.25, path: 'down', speed: 9, atk: [A(0.7, 'aim', { n: 5, spread: 0.16, speed: 9, rep: 2, interval: 0.35, color: 2 })] }),
+      ...row(4, 'drone', [-8, -6, -4, -2, 0, 2, 4, 6, 8], { gap: 0.1, path: 'sine', speed: 6, amp: 3, atk: [A(1, 'rain', { n: 1, speed: 6, rep: 3, interval: 0.3, color: 2 })] }),
+      { t: 9, type: 'turret', x: 0, path: 'stop', stopZ: -10, hold: 9, atk: [A(1, 'spiral', { arms: 5, dur: 7, spin: 0.16, speed: 5, accel: 0.6, color: 2 }), A(2, 'ring', { n: 20, rep: 5, interval: 1.3, speed: 4, accel: -1.5, color: 0 })] },
+      ...[-9, -4, 1, 6, -6, 3, 8, -1].map((x, i) => ({ t: 14 + i * 0.7, type: 'rock', x, path: 'down', speed: 4 + (i % 3), atk: [A(1.2, 'ring', { n: 6, speed: 5, color: 2 })] })),
+      { t: 22, type: 'carrier', x: -6, path: 'stop', stopZ: -11, hold: 11, atk: [A(1, 'flower', { n: 14, rep: 12, interval: 0.6, spin: 0.22, curve: 0.7, speed: 5, color: 2 })] },
+      { t: 23, type: 'carrier', x: 6, path: 'stop', stopZ: -9, hold: 11, atk: [A(1.3, 'flower', { n: 14, rep: 12, interval: 0.6, spin: -0.22, curve: -0.7, speed: 5, color: 0 })] },
+      ...row(36, 'fighter', [-10, -6, -2, 2, 6, 10], { gap: 0.3, path: 'cross', speed: 9, z: -12, atk: [A(0.6, 'aim', { n: 3, spread: 0.25, speed: 10, color: 2 })] }),
+      { t: 42, type: 'turret', x: -7, path: 'stop', stopZ: -10, hold: 9, atk: [A(1, 'ring', { n: 24, rep: 9, interval: 0.8, spin: 0.07, speed: 5.5, color: 2 })] },
+      { t: 42, type: 'turret', x: 7, path: 'stop', stopZ: -10, hold: 9, atk: [A(1.4, 'ring', { n: 24, rep: 9, interval: 0.8, spin: -0.07, speed: 5.5, color: 0 })] },
+      ...row(53, 'drone', [-9, -6, -3, 0, 3, 6, 9], { gap: 0.15, path: 'down', speed: 8, atk: [A(0.8, 'aim', { n: 3, spread: 0.3, speed: 8, color: 2 })] }),
+    ],
+    end: 60,
+    phases: [
+      { until: 0.7, cycle: 4.5, atk: [A(0, 'rain', { gun: 1, n: 1, speed: 6, rep: 10, interval: 0.18, color: 2 }), A(0, 'rain', { gun: 2, n: 1, speed: 6, rep: 10, interval: 0.18, color: 2 }), A(2, 'aim', { gun: 0, n: 9, spread: 0.11, speed: 9, rep: 3, interval: 0.3, color: 0 })] },
+      { until: 0.4, cycle: 5.0, atk: [A(0, 'spiral', { gun: 0, arms: 6, dur: 4, spin: 0.13, speed: 5, accel: 0.8, color: 2 }), A(1, 'flower', { gun: 1, n: 12, rep: 5, interval: 0.6, curve: 0.8, speed: 5, color: 0 }), A(1, 'flower', { gun: 2, n: 12, rep: 5, interval: 0.6, curve: -0.8, speed: 5, color: 0 })] },
+      { until: 0, cycle: 6.0, atk: [A(0, 'ring', { gun: 0, n: 40, rep: 7, interval: 0.6, spin: 0.08, speed: 7, accel: -3.5, color: 2 }), A(0.3, 'ring', { gun: 0, n: 40, rep: 7, interval: 0.6, spin: -0.08, speed: 7, accel: -3.5, color: 0 }), A(3, 'rain', { gun: 1, n: 1, speed: 8, rep: 8, interval: 0.2, color: 5 }), A(3, 'rain', { gun: 2, n: 1, speed: 8, rep: 8, interval: 0.2, color: 5 })] },
+    ],
+    bossHp: 2200,
+  },
+];
+
+// 戰機：三台，射擊方式不一樣
+//   star  流星號：扇形散射，打得到兩邊
+//   lance 長槍號：集中往前，一發比較痛
+//   fire  螢火號：直線＋會自己追敵人的小飛彈
+export const SHIPS = [
+  { id: 'star', name: '流星號', desc: '扇形散射，兩邊的敵人也打得到', hull: 0xdfe6ee, accent: 0xff5a3c, flame: 0x3fb4ff },
+  { id: 'lance', name: '長槍號', desc: '火力集中往前，打魔王最快', hull: 0xe9c97a, accent: 0xb3262e, flame: 0xff7a3a },
+  { id: 'fire', name: '螢火號', desc: '小飛彈會自己追敵人，不用瞄準', hull: 0xb6e8c4, accent: 0x2a7a55, flame: 0x7dff9a },
 ];
 
 // 難度：子彈速度、密度（一圈幾顆）、玩家的命
