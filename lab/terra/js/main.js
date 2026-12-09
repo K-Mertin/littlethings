@@ -1,6 +1,6 @@
 // 造物主之島：渲染器、天空與光、工具（堆山、挖地、下雨、泉水）、鏡頭、任務、存檔
 import * as THREE from 'three';
-import { pass, vec3, mix, smoothstep, positionWorld, normalize, float, max, uniform } from 'three/tsl';
+import { pass, vec3, mix, smoothstep, positionWorld, normalize, float, max, uniform, uv } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { GpuSim } from './sim.js';
 import { CpuSim } from './simcpu.js';
@@ -53,9 +53,10 @@ function build(seed) {
   if (!trees) trees = new Trees(scene, N, Math.round(N * N / 70));
   snap = { H: H.slice(), W: new Float32Array(N * N) }; H0 = H.slice();
   springs = []; sim.setSprings(springs); refreshSpringMarks();
-  if (!villages) villages = new Villages(scene, N); villages.clear(); undoStack.length = 0; touched = new Uint8Array(N * N);
+  if (!villages) villages = new Villages(scene, N); villages.clear(); undoStack.length = 0; touched = new Uint8Array(N * N); volcs = []; parts.length = 0;
 }
 let villages = null, lastTapV = null, lastTapT = 0; const undoStack = [];
+let volcs = []; const parts = [];   // 火山和煙的粒子（下面「火山」那段）
 // 被工具直接改過的格子：三角洲、山谷任務只算「水和泥沙自己做出來的」，不算用工具堆的、挖的
 let touched = new Uint8Array(N * N);
 function markTouched(b) { const r = Math.ceil(b.r); for (let y = Math.max(0, Math.floor(b.y - r)); y <= Math.min(N - 1, b.y + r); y++) for (let x = Math.max(0, Math.floor(b.x - r)); x <= Math.min(N - 1, b.x + r); x++) if (Math.hypot(x - b.x, y - b.y) < b.r) touched[y * N + x] = 1; }
@@ -438,7 +439,7 @@ function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += 
 function saveWorld() {
   if (!dirty || !snap) return; dirty = false;
   const q = new Int16Array(N * N); for (let i = 0; i < N * N; i++) q[i] = Math.round(clampN(snap.H[i], -80, 80) * 400);
-  const data = { seed: save.seed, N, h: b64(new Uint8Array(q.buffer)), springs, villages: villages.list.map((v) => ({ x: v.x, y: v.y, pop: v.pop, name: v.name, seed: v.seed })), touched: b64(touched) };
+  const data = { seed: save.seed, N, h: b64(new Uint8Array(q.buffer)), springs, villages: villages.list.map((v) => ({ x: v.x, y: v.y, pop: v.pop, name: v.name, seed: v.seed })), volcs: volcs.map((v) => ({ x: v.x, y: v.y, r: v.r, heat: v.heat })), touched: b64(touched) };
   try { localStorage.setItem(WORLD_KEY, JSON.stringify(data)); } catch { /* 空間不夠就算了，下次再試 */ dirty = true; }
 }
 function loadWorld() {
@@ -453,6 +454,7 @@ function loadWorld() {
   if (M === N && d.touched) touched = Uint8Array.from(atob(d.touched), (c) => c.charCodeAt(0));
   const r = (N - 1) / (M - 1);
   springs = (d.springs || []).slice(0, 8).map((s) => ({ ...s, x: s.x * r, y: s.y * r })); sim.setSprings(springs); refreshSpringMarks();
+  volcs = (d.volcs || []).map((v) => ({ x: v.x * r, y: v.y * r, r: v.r * r, heat: v.heat, steam: 0 }));
   for (const v of d.villages || []) { villages.add(v.x * r, v.y * r); Object.assign(villages.list[villages.list.length - 1], { pop: v.pop, best: v.pop, name: v.name, seed: v.seed ?? 0 }); }
   villages.draw(snap);
   return true;
@@ -460,6 +462,61 @@ function loadWorld() {
 function clearWorld() { try { localStorage.removeItem(WORLD_KEY); } catch { } dirty = false; }
 addEventListener('pagehide', saveWorld);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveWorld(); });
+
+// ---------------------------------------------------------------- 火山：用 🌋 堆出來的山會記下來（最多 4 座）。剛長出來是熱的：火山口有岩漿、冒煙、噴火星；
+// 火山口積水（下雨變火山湖）就慢慢冷掉，冒白色蒸氣，最後只剩黑色的玄武岩
+function noteVolcano(b) {
+  const v = volcs.find((q) => Math.hypot(q.x - b.x, q.y - b.y) < q.r * 0.6);
+  if (v) { v.heat = 1; v.r = Math.max(v.r, b.r); return; }
+  if (volcs.length >= 4) volcs.shift();
+  volcs.push({ x: b.x, y: b.y, r: b.r, heat: 1, steam: 0 });
+}
+const PARTS = 220;
+const puffMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
+{ const d = uv().sub(0.5).length().mul(2); puffMat.opacityNode = smoothstep(1, 0.2, d).mul(0.55); }
+const puffs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), puffMat, PARTS); puffs.frustumCulled = false; puffs.count = 0; puffs.renderOrder = 4;
+puffs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(PARTS * 3), 3); scene.add(puffs);
+const sparkMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(4, 1.4, 0.3) });
+{ const d = uv().sub(0.5).length().mul(2); sparkMat.opacityNode = smoothstep(1, 0, d); }
+const sparks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), sparkMat, PARTS); sparks.frustumCulled = false; sparks.count = 0; sparks.renderOrder = 5; scene.add(sparks);
+const _m = new THREE.Matrix4(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
+function updateVolcanoes(dt) {
+  const half = (N - 1) / 2;
+  volcs.forEach((v, k) => {
+    const i = Math.round(v.y) * N + Math.round(v.x), top = snap.H[i] || 0, wet = snap.W[i] || 0;
+    if (wet > 0.3 && v.heat > 0) { v.heat = Math.max(0, v.heat - dt * 0.12); v.steam = 1; } else v.steam = Math.max(0, v.steam - dt * 0.2);
+    // 冒煙（熱）／冒蒸氣（正在冷掉）；熱的時候噴火星
+    const rate = v.heat > 0.05 ? 7 * v.heat + 2 : v.steam * 6;
+    v.acc = (v.acc || 0) + dt * rate;
+    while (v.acc > 1 && parts.length < PARTS) {
+      v.acc -= 1; const a = Math.random() * 6.28, rr = Math.random() * v.r * 0.15;
+      const steam = v.steam > 0.3 && Math.random() < 0.7;
+      parts.push({ kind: 0, x: v.x - half + Math.cos(a) * rr, y: top + 0.5, z: v.y - half + Math.sin(a) * rr, vx: 0.6, vy: steam ? 3 : 2.2, vz: 0.3, age: 0, life: 5 + Math.random() * 3, s: 1 + Math.random(), steam });
+      if (v.heat > 0.5 && Math.random() < 0.8) parts.push({ kind: 1, x: v.x - half, y: top + 0.3, z: v.y - half, vx: (Math.random() - 0.5) * 6, vy: 7 + Math.random() * 6, vz: (Math.random() - 0.5) * 6, age: 0, life: 1.6 + Math.random(), s: 0.35 });
+    }
+    const W = world.volc[k]; W.set(v.x - half, v.y - half, v.r, v.heat);
+  });
+  for (let k = volcs.length; k < 4; k++) world.volc[k].set(0, 0, 0, 0);
+  // 村莊的田
+  villages.list.forEach((v, k) => world.farm[k].set(v.x - half, v.y - half, v.pop > 2 ? 4 + v.pop * 0.55 : 0, 0));
+  for (let k = villages.list.length; k < 6; k++) world.farm[k].set(0, 0, 0, 0);
+  // 粒子：煙往上飄、越來越大越淡（用縮放和顏色），火星拋物線掉下來
+  let np = 0, ns = 0;
+  for (const q of parts) {
+    q.age += dt; if (q.age > q.life) { q.dead = true; continue; }
+    const t = q.age / q.life;
+    if (q.kind === 0) { q.x += q.vx * dt; q.y += q.vy * dt * (1 - t * 0.5); q.z += q.vz * dt; }
+    else { q.vy -= 14 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; }
+    _p.set(q.x, q.y, q.z);
+    if (q.kind === 0) {
+      _s.setScalar(q.s * (1 + t * 4)); _m.compose(_p, camera.quaternion, _s); puffs.setMatrixAt(np, _m);
+      const f = 1 - t; if (q.steam) _c.setRGB(0.9 * f + 0.05, 0.92 * f + 0.05, 0.95 * f + 0.05); else _c.setRGB(0.28 * f + 0.02, 0.26 * f + 0.02, 0.25 * f + 0.02);
+      puffs.setColorAt(np++, _c);
+    } else { _s.setScalar(q.s * (1 - t * 0.6)); _m.compose(_p, camera.quaternion, _s); sparks.setMatrixAt(ns++, _m); }
+  }
+  for (let k = parts.length - 1; k >= 0; k--) if (parts[k].dead) parts.splice(k, 1);
+  puffs.count = np; sparks.count = ns; puffs.instanceMatrix.needsUpdate = true; puffs.instanceColor.needsUpdate = true; sparks.instanceMatrix.needsUpdate = true;
+}
 
 // ---------------------------------------------------------------- 雨滴（看得到在下雨）、下雨時天變暗；村莊頭上的名牌
 const DROPS = 1400, rainPos = new Float32Array(DROPS * 6), rainSeed = Float32Array.from({ length: DROPS * 3 }, Math.random);
@@ -504,7 +561,7 @@ function update(dt) {
   const n = STEPS * speed;
   // 堆山、挖地、火山、整平：速度用「每一秒真實時間」算（不管顯示卡一秒跑幾步、有沒有快轉，手感都一樣）
   const b = brush && brush.mode !== 3 ? { ...brush, amt: brush.amt * dt / (n * DT) } : brush;
-  if (b && b.mode !== 3) { markTouched(b); dirty = true; }
+  if (b && b.mode !== 3) { markTouched(b); dirty = true; if (b.mode === 5) noteVolcano(b); }
   for (let k = 0; k < n; k++) sim.step(DT, { rain: globalRain ? 0.035 : 0, brush: b });
   readT -= dt; treeT += dt; simT += dt * speed;
   saveT += dt; if (saveT > 15) { saveT = 0; if (villages.list.length) dirty = true; saveWorld(); }
@@ -515,7 +572,7 @@ function update(dt) {
   // 泉水標記跟著地面
   for (const m of springMarks.children) { const s = m.userData.s, i = Math.round(s.y) * N + Math.round(s.x); m.position.set(s.x - (N - 1) / 2, (snap.H[i] || 0) + (snap.W[i] || 0) + 0.4, s.y - (N - 1) / 2); }
   sound.update(brush && brush.mode === 3 ? 0.12 : globalRain ? 0.08 : 0);
-  moveInput(dt); updateCamera(dt); drawMini(); updateRain(dt); updateLabels();
+  moveInput(dt); updateCamera(dt); drawMini(); updateRain(dt); updateLabels(); updateVolcanoes(dt);
 }
 function render() {
   if (OFF) { OFF.setSize(Math.round(innerWidth * renderer.getPixelRatio()), Math.round(innerHeight * renderer.getPixelRatio())); renderer.setRenderTarget(OFF); }
@@ -542,10 +599,10 @@ window.__ready = true;
 window.__terra = {
   get sim() { return sim; }, get snap() { return snap; }, get world() { return world; }, cam, goal, WEBGPU, N, renderer, zoomAt, grabPan, planeAt,
   rain(v) { globalRain = v; },
-  get villages() { return villages; }, saveWorld() { dirty = true; saveWorld(); }, loadWorld, updateRain, updateLabels, undo, pushUndo, setTool(k) { tool = k; dock(); }, useTool,
+  get villages() { return villages; }, get volcs() { return volcs; }, puffs, sparks, updateVolcanoes, noteVolcano, saveWorld() { dirty = true; saveWorld(); }, loadWorld, updateRain, updateLabels, undo, pushUndo, setTool(k) { tool = k; dock(); }, useTool,
   spring(x, y) { springs.push({ x, y, r: 2.2, rate: 2.5 }); sim.setSprings(springs); refreshSpringMarks(); },
   brush(b) { brush = b; },
-  async sim2(sec) { if (brush && brush.mode !== 3) markTouched(brush); for (let i = 0; i < sec * 20; i++) { sim.step(DT, { rain: globalRain ? 0.035 : 0, brush }); if (i % 40 === 39) await new Promise((r) => setTimeout(r, 0)); } snap = await sim.read(); villages.update(snap, sec); checkGoals(); trees.update(snap.H, snap.W, sec); return GOALS.map((g) => [g.id, +(prog[g.id] || 0).toFixed(2), !!save.done[g.id]]); },
+  async sim2(sec) { if (brush && brush.mode !== 3) markTouched(brush); if (brush && brush.mode === 5) noteVolcano(brush); for (let i = 0; i < sec * 20; i++) { sim.step(DT, { rain: globalRain ? 0.035 : 0, brush }); if (i % 40 === 39) await new Promise((r) => setTimeout(r, 0)); } snap = await sim.read(); villages.update(snap, sec); checkGoals(); trees.update(snap.H, snap.W, sec); return GOALS.map((g) => [g.id, +(prog[g.id] || 0).toFixed(2), !!save.done[g.id]]); },
   async snapImg() {
     updateCamera();
     const rt = OFF || new THREE.RenderTarget(innerWidth, innerHeight);
