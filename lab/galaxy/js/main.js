@@ -116,7 +116,7 @@ function showMissions() {
 }
 function startMission(i) {
   closeAll(); missionIdx = i; mission = MISSIONS[i]; tries = 0;
-  setMode('orbit'); orbits.load(mission);
+  setMode('orbit'); orbits.load(mission); oc.follow = null; oc.zt = oc.z = 1; oc.c.set(VIEW[mission.id][0], 0, VIEW[mission.id][1]);
   $('mTitle').textContent = `${mission.icon} 任務 ${i + 1}：${mission.name}`; $('mGoal').textContent = mission.goal;
   updMHud();
 }
@@ -169,11 +169,12 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   cam.idle = 0;
-  if (ptrs.size === 2) { drag = { kind: 'pinch', d0: pinchD(), dist0: cam.dist }; arrow.visible = false; return; }
+  if (ptrs.size === 2) { drag = { kind: 'pinch', d0: pinchD(), dist0: cam.dist, z0: oc.zt }; arrow.visible = false; return; }
   const p = planeAt(e);
   if (mode === 'orbit') {
-    if (orbits.phase === 'aim' && p && p.distanceTo(orbits.p) < (isTouch ? 9 : 6)) { drag = { kind: 'sling' }; return; }
-    drag = null; return;
+    if (ptrs.size === 2) return;
+    if (orbits.phase === 'aim' && p && p.distanceTo(orbits.p) < (isTouch ? 9 : 6) * oc.z) { drag = { kind: 'sling' }; return; }
+    drag = { kind: 'otap', x: e.clientX, y: e.clientY, p }; return;
   }
   if ((tool === 'galaxy' || tool === 'hole') && e.button === 0 && p) { drag = { kind: 'place', p0: p, p1: p.clone() }; return; }
   drag = { kind: 'look', x: e.clientX, y: e.clientY };
@@ -181,7 +182,11 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (!drag) return;
-  if (drag.kind === 'pinch') { if (ptrs.size === 2) cam.dist = clampDist(drag.dist0 * drag.d0 / Math.max(10, pinchD())); return; }
+  if (drag.kind === 'pinch') {
+    if (ptrs.size === 2) { if (mode === 'orbit') oc.zt = Math.min(1, Math.max(0.2, drag.z0 * drag.d0 / Math.max(10, pinchD()))); else cam.dist = clampDist(drag.dist0 * drag.d0 / Math.max(10, pinchD())); }
+    return;
+  }
+  if (drag.kind === 'otap') { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 12) drag.moved = true; return; }
   if (drag.kind === 'look') {
     cam.yaw -= (e.clientX - drag.x) * 0.005; cam.pitch = Math.min(1.5, Math.max(0.05, cam.pitch + (e.clientY - drag.y) * 0.004));
     drag.x = e.clientX; drag.y = e.clientY; return;
@@ -210,6 +215,7 @@ const endPtr = (e) => {
       toast('🌀 放了一個星系');
     } else { stars.addBlackHole({ pos: p0, vel: v, mass: 1200 }); toast('🕳️ 放了一個黑洞'); }
   }
+  if (drag.kind === 'otap' && !drag.moved && drag.p) focusAt(drag.p);
   if (drag.kind === 'sling') {
     $('speedLbl').classList.add('hidden');
     if (orbits.launch()) { tries++; updMHud(); }
@@ -217,7 +223,19 @@ const endPtr = (e) => {
   drag = null;
 };
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
-canvas.addEventListener('wheel', (e) => { if (mode === 'galaxy') cam.dist = clampDist(cam.dist * Math.exp(e.deltaY * 0.001)); }, { passive: true });
+canvas.addEventListener('wheel', (e) => {
+  if (mode === 'galaxy') cam.dist = clampDist(cam.dist * Math.exp(e.deltaY * 0.001));
+  else oc.zt = Math.min(1, Math.max(0.2, oc.zt * Math.exp(e.deltaY * 0.0015)));
+}, { passive: true });
+// 軌道任務的鏡頭：點一下天體＝拉近並跟著它（看得到表面、雲、太空站），點空白處＝回到全景；滾輪、兩指也可以縮放
+const oc = { z: 1, zt: 1, follow: null, c: new THREE.Vector3() };
+function focusAt(p) {
+  const list = [...orbits.bodies.map((b) => ({ o: b.o, r: b.r, name: b.name })), { o: orbits.pObj, r: mission.player.r, name: mission.player.name || '你的' }];
+  let best = null, bd = 1e9;
+  for (const b of list) { const d = b.o.position.distanceTo(p) - b.r; if (d < bd) { bd = d; best = b; } }
+  if (best && bd < 5 * oc.z + 2) { oc.follow = best.o; oc.zt = Math.max(0.2, Math.min(0.45, best.r * 0.12)); toast(`🔭 跟著看：${best.name}（點空白處回到全景）`); }
+  else if (oc.follow || oc.zt < 1) { oc.follow = null; oc.zt = 1; toast('回到全景'); }
+}
 const pinchD = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
 const clampDist = (d) => Math.min(700, Math.max(30, d));
 addEventListener('keydown', (e) => {
@@ -244,8 +262,13 @@ function updateCamera(dt) {
     camera.up.set(0, 1, 0); camera.lookAt(cam.tgtSmooth);
   } else {
     const [cx, cz, H0] = VIEW[mission.id];
-    const H = H0 * Math.max(1, 1.25 / camera.aspect);
-    camera.position.set(cx, H, cz); camera.up.set(0, 0, -1); camera.lookAt(cx, 0, cz);
+    oc.z += (oc.zt - oc.z) * Math.min(1, dt * 4);
+    const want = oc.follow ? oc.follow.position : new THREE.Vector3(cx, 0, cz);
+    oc.c.lerp(want, oc.zt < 0.99 || oc.follow ? Math.min(1, dt * 5) : Math.min(1, dt * 3));
+    const H = H0 * Math.max(1, 1.25 / camera.aspect) * oc.z;
+    // 拉近時鏡頭稍微斜一點，看得出球是圓的
+    const tilt = (1 - oc.z) * 0.22;
+    camera.position.set(oc.c.x, H, oc.c.z + H * tilt); camera.up.set(0, 0, -1); camera.lookAt(oc.c.x, 0, oc.c.z);
   }
 }
 
@@ -331,7 +354,7 @@ function starfield() {
 }
 
 // 自動測試用
-window.__gal = {
+window.__gal = { oc, focusAt: (x, z) => focusAt(new THREE.Vector3(x, 0, z)), orbitsObj: () => orbits,
   stars, orbits, renderer, cam, WEBGPU, HIGH, N, MISSIONS, PRESETS,
   get mode() { return mode; }, runPreset: (i) => runPreset(PRESETS[i]), startMission, setMode,
   sim(sec) { for (let i = 0; i < sec * 30; i++) update(1 / 30); },
