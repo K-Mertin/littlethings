@@ -655,7 +655,8 @@ function onOver(G) {
     if (w >= 0) M.wins[w]++;
     const human = w >= 0 && G.players[w].human;
     const who = w < 0 ? '平手！' : (M.humans > 1 ? (human ? `${w + 1}P 贏了！` : `${NAMES[w]}（電腦）贏了`) : (human ? '你贏了！' : `${NAMES[w]}贏了`));
-    const sc = '<div class="sc">' + G.players.map(p => `<span><b style="background:${COLORS[p.id]}"></b>${M.wins[p.id]}</span>`).join('') + '</div>';
+    const lateNote = G.over.late ? '大家都倒了，撐到最後的人贏。<br>' : '';
+    const sc = lateNote + '<div class="sc">' + G.players.map(p => `<span><b style="background:${COLORS[p.id]}"></b>${M.wins[p.id]}</span>`).join('') + '</div>';
     const done = w >= 0 && M.wins[w] >= M.target;
     if (human) sfx.win(); else sfx.lose();
     if (done) dlg((human ? '🏆 ' : '') + who, sc + (human ? '拿下這場對戰！' : '這場對戰輸了，再來一次？'), [
