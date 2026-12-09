@@ -144,7 +144,7 @@ const ROCK = { rock: true };
 const isTile = v => v && !v.rock;
 const isFree = v => v && !v.rock && !v.lock && !v.ice && !v.cage;
 let level, score, grid, R_, C_, tile, ring, bx, by, U = 1, hudBox, bHint, bShuf, bZin, bZout, bZfit, VP, infoBox = null, sel = null, links = [], left, maxT, hints, shuffles, state = 'ready', t = 0, combo = 0, lastMatch = -9, hintPair = null, shakeCell = null, pops = [], gone = [];
-let thKey = 'zoo', types = [], want = null, chainN = 0, rainbowT = 0, party = null, hero = { mood: 'happy', t: 0, jump: 0, say: '', sayT: 0 }, lastAct = 0;
+let thKey = 'zoo', types = [], want = null, chainN = 0, rainbowT = 0, party = null, hero = { mood: 'happy', t: 0, jump: 0, say: '', sayT: 0 }, lastAct = 0, idle0 = 0, nudge = null, cheer = null;
 
 function setupLevel(n) {
   level = n; const L = LV(n);
@@ -171,7 +171,7 @@ function setupLevel(n) {
   types = types.concat(keyCh);
   maxT = L.time; left = relax() ? 0 : maxT; slides = new Map(); hints = 3; shuffles = 2; sel = null; links = []; combo = 0; hintPair = null; gone = []; matchN = 0;
   peekT = L.hide ? (relax() ? 6 : 4) : 0;
-  want = null; chainN = 0; rainbowT = 0; party = null; hero.mood = 'happy'; hero.say = ''; lastAct = t; totalTiles = spots.length;
+  want = null; chainN = 0; rainbowT = 0; party = null; hero.mood = 'happy'; hero.say = ''; lastAct = t; idle0 = t; nudge = null; cheer = null; totalTiles = spots.length;
   layout(); zoom = +MG.store.get(zKey(), 1) || 1; panX = panY = 0; clampView(); ensureMoves(); refreshWant(); hud();
 }
 // the first time a new way to play shows up, explain it once
@@ -424,6 +424,7 @@ cv.addEventListener('wheel', e => {
   const p = cv.logical(e); zoomAt(zoom * Math.exp(-e.deltaY * 0.0015), p.x, p.y); saveZoom();
 }, { passive: false });
 function tapBoard(p) {
+  idle0 = t; nudge = null;
   if (p.x < CLIP.x || p.y < CLIP.y || p.x > CLIP.x + CLIP.w || p.y > CLIP.y + CLIP.h || inBox(p, hudPanel)) return;
   const [qx, qy] = toBoard(p.x, p.y);
   const c = Math.floor((qx - bx) / tile) + 1, r = Math.floor((qy - by) / tile) + 1;
@@ -479,7 +480,7 @@ function match(a, b, path, auto) {
   // sparkles all along the path
   for (let i = 1; i < pts0.length; i++) { const [x0, y0] = pts0[i - 1], [x1, y1] = pts0[i], n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / tile)); for (let k = 0; k < n; k++) { const q = (k + 0.5) / n; MG.fx.burst(x0 + (x1 - x0) * q, y0 + (y1 - y0) * q, { n: 2, colors: auto ? ['#ff6b6b', '#ffd23f', '#7fd05a', '#5ab8ff', '#b98cff'] : [theme.line, '#fff', '#ffd23f'], speed: 50, size: 3.5, shape: 'star', life: 0.5, grav: 60, up: 10 }); } }
   for (const [r, c] of [a, b]) { const [px, py] = cellXY(r, c); gone.push({ x: px, y: py, ch: shown(grid[r][c]), life: 0.85, dir: c * 2 > C_ + 1 ? 1 : -1, hop: 0.9 + Math.random() * 0.3 }); MG.fx.burst(px, py, { n: 8, colors: theme.conf, speed: 120, size: 4, shape: 'star', life: 0.5 }); grid[r][c] = null; }
-  combo = t - lastMatch < 3 ? combo + 1 : 1; lastMatch = t; lastAct = t;
+  combo = t - lastMatch < 3 ? combo + 1 : 1; lastMatch = t; lastAct = t; idle0 = t; nudge = null; cheer = { id: ch, t };
   let pts = 10 + (combo > 1 ? Math.min(combo, 8) * 5 : 0);
   snd('match', combo); snd('whoosh'); if (combo >= 2) snd('combo', combo);
   const [mx, my] = cellXY(b[0], b[1]);
@@ -550,9 +551,9 @@ function slideAll(g) {
 function doHint() {
   if (!relax() && hints <= 0) { MG.toast('No more 💡'); MG.sfx('miss'); return; }
   const mv = movesByType(false), m = (want && mv.get(want)) || (mv.size ? mv.values().next().value : null) || (iceCell() && [iceCell()]); if (!m) return;
-  if (!relax()) hints--; hintPair = m; showCells(m); MG.sfx('sparkle'); heroSay('💡', 'wink');
+  if (!relax()) hints--; idle0 = t; nudge = null; hintPair = m; showCells(m); MG.sfx('sparkle'); heroSay('💡', 'wink');
 }
-function doShuffle() { if (!relax() && shuffles <= 0) { MG.toast('No more 🔀'); MG.sfx('miss'); return; } if (!relax()) shuffles--; reshuffle(); ensureMoves(); refreshWant(); MG.sfx('whoosh'); MG.sfx('flip'); heroSay('🔀', 'wow'); }
+function doShuffle() { idle0 = t; nudge = null; if (!relax() && shuffles <= 0) { MG.toast('No more 🔀'); MG.sfx('miss'); return; } if (!relax()) shuffles--; reshuffle(); ensureMoves(); refreshWant(); MG.sfx('whoosh'); MG.sfx('flip'); heroSay('🔀', 'wow'); }
 
 // ---------- draw ----------
 // ===== picture-book art: everything below is painted once into offscreen canvases and reused =====
@@ -606,7 +607,8 @@ function mkPen(g) {
     },
     eye(ex, ey, r, m) {     // a big round eye (frog, crab, snail)
       P.C(ex, ey, r, '#ffffff', { flat: true, lw: 2, line: '#7a6a80' });
-      if (m === 'zz') P.L(`M${ex - r * 0.55} ${ey + 1} Q${ex} ${ey + r * 0.5} ${ex + r * 0.55} ${ey + 1}`, '#3b2034', 2.2);
+      if (m === 'zz' || m === 'bl') P.L(`M${ex - r * 0.55} ${ey + 1} Q${ex} ${ey + r * 0.5} ${ex + r * 0.55} ${ey + 1}`, '#3b2034', 2.2);
+      else if (m === 'yay') P.L(`M${ex - r * 0.55} ${ey + r * 0.25} Q${ex} ${ey - r * 0.6} ${ex + r * 0.55} ${ey + r * 0.25}`, '#3b2034', 2.4);
       else { P.d(ex, ey + r * 0.1, r * (m === 'sel' ? 0.62 : 0.52), '#3b2034'); P.d(ex - r * 0.2, ey - r * 0.15, r * 0.2, '#fff'); }
     },
     face(cx, cy, s = 1, m = 'n', o = {}) {
@@ -614,7 +616,8 @@ function mkPen(g) {
       if (!o.noBlush) { g.fillStyle = 'rgba(255,110,150,.45)'; for (const sd of [-1, 1]) { g.beginPath(); g.ellipse(cx + sd * (ew + 6.5 * s), cy + 5 * s, 4.2 * s, 2.6 * s, 0, 0, TAU); g.fill(); } }
       g.lineCap = 'round'; g.lineJoin = 'round';
       if (!o.noEyes) {
-        if (m === 'zz') { g.strokeStyle = o.ring ? '#fff' : ink; g.lineWidth = 2.4 * s; for (const sd of [-1, 1]) { g.beginPath(); g.arc(cx + sd * ew, cy - 1 * s, 3.4 * s, 0.15 * PI, 0.85 * PI); g.stroke(); } }
+        if (m === 'yay') { g.strokeStyle = o.ring ? '#fff' : ink; g.lineWidth = 2.7 * s; for (const sd of [-1, 1]) { g.beginPath(); g.arc(cx + sd * ew, cy + 1.6 * s, 3.8 * s, 1.15 * PI, 1.85 * PI); g.stroke(); } }
+        else if (m === 'zz' || m === 'bl') { g.strokeStyle = o.ring ? '#fff' : ink; g.lineWidth = 2.4 * s; for (const sd of [-1, 1]) { g.beginPath(); g.arc(cx + sd * ew, cy - 1 * s, 3.4 * s, 0.15 * PI, 0.85 * PI); g.stroke(); } }
         else {
           const k = m === 'sel' ? 1.2 : 1;
           for (const sd of [-1, 1]) {
@@ -627,7 +630,7 @@ function mkPen(g) {
       }
       if (o.noMouth) return;
       const my = cy + (o.my ?? 7) * s;
-      if (m === 'sel') { g.fillStyle = '#7a2638'; g.beginPath(); g.moveTo(cx - 4.6 * s, my - 0.8 * s); g.quadraticCurveTo(cx, my + 8.5 * s, cx + 4.6 * s, my - 0.8 * s); g.closePath(); g.fill(); g.fillStyle = '#ff8aa4'; g.beginPath(); g.ellipse(cx, my + 3.6 * s, 2.4 * s, 1.5 * s, 0, 0, TAU); g.fill(); }
+      if (m === 'sel' || m === 'yay') { g.fillStyle = '#7a2638'; g.beginPath(); g.moveTo(cx - 4.6 * s, my - 0.8 * s); g.quadraticCurveTo(cx, my + 8.5 * s, cx + 4.6 * s, my - 0.8 * s); g.closePath(); g.fill(); g.fillStyle = '#ff8aa4'; g.beginPath(); g.ellipse(cx, my + 3.6 * s, 2.4 * s, 1.5 * s, 0, 0, TAU); g.fill(); }
       else if (m === 'zz') { g.strokeStyle = mc; g.lineWidth = 1.8 * s; g.beginPath(); g.ellipse(cx, my + 1 * s, 1.6 * s, 1.3 * s, 0, 0, TAU); g.stroke(); }
       else { g.strokeStyle = mc; g.lineWidth = 2.3 * s; g.beginPath(); g.moveTo(cx - 4.2 * s, my); g.quadraticCurveTo(cx, my + 4.6 * s, cx + 4.2 * s, my); g.stroke(); }
     },
@@ -1009,10 +1012,14 @@ const FELT = { zoo: ['#e4f2c8', '#cde6ac'], ocean: ['#d4eef8', '#b6def0'], fruit
 function drawTray() {
   const fx = bx - tile * 0.08, fy = by - tile * 0.08, fw = tile * (C_ + 0.16), fh = tile * (R_ + 0.16), fr = Math.max(8, tile * 0.22), m = Math.max(5, tile * 0.13);
   const tk = themeKey();
-  const spr = cached('tray:' + tk + ':' + R_ + 'x' + C_, fw + m * 2 + 8, fh + m * 2 + 12, g => {
+  const E = Math.max(5, Math.round(tile * 0.1));
+  const spr = cached('tray:' + tk + ':' + R_ + 'x' + C_, fw + m * 2 + 8, fh + m * 2 + 14 + E, g => {
     const X = 4, Y = 4, w = fw + m * 2, h = fh + m * 2;
-    g.fillStyle = 'rgba(40,30,10,.22)'; rr(g, X + 2, Y + 7, w, h, fr + m); g.fill();
-    g.fillStyle = '#8a5a2c'; rr(g, X, Y + 4, w, h, fr + m); g.fill();
+    g.fillStyle = 'rgba(40,30,10,.12)'; rr(g, X + 3, Y + E + 6, w, h, fr + m); g.fill();
+    g.fillStyle = 'rgba(40,30,10,.16)'; rr(g, X + 1.5, Y + E + 3, w, h, fr + m); g.fill();
+    g.fillStyle = '#6f4420'; rr(g, X, Y + E, w, h, fr + m); g.fill();
+    g.fillStyle = '#a06a36'; rr(g, X, Y + E - 2, w, h, fr + m); g.fill();
+    g.fillStyle = 'rgba(255,220,170,.28)'; rr(g, X + (fr + m) * 0.6, Y + h + E * 0.25, w - (fr + m) * 1.2, Math.max(1.5, E * 0.22), 2); g.fill();
     const wd = g.createLinearGradient(0, Y, 0, Y + h); wd.addColorStop(0, '#eab77c'); wd.addColorStop(1, '#c48650');
     g.fillStyle = wd; rr(g, X, Y, w, h, fr + m); g.fill();
     g.save(); rr(g, X, Y, w, h, fr + m); g.clip(); g.strokeStyle = 'rgba(130,75,25,.28)'; g.lineWidth = 1.2;
@@ -1020,6 +1027,7 @@ function drawTray() {
     g.fillStyle = 'rgba(255,255,255,.35)'; rr(g, X + m * 0.3, Y + 1.5, w - m * 0.6, Math.max(2, m * 0.25), 3); g.fill();
     g.restore();
     g.strokeStyle = '#8a5a2c'; g.lineWidth = 1.5; rr(g, X, Y, w, h, fr + m); g.stroke();
+    if (m >= 7) for (const [sx, sy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const qx = X + (sx ? w - m * 0.62 : m * 0.62), qy = Y + (sy ? h - m * 0.62 : m * 0.62), q = m * 0.26; g.fillStyle = '#9a6a1c'; dot(g, qx + 0.6, qy + 1, q); g.fillStyle = '#ffd76a'; dot(g, qx, qy, q); g.fillStyle = 'rgba(255,255,255,.8)'; dot(g, qx - q * 0.3, qy - q * 0.3, q * 0.35); }
     // felt
     const [f0, f1] = FELT[tk], fl = g.createLinearGradient(0, Y + m, 0, Y + m + fh); fl.addColorStop(0, f0); fl.addColorStop(1, f1);
     g.fillStyle = fl; rr(g, X + m, Y + m, fw, fh, fr); g.fill();
@@ -1030,37 +1038,56 @@ function drawTray() {
     g.restore();
     g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = Math.max(1, tile * 0.025); g.setLineDash([Math.max(3, tile * 0.08), Math.max(3, tile * 0.08)]); rr(g, X + m + tile * 0.06, Y + m + tile * 0.06, fw - tile * 0.12, fh - tile * 0.12, Math.max(4, fr - tile * 0.06)); g.stroke(); g.setLineDash([]);
   });
-  x.drawImage(spr, fx - m - 4, fy - m - 4, fw + m * 2 + 8, fh + m * 2 + 12);
+  x.drawImage(spr, fx - m - 4, fy - m - 4, fw + m * 2 + 8, fh + m * 2 + 14 + E);
 }
 // an ivory tile with a thick edge, a bevel and a gloss
 const TILE_ST = { '': ['#fffef7', '#f4e6c6', '#e0c890', '#b8975a'], sel: ['#fff9d2', '#ffe08a', '#f7b733', '#c27c00'], hint: ['#f3ffec', '#c4efb4', '#7ccf7a', '#3f9a4c'] };
+const FACE_H = 0.91;   // 牌面的高度（佔牌的比例），下面露出牌的厚度
 function tileSprite(sz, hl, col) {
   const zq = Math.max(1, Math.round(zoom * 4) / 4);
-  return cached(`tile:${hl}:${col}:${zq}`, (sz + 6) * zq, (sz + 10) * zq, g0 => {
+  return cached(`tile:${hl}:${col}:${thKey}:${zq}`, (sz + 6) * zq, (sz + 10) * zq, g0 => {
     const g = g0; g.scale(zq, zq);
-    const [t0, t1, side, line] = TILE_ST[hl], X = 3, Y = 3, r = sz * 0.2;
-    g.fillStyle = 'rgba(60,40,10,.22)'; rr(g, X + 1.5, Y + sz * 0.1, sz, sz, r); g.fill();
-    g.fillStyle = line; rr(g, X, Y + sz * 0.07, sz, sz, r); g.fill();
-    g.fillStyle = side; rr(g, X, Y + sz * 0.04, sz, sz, r); g.fill();
-    const gr = g.createLinearGradient(X, Y, X + sz * 0.4, Y + sz); gr.addColorStop(0, t0); gr.addColorStop(1, t1);
-    g.fillStyle = gr; rr(g, X, Y, sz, sz, r); g.fill();
-    // bevel: light top-left, shade bottom-right
-    g.save(); rr(g, X, Y, sz, sz, r); g.clip();
-    g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = Math.max(1.5, sz * 0.06); rr(g, X + sz * 0.03, Y + sz * 0.03, sz, sz, r); g.stroke();
-    g.strokeStyle = 'rgba(150,110,40,.18)'; g.lineWidth = Math.max(1.5, sz * 0.06); rr(g, X - sz * 0.03, Y - sz * 0.03, sz, sz, r); g.stroke();
+    const [t0, t1, side, line] = TILE_ST[hl], X = 3, Y = 3, r = sz * 0.2, fh = Math.round(sz * FACE_H), dp = sz + 3 - fh;
+    const back = hl ? line : mixC(theme ? theme.line : '#e0a040', '#f2d9a0', 0.35);
+    // 接觸陰影（右下）
+    g.fillStyle = 'rgba(50,30,10,.13)'; rr(g, X + 2.2, Y + dp + 3, sz, fh, r); g.fill();
+    g.fillStyle = 'rgba(50,30,10,.15)'; rr(g, X + 1, Y + dp + 1.4, sz, fh, r); g.fill();
+    // 牌的厚度：彩色牌背＋象牙色牌身（像麻將牌）
+    g.fillStyle = dark(back, 0.3); rr(g, X, Y + dp, sz, fh, r); g.fill();
+    g.fillStyle = back; rr(g, X, Y + dp - 1.3, sz, fh, r); g.fill();
+    g.fillStyle = lite(back, 0.35); rr(g, X + r * 0.7, Y + dp + fh - Math.max(2.4, dp * 0.3) - 1.3, sz - r * 1.4, Math.max(1, dp * 0.12), 1); g.fill();
+    g.fillStyle = side; rr(g, X, Y + dp * 0.5, sz, fh, r); g.fill();
+    const gr = g.createLinearGradient(X, Y, X + sz * 0.4, Y + fh); gr.addColorStop(0, t0); gr.addColorStop(1, t1);
+    g.fillStyle = gr; rr(g, X, Y, sz, fh, r); g.fill();
+    // 斜邊：左上亮、右下暗
+    g.save(); rr(g, X, Y, sz, fh, r); g.clip();
+    g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = Math.max(1.5, sz * 0.06); rr(g, X + sz * 0.03, Y + sz * 0.03, sz, fh, r); g.stroke();
+    g.strokeStyle = 'rgba(150,110,40,.22)'; g.lineWidth = Math.max(1.5, sz * 0.06); rr(g, X - sz * 0.03, Y - sz * 0.03, sz, fh, r); g.stroke();
     g.restore();
-    // a soft round plate in the picture's own colour (helps little eyes find the pairs)
-    if (col) { const pc = X + sz / 2, pr = sz * 0.4, pg = g.createRadialGradient(pc - pr * 0.3, Y + sz / 2 - pr * 0.35, pr * 0.1, pc, Y + sz / 2, pr); pg.addColorStop(0, lite(col, 0.92)); pg.addColorStop(1, lite(col, 0.68)); g.fillStyle = pg; g.beginPath(); g.arc(pc, Y + sz / 2, pr, 0, 7); g.fill(); g.strokeStyle = lite(col, 0.45); g.globalAlpha = 0.5; g.lineWidth = Math.max(1, sz * 0.02); g.stroke(); g.globalAlpha = 1; }
-    g.strokeStyle = hl ? line : 'rgba(170,130,60,.55)'; g.lineWidth = hl ? Math.max(2, sz * 0.05) : Math.max(1, sz * 0.022); rr(g, X, Y, sz, sz, r); g.stroke();
-    g.strokeStyle = hl ? 'rgba(255,255,255,.7)' : 'rgba(200,165,95,.35)'; g.lineWidth = Math.max(0.8, sz * 0.015); rr(g, X + sz * 0.06, Y + sz * 0.06, sz * 0.88, sz * 0.88, r * 0.7); g.stroke();
+    // 圖案自己顏色的柔和底板，鋪滿整個牌面（小小孩更好找成對的）
+    if (col) {
+      const i = sz * 0.07, pw = sz - i * 2, ph = fh - i * 2, pr = r * 0.72, pc = X + sz / 2, py = Y + fh / 2;
+      const pg = g.createRadialGradient(pc - pw * 0.25, py - ph * 0.3, pw * 0.05, pc, py, pw * 0.75); pg.addColorStop(0, lite(col, 0.95)); pg.addColorStop(0.6, lite(col, 0.8)); pg.addColorStop(1, lite(col, 0.6));
+      g.fillStyle = pg; rr(g, X + i, Y + i, pw, ph, pr); g.fill();
+      g.save(); rr(g, X + i, Y + i, pw, ph, pr); g.clip();
+      g.strokeStyle = mixC(lite(col, 0.45), '#7a5a3a', 0.25); g.globalAlpha = 0.35; g.lineWidth = Math.max(1.5, sz * 0.05); rr(g, X + i + sz * 0.02, Y + i + sz * 0.025, pw, ph, pr); g.stroke();   // 內陰影：底板微微凹進去
+      g.globalAlpha = 0.5; g.fillStyle = dark(lite(col, 0.45), 0.25); g.beginPath(); g.ellipse(pc, Y + i + ph * 0.93, pw * 0.3, ph * 0.055, 0, 0, 7); g.fill();   // 角色腳下的影子
+      g.restore(); g.globalAlpha = 0.7; g.strokeStyle = lite(col, 0.4); g.lineWidth = Math.max(1, sz * 0.018); rr(g, X + i, Y + i, pw, ph, pr); g.stroke(); g.globalAlpha = 1;
+    }
+    g.strokeStyle = hl ? line : 'rgba(170,130,60,.6)'; g.lineWidth = hl ? Math.max(2, sz * 0.05) : Math.max(1, sz * 0.022); rr(g, X, Y, sz, fh, r); g.stroke();
   });
+}
+// 選到的牌／提示的牌後面的光暈
+function glowSprite(kind) {
+  const S = Math.round(tile * 1.7);
+  return cached('glow:' + kind, S, S, g => { const c = kind === 'sel' ? '255,190,40' : kind === 'hint' ? '90,220,110' : '255,255,255', q = g.createRadialGradient(S / 2, S / 2, S * 0.2, S / 2, S / 2, S / 2); q.addColorStop(0, `rgba(${c},.85)`); q.addColorStop(0.55, `rgba(${c},.4)`); q.addColorStop(1, `rgba(${c},0)`); g.fillStyle = q; g.fillRect(0, 0, S, S); });
 }
 // the glassy shine on top of every tile (over the picture)
 function glossSprite(sz) {
   const zq = Math.max(1, Math.round(zoom * 4) / 4);
   return cached(`gloss:${zq}`, (sz + 6) * zq, (sz + 6) * zq, g0 => {
     const g = g0; g.scale(zq, zq); const X = 3, Y = 3, r = sz * 0.2;
-    g.save(); rr(g, X, Y, sz, sz, r); g.clip();
+    g.save(); rr(g, X, Y, sz, Math.round(sz * FACE_H), r); g.clip();
     const gr = g.createLinearGradient(0, Y, 0, Y + sz * 0.5); gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     g.fillStyle = gr; g.beginPath(); g.moveTo(X, Y); g.lineTo(X + sz, Y); g.lineTo(X + sz, Y + sz * 0.22); g.quadraticCurveTo(X + sz * 0.5, Y + sz * 0.42, X, Y + sz * 0.3); g.closePath(); g.fill();
     g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.ellipse(X + sz * 0.24, Y + sz * 0.11, sz * 0.13, sz * 0.045, -0.35, 0, 7); g.fill();
@@ -1068,12 +1095,12 @@ function glossSprite(sz) {
   });
 }
 function drawTile(px, py, ch, s, hl, mood = 'n') {
-  const sz = tile - 4, zq = Math.max(1, Math.round(zoom * 4) / 4), es = Math.floor(sz * 0.86);
+  const sz = tile - 4, zq = Math.max(1, Math.round(zoom * 4) / 4), es = Math.floor(sz * 0.92), fcy = 3 + Math.round(sz * FACE_H) / 2;
   // everything a tile shows is baked into one sprite, so a frame costs one drawImage per tile
   const spr = cached(`full:${ch}:${hl}:${mood}:${zq}`, (sz + 6) * zq, (sz + 10) * zq, g => {
     g.scale(zq, zq);
     g.drawImage(tileSprite(sz, hl, icCol(ch)), 0, 0, sz + 6, sz + 10);
-    g.drawImage(iconSprite(ch, mood, es, zq), 3 + sz / 2 - es / 2, 3 + sz / 2 - es / 2, es, es);
+    g.drawImage(iconSprite(ch, mood, es, zq), 3 + sz / 2 - es / 2, fcy - es / 2, es, es);
     g.drawImage(glossSprite(sz), 0, 0, sz + 6, sz + 6);
   });
   if (s !== 1) { x.save(); x.translate(px, py); x.scale(s, s); x.drawImage(spr, -sz / 2 - 3, -sz / 2 - 3, sz + 6, sz + 10); x.restore(); }
@@ -1179,6 +1206,7 @@ function draw() {
   // board backing
   drawTray();
   if (falling()) gravityArrows(LV(level).g);
+  const late = [];
   for (let r = 1; r <= R_; r++) for (let c = 1; c <= C_; c++) {
     const v = grid[r][c];
     if (!v) { if (hole[r][c]) { const [hx, hy] = cellXY(r, c); x.fillStyle = 'rgba(255,255,255,.55)'; for (let k = 0; k < 5; k++) { const a0 = k * Math.PI * 0.4; dot(x, hx + Math.cos(a0) * tile * 0.06, hy + Math.sin(a0) * tile * 0.06, tile * 0.045); } x.fillStyle = 'rgba(255,214,90,.8)'; dot(x, hx, hy, tile * 0.035); } continue; }
@@ -1190,34 +1218,51 @@ function draw() {
     let sx = 0; if (shakeCell && shakeCell.r === r && shakeCell.c === c) sx = Math.sin(shakeCell.t * 60) * 3;
     const sleepy = v.lock || v.cage || v.ice;
     // idle life: every tile gives a tiny bob now and then (cheap: a sine per tile)
-    const bob = isSel ? -3 : sleepy ? 0 : Math.max(0, Math.sin(t * 2.2 + r * 1.7 + c * 2.3) - 0.92) * -tile * 0.35;
-    if (hidLv() && peekT <= 0 && !isSel && !isHint && !(v.open > 0) && !v.cage && !v.ch.startsWith('key')) { drawBack(px + sx, py + bob, r, c); if (v.lock) drawLock(px + sx, py); if (v.ice) drawIce(px + sx, py, v.ice, isHint); continue; }
-    drawTile(px + sx, py + bob, shown(v), isSel ? 1.08 + Math.sin(t * 10) * 0.03 : isHint ? 1 + Math.sin(t * 8) * 0.06 : 1, isSel ? 'sel' : isHint ? 'hint' : '', isSel || isHint ? 'sel' : sleepy ? 'zz' : 'n');
-    if (v.lock) drawLock(px + sx, py);
-    if (v.cage) drawCage(px + sx, py, v.cage);
-    if (v.ice) drawIce(px + sx, py, v.ice, isHint);
+    const bob = isSel || sleepy ? 0 : Math.max(0, Math.sin(t * 2.2 + r * 1.7 + c * 2.3) - 0.92) * -tile * 0.35;
+    const lift = isSel ? tile * (0.1 + Math.sin(t * 5) * 0.012) : 0, isNudge = nudge && nudge[0] === r && nudge[1] === c;
+    const job = () => {
+      if (isSel || isHint || isNudge) {
+        const gs = tile * 1.7 * (isSel ? 1 : 0.92 + Math.sin(t * 7) * 0.08); x.globalAlpha = isSel ? 0.75 + Math.sin(t * 6) * 0.2 : 0.6 + Math.sin(t * 7) * 0.3;
+        x.drawImage(glowSprite(isSel ? 'sel' : isHint ? 'hint' : 'nudge'), px - gs / 2, py - gs / 2, gs, gs); x.globalAlpha = 1;
+        if (isSel) { x.fillStyle = 'rgba(60,40,10,.22)'; x.beginPath(); x.ellipse(px + 2, py + tile * 0.44, tile * 0.4, tile * 0.1, 0, 0, 7); x.fill(); }
+        else { const q = (t * 1.1) % 1; x.globalAlpha = 1 - q; x.strokeStyle = isHint ? '#3fb85a' : '#ffffff'; x.lineWidth = Math.max(2, tile * 0.05); x.beginPath(); x.roundRect(px - tile * (0.5 + q * 0.22), py - tile * (0.5 + q * 0.22), tile * (1 + q * 0.44), tile * (1 + q * 0.44), tile * 0.26); x.stroke(); x.globalAlpha = 1; }
+      }
+      if (hidLv() && peekT <= 0 && !isSel && !isHint && !(v.open > 0) && !v.cage && !v.ch.startsWith('key')) { drawBack(px + sx, py + bob, r, c); if (v.lock) drawLock(px + sx, py); if (v.ice) drawIce(px + sx, py, v.ice, isHint); return; }
+      const blink = !sleepy && ((t * 0.83 + r * 1.37 + c * 2.11) % 4.7) < 0.13;
+      drawTile(px + sx, py + bob - lift, shown(v), isSel ? 1.1 : isHint ? 1 + Math.sin(t * 8) * 0.06 : isNudge ? 1 + Math.sin(t * 6) * 0.04 : 1, isSel ? 'sel' : isHint ? 'hint' : '', isSel || isHint ? 'sel' : sleepy ? 'zz' : blink ? 'bl' : 'n');
+      if (v.lock) drawLock(px + sx, py);
+      if (v.cage) drawCage(px + sx, py, v.cage);
+      if (v.ice) drawIce(px + sx, py, v.ice, isHint);
+    };
+    if (isSel || isHint || isNudge) late.push(job); else job();
   }
+  for (const job of late) job();
+  // 發呆時的小手：指著一張可以連的牌
+  if (nudge && state === 'play') { const [hx, hy] = cellXY(nudge[0], nudge[1]), hb2 = Math.abs(Math.sin(t * 4)) * tile * 0.14, fs = Math.round(tile * 0.62); x.font = `${fs}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText('👆', hx + tile * 0.3, hy + tile * 0.48 + hb2); }
   // the pair hops away out of its tiles
   for (const gq of gone) {
     const k = 1 - gq.life / 0.85, sz = tile - 4;
     if (k < 0.3) { x.save(); x.globalAlpha = 1 - k / 0.3; x.translate(gq.x, gq.y); x.scale(1 - k * 1.5, 1 - k * 1.5); x.drawImage(tileSprite(sz, 'sel', icCol(gq.ch)), -sz / 2 - 3, -sz / 2 - 3, sz + 6, sz + 10); x.restore(); }
+    if (k < 0.5) { const q = k / 0.5; x.globalAlpha = (1 - q) * 0.9; x.strokeStyle = '#fff'; x.lineWidth = Math.max(2, tile * 0.09 * (1 - q)); x.beginPath(); x.arc(gq.x, gq.y, tile * (0.3 + q * 0.5), 0, 7); x.stroke(); x.strokeStyle = theme.line; x.lineWidth = Math.max(1, tile * 0.035 * (1 - q)); x.beginPath(); x.arc(gq.x, gq.y, tile * (0.38 + q * 0.55), 0, 7); x.stroke(); x.globalAlpha = 1; }
     const ph = Math.sin(k * PI * 2), hopH = Math.abs(ph) * tile * 0.6 * (1 - k * 0.35) * gq.hop, sq = Math.abs(ph) < 0.25 && k > 0.05 ? 0.14 : 0;
-    const ix = gq.x + gq.dir * k * tile * 1.15, iy = gq.y - hopH - k * tile * 0.3, es = sz * 0.86;
-    x.save(); x.globalAlpha = k < 0.62 ? 1 : Math.max(0, (1 - k) / 0.38); x.translate(ix, iy + es * 0.4); x.scale(1 + sq, 1 - sq); x.translate(0, -es * 0.4);
-    x.drawImage(iconSprite(gq.ch, 'sel', Math.floor(es), Math.max(1, Math.round(zoom * 4) / 4)), -es / 2, -es / 2, es, es); x.restore();
+    const ix = gq.x + gq.dir * k * tile * 1.15, iy = gq.y - hopH - k * tile * 0.3, es = sz * 0.93;
+    x.save(); x.globalAlpha = k < 0.62 ? 1 : Math.max(0, (1 - k) / 0.38); x.translate(ix, iy + es * 0.4); x.scale(1 + sq, 1 - sq); x.rotate(Math.sin(k * PI * 4) * 0.14); x.translate(0, -es * 0.4);
+    x.drawImage(iconSprite(gq.ch, 'yay', Math.floor(es), Math.max(1, Math.round(zoom * 4) / 4)), -es / 2, -es / 2, es, es); x.restore();
   }
   x.globalAlpha = 1;
   // the link: a glowing line in the theme colour (🌈 for rainbow), running dashes and sparkles travelling along it
   for (const l of links) {
-    const k = l.life / l.max, poly = () => { x.beginPath(); l.pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); };
+    const k = l.life / l.max, grow = Math.min(1, (l.max - l.life) / 0.14), tip = alongPath(l, grow);
+    const poly = () => { x.beginPath(); let d = grow * l.len; x.moveTo(l.pts[0][0], l.pts[0][1]); for (let i = 1; i < l.pts.length; i++) { const [x0, y0] = l.pts[i - 1], [x1, y1] = l.pts[i], sg = Math.hypot(x1 - x0, y1 - y0); if (d >= sg - 0.01) { x.lineTo(x1, y1); d -= sg; } else { const q = sg ? d / sg : 0; x.lineTo(x0 + (x1 - x0) * q, y0 + (y1 - y0) * q); break; } } };
     x.globalAlpha = Math.min(1, k * 2.5); x.lineCap = 'round'; x.lineJoin = 'round';
-    x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = Math.max(10, tile * 0.22); poly(); x.stroke();
+    x.save(); x.globalAlpha *= 0.28; x.strokeStyle = l.rainbow ? '#ffd23f' : theme.line; x.lineWidth = Math.max(16, tile * 0.38); poly(); x.stroke(); x.restore();
+    x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = Math.max(10, tile * 0.22); poly(); x.stroke();
     if (l.rainbow) { const [a0, b0] = l.pts[0], [a1, b1] = l.pts[l.pts.length - 1], rg = x.createLinearGradient(a0, b0, a1 + 1, b1 + 1); ['#ff5a5a', '#ffa53a', '#ffd23f', '#5cc85a', '#4a9cff', '#b06aff'].forEach((c, i) => rg.addColorStop(i / 5, c)); x.strokeStyle = rg; }
     else x.strokeStyle = theme.line;
     x.lineWidth = Math.max(5, tile * 0.11); poly(); x.stroke();
     x.setLineDash([tile * 0.14, tile * 0.22]); x.lineDashOffset = -t * tile * 2.5; x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = Math.max(2, tile * 0.04); poly(); x.stroke(); x.setLineDash([]);
-    for (let s = 0; s < 3; s++) { const [sx, sy] = alongPath(l, ((1 - k) * 1.8 + s / 3) % 1); sparkle(sx, sy, tile * 0.17 * (1 + 0.3 * Math.sin(t * 20 + s)), l.rainbow ? '#fff7a8' : '#ffffff'); }
-    for (const [a, b] of [l.pts[0], l.pts[l.pts.length - 1]]) { x.fillStyle = 'rgba(255,255,255,.9)'; dot(x, a, b, tile * 0.09); }
+    if (grow >= 1) for (let s = 0; s < 4; s++) { const [sx, sy] = alongPath(l, ((1 - k) * 1.8 + s / 4) % 1); sparkle(sx, sy, tile * 0.2 * (1 + 0.3 * Math.sin(t * 20 + s)), s % 2 ? '#fff7a8' : '#ffffff'); }
+    for (const [a, b] of grow >= 1 ? [l.pts[0], l.pts[l.pts.length - 1]] : [l.pts[0], tip]) { const sr = tile * (0.24 + 0.08 * Math.sin(t * 18)) * Math.min(1, k * 3); x.save(); x.translate(a, b); x.rotate(t * 3); sparkle(0, 0, sr * 1.25, '#ffe066'); x.rotate(PI / 4); sparkle(0, 0, sr * 0.8, '#fff'); x.restore(); x.fillStyle = '#fff'; dot(x, a, b, tile * 0.07); }
   }
   x.globalAlpha = 1;
   MG.fx.draw(x);
@@ -1243,15 +1288,17 @@ function draw() {
     if (ok) { x.fillStyle = rim; x.beginPath(); x.roundRect(b.x, b.y + 2.5, b.w, b.h, rd); x.fill(); }
     const gg = x.createLinearGradient(0, b.y, 0, b.y + b.h); gg.addColorStop(0, ok ? top : '#f4f1ea'); gg.addColorStop(1, ok ? bot : '#e6e1d6'); x.fillStyle = gg; x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, rd); x.fill();
     x.fillStyle = 'rgba(255,255,255,.6)'; x.beginPath(); x.roundRect(b.x + b.w * 0.12, b.y + 3, b.w * 0.76, Math.max(3, b.h * 0.12), 4); x.fill(); };
-  const btn = (b, label, n) => { const ok = relax() || n > 0; plate(b, ok, '#fffdf2', '#ffe9b0', '#e9a520'); x.strokeStyle = ok ? (big ? '#c07800' : '#ffb72b') : '#ccc'; x.lineWidth = big ? 3.5 : 2.5; x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, Math.min(14, b.h * 0.3)); x.stroke();
-    const tx = relax() ? label : `${label} ${n}`; x.fillStyle = ok ? (big ? '#3a2410' : '#6b4a22') : '#999'; fit(tx, b.w - 10, Math.round(Math.min(b.h * 0.4, 15 * U)), big ? 800 : 700); x.fillText(tx, b.x + b.w / 2, b.y + b.h / 2 + 1); };
-  btn(bHint, '💡 提示', hints); btn(bShuf, '🔀 洗牌', shuffles);
+  const btn = (b, kind, label, n) => { const ok = relax() || n > 0; plate(b, ok, '#fffdf2', '#ffe9b0', '#e9a520'); x.strokeStyle = ok ? (big ? '#c07800' : '#ffb72b') : '#ccc'; x.lineWidth = big ? 3.5 : 2.5; x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, Math.min(14, b.h * 0.3)); x.stroke();
+    const tx = relax() ? label : `${label} ${n}`, is = Math.round(Math.min(b.h * 0.86, b.w * 0.42)); fit(tx, b.w - is - 14, Math.round(Math.min(b.h * 0.42, 19 * U)), 800);
+    const tw = x.measureText(tx).width, x0 = b.x + (b.w - is - 5 - tw) / 2, wob = ok && kind === 'hint' && (nudge || t - idle0 > 6) ? Math.sin(t * 6) * 0.1 : 0;
+    if (!ok) x.globalAlpha = 0.45; x.save(); x.translate(x0 + is / 2, b.y + b.h / 2); x.rotate(wob); x.scale(1 + Math.abs(wob), 1 + Math.abs(wob)); x.drawImage(uiIcon(kind, is), -is / 2, -is / 2, is, is); x.restore(); x.globalAlpha = 1;
+    x.fillStyle = ok ? (big ? '#3a2410' : '#6b4a22') : '#999'; x.textAlign = 'left'; x.fillText(tx, x0 + is + 5, b.y + b.h / 2 + 1); x.textAlign = 'center'; };
+  btn(bHint, 'hint', '提示', hints); btn(bShuf, 'shuf', '洗牌', shuffles);
   // zoom buttons
-  for (const [b, label, on] of [[bZout, '➖', zoom > 1], [bZin, '➕', zoom < ZMAX - 0.001], [bZfit, '⤢', zoom > 1]]) {
+  for (const [b, label, on] of [[bZout, 'zout', zoom > 1], [bZin, 'zin', zoom < ZMAX - 0.001], [bZfit, 'zfit', zoom > 1]]) {
     plate(b, on, '#ffffff', '#dcecff', '#6fa6e0'); x.strokeStyle = on ? (big ? '#2f6fb0' : '#7fb6ea') : '#ccc'; x.lineWidth = big ? 3.5 : 2.5;
     x.beginPath(); x.roundRect(b.x, b.y, b.w, b.h, Math.min(14, b.h * 0.3)); x.stroke();
-    x.fillStyle = on ? (big ? '#123a66' : '#2f5f90') : '#aaa'; x.font = `800 ${Math.round(Math.min(b.h, b.w) * 0.46)}px ${label === '⤢' ? 'system-ui,sans-serif' : EMOJI}`;
-    if (!on) x.globalAlpha = 0.45; x.fillText(label, b.x + b.w / 2, b.y + b.h / 2 + 1); x.globalAlpha = 1;
+    const is = Math.round(Math.min(b.h, b.w) * 0.8); if (!on) x.globalAlpha = 0.4; x.drawImage(uiIcon(label, is), b.x + (b.w - is) / 2, b.y + (b.h - is) / 2, is, is); x.globalAlpha = 1;
   }
   if (zoom > 1) { x.font = `800 ${Math.round(12 * U)}px system-ui,sans-serif`; x.fillStyle = 'rgba(47,95,144,.85)'; x.textAlign = 'right'; x.fillText(`${zoom.toFixed(1)}×`, VP.x + VP.w - 8, VP.y + VP.h - 10 * U); x.textAlign = 'center'; }
   drawInfo();
@@ -1303,6 +1350,39 @@ function txt(s, px, py, size, col, wt = 800, align = 'left', maxW) {
   let fs = size; x.font = `${wt} ${fs}px ${UIF}`; if (maxW) while (fs > 9 && x.measureText(s).width > maxW) { fs--; x.font = `${wt} ${fs}px ${UIF}`; }
   x.textAlign = align; x.textBaseline = 'middle'; x.fillStyle = col; x.fillText(s, px, py);
 }
+// 按鈕上的大圖案：燈泡、交換箭頭、放大鏡（都用同一支畫筆，和牌上的圖同一種畫風）
+function uiIcon(kind, S) {
+  return cached('ui:' + kind, S, S, g => {
+    g.scale(S / 100, S / 100); const P = mkPen(g);
+    if (kind === 'hint') {
+      P.L('M50 6 L50 13 M19 19 L24 24 M81 19 L76 24 M8 46 L15 46 M92 46 L85 46', '#ffb81a', 5);
+      P.R(39, 66, 22, 20, 6, '#b9b4c6', { lw: 2.6 }); P.L('M41 74 L59 74 M41 80 L59 80', '#857f96', 2.2);
+      P.C(50, 44, 27, '#ffdc4a'); P.shine(38, 28, 8, 4); P.face(50, 45, 1.05, 'n', { ew: 9 });
+    } else if (kind === 'shuf') {
+      P.T('M20 42 Q48 12 76 34', '#ff8a3a', 9); P.P('M90 44 L66 44 L82 22 Z', '#ff8a3a', { cx: 80, cy: 36, r: 16 });
+      P.T('M80 60 Q52 90 24 68', '#4a9cff', 9); P.P('M10 58 L34 58 L18 80 Z', '#4a9cff', { cx: 20, cy: 66, r: 16 });
+      P.shine(40, 24, 6, 2.4, -0.6); g.fillStyle = '#ffd23f'; g.fill(path2(starD(50, 51, 9, 4)));
+    } else if (kind === 'zfit') {
+      P.T('M18 40 L18 18 L40 18 M60 18 L82 18 L82 40 M82 60 L82 82 L60 82 M40 82 L18 82 L18 60', '#5a9be0', 7);
+      P.R(34, 34, 32, 32, 8, '#cfe8ff', { line: '#3f78b8' }); P.shine(44, 41, 6, 2.6);
+    } else {
+      P.T('M64 64 L86 86', '#c98a4a', 10);
+      P.C(44, 44, 30, '#d6ecff', { line: '#3f78b8', lw: 5 }); P.shine(32, 30, 8, 4);
+      P.L('M30 44 L58 44', '#2f5f90', 8); if (kind === 'zin') P.L('M44 30 L44 58', '#2f5f90', 8);
+    }
+  });
+}
+// 側欄的小肖像：一張迷你相框（圖案自己的顏色），裡面是那個角色
+function portrait(id, mood, s) {
+  return cached(`port:${id}:${mood}`, s, s, g => {
+    const col = icCol(id), i = s * 0.05, w = s - i * 2, r = w * 0.26;
+    g.fillStyle = 'rgba(60,40,10,.16)'; rr(g, i + 0.8, i + 2.2, w, w - 1, r); g.fill();
+    const q = g.createLinearGradient(0, i, 0, i + w); q.addColorStop(0, '#ffffff'); q.addColorStop(1, lite(col, 0.72)); g.fillStyle = q; rr(g, i, i, w, w - 2, r); g.fill();
+    g.strokeStyle = lite(col, 0.3); g.lineWidth = Math.max(1.5, s * 0.035); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(i + w * 0.3, i + w * 0.13, w * 0.16, w * 0.05, -0.3, 0, 7); g.fill();
+    const es = Math.floor(w * 0.9); g.drawImage(iconSprite(id, mood, es), s / 2 - es / 2, i + (w - 2) / 2 - es / 2, es, es);
+  });
+}
 function tileCounts() { const m = new Map(); for (let r = 1; r <= R_; r++) for (let c = 1; c <= C_; c++) { const v = grid[r][c]; if (isTile(v)) m.set(v.ch, (m.get(v.ch) || 0) + 1); } return m; }
 let totalTiles = 1;
 function drawInfo() {
@@ -1328,7 +1408,7 @@ function drawInfo() {
     y += fsz * 1.5;
     progress(b.x + pad, y, b.w - pad * 2, Math.round(fsz * 1.5), pairs);
     y += fsz * 1.5 + pad;
-    const avail = b.y + b.h - pad - y, heroH = Math.round(Math.max(76, Math.min(b.w * 0.7, avail * (types.length > 16 ? 0.28 : 0.36))));
+    const avail = b.y + b.h - pad - y, heroH = Math.round(Math.max(84, Math.min(b.w * 0.82, avail * (types.length > 16 ? 0.32 : 0.42))));
     const bottom = b.y + b.h - pad - heroH;
     let wantH = 0; if (LV(level).chain) { wantH = Math.round(Math.min(150, Math.max(84, b.w * 0.5), avail * 0.26)); wantCard(b.x + pad, y, b.w - pad * 2, wantH); y += wantH + pad * 0.6; }
     if (mechs.filter(k => k !== 'chain').length) { const ch = Math.round(fsz * 1.7); chips(b.x + pad, y, b.w - pad * 2, ch, mechs); y += ch + pad * 0.6; }
@@ -1368,17 +1448,17 @@ function album(px, py, w, h, cnt) {
   if (h < 24 || w < 24) return;
   const n = types.length; let best = 0, cols = 1;
   for (let c = 1; c <= n; c++) { const rws = Math.ceil(n / c), s = Math.min(w / c, h / rws); if (s > best) { best = s; cols = c; } }
-  const s = Math.min(best, 74), rws = Math.ceil(n / cols), ox = px + (w - cols * s) / 2, oy = py + (h - rws * s) / 2;
+  const s = Math.min(best, 96), rws = Math.ceil(n / cols), ox = px + (w - cols * s) / 2, oy = py + (h - rws * s) / 2, ps = Math.floor(s);
   types.forEach((id, i) => {
-    const cx = ox + (i % cols + 0.5) * s, cy = oy + (Math.floor(i / cols) + 0.5) * s, left = cnt.get(id) || 0, isW = want === id;
-    x.fillStyle = isW ? 'rgba(255,220,90,.55)' : 'rgba(255,255,255,.7)'; x.beginPath(); x.arc(cx, cy, s * 0.46, 0, 7); x.fill();
-    if (isW) { x.strokeStyle = '#ffb000'; x.lineWidth = 2.5 + Math.sin(t * 6) * 1; x.stroke(); }
-    const es = Math.floor(s * 0.82) * (isW ? 1 + Math.sin(t * 6) * 0.05 : 1);
-    if (!left) x.globalAlpha = 0.35;
-    x.drawImage(iconSprite(id, isW ? 'sel' : 'n', Math.floor(s * 0.82)), cx - es / 2, cy - es / 2, es, es);
+    const cx = ox + (i % cols + 0.5) * s, left = cnt.get(id) || 0, isW = want === id, ck = cheer && cheer.id === id ? t - cheer.t : 9, yay = ck < 0.8;
+    const cy = oy + (Math.floor(i / cols) + 0.5) * s - (yay ? Math.abs(Math.sin(ck * 9)) * s * 0.16 * (1 - ck / 0.8) : 0);
+    if (isW) { x.fillStyle = 'rgba(255,200,40,.55)'; x.beginPath(); x.roundRect(cx - s * 0.5, cy - s * 0.5, s, s, s * 0.3); x.fill(); }
+    const k = isW ? 1 + Math.sin(t * 6) * 0.05 : yay ? 1.08 : 1, d = ps * k;
+    if (!left && !yay) x.globalAlpha = 0.4;
+    x.drawImage(portrait(id, yay ? 'yay' : isW ? 'sel' : left ? 'n' : 'bl', ps), cx - d / 2, cy - d / 2, d, d);
     x.globalAlpha = 1;
-    if (!left) { x.save(); x.translate(cx + s * 0.22, cy + s * 0.2); x.rotate(-0.2); x.fillStyle = '#ffcc30'; x.strokeStyle = '#c88a00'; x.lineWidth = 1.5; x.beginPath(); x.fill(path2(starD(0, 0, s * 0.2, s * 0.09))); x.stroke(path2(starD(0, 0, s * 0.2, s * 0.09))); x.restore(); }
-    else if (left > 2 && s > 34) { const bx0 = cx + s * 0.3, by0 = cy + s * 0.3, br = s * 0.14; x.fillStyle = '#fff'; x.strokeStyle = lite(theme.line, 0.2); x.lineWidth = 1.5; x.beginPath(); x.arc(bx0, by0, br, 0, 7); x.fill(); x.stroke(); txt(String(left / 2), bx0, by0 + 1, Math.round(br * 1.3), '#5a3a14', 900, 'center'); }
+    if (!left) { x.save(); x.translate(cx + s * 0.24, cy + s * 0.22); x.rotate(-0.2); x.fillStyle = '#ffcc30'; x.strokeStyle = '#c88a00'; x.lineWidth = 1.5; x.beginPath(); x.fill(path2(starD(0, 0, s * 0.24, s * 0.11))); x.stroke(path2(starD(0, 0, s * 0.24, s * 0.11))); x.restore(); }
+    else if (left > 2 && s > 30) { const bx0 = cx + s * 0.3, by0 = cy + s * 0.3, br = s * 0.17; x.fillStyle = '#fff'; x.strokeStyle = lite(theme.line, 0.1); x.lineWidth = 2; x.beginPath(); x.arc(bx0, by0, br, 0, 7); x.fill(); x.stroke(); txt(String(left / 2), bx0, by0 + 1, Math.round(br * 1.45), '#5a3a14', 900, 'center'); }
   });
 }
 // 🔗 chain card: "find this pair" with the picture and three chain links that fill up to the rainbow
@@ -1425,20 +1505,31 @@ function chips(px, py, w, h, mechs) {
 }
 // the hero on a little stage, with a speech bubble that reacts to what just happened
 function heroStage(px, py, w, h) {
-  const cx = px + w / 2, gy = py + h * 0.86, r = Math.min(w * 0.3, h * 0.33);
-  x.fillStyle = thKey === 'space' ? 'rgba(150,140,200,.55)' : thKey === 'ocean' ? 'rgba(240,215,150,.8)' : 'rgba(140,200,110,.7)'; x.beginPath(); x.ellipse(cx, gy + r * 0.12, r * 1.5, r * 0.3, 0, 0, 7); x.fill();
+  const r = Math.min(w * 0.34, h * 0.37), cx = px + w / 2, gy = py + h - r * 0.56;
+  const mw = Math.min(r * 1.55, w * 0.48);
+  const gc = thKey === 'space' ? '#9a90d0' : thKey === 'ocean' ? '#f0d796' : '#8ccf6a';
+  x.fillStyle = dark(gc, 0.25); x.beginPath(); x.ellipse(cx, gy + r * 0.2, mw, r * 0.3, 0, 0, 7); x.fill();
+  x.fillStyle = gc; x.beginPath(); x.ellipse(cx, gy + r * 0.12, mw, r * 0.3, 0, 0, 7); x.fill();
+  x.fillStyle = lite(gc, 0.35); x.beginPath(); x.ellipse(cx - r * 0.3, gy + r * 0.04, r * 0.9, r * 0.12, 0, 0, 7); x.fill();
+  if (thKey !== 'space' && thKey !== 'ocean') for (const [fx0, fc] of [[-1.25, '#ff8ac2'], [1.2, '#ffd23f']]) { const qx = cx + fx0 * r, qy = gy + r * 0.1 + Math.sin(t * 2 + fx0) * 1; x.fillStyle = fc; for (let i = 0; i < 5; i++) dot(x, qx + Math.cos(i * 1.257 + t * 0.4) * r * 0.07, qy + Math.sin(i * 1.257 + t * 0.4) * r * 0.07, r * 0.055); x.fillStyle = '#fff'; dot(x, qx, qy, r * 0.045); }
   const partyNow = state === 'party' || state === 'between';
-  const jump = partyNow ? Math.abs(Math.sin(t * 7)) * r * 0.55 : hero.t > 0 && hero.mood !== 'ouch' ? Math.abs(Math.sin(hero.t * 9)) * r * 0.18 : 0;
-  const sleepy = state === 'play' && t - lastAct > 15, mood = partyNow ? 'love' : hero.t > 0 ? hero.mood : sleepy ? 'sleep' : 'happy';
-  const sq = jump < 2 ? Math.sin(t * 3) * 0.04 : -0.04;
-  MG.puPu(x, cx, gy - r * 0.98 - jump, r, mood, sq, { look: Math.sin(t * 0.7) * 0.6, arms: partyNow || mood === 'love' || mood === 'wow' ? 'up' : undefined });
-  const say = partyNow ? '🎉' : hero.sayT > 0 ? hero.say : sleepy ? '💤' : '';
+  const jump = partyNow ? Math.abs(Math.sin(t * 7)) * r * 0.55 : hero.t > 0 && hero.mood !== 'ouch' ? Math.abs(Math.sin(hero.t * 9)) * r * 0.22 : 0;
+  const idle = state === 'play' ? t - idle0 : 0, sleepy = idle > 30 && !nudge, think = idle > 5 && !sleepy, point = state === 'play' && (hintPair || nudge);
+  const mood = partyNow ? 'love' : hero.t > 0 ? hero.mood : point ? 'wink' : sleepy ? 'sleep' : think ? 'open' : sel ? 'grin' : 'happy';
+  x.fillStyle = 'rgba(30,50,20,.2)'; x.beginPath(); x.ellipse(cx, gy + r * 0.06, r * (0.8 - jump / r * 0.4), r * 0.12, 0, 0, 7); x.fill();
+  const sq = jump < 2 ? Math.sin(t * 3) * 0.04 : -0.05, lean = think && !point ? Math.sin(t * 1.2) * 0.06 : 0;
+  x.save(); x.translate(cx, gy); x.rotate(lean); x.translate(-cx, -gy);
+  MG.puPu(x, cx, gy - r * 0.98 - jump, r, mood, sq, { look: point ? -0.9 : think ? Math.sin(t * 1.2) : Math.sin(t * 0.7) * 0.6, arms: partyNow || point || mood === 'love' || mood === 'wow' ? 'up' : undefined });
+  x.restore();
+  const hv = hintPair && !hidLv() && grid[hintPair[0][0]] && grid[hintPair[0][0]][hintPair[0][1]], hintPic = hero.sayT <= 0 && !partyNow && hv && isTile(hv) ? shown(hv) : null;
+  const say = partyNow ? '🎉' : hero.sayT > 0 ? hero.say : hintPair ? '💡' : nudge ? '👆' : sleepy ? '💤' : think ? '🤔' : '';
   if (say) {
-    const bs = Math.max(22, r * 0.75), bxc = cx + r * 1.05, byc = gy - r * 2.05 - jump * 0.5;
-    x.globalAlpha = partyNow ? 1 : Math.min(1, hero.sayT * 3);
+    const bs = Math.max(24, r * 0.8) * (hintPic ? 1.15 : 1), bxc = Math.min(px + w - bs * 0.8, cx + r * 1.05), byc = Math.max(py + bs * 0.62, gy - r * 2.05 - jump * 0.5);
+    x.globalAlpha = partyNow || hero.sayT <= 0 ? 1 : Math.min(1, hero.sayT * 3);
     x.fillStyle = '#fff'; x.strokeStyle = lite(theme.line, 0.3); x.lineWidth = 2; x.beginPath(); x.ellipse(bxc, byc, bs * 0.8, bs * 0.62, 0, 0, 7); x.fill(); x.stroke();
     x.beginPath(); x.moveTo(bxc - bs * 0.45, byc + bs * 0.4); x.lineTo(bxc - bs * 0.75, byc + bs * 0.85); x.lineTo(bxc - bs * 0.1, byc + bs * 0.55); x.fill();
-    x.font = `${Math.round(bs * 0.62)}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText(say, bxc, byc + 1);
+    if (hintPic) { const es = Math.round(bs * 1.05); x.drawImage(iconSprite(hintPic, 'sel', es), bxc - es / 2, byc - es / 2, es, es); }
+    else { x.font = `${Math.round(bs * 0.62)}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText(say, bxc, byc + 1); }
     x.globalAlpha = 1;
   }
 }
@@ -1484,6 +1575,9 @@ function update(dt) {
   if (peekT > 0 && (peekT -= dt) <= 0) { MG.sfx('flip'); MG.sfx('whoosh'); heroSay('🙈', 'wink'); MG.toast('🙈 Hide!', 1000); }
   if (hidLv()) for (let r = 1; r <= R_; r++) for (let c = 1; c <= C_; c++) { const v = grid[r][c]; if (v && v.open > 0) v.open -= dt; }
   tick(dt);
+  // 慢慢玩：發呆一陣子，小手會指一張可以連的牌（不扣提示）
+  if (relax() && !sel && !hintPair && !nudge && peekT <= 0 && t - idle0 > 10) { const mv = movesByType(false), m = (want && mv.get(want)) || (mv.size ? mv.values().next().value : null); nudge = m ? m[0] : iceCell(); if (nudge) MG.sfx('pop'); else idle0 = t; }
+  if (nudge && !isTile(grid[nudge[0]][nudge[1]])) nudge = null;
   if (rainbowT > 0 && (rainbowT -= dt) <= 0) rainbowPair();
   if (!relax() && left <= 0) { left = 0; timeUp(); }
 }
