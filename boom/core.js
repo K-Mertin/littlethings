@@ -378,7 +378,7 @@ function hurtPlayer(G, p, by) {
   if (p.shield) { p.shield = false; p.inv = 1.5; G.ev.push({ t: 'shield', x: p.x, y: p.y }); return; }
   p.hearts--; p.lost++;
   if (p.hearts <= 0) {
-    p.alive = false; p.deadT = 0; G.ev.push({ t: 'die', x: p.x, y: p.y, id: p.id });
+    p.alive = false; p.deadT = 0; p.deadAt = G.time; G.ev.push({ t: 'die', x: p.x, y: p.y, id: p.id });
     if (by != null && by !== p.id && G.players[by]) G.players[by].kills++;
   } else { p.inv = 2; G.ev.push({ t: 'hurt', x: p.x, y: p.y, id: p.id }); }
 }
@@ -448,7 +448,7 @@ function bossSkill(G, m) {
 function monBomb(G, m, range) {
   const i = m.ty * W + m.tx;
   if (G.bombAt[i] || G.grid[i] !== FLOOR || G.portalAt[i] >= 0) return;
-  const b = { tx: m.tx, ty: m.ty, ox: 0, oy: 0, vx: 0, vy: 0, owner: -1, range: range || 2, pierce: false, t: FUSE + .4, pass: new Set(), born: G.time };
+  const b = { tx: m.tx, ty: m.ty, ox: 0, oy: 0, vx: 0, vy: 0, owner: -2, range: range || 2, pierce: false, t: FUSE + .4, pass: new Set(), born: G.time };
   for (const e of G.players) if (e.alive && Math.abs(e.x - b.tx) < 1 && Math.abs(e.y - b.ty) < 1) b.pass.add(e);
   G.bombs.push(b); G.bombAt[i] = b; G.ev.push({ t: 'place', x: b.tx, y: b.ty });
 }
@@ -578,7 +578,7 @@ function botBfs(G, p, D, margin, sdSoon) {
     const i = q[h], x = i % W, y = (i / W) | 0;
     for (const [dx, dy] of DIRS) {
       const j = (y + dy) * W + x + dx;
-      if (dist[j] >= 0 || G.grid[j] !== FLOOR || G.bombAt[j] || G.flameT[j] > .12) continue;
+      if (dist[j] >= 0 || G.grid[j] !== FLOOR || G.bombAt[j] || G.flameT[j] > .12 || G.portalAt[j] >= 0) continue;   // 電腦不走傳送門（會被傳走、路線就亂了）
       const arrive = (dist[i] + 1) * step;
       if (D[j] !== Infinity && arrive + step + margin >= D[j]) continue;
       dist[j] = dist[i] + 1; prev[j] = i; q.push(j);
@@ -731,7 +731,7 @@ function step(G, dt) {
       hurtPlayer(G, p, owner);
     }
     for (const m of G.mons) if (m.alive && Math.abs(m.x - fx) < .6 && Math.abs(m.y - fy) < .6) {
-      if (m.type === 'boss' && owner < 0) continue;       // 大王不怕怪物的炸彈和地洞的火
+      if (owner === -2 || (m.type === 'boss' && owner < 0)) continue;       // 怪物放的炸彈（-2）炸不到怪物；大王也不怕地洞的火（-1）
       const was = m.alive; hurtMon(G, m);
       if (was && !m.alive && G.players[owner]) G.players[owner].kills++;
     }
@@ -765,7 +765,17 @@ function step(G, dt) {
     }
     const alive = G.players.filter(p => p.alive);
     if (sd && G.time > sd.start + 60) { G.over = { winner: -1, timeout: true }; return; }
-    if (alive.length <= 1) { G.endT += dt; if (G.endT > .7) G.over = { winner: alive.length ? alive[0].id : -1 }; }
+    if (alive.length <= 1) {
+      G.endT += dt;
+      if (G.endT > .7) {
+        let w = alive.length ? alive[0].id : -1, late = false;
+        if (w < 0) {                 // 都倒了：最後一個倒下的人如果明顯比較晚（不是同一顆炸彈），算他贏
+          const d = G.players.slice().sort((a, b) => b.deadAt - a.deadAt);
+          if (d.length > 1 && d[0].deadAt - d[1].deadAt > .25) { w = d[0].id; late = true; }
+        }
+        G.over = { winner: w, late };
+      }
+    }
   }
 }
 
