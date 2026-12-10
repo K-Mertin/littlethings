@@ -104,7 +104,7 @@
 
   // ── 進關 ──
   function load(i) {
-    lvIdx = i; def = i < 0 ? dailyDef : LEVELS[i]; world = Core.build(def);
+    lvIdx = i; def = i === -2 ? customDef : i < 0 ? dailyDef : LEVELS[i]; world = Core.build(def);
     state = Core.newState(world);
     shotsLeft = def.shots; shotsUsed = 0; bullet = null; trail = []; fx = []; shake = 0;
     enemyAnim = world.enemies.map(() => -1);
@@ -122,7 +122,8 @@
     phase = 'aim';
     $('menu').hidden = true; $('result').hidden = true;
     $('hud').hidden = false; $('ctrl').hidden = false; $('hint').hidden = false;
-    if (i < 0) $('lvName').innerHTML = `<span class="t">📅 ${def.daily.slice(5).replace('-', '/')}</span>${def.name}`;
+    if (i === -2) $('lvName').innerHTML = `<span class="t">🛠 自訂</span>${def.name || '自訂關卡'}`;
+    else if (i < 0) $('lvName').innerHTML = `<span class="t">📅 ${def.daily.slice(5).replace('-', '/')}</span>${def.name}`;
     else { const w = worldOf(i); $('lvName').innerHTML = `<span class="t">${w + 1}-${i - WORLDS[w].from + 1}</span>${def.name}`; }
     showTip(def.tip);
     refresh();
@@ -274,7 +275,8 @@
     if (win) {
       let stars = shotsUsed <= def.par ? 3 : shotsUsed <= def.par + 1 ? 2 : 1;
       if (hintUsed) stars = Math.min(stars, 2);
-      if (lvIdx < 0) dailyDone(stars);
+      if (lvIdx === -2) {}
+      else if (lvIdx < 0) dailyDone(stars);
       else { const prev = save.best[lvIdx] || 0; if (stars > prev) { save.best[lvIdx] = stars; persist(); } }
       $('rTitle').textContent = stars === 3 ? '太神啦！' : '過關！';
       $('rStars').innerHTML = '★'.repeat(stars) + '<i>' + '★'.repeat(3 - stars) + '</i>';
@@ -282,7 +284,7 @@
         : hintUsed && shotsUsed <= def.par ? '這次有用提示，自己想出來可以拿三顆星喔！'
         : `用了 ${shotsUsed} 發。${def.par} 發${def.par === 1 ? '就' : '內'}清光可以拿三顆星喔！`;
       $('rNext').hidden = lvIdx < 0 || lvIdx >= LEVELS.length - 1;
-      if (lvIdx < 0) $('rText').textContent += ` 每日挑戰連續 ${daily.streak} 天！明天會有新的關卡。`;
+      if (lvIdx === -1) $('rText').textContent += ` 每日挑戰連續 ${daily.streak} 天！明天會有新的關卡。`;
       sfx.win();
     } else {
       const left = world.enemies.length - state.dead.size;
@@ -480,6 +482,7 @@
     if (phase === 'menu') { if (e.key === 'Escape') location.href = '../index.html'; return; }
     if (phase === 'closet') { if (e.key === 'Escape' || e.key === 'Enter') $('cDone').click(); return; }
     if (phase === 'result') {
+      if (e.key === 'Escape' && customDef) { toEditor(); return; }
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); (!$('rNext').hidden ? $('rNext') : $('rRetry')).click(); }
       else if (e.key === 'r' || e.key === 'R') load(lvIdx);
       else if (e.key === 'Escape') showMenu();
@@ -491,7 +494,7 @@
     else if (e.key === ' ' || e.key === 'Enter' || e.key === 'f' || e.key === 'F') { e.preventDefault(); fire(); }
     else if (e.key === 'h' || e.key === 'H') hint();
     else if (e.key === 'r' || e.key === 'R') load(lvIdx);
-    else if (e.key === 'Escape') showMenu();
+    else if (e.key === 'Escape') { if (customDef) toEditor(); else showMenu(); }
   });
   addEventListener('resize', () => { layout(); refresh(); });
 
@@ -738,6 +741,22 @@
   }
   layout();
   showMenu();
+  // 自訂關卡（關卡編輯器的試玩、分享連結）：?custom=<編碼>
+  let customDef = null;
+  const qc = new URLSearchParams(location.search).get('custom');
+  if (qc) {
+    try {
+      customDef = JSON.parse(decodeURIComponent(escape(atob(qc.replace(/-/g, '+').replace(/_/g, '/')))));
+      Core.build(customDef);
+      customDef.shots = Math.max(1, Math.min(8, customDef.shots | 0 || 3)); customDef.par = Math.max(1, customDef.par | 0 || 1);
+    } catch (e) { customDef = null; }
+  }
+  const toEditor = () => { location.href = 'editor.html#' + qc; };
+  if (customDef) {
+    $('bMenu').onclick = toEditor; $('bMenu').title = '回關卡編輯器'; $('bMenu').textContent = '🛠';
+    $('rMenu').onclick = toEditor; $('rMenu').textContent = '🛠 回編輯器';
+    load(-2);
+  }
   // 網址帶 ?lv=3 直接進第 3 關（測試用）
   const q = new URLSearchParams(location.search).get('lv');
   if (q && LEVELS[+q - 1]) load(+q - 1);
