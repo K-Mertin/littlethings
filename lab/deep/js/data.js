@@ -22,6 +22,14 @@ export const CODEX = [
   { id: 'angler', name: '鮟鱇魚', emoji: '🎣', zone: '深海海底', fact: '頭上有一根會發光的「釣竿」，小魚以為是食物游過來，就被一口吃掉。' },
   { id: 'dumbo', name: '小飛象章魚', emoji: '🐘', zone: '深海海底（要開燈）', fact: '住在幾千公尺深的海底，頭上兩片鰭像小飛象的大耳朵，一拍一拍地游。牠不會噴墨，因為深海太暗了，噴了也看不到。' },
   { id: 'tubeworm', name: '管蟲熱泉', emoji: '🌋', zone: '最深的海溝', fact: '海底熱泉冒出熱熱的水，沒有陽光也有生物住在這裡。紅色的管蟲可以長到兩公尺高！' },
+  // 深淵熱泉（從海溝的深淵裂縫進去，都要開燈）
+  { id: 'yeticrab', name: '雪人蟹', emoji: '🦀', zone: '深淵熱泉（要開燈）', fact: '全身白白的螃蟹，手上長滿細細的毛，毛裡面養著細菌，餓了就把細菌吃掉！牠們會在熱泉旁邊揮手「跳舞」，讓水流過手上的細菌。' },
+  { id: 'snail', name: '鐵甲蝸牛', emoji: '🐌', zone: '深淵熱泉的煙囪腳下（要開燈）', fact: '又叫鱗角腹足蝸牛，殼和腳上的鱗片裡有「鐵」，是世界上唯一穿鐵盔甲的動物，連螃蟹都夾不破！' },
+  { id: 'vampsquid', name: '吸血鬼烏賊', emoji: '🦑', zone: '深淵熱泉的水中（要開燈）', fact: '名字很可怕，其實只吃海裡飄下來的「海雪」。遇到危險會把披風一樣的腳翻過來把自己包住，腳尖還會發光嚇敵人。' },
+  { id: 'dragonfish', name: '深海龍魚', emoji: '🐉', zone: '深淵熱泉（要開燈）', fact: '黑黑的身體兩邊有一排小燈，下巴垂著一根會發光的鬍鬚當誘餌。牙齒透明又尖，張開嘴時連自己的牙都不會反光，獵物看不到！' },
+  { id: 'isopod', name: '大王具足蟲', emoji: '🪲', zone: '深淵熱泉的海底（要開燈）', fact: '長得像超大隻的西瓜蟲，可以長到快 50 公分！深海食物很少，牠吃一頓可以好幾年不吃東西。' },
 ];
 
 export const TRASH_TOTAL = 20;
+export const ABYSS_IDS = ['yeticrab', 'snail', 'vampsquid', 'dragonfish', 'isopod'];
+export const ORE_TOTAL = 6;
