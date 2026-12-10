@@ -1,7 +1,7 @@
 // 萬軍對決 3D：渲染、鏡頭、選隊伍、下命令、戰役流程
 import * as THREE from 'three';
 import { pass, uniform, vec3, vec4, uv, smoothstep, mix, positionGeometry, sin, time, select, float, texture } from 'three/tsl';
-import { Terrain } from './terrain.js';
+import { Terrain, WALL } from './terrain.js';
 import { Battle, T, STATS } from './sim.js';
 import { UnitMeshes } from './units.js';
 import { BATTLES, FREE_TERRAINS, freeBattle } from './battles.js';
@@ -65,10 +65,12 @@ function loadBattle(d, idx) {
     const sq = b.addSquad({ team, type: s.type, n: s.type === T.CAT ? s.n : Math.max(12, Math.round(s.n * SCALE)), x: s.x, z: s.z, behavior: s.behavior || 'hold', morale: s.morale ?? 100, general: !!s.general, onWall: !!s.onWall, width: s.width });
     sq.waitT = s.waitT;
   }
-  for (let i = 0; i < b.n; i++) b.y[i] = ter.height(b.x[i], b.z[i]);
+  // 站在城牆上的守軍一開始就要在牆上（不然會先卡在牆裡面）
+  for (let i = 0; i < b.n; i++) b.y[i] = ter.height(b.x[i], b.z[i]) + (b.squads[b.squad[i]].onWall && ter.walls.length && ter.onWall(b.x[i], b.z[i]) ? WALL.h : 0);
   sel.clear(); phase = 'deploy'; paused = false; dust.clear(); miniBg = null; miniT = 0;
   buildMarkers();
   cam.x = 0; cam.z = 10; cam.yaw = 0; cam.pitch = 0.85; cam.dist = d.id === 'grand' ? 130 : 88;
+  if (d.terrain && d.terrain.walls) { cam.z = -8; cam.pitch = 0.95; cam.dist = 120; }   // 有城牆：拉高拉遠，城牆和城外的敵人都看得到
   $('bTitle').textContent = `${d.icon} ${d.name}`; $('bText').textContent = d.intro; $('brief').classList.remove('hidden');
   dock(); closeAll(); updSel();
 }
@@ -150,6 +152,16 @@ function makeGeneral(team) {
   aura.rotation.x = -Math.PI / 2; aura.renderOrder = 2; scene.add(aura);
   g.scale.setScalar(1.25); scene.add(g);
   return { g, legs, aura, cp };
+}
+// 城門的血條：跟隊伍血條一樣的樣子，只是比較寬、旁邊有木頭色的邊（破了就藏起來）
+function gateBar() {
+  const hp = uniform(1), m = new THREE.SpriteNodeMaterial({ depthTest: false, transparent: true });
+  const u = uv(), edge = u.x.lessThan(0.015).or(u.x.greaterThan(0.985)).or(u.y.lessThan(0.15)).or(u.y.greaterThan(0.85));
+  const fillC = mix(vec3(0.95, 0.25, 0.2), vec3(0.95, 0.75, 0.3), smoothstep(0.25, 0.6, hp));
+  m.colorNode = select(edge, vec3(0.35, 0.22, 0.1), select(u.x.lessThan(hp), fillC, vec3(0.2)));
+  m.opacityNode = float(0.95);
+  const spr = new THREE.Sprite(m); spr.center.set(0.5, 0); spr.renderOrder = 11;
+  return { spr, hp };
 }
 function buildMarkers() {
   for (const m of markers) { scene.remove(m.spr, m.ring, m.flag.g); if (m.gen) scene.remove(m.gen.g, m.gen.aura); }
@@ -544,10 +556,12 @@ function update(dt) {
       // 士氣的消息：哪一隊潰散、哪一隊重新集合
       const NAME = ['劍盾兵', '弓箭手', '騎兵', '長槍兵', '投石車'];
       while (b.events.routs.length) { const q = b.events.routs.shift(); toast(q.team === 0 ? `💨 我們的${NAME[q.type]}嚇跑了！讓他們離敵人遠一點就會回來` : `🎉 敵人的${NAME[q.type]}潰散了！`); }
-      // 投石車的石頭落地：一團塵土＋咚的一聲
       // 城門：被打會抖、門板越來越歪；剩一半、快破了、破了都會提醒
       if (ter.gateMeshes) for (const gm of ter.gateMeshes) {
         const g = gm.g, f = g.hp / g.max;
+        if (!gm.bar) { gm.bar = gateBar(); gm.bar.spr.position.set(g.cx, ter.height(g.cx, g.cz) + 10.5, g.cz); world.add(gm.bar.spr); }
+        gm.bar.hp.value = f; gm.bar.spr.visible = f > 0;
+        { const k = Math.min(3, Math.max(1.2, cam.dist / 60)); gm.bar.spr.scale.set(7 * k, 0.75 * k, 1); }
         if (b.events.gateHit) gm.shake = 0.25;
         gm.shake = Math.max(0, gm.shake - 1 / 60);
         gm.doors.position.z = Math.sin(performance.now() / 25) * gm.shake * 0.25;
@@ -563,6 +577,7 @@ function update(dt) {
         for (let k = 0; k < 14; k++) dust.puff(g.cx + (Math.random() - 0.5) * 10, ter.height(g.cx, g.cz) + 0.5, g.cz + (Math.random() - 0.5) * 4, 2.5, 2.5);
         sound.drum(0, 0.7); sound.drum(0.15, 0.6);
       }
+      // 投石車的石頭落地：一團塵土＋咚的一聲
       while (b.events.booms.length) { const q = b.events.booms.shift(); const y = ter.height(q.x, q.z); for (let k = 0; k < 6; k++) dust.puff(q.x + (Math.random() - 0.5) * 3, y + 0.3, q.z + (Math.random() - 0.5) * 3, 2.2, 2); sound.drum(0, 0.5); }
       while (b.events.general.length) { const t = b.events.general.shift(); toast(t === 1 ? '👑 敵人的將軍逃走了！全部敵人士氣大跌' : '😱 我們的將軍倒下了！大家士氣大跌'); }
       while (b.events.rally.length) { const q = b.events.rally.shift(); if (q.team === 0) toast(`🚩 我們的${NAME[q.type]}重新集合了`); }
