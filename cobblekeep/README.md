@@ -40,6 +40,8 @@ Monsters are sculpted in code as distance fields ("digital clay"): smooth shapes
 
 - **Source:** `sculpt/sdf.mjs` (the toolkit) and `sculpt/models/*.mjs` (one file per monster).
 - **Build:** `node cobblekeep/sculpt/bake.mjs` (needs `npm i meshoptimizer`). It meshes each model, bakes colour, shading and bone weights into the vertices, and writes two detail levels to `assets/cast/<name>.hi.bin` and `<name>.lo.bin`. Run it again after changing a model and commit the `.bin` files.
+- **Goblin (Blender):** the goblin is now modelled with a Blender script instead: `blender/kit.py` (toolkit) and `blender/goblin.py`. Needs `pip install bpy numpy`. `python3 blender/goblin.py preview /tmp/g` renders check pictures; `python3 blender/goblin.py assets/cast/goblin.hi.bin 14000` and `… goblin.lo.bin 5500` write the game files (same format). `bake.mjs` no longer writes the goblin, so it cannot overwrite it. The Goblin Chief still comes from `sculpt/models/goblin.mjs`.
+- **Cartoon look:** monsters are drawn with flat colour bands and a dark ink outline (a second copy of the mesh, pushed out along its normals and drawn inside-out). Weapons, pickups and scenery keep the normal look. `?look=none` turns it off; `?look=paint` and `?look=facet` are two other trial styles.
 - **Phones:** touch devices load the `.lo` files (about a quarter of the triangles) with a cheaper skin material, and the monsters cast no shadows. Nothing is sculpted on the device.
 - **Far away:** monsters out of view or more than 15 tiles off update their pose every fourth frame.
 - **In the game:** eyes, teeth and weapons are simple shapes added at load time. The older built-in model is shown until a file arrives, then swapped.
