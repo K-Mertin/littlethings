@@ -64,6 +64,9 @@ const THEMES = {
     pipe: { f: '#ff9ecb', h: '#ffe6f2', l: '#b04a80', d: '#ee78b0' }, pot: 'urn', rk: ['fish', 'coral', 'fount'], deco: ['shell', 'weed', 'star'], fr: ['crab', 'fishy'], patch: '#bfe4f2',
     party: { colors: ['#fff', '#c4ecff', '#ff9ecb', '#ffe066'], shape: 'dot' } },
 };
+// pipe material per place: shiny metal (sharp highlight + rim light) or soft plastic; the farm gets copper pipes
+THEMES.f.pipe = { f: '#e8955a', h: '#ffe2c8', l: '#7f3c14', d: '#c0652e' };
+{ const MAT = { g: 'plastic', f: 'metal', w: 'metal', p: 'plastic', c: 'metal', j: 'plastic', k: 'metal', r: 'plastic', d: 'plastic', u: 'plastic' }; for (const k in THEMES) THEMES[k].pipe.m = MAT[k]; }
 const SKYS = { night: ['#24305e', '#56609a'], sunset: ['#ff9a76', '#ffe0b0'], rain: ['#9fb0c4', '#dde5ec'] };
 
 // ---------- levels (append-only) ----------
@@ -490,7 +493,7 @@ MG.fit(cv, (sw, sh) => {
 cv.onfit = () => { layout(); bgCache = null; };
 addEventListener('mg-big', () => layout());
 // rings around the field, in ring units (rs px each): wide where a barrel or a friend sits, 0 = just the wooden frame
-let rT = RING, rR = RING, rB = RING, rL = RING, rs = 40, RCAP = 100, pT = 0, pR = 0, pB = 0, pL = 0, panelBox = null, collBox = null, headBox = null;
+let topS = 40, topLift = 0, rT = RING, rR = RING, rB = RING, rL = RING, rs = 40, RCAP = 100, pT = 0, pR = 0, pB = 0, pL = 0, panelBox = null, collBox = null, headBox = null;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function rings() {
   rT = rR = rB = rL = 0;
@@ -505,11 +508,11 @@ function fitBoard(aw, ah, n) {
   const f = c => { const r = ringSize(c), th = c * 0.16 + 6, m = v => Math.max(v * r, th); return [m(rL), m(rR), m(rT), m(rB)]; };
   let c = Math.min(aw / (n + rL + rR), ah / (n + rT + rB), 230);
   for (let k = 0; k < 8; k++) { const [a, b, d, e] = f(c); c = Math.min((aw - a - b) / n, (ah - d - e) / n, 230); }
-  cs = Math.max(20, c); rs = ringSize(cs);
+  cs = Math.max(20, c); rs = ringSize(cs); topS = rs;
   [pL, pR, pT, pB] = f(cs);
 }
 function layout() {
-  W = cv.lw; H = cv.lh;
+  W = cv.lw; H = cv.lh; topLift = 0;
   U = Math.max(1, Math.min(1.45, Math.min(W, H) / 430)) * MG.textScale;
   RCAP = clamp(Math.min(W, H) * 0.17, 62, 132);
   rings();
@@ -529,9 +532,9 @@ function layout() {
     btns = labels.map(([id, label], k) => two ? { id, label, x: ix0 + k * (bw + 8), y: by, w: bw, h: bh } : { id, label, x: ix0, y: by - (1 - k) * (bh + 8), w: bw, h: bh });
     const hh = Math.round(30 * U);
     headBox = { x: ix0, y: panelBox.y + pad, w: iw, h: hh };
-    const gh = Math.round(clamp(60 * U, 60, 88));
+    const gh = Math.round(clamp(78 * U, 72, 112));
     goalBox = { x: ix0, y: headBox.y + hh + 6, w: iw, h: gh };
-    const chh = Math.round(clamp(42 * U, 42, 58)), bottom = btns[0].y - 8, top = goalBox.y + gh + 8;
+    const chh = Math.round(clamp(50 * U, 46, 66)), bottom = btns[0].y - 8, top = goalBox.y + gh + 8;
     const trayH = tk ? Math.min((bottom - top) * 0.5, Math.ceil(tk / Math.max(1, Math.floor(iw / 84))) * 90 + 18) : 0;
     trayRect = tk ? { x: ix0, y: bottom - trayH, w: iw, h: trayH } : null;
     const cb = bottom - (tk ? trayH + 8 : 0);
@@ -546,7 +549,10 @@ function layout() {
     let topH = Math.round(clamp(H * 0.135, 94, 128));
     let avail = by - 8 - (tk ? trayH + 8 : 0) - topH - 4;
     fitBoard(W - 2, avail, n);
-    const BWp = n * cs + pL + pR, BHp = n * cs + pT + pB, spare = avail - BHp;
+    let BHp = n * cs + pT + pB, spare = avail - BHp;
+    // spare height: first let the thirsty friends on the top edge grow, then the top card
+    if (spare > 0 && rT > 1 && W < H) { const ex = Math.min(spare * 0.55, rs * 0.75); topS = rs + ex / 1.43; topLift = (topS - rs) * 0.5; pT += ex; BHp += ex; spare -= ex; }
+    const BWp = n * cs + pL + pR;
     if (spare > 0) { const add = Math.min(spare * 0.6, Math.max(0, 210 - topH)); topH += add; avail -= add; }
     bx0 = (W - BWp) / 2; by0 = topH + 4 + (avail - BHp) / 2;
     panelBox = { x: 6, y: 6, w: W - 12, h: topH - 6 };
@@ -581,6 +587,9 @@ function cellXY(i) {
   const [r, c] = rcOf(i), n = P.n, X0 = bx0 + pL, Y0 = by0 + pT, h = RING / 2 * rs;
   return { x: c < 0 ? X0 - h : c >= n ? X0 + n * cs + h : X0 + (c + 0.5) * cs, y: r < 0 ? Y0 - h : r >= n ? Y0 + n * cs + h : Y0 + (r + 0.5) * cs };
 }
+// friends on the top edge may grow (phone portrait has room above the board): their size and their spot
+const recvS = c => c.inGrid ? cs : c.d === 2 ? topS : rs;
+function recvXY(i) { const q = cellXY(i), c = P.cells[i]; return !c.inGrid && c.d === 2 && topLift ? { x: q.x, y: q.y - topLift } : q; }
 function cellAt(p) {
   const n = P.n, c = Math.floor((p.x - bx0 - pL) / cs), r = Math.floor((p.y - by0 - pT) / cs);
   return r >= 0 && c >= 0 && r < n && c < n ? ix(r, c) : -1;
@@ -693,7 +702,8 @@ function update(dt) {
   if (!P) return;
   for (const c of P.cells) {
     if (c.k === 'pipe') {
-      c.vis += (c.turns - c.vis) * Math.min(1, dt * 18); if (Math.abs(c.turns - c.vis) < 0.002) c.vis = c.turns; c.shake = Math.max(0, (c.shake || 0) - dt); c.pop = Math.max(0, (c.pop || 0) - dt * 4);
+      // a springy turn: it swings a little past the new spot and clicks back (wobble)
+      if (c.vis !== c.turns) { c.vv = (c.vv || 0) + ((c.turns - c.vis) * 340 - (c.vv || 0) * 21) * dt; c.vis += c.vv * dt; if (Math.abs(c.turns - c.vis) < 0.002 && Math.abs(c.vv) < 0.06) { c.vis = c.turns; c.vv = 0; } } c.shake = Math.max(0, (c.shake || 0) - dt); c.pop = Math.max(0, (c.pop || 0) - dt * 4);
       if (c.valve) c.vK += ((c.vopen ? 1 : 0) - c.vK) * Math.min(1, dt * 12);
       if (c.sx || c.sy) { const k = Math.max(0, 1 - dt * 14); c.sx *= k; c.sy *= k; if (Math.abs(c.sx) + Math.abs(c.sy) < 0.5) c.sx = c.sy = 0; }
     }
@@ -752,7 +762,7 @@ function update(dt) {
     for (let i = 0; i < P.cells.length; i++) {
       const c = P.cells[i];
       if (c.k === 'pot' && c.ok && !c.cheered) {
-        c.cheered = true; const q = cellXY(i); say(i, rkWord(c, okN), '#ff6a00');
+        c.cheered = true; c.poke = 1; const q = cellXY(i); say(i, rkWord(c, okN), '#ff6a00');
         if (c.rk === 'pool' || c.rk === 'pond' || c.rk === 'trough' || c.rk === 'camel' || c.rk === 'fish') setTimeout(() => MG.sfx('boing'), 180);
         if (c.rk === 'kettle') setTimeout(() => MG.sfx('jump'), 260);
         MG.fx.burst(q.x, q.y - rs * 0.4, { n: 18, colors: [c.rk === 'flower' ? c.petal : '#7ad3ff', '#fff', '#ffe066'], shape: 'star', speed: 180, up: 120, size: 5 });
@@ -931,7 +941,7 @@ cv.addEventListener('pointerdown', e => {
   if (i >= 0) { down = { cell: i, x: p.x, y: p.y, id: e.pointerId }; hero.look = Math.max(-1, Math.min(1, (p.x - W / 2) / (W / 2))); return; }
   selTray = -1; selSwap = -1;
   // tap a receiver, the hero or a little critter: they do something funny
-  const pi = P.cells.findIndex((c, j) => (c.k === 'pot' || c.k === 'cat') && !c.inGrid && (() => { const q = cellXY(j); return Math.abs(p.x - q.x) < rs * 0.6 && Math.abs(p.y - q.y) < rs * 0.62; })());
+  const pi = P.cells.findIndex((c, j) => (c.k === 'pot' || c.k === 'cat') && !c.inGrid && (() => { const q = recvXY(j), s = recvS(c); return Math.abs(p.x - q.x) < s * 0.62 && Math.abs(p.y - q.y) < s * 0.66; })());
   if (pi >= 0) { pokeRecv(pi); return; }
   if (heroBox && p.x >= heroBox.x && p.x <= heroBox.x + heroBox.w && p.y >= heroBox.y && p.y <= heroBox.y + heroBox.h) { hero.jump = 1; hero.mood = 'wow'; hero.moodT = 0.8; MG.sfx('jump'); sayAt(p.x, Math.max(40, p.y - 20), MG.pick(['Hi! 👋', 'Yay! 💦', 'Hehe! 😄']), '#ff6a00'); return; }
   pokeCritter(p);
@@ -1052,6 +1062,13 @@ function drawBG() {
   // hills
   const hy = H * 0.42, s0 = Math.min(1.4, Math.max(0.8, W / 700));
   if (th === 'k') bgKitchen(g, s0); else if (th === 'u') bgSea(g, s0); else if (th === 'r') bgRoof(g, hy, night, s0); else if (th === 'd') bgDesert(g, hy, night, s0); else {
+  // far away: two hazy hill ranges that fade into the sky (depth)
+  for (const [k, yo, amp, sd] of [[0.62, 110, 44, 53], [0.36, 62, 30, 29]]) {
+    g.fillStyle = mix(T.hill[0], sk[1], k); g.beginPath(); g.moveTo(0, hy - yo + 20);
+    for (let j = 0; j <= 7; j++) { const xx = j * W / 7; g.quadraticCurveTo(xx - W / 14, hy - yo - amp * (0.5 + ((j * sd) % 10) / 10), xx, hy - yo + ((j * 31) % 18)); }
+    g.lineTo(W, H); g.lineTo(0, H); g.fill();
+  }
+  if (!night && sky !== 'rain') { const sx2 = W * 0.88, sy2 = sky === 'sunset' ? H * 0.3 : H * 0.08, hg = g.createRadialGradient(sx2, sy2, 10, sx2, sy2, Math.max(W, H) * 0.35); hg.addColorStop(0, sky === 'sunset' ? 'rgba(255,190,120,.35)' : 'rgba(255,250,210,.35)'); hg.addColorStop(1, 'rgba(255,250,210,0)'); g.fillStyle = hg; g.fillRect(0, 0, W, H); }
   if (th === 'j') { g.fillStyle = '#7cc47a'; g.beginPath(); g.moveTo(0, hy - 20); g.bezierCurveTo(W * 0.2, hy - 120, W * 0.35, hy - 40, W * 0.5, hy - 90); g.bezierCurveTo(W * 0.65, hy - 140, W * 0.85, hy - 50, W, hy - 100); g.lineTo(W, H); g.lineTo(0, H); g.fill(); }
   g.fillStyle = T.hill[0]; g.beginPath(); g.moveTo(0, hy); g.bezierCurveTo(W * 0.25, hy - 70, W * 0.45, hy - 20, W * 0.6, hy - 40); g.bezierCurveTo(W * 0.78, hy - 64, W * 0.9, hy - 30, W, hy - 46); g.lineTo(W, H); g.lineTo(0, H); g.fill();
   if (th === 'c') bgCity(g, hy, night);
@@ -1116,21 +1133,69 @@ function drawBG() {
   if (th === 'g' || th === 'f' || th === 'p' || th === 'j') {
     for (let k = 0; k < 26; k++) { const xx = (k * 157 + 20) % W, yy = H - 6 - ((k * 37) % 26), u = (7 + (k % 3) * 2) * s; g.strokeStyle = shade(T.ground, -34); g.lineWidth = 2.2; g.lineCap = 'round'; g.beginPath(); for (const a of [-0.5, 0, 0.5]) { g.moveTo(xx, yy); g.quadraticCurveTo(xx + a * u * 0.4, yy - u, xx + a * u * 1.6, yy - u * 1.7); } g.stroke(); if (k % 4 === 0) { g.fillStyle = PETAL[k % PETAL.length]; for (let a = 0; a < 5; a++) { g.beginPath(); g.arc(xx + u + Math.cos(a * 1.257) * u * 0.42, yy - u * 0.8 + Math.sin(a * 1.257) * u * 0.42, u * 0.3, 0, 7); g.fill(); } g.fillStyle = '#ffe066'; g.beginPath(); g.arc(xx + u, yy - u * 0.8, u * 0.24, 0, 7); g.fill(); } }
   }
+  // foreground: big shaded bushes / planters in the bottom corners frame the scene
+  for (const [bx2, sc2, fl] of [[-W * 0.01, 1.25, 1], [W * 1.01, 1.1, -1], [W * 0.5, 0.0, 1]]) {
+    if (!sc2) continue;
+    const u = 34 * s * sc2, by2 = H + u * 0.2, leaf = th === 'c' || th === 'w' ? '#5aa55a' : shade(T.ground, -8);
+    if (th === 'c' || th === 'w') { const pg = g.createLinearGradient(0, by2 - u * 0.9, 0, H); pg.addColorStop(0, '#d9dde6'); pg.addColorStop(1, '#9aa3b5'); g.fillStyle = pg; g.strokeStyle = '#6a7388'; g.lineWidth = 2.5; g.beginPath(); g.roundRect(bx2 - u * 1.3, by2 - u * 0.9, u * 2.6, u * 1.2, u * 0.12); g.fill(); g.stroke(); }
+    for (const [ox, oy, r, dk] of [[-0.7, -0.9, 0.75, 14], [0.55, -1.0, 0.7, 6], [-0.05, -1.35, 0.85, 0], [0.95, -0.55, 0.55, 10], [-1.1, -0.5, 0.6, 18]]) {
+      const cx2 = bx2 + ox * u * fl, cy2 = by2 + oy * u, rg = g.createRadialGradient(cx2 - r * u * 0.35, cy2 - r * u * 0.45, r * u * 0.1, cx2, cy2, r * u);
+      rg.addColorStop(0, shade(hexOf(leaf), 40 - dk)); rg.addColorStop(0.6, shade(hexOf(leaf), -dk)); rg.addColorStop(1, shade(hexOf(leaf), -40 - dk));
+      g.fillStyle = rg; g.strokeStyle = shade(hexOf(leaf), -70); g.lineWidth = 2; g.beginPath(); g.arc(cx2, cy2, r * u, 0, 7); g.fill(); g.stroke();
+    }
+    g.fillStyle = th === 'j' ? '#ff8f5a' : th === 'f' ? '#ffe066' : '#ff8fb5'; for (let k = 0; k < 5; k++) { g.beginPath(); g.arc(bx2 + (-0.8 + k * 0.4) * u * fl, by2 - u * (0.9 + (k % 2) * 0.5), u * 0.09, 0, 7); g.fill(); }
+  }
   }
   // sky mood over the scene
   if (night) { g.fillStyle = 'rgba(20,28,75,.32)'; g.fillRect(0, hy - 150, W, H); if (th === 'c') bgCity(g, hy, true, true); }
   else if (sky === 'sunset') { g.fillStyle = 'rgba(255,130,70,.1)'; g.fillRect(0, 0, W, H); }
   else if (sky === 'rain') { g.fillStyle = 'rgba(70,90,120,.1)'; g.fillRect(0, 0, W, H); }
-  // the board: a raised bed with a wooden / stone frame
+  // a soft vignette keeps the eye on the board
+  { const vg = g.createRadialGradient(W / 2, H * 0.5, Math.min(W, H) * 0.45, W / 2, H * 0.5, Math.max(W, H) * 0.78); vg.addColorStop(0, 'rgba(40,30,20,0)'); vg.addColorStop(1, 'rgba(40,30,20,.16)'); g.fillStyle = vg; g.fillRect(0, 0, W, H); }
+  // the board: a deep tray — a bevelled wooden / stone frame, a sunken floor with an inner shadow, brass screws in the corners
   if (P) {
-    const n = P.n, X0 = bx0 + pL, Y0 = by0 + pT, S = n * cs, pad = Math.max(6, cs * 0.14);
-    g.fillStyle = 'rgba(40,30,20,.22)'; g.beginPath(); g.roundRect(X0 - pad + 4, Y0 - pad + 8, S + pad * 2, S + pad * 2, pad * 1.6); g.fill();
-    gr = g.createLinearGradient(0, Y0 - pad, 0, Y0 + S + pad); gr.addColorStop(0, shade(T.board, 18)); gr.addColorStop(1, shade(T.board, -10));
-    g.fillStyle = gr; g.strokeStyle = T.boardL; g.lineWidth = 3; g.beginPath(); g.roundRect(X0 - pad, Y0 - pad, S + pad * 2, S + pad * 2, pad * 1.6); g.fill(); g.stroke();
-    g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2; g.beginPath(); g.roundRect(X0 - pad + 4, Y0 - pad + 4, S + pad * 2 - 8, S + pad * 2 - 8, pad * 1.3); g.stroke();
-    if (th !== 'w' && th !== 'c') { g.strokeStyle = 'rgba(80,40,10,.18)'; g.lineWidth = 1.5; for (let k = 1; k < 4; k++) { g.beginPath(); g.moveTo(X0 - pad + 8, Y0 - pad + k * pad / 2); g.lineTo(X0 + S + pad - 8, Y0 - pad + k * pad / 2); g.stroke(); } }
-    if (th === 'c') { g.fillStyle = '#c7cfdb'; for (const [ax, ay] of [[X0 - pad * 0.5, Y0 - pad * 0.5], [X0 + S + pad * 0.5, Y0 - pad * 0.5], [X0 - pad * 0.5, Y0 + S + pad * 0.5], [X0 + S + pad * 0.5, Y0 + S + pad * 0.5]]) { g.beginPath(); g.arc(ax, ay, pad * 0.22, 0, 7); g.fill(); } }
-    g.fillStyle = shade(T.board, -28); g.beginPath(); g.roundRect(X0 - 2, Y0 - 2, S + 4, S + 4, cs * 0.16); g.fill();
+    const n = P.n, X0 = bx0 + pL, Y0 = by0 + pT, S = n * cs, pad = Math.max(7, cs * 0.16), R0 = pad * 1.7, stone = th === 'w' || th === 'c' || th === 'u';
+    const fx = X0 - pad, fy = Y0 - pad, fw = S + pad * 2;
+    g.fillStyle = 'rgba(40,30,20,.12)'; g.beginPath(); g.roundRect(fx - 5, fy + 9, fw + 14, fw + 9, R0 * 1.25); g.fill();
+    g.fillStyle = 'rgba(40,30,20,.22)'; g.beginPath(); g.roundRect(fx + 2, fy + 6, fw + 2, fw, R0); g.fill();
+    gr = g.createLinearGradient(fx, fy, fx + fw * 0.45, fy + fw); gr.addColorStop(0, shade(T.board, 32)); gr.addColorStop(0.5, T.board); gr.addColorStop(1, shade(T.board, -24));
+    g.fillStyle = gr; g.strokeStyle = T.boardL; g.lineWidth = 3; g.beginPath(); g.roundRect(fx, fy, fw, fw, R0); g.fill(); g.stroke();
+    // wood grain or stone blocks on the frame
+    g.save(); g.beginPath(); g.roundRect(fx, fy, fw, fw, R0); g.clip(); g.lineCap = 'round';
+    if (stone) {
+      g.strokeStyle = 'rgba(30,40,60,.2)'; g.lineWidth = 1.5; g.beginPath();
+      for (let u = fx + cs * 0.4; u < fx + fw; u += cs * 0.85) { g.moveTo(u, fy); g.lineTo(u, Y0 - 1); g.moveTo(u + cs * 0.42, Y0 + S + 1); g.lineTo(u + cs * 0.42, fy + fw); }
+      for (let u = fy + cs * 0.6; u < fy + fw; u += cs * 0.85) { g.moveTo(fx, u); g.lineTo(X0 - 1, u); g.moveTo(X0 + S + 1, u + cs * 0.42); g.lineTo(fx + fw, u + cs * 0.42); }
+      g.stroke();
+    } else {
+      g.strokeStyle = 'rgba(70,35,10,.16)'; g.lineWidth = 1.4; g.beginPath();
+      for (const k of [0.3, 0.62]) {
+        for (const yy of [fy + pad * k, Y0 + S + pad * k]) { g.moveTo(fx + R0, yy); g.bezierCurveTo(fx + fw * 0.3, yy - 2, fx + fw * 0.6, yy + 2.5, fx + fw - R0, yy); }
+        for (const xx of [fx + pad * k, X0 + S + pad * k]) { g.moveTo(xx, fy + R0); g.bezierCurveTo(xx + 2, fy + fw * 0.35, xx - 2.5, fy + fw * 0.65, xx, fy + fw - R0); }
+      }
+      g.stroke();
+      g.fillStyle = 'rgba(70,35,10,.18)'; for (const [kx, ky] of [[0.27, 0.5], [0.73, 0.5]]) { g.beginPath(); g.ellipse(fx + fw * kx, fy + pad * ky, pad * 0.16, pad * 0.08, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(fx + pad * 0.5, fy + fw * kx, pad * 0.08, pad * 0.16, 0, 0, 7); g.fill(); }
+    }
+    g.restore();
+    // bevel: the light catches the top-left edge, the bottom-right edge is in the shade
+    let bg2 = g.createLinearGradient(fx, fy, fx + fw, fy + fw); bg2.addColorStop(0, 'rgba(255,255,255,.65)'); bg2.addColorStop(0.5, 'rgba(255,255,255,.06)'); bg2.addColorStop(1, 'rgba(0,0,0,.25)');
+    g.strokeStyle = bg2; g.lineWidth = Math.max(2, pad * 0.2); g.beginPath(); g.roundRect(fx + 3, fy + 3, fw - 6, fw - 6, R0 - 3); g.stroke();
+    // the sunken floor and its walls (the frame throws a shadow onto it)
+    const ix0 = X0 - pad * 0.3, iy0 = Y0 - pad * 0.3, iw = S + pad * 0.6, ir = cs * 0.2;
+    g.fillStyle = shade(T.board, -46); g.beginPath(); g.roundRect(ix0, iy0, iw, iw, ir); g.fill();
+    g.save(); g.beginPath(); g.roundRect(ix0, iy0, iw, iw, ir); g.clip();
+    g.shadowColor = 'rgba(20,10,0,.55)'; g.shadowBlur = pad * 0.9; g.shadowOffsetX = pad * 0.15; g.shadowOffsetY = pad * 0.4;
+    g.strokeStyle = '#000'; g.lineWidth = pad * 2; g.beginPath(); g.roundRect(ix0 - pad, iy0 - pad, iw + pad * 2, iw + pad * 2, ir + pad); g.stroke();
+    g.restore();
+    bg2 = g.createLinearGradient(ix0, iy0, ix0 + iw, iy0 + iw); bg2.addColorStop(0, 'rgba(0,0,0,.3)'); bg2.addColorStop(0.5, 'rgba(0,0,0,.04)'); bg2.addColorStop(1, 'rgba(255,255,255,.4)');
+    g.strokeStyle = bg2; g.lineWidth = Math.max(1.5, pad * 0.16); g.beginPath(); g.roundRect(ix0, iy0, iw, iw, ir); g.stroke();
+    // brass screws in the corners
+    for (const [ax, ay] of [[fx + pad * 0.55, fy + pad * 0.55], [fx + fw - pad * 0.55, fy + pad * 0.55], [fx + pad * 0.55, fy + fw - pad * 0.55], [fx + fw - pad * 0.55, fy + fw - pad * 0.55]]) {
+      const r = pad * 0.24, sg = g.createRadialGradient(ax - r * 0.4, ay - r * 0.4, r * 0.1, ax, ay, r * 1.1); sg.addColorStop(0, '#fffbe0'); sg.addColorStop(0.45, '#e8c25a'); sg.addColorStop(1, '#8a6418');
+      g.fillStyle = 'rgba(40,20,0,.3)'; g.beginPath(); g.arc(ax + 1, ay + 1.5, r, 0, 7); g.fill();
+      g.fillStyle = sg; g.strokeStyle = '#6e4e10'; g.lineWidth = 1.2; g.beginPath(); g.arc(ax, ay, r, 0, 7); g.fill(); g.stroke();
+      g.strokeStyle = 'rgba(90,60,10,.8)'; g.lineWidth = Math.max(1, r * 0.25); g.beginPath(); g.moveTo(ax - r * 0.55, ay + r * 0.3); g.lineTo(ax + r * 0.55, ay - r * 0.3); g.stroke();
+    }
   }
   bgCache = { key, c };
   x.drawImage(c, 0, 0, W, H);
@@ -1285,7 +1350,16 @@ function sprite(key, size, paint) {
 const stamp = c => x.drawImage(c, -c.sz / 2, -c.sz / 2, c.sz, c.sz);
 const pipeSpr = m => sprite('p' + m, cs * 1.16, () => paintPipe(m, cs, TH.pipe));
 const glassCol = T => mix(T.d, '#22303f', 0.4);
-const PW = 0.4, CHW = PW * 0.44;      // pipe width and the width of its glass window, in tiles
+const PW = 0.46, CHW = PW * 0.46;      // pipe width and the width of its glass window, in tiles
+const isBend = m => m === 3 || m === 6 || m === 12 || m === 9;
+// the colours across a tube (0 = the lit edge, 1 = the shaded edge): metal gets a hard white glint and a rim light, plastic a soft sheen
+function tubeStops(gr, T, flip) {
+  const S = T.m === 'metal'
+    ? [[0, shade(T.d, -12)], [0.1, T.f], [0.2, '#ffffff'], [0.3, T.h], [0.56, T.f], [0.82, T.d], [0.93, shade(T.d, -40)], [1, T.f]]
+    : [[0, T.f], [0.16, T.h], [0.3, T.h], [0.48, T.f], [0.82, T.d], [1, shade(T.d, -34)]];
+  for (const [p, c] of S) gr.addColorStop(flip ? 1 - p : p, c);
+  return gr;
+}
 // arms = mask (unrotated); a fat stroke per arm from the centre to the tile edge
 function pipeArms(m, s, wid, col, cap) {
   x.lineCap = 'butt';
@@ -1297,37 +1371,80 @@ function pipeArms(m, s, wid, col, cap) {
 }
 // a shiny tube (local: it points up); the light comes from the top-left whichever way the arm goes
 function tube(d, w, y0, y1, T) {
-  const sg = d < 2 ? 1 : -1, gr = x.createLinearGradient(-w / 2 * sg, 0, w / 2 * sg, 0);
-  gr.addColorStop(0, T.f); gr.addColorStop(0.2, T.h); gr.addColorStop(0.44, T.f); gr.addColorStop(0.82, T.d); gr.addColorStop(1, shade(T.d, -30));
-  x.fillStyle = gr; x.fillRect(-w / 2, y0, w, y1 - y0);
+  const sg = d < 2 ? 1 : -1;
+  x.fillStyle = tubeStops(x.createLinearGradient(-w / 2 * sg, 0, w / 2 * sg, 0), T); x.fillRect(-w / 2, y0, w, y1 - y0);
+}
+// ---- the way the water runs through a tile: straight lines, or a quarter circle in a bend (an elbow) ----
+// seg: { cx, cy, R, a0, da } (arc) or { x0, y0, x1, y1 } (line)
+function bendSeg(m, s, e) {
+  const ds = [0, 1, 2, 3].filter(d => m & BIT[d]); let a = ds[0], b = ds[1];
+  if (e === b) { b = a; a = e; }
+  const cx = (DC[a] + DC[b]) * s / 2, cy = (DR[a] + DR[b]) * s / 2;
+  const a0 = Math.atan2(-DR[b], -DC[b]), a1 = Math.atan2(-DR[a], -DC[a]);
+  let da = a1 - a0; while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+  return { cx, cy, R: s / 2, a0, da, arc: true };
+}
+const segPt = (g, f) => g.arc ? [g.cx + g.R * Math.cos(g.a0 + g.da * f), g.cy + g.R * Math.sin(g.a0 + g.da * f)] : [g.x0 + (g.x1 - g.x0) * f, g.y0 + (g.y1 - g.y0) * f];
+function segPath(g, f0, f1) {
+  const p = segPt(g, f0); x.moveTo(p[0], p[1]);
+  if (g.arc) x.arc(g.cx, g.cy, g.R, g.a0 + g.da * f0, g.a0 + g.da * f1, g.da < 0);
+  else { const q = segPt(g, f1); x.lineTo(q[0], q[1]); }
+}
+const lineSeg = (x0, y0, x1, y1) => ({ x0, y0, x1, y1 });
+// the centre line of the whole pipe
+function centrePath(m, s) {
+  x.beginPath();
+  if (isBend(m)) segPath(bendSeg(m, s, -1), 0, 1);
+  else if (m === 5 || m === 10) { const d = m === 5 ? 0 : 1; segPath(lineSeg(DC[d] * s / 2, DR[d] * s / 2, -DC[d] * s / 2, -DR[d] * s / 2), 0, 1); }
+  else for (let d = 0; d < 4; d++) if (m & BIT[d]) segPath(lineSeg(0, 0, DC[d] * s / 2, DR[d] * s / 2), 0, 1);
+}
+// a little hex bolt head, lit from the top-left
+function bolt(bx, by, r, T) {
+  const g = x.createRadialGradient(bx - r * 0.35, by - r * 0.4, r * 0.1, bx, by, r * 1.1); g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, T.h); g.addColorStop(1, T.d);
+  x.fillStyle = g; x.strokeStyle = T.l; x.lineWidth = Math.max(0.8, r * 0.32); x.beginPath();
+  for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + 0.5; x.lineTo(bx + Math.cos(a) * r, by + Math.sin(a) * r); } x.closePath(); x.fill(); x.stroke();
 }
 function paintPipe(m, s, T) {
-  const w = s * PW, ow = Math.max(1.5, s * 0.036), dirs = [0, 1, 2, 3].filter(d => m & BIT[d]), one = dirs.length === 1;
-  // soft shadow, coloured outline
-  x.save(); x.translate(s * 0.02, s * 0.05); pipeArms(m, s * 0.98, w + ow * 2, 'rgba(40,30,20,.2)', true); x.restore();
-  pipeArms(m, s, w + ow * 2, T.l, true);
-  for (const d of dirs) { x.save(); x.rotate(d * Math.PI / 2); tube(d, w, -s / 2, 0, T); x.restore(); }
-  // the joint in the middle of a bend / a tee / a cross
-  if (m !== 5 && m !== 10) {
-    const hg = x.createRadialGradient(-w * 0.16, -w * 0.18, w * 0.03, 0, 0, w * 0.58); hg.addColorStop(0, T.h); hg.addColorStop(0.4, T.f); hg.addColorStop(1, T.d);
-    x.fillStyle = hg; x.beginPath(); x.arc(0, 0, w / 2, 0, 7); x.fill();
+  const w = s * PW, ow = Math.max(1.5, s * 0.034), dirs = [0, 1, 2, 3].filter(d => m & BIT[d]), one = dirs.length === 1, bend = isBend(m), hub = !bend && m !== 5 && m !== 10;
+  x.lineCap = 'butt'; x.lineJoin = 'round';
+  // soft contact shadow on the tile, then the coloured outline
+  x.save(); x.translate(s * 0.025, s * 0.065); centrePath(m, s * 0.97); x.strokeStyle = 'rgba(40,25,10,.22)'; x.lineWidth = w + ow * 2; x.stroke(); if (hub) { x.fillStyle = 'rgba(40,25,10,.22)'; x.beginPath(); x.arc(0, 0, w * 0.62 + ow, 0, 7); x.fill(); } x.restore();
+  centrePath(m, s); x.strokeStyle = T.l; x.lineWidth = w + ow * 2; x.stroke();
+  // the tube itself
+  if (bend) {
+    const g = bendSeg(m, s, -1), lit = !(g.cx > 0 && g.cy > 0), gr = x.createRadialGradient(g.cx, g.cy, g.R - w / 2, g.cx, g.cy, g.R + w / 2);
+    // round(ish) elbow: inner edge is lit unless the corner is bottom-right
+    x.strokeStyle = tubeStops(gr, T, !lit); x.lineWidth = w; x.beginPath(); segPath(g, 0, 1); x.stroke();
+  } else {
+    const gv = tubeStops(x.createLinearGradient(-w / 2, 0, w / 2, 0), T), gh = tubeStops(x.createLinearGradient(0, -w / 2, 0, w / 2), T);
+    for (const d of dirs) { x.fillStyle = d & 1 ? gh : gv; if (d & 1) x.fillRect(d === 1 ? 0 : -s / 2, -w / 2, s / 2, w); else x.fillRect(-w / 2, d === 0 ? -s / 2 : 0, w, s / 2); }
   }
-  // collars with two little bolts where the pipe meets the next tile
-  const cw = w + ow * 4.2, cl = s * 0.1;
+  // a tee / cross fitting in the middle
+  if (hub && !one) {
+    const hr = w * 0.62, hg = x.createRadialGradient(-hr * 0.35, -hr * 0.4, hr * 0.08, 0, 0, hr * 1.05);
+    hg.addColorStop(0, T.m === 'metal' ? '#fff' : T.h); hg.addColorStop(0.35, T.f); hg.addColorStop(1, T.d);
+    x.fillStyle = hg; x.strokeStyle = T.l; x.lineWidth = ow; x.beginPath(); x.arc(0, 0, hr, 0, 7); x.fill(); x.stroke();
+  }
+  // flanges with two hex bolts where the pipe meets the next tile
+  const cw = w * 1.26, cl = s * 0.1;
   for (const d of dirs) {
     x.save(); x.rotate(d * Math.PI / 2);
-    x.fillStyle = T.l; x.fillRect(-cw / 2 - ow * 0.8, -s / 2, cw + ow * 1.6, cl + ow * 0.8);
+    x.fillStyle = T.l; x.fillRect(-cw / 2 - ow, -s / 2, cw + ow * 2, cl + ow);
     tube(d, cw, -s / 2, -s / 2 + cl, T);
-    x.fillStyle = shade(T.l, -10); for (const sd of [-1, 1]) { x.beginPath(); x.arc(sd * cw * 0.37, -s / 2 + cl * 0.5, Math.max(1, s * 0.017), 0, 7); x.fill(); }
+    x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(-cw / 2, -s / 2 + cl - Math.max(1, s * 0.014), cw, Math.max(1, s * 0.014));
+    x.restore();
+    x.save(); x.rotate(d * Math.PI / 2);
+    const br = Math.max(1.4, s * 0.026);
+    for (const sd of [-1, 1]) { x.save(); x.translate(sd * cw * 0.36, -s / 2 + cl * 0.5); x.rotate(-d * Math.PI / 2); bolt(0, 0, br, T); x.restore(); }
     x.restore();
   }
   // the glass window down the middle: this is where you see the water
   const ch = s * CHW;
-  pipeArms(m, s, ch + ow * 1.3, T.l, true);
-  pipeArms(m, s, ch, glassCol(T), true);
-  x.strokeStyle = 'rgba(255,255,255,.22)'; x.lineWidth = Math.max(1, ch * 0.16); x.lineCap = 'round'; x.beginPath();
-  for (const d of dirs) { const ox = d & 1 ? 0 : -ch * 0.24, oy = d & 1 ? -ch * 0.24 : 0; x.moveTo(ox + DC[d] * s * 0.06, oy + DR[d] * s * 0.06); x.lineTo(ox + DC[d] * s * 0.34, oy + DR[d] * s * 0.34); }
-  x.stroke();
+  centrePath(m, s); x.strokeStyle = T.l; x.lineWidth = ch + ow * 1.3; x.stroke();
+  if (hub) { x.fillStyle = T.l; x.beginPath(); x.arc(0, 0, ch / 2 + ow * 0.65, 0, 7); x.fill(); }
+  centrePath(m, s); x.strokeStyle = glassCol(T); x.lineWidth = ch; x.stroke();
+  if (hub) { x.fillStyle = glassCol(T); x.beginPath(); x.arc(0, 0, ch / 2, 0, 7); x.fill(); }
+  x.save(); x.translate(-ch * 0.2, -ch * 0.2); centrePath(m, s * 0.9); x.strokeStyle = 'rgba(255,255,255,.2)'; x.lineWidth = Math.max(1, ch * 0.16); x.stroke(); x.restore();
   if (one) {
     // a sprinkler ball at the end of a dead-end pipe
     const bg = x.createRadialGradient(-w * 0.2, -w * 0.22, w * 0.04, 0, 0, w * 0.66); bg.addColorStop(0, T.h); bg.addColorStop(0.45, T.f); bg.addColorStop(1, T.d);
@@ -1335,32 +1452,51 @@ function paintPipe(m, s, T) {
     x.fillStyle = shade(T.d, -40); for (let k = 0; k < 5; k++) { x.beginPath(); x.arc(Math.cos(k * 1.257 + 0.5) * w * 0.3, Math.sin(k * 1.257 + 0.5) * w * 0.3, w * 0.055, 0, 7); x.fill(); }
     x.fillStyle = 'rgba(255,255,255,.75)'; x.beginPath(); x.ellipse(-w * 0.26, -w * 0.3, w * 0.16, w * 0.09, -0.7, 0, 7); x.fill();
   }
-  // a glossy streak on the lit side of every arm
-  x.strokeStyle = 'rgba(255,255,255,.78)'; x.lineWidth = Math.max(1.2, w * 0.085); x.lineCap = 'round'; x.beginPath();
-  for (const d of dirs) { const ox = d & 1 ? 0 : -w * 0.34, oy = d & 1 ? -w * 0.34 : 0, a = one ? 0.3 : 0.2; x.moveTo(ox + DC[d] * s * a, oy + DR[d] * s * a); x.lineTo(ox + DC[d] * s * 0.36, oy + DR[d] * s * 0.36); }
+  // a glossy streak on the lit side of the tube (between the flanges)
+  x.strokeStyle = T.m === 'metal' ? 'rgba(255,255,255,.95)' : 'rgba(255,255,255,.7)'; x.lineWidth = Math.max(1.2, w * (T.m === 'metal' ? 0.06 : 0.09)); x.lineCap = 'round'; x.beginPath();
+  if (bend) { const g = bendSeg(m, s, -1), lit = !(g.cx > 0 && g.cy > 0); x.arc(g.cx, g.cy, g.R + (lit ? -1 : 1) * w * 0.33, g.a0 + g.da * 0.2, g.a0 + g.da * 0.8, g.da < 0); }
+  else for (const d of dirs) { const ox = d & 1 ? 0 : -w * 0.34, oy = d & 1 ? -w * 0.34 : 0, a = hub ? 0.36 : 0.06; x.moveTo(ox + DC[d] * s * a, oy + DR[d] * s * a); x.lineTo(ox + DC[d] * s * 0.36, oy + DR[d] * s * 0.36); }
   x.stroke();
 }
 // tray pieces and other one-off pipes (not stamped): rot in quarter turns
 function drawPipe(m, s, P2) { paintPipe(m, s, P2); }
-// water: the entry arm fills first, then the others grow outwards; light dashes and bubbles run with the flow
+// water: the entry arm fills first, then the others grow outwards (a bend fills along its curve);
+// the filling front is a wobbly round blob, glints and bubbles run with the flow
 function drawWater(m, s, wa) {
   const ch = s * CHW, p = wa.p, e = wa.entry, col = WCOL[wa.bits] || WCOL[8], hi = WHI[wa.bits] || WHI[8];
-  x.strokeStyle = col; x.lineWidth = ch; x.lineCap = 'round';
-  const seg = (d, a, b) => { x.beginPath(); x.moveTo(DC[d] * s / 2 * a, DR[d] * s / 2 * a); x.lineTo(DC[d] * s / 2 * b, DR[d] * s / 2 * b); x.stroke(); };
-  const pe = Math.min(1, p * 2), po = Math.max(0, p * 2 - 1);
-  if (e >= 0 && (m & BIT[e])) { if (pe > 0) seg(e, 1, 1 - pe); }
-  for (let d = 0; d < 4; d++) if ((m & BIT[d]) && d !== e) { const a = e >= 0 ? po : p; if (a > 0) seg(d, 0, a); }
+  const R = [];
+  if (isBend(m)) R.push([bendSeg(m, s, e), p]);
+  else {
+    const has = e >= 0 && (m & BIT[e]), pe = Math.min(1, p * 2), po = has ? Math.max(0, p * 2 - 1) : p;
+    if (has) R.push([lineSeg(DC[e] * s / 2, DR[e] * s / 2, 0, 0), pe]);
+    for (let d = 0; d < 4; d++) if ((m & BIT[d]) && d !== e) R.push([lineSeg(0, 0, DC[d] * s / 2, DR[d] * s / 2), po]);
+  }
+  x.lineCap = 'butt'; x.strokeStyle = col; x.lineWidth = ch; x.beginPath();
+  for (const [g, a] of R) if (a > 0) segPath(g, 0, a);
+  x.stroke();
+  if (!isBend(m) && R.some(([g, a]) => g.x1 === 0 && g.y1 === 0 ? a >= 1 : a > 0)) { x.fillStyle = col; x.beginPath(); x.arc(0, 0, ch / 2, 0, 7); x.fill(); }
+  // a light line on the lit side of the water
+  x.save(); x.translate(-ch * 0.2, -ch * 0.2); x.strokeStyle = hi; x.globalAlpha = 0.75; x.lineWidth = ch * 0.16; x.beginPath();
+  for (const [g, a] of R) if (a > 0.05) segPath(g, 0.04, a);
+  x.stroke(); x.restore();
+  // the filling front: a round, wobbling blob with a glint
+  R.forEach(([g, a], k) => {
+    if (a <= 0 || a >= 1) return;
+    const [fx, fy] = segPt(g, a), r = ch * 0.56 * (1 + 0.1 * Math.sin(t * 30 + k * 2));
+    x.fillStyle = col; x.beginPath(); x.arc(fx, fy, r, 0, 7); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.85)'; x.beginPath(); x.arc(fx - r * 0.3, fy - r * 0.32, r * 0.3, 0, 7); x.fill();
+  });
   if (p >= 1) {
-    x.strokeStyle = hi; x.lineWidth = ch * 0.3; x.setLineDash([s * 0.08, s * 0.14]); x.lineDashOffset = -t * s * 0.9;
-    for (let d = 0; d < 4; d++) if (m & BIT[d]) { x.beginPath(); if (d === e) { x.moveTo(DC[d] * s / 2, DR[d] * s / 2); x.lineTo(0, 0); } else { x.moveTo(0, 0); x.lineTo(DC[d] * s / 2, DR[d] * s / 2); } x.stroke(); }
-    x.setLineDash([]);
+    // running glints and a bubble in every arm
+    x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = ch * 0.26; x.lineCap = 'round'; x.setLineDash([s * 0.05, s * 0.22]); x.lineDashOffset = -t * s * 1.1;
+    x.beginPath(); for (const [g] of R) segPath(g, 0, 1); x.stroke(); x.setLineDash([]);
     x.fillStyle = 'rgba(255,255,255,.8)';
-    for (let d = 0; d < 4; d++) if (m & BIT[d]) { const f = (t * 1.2 + d * 0.31) % 1, a = (d === e ? 1 - f : f) * 0.5; x.beginPath(); x.arc(DC[d] * s * a + (DR[d] ? ch * 0.2 : 0), DR[d] * s * a - (DC[d] ? ch * 0.2 : 0), ch * 0.12, 0, 7); x.fill(); }
+    R.forEach(([g], k) => { const [bx, by] = segPt(g, (t * 1.2 + k * 0.37) % 1); x.beginPath(); x.arc(bx + ch * 0.12, by + ch * 0.1, ch * 0.13, 0, 7); x.fill(); });
   }
 }
 function waterOf(node) {
   if (!FL || !FL.bits[node] || !nodeWet(node)) return null;
-  const p = Math.min(1, (t - wetAt[node]) / 0.12);
+  const p = Math.min(1, (t - wetAt[node]) / 0.17);
   return { p, bits: FL.bits[node], entry: FL.from[node], full: p >= 1 };
 }
 // the square a pipe sits on
@@ -1440,6 +1576,8 @@ function drawTile(i, c, q) {
     const settled = Math.abs(c.vis - c.turns) < 0.03, m = maskOf(c);
     if (settled) { stamp(pipeSpr(m)); const wa = waterOf(i * 2); if (wa) drawWater(m, s, wa); }
     else { x.save(); x.rotate((c.vis - c.turns) * Math.PI / 2); stamp(pipeSpr(m)); x.restore(); }
+    // 🎉 won: a sparkle runs along the water's way, tile after tile
+    if (state === 'won' && FL && FL.bits[i * 2] && FL.dist[i * 2] >= 0) { const ph = ((t - winT) * 7 - FL.dist[i * 2]) % 14; if (ph > 0 && ph < 2) { x.globalAlpha = Math.sin(ph / 2 * Math.PI) * 0.4; x.fillStyle = '#fffbe0'; rr(-h, -h, h * 2, h * 2, s * 0.14); x.fill(); x.globalAlpha = 1; } }
     if (c.one) { x.save(); x.rotate(c.vis * Math.PI / 2); drawArrow(s); x.restore(); }
     if (c.link) drawGear(-h * 0.66, -h * 0.66, s * 0.13, c.vis * Math.PI / 2, '#9a72f0', '#efe4ff');
     if (c.leak) drawLeak(i, c, s);
@@ -1458,13 +1596,15 @@ function drawTile(i, c, q) {
 function drawValve(c, s) {
   const k = c.vK || 0, R = s * 0.25, col = k > 0.5 ? ['#b9f5c6', '#3fc46a', '#1c7a3a'] : ['#ffc4bd', '#f2564a', '#a8281e'];
   x.fillStyle = 'rgba(30,20,10,.25)'; x.beginPath(); x.arc(s * 0.015, s * 0.045, R * 1.06, 0, 7); x.fill();
+  { const bg = x.createRadialGradient(-R * 0.2, -R * 0.25, R * 0.05, 0, 0, R * 0.62); bg.addColorStop(0, '#ffffff'); bg.addColorStop(0.5, '#b8c0cc'); bg.addColorStop(1, '#5d6574'); x.fillStyle = bg; x.strokeStyle = '#4a515e'; x.lineWidth = Math.max(1, s * 0.015); x.beginPath(); x.arc(0, 0, R * 0.58, 0, 7); x.fill(); x.stroke(); }
   if (state === 'play') { const a = 0.4 + 0.3 * Math.sin(t * 4); x.strokeStyle = `rgba(255,255,255,${a})`; x.lineWidth = Math.max(1.5, s * 0.025); x.beginPath(); x.arc(0, 0, R * 1.24 + Math.sin(t * 4) * s * 0.01, 0, 7); x.stroke(); }
   x.save(); x.rotate(k * Math.PI * 0.75); x.lineCap = 'round';
   for (const [cc, lw] of [[col[2], R * 0.46], [col[1], R * 0.3]]) {
     x.strokeStyle = cc; x.lineWidth = lw; x.beginPath(); x.arc(0, 0, R * 0.8, 0, 7); x.stroke();
     x.lineWidth = lw * 0.8; x.beginPath(); x.moveTo(-R * 0.75, 0); x.lineTo(R * 0.75, 0); x.moveTo(0, -R * 0.75); x.lineTo(0, R * 0.75); x.stroke();
   }
-  x.fillStyle = col[0]; x.strokeStyle = col[2]; x.lineWidth = R * 0.1; x.beginPath(); x.arc(0, 0, R * 0.3, 0, 7); x.fill(); x.stroke();
+  { const hg = x.createRadialGradient(-R * 0.1, -R * 0.12, R * 0.02, 0, 0, R * 0.32); hg.addColorStop(0, '#ffffff'); hg.addColorStop(0.5, col[0]); hg.addColorStop(1, col[1]); x.fillStyle = hg; }
+  x.strokeStyle = col[2]; x.lineWidth = R * 0.1; x.beginPath(); x.arc(0, 0, R * 0.3, 0, 7); x.fill(); x.stroke();
   x.restore();
   x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = R * 0.1; x.lineCap = 'round'; x.beginPath(); x.arc(0, 0, R * 0.82, Math.PI * 1.08, Math.PI * 1.42); x.stroke();
   // ✓ / ✕ in the middle so it also reads without colours
@@ -1526,6 +1666,8 @@ function drawDrips() {
 function drawArrow(s) {
   x.lineJoin = 'round'; x.lineCap = 'round';
   for (const yy of [s * 0.06, -s * 0.2]) {
+    x.beginPath(); x.moveTo(-s * 0.11 + s * 0.015, yy + s * 0.11); x.lineTo(s * 0.015, yy - s * 0.01); x.lineTo(s * 0.125, yy + s * 0.11);
+    x.strokeStyle = 'rgba(40,20,0,.3)'; x.lineWidth = s * 0.09; x.stroke();
     x.beginPath(); x.moveTo(-s * 0.11, yy + s * 0.08); x.lineTo(0, yy - s * 0.04); x.lineTo(s * 0.11, yy + s * 0.08);
     x.strokeStyle = '#a0521a'; x.lineWidth = s * 0.09; x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = s * 0.045; x.stroke();
   }
@@ -1738,38 +1880,54 @@ function drawTap(i, c, q) {
   // valve wheel
   x.save(); x.translate(0, -st * 0.45); x.rotate(t * 1.5);
   const vr = Math.min(w * 0.62, s * 0.2);
-  x.strokeStyle = '#d0404e'; x.lineWidth = Math.max(2, s * 0.05); x.beginPath(); x.arc(0, 0, vr, 0, 7); x.stroke();
-  for (let k = 0; k < 4; k++) { x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.cos(k * 1.571) * vr, Math.sin(k * 1.571) * vr); x.stroke(); }
-  x.fillStyle = '#ff7a7a'; x.beginPath(); x.arc(0, 0, vr * 0.3, 0, 7); x.fill();
+  for (const [cc, lw2] of [['#8e1f2a', Math.max(3, s * 0.075)], ['#e8454f', Math.max(2, s * 0.045)]]) { x.strokeStyle = cc; x.lineWidth = lw2; x.beginPath(); x.arc(0, 0, vr, 0, 7); for (let k = 0; k < 4; k++) { x.moveTo(0, 0); x.lineTo(Math.cos(k * 1.571) * vr, Math.sin(k * 1.571) * vr); } x.stroke(); }
+  { const hg = x.createRadialGradient(-vr * 0.12, -vr * 0.12, 0, 0, 0, vr * 0.36); hg.addColorStop(0, '#fff6c8'); hg.addColorStop(1, '#c9961e'); x.fillStyle = hg; x.strokeStyle = '#6e4e10'; x.lineWidth = 1; x.beginPath(); x.arc(0, 0, vr * 0.32, 0, 7); x.fill(); x.stroke(); }
   x.restore();
   x.restore();
-  // the barrel, always upright
-  const bw = s * 0.62, bh = s * 0.68, cx = q.x - DC[d] * s * 0.1, cy = q.y - DR[d] * s * 0.04 + (d === 1 || d === 3 ? s * 0.02 : 0);
-  x.save(); x.translate(cx, cy);
-  x.fillStyle = 'rgba(40,30,20,.22)'; x.beginPath(); x.ellipse(0, bh / 2, bw * 0.55, bh * 0.1, 0, 0, 7); x.fill();
-  const gr = x.createLinearGradient(-bw / 2, 0, bw / 2, 0); gr.addColorStop(0, '#e0a868'); gr.addColorStop(0.35, '#c98a4a'); gr.addColorStop(1, '#8a5a2b');
-  x.fillStyle = gr; x.strokeStyle = '#6e4724'; x.lineWidth = Math.max(2, s * 0.045);
-  x.beginPath(); x.moveTo(-bw * 0.42, -bh / 2); x.quadraticCurveTo(-bw * 0.56, 0, -bw * 0.42, bh / 2); x.lineTo(bw * 0.42, bh / 2); x.quadraticCurveTo(bw * 0.56, 0, bw * 0.42, -bh / 2); x.closePath(); x.fill(); x.stroke();
-  x.strokeStyle = '#7d8590'; x.lineWidth = Math.max(2, s * 0.05); for (const yy of [-bh * 0.3, bh * 0.3]) { x.beginPath(); x.moveTo(-bw * 0.5, yy); x.lineTo(bw * 0.5, yy); x.stroke(); }
-  // window showing the water colour
-  const wr = bw * 0.26;
-  x.fillStyle = '#fff'; x.beginPath(); x.arc(0, 0, wr + s * 0.03, 0, 7); x.fill();
+  // the barrel, always upright: wooden staves, shiny hoops with rivets, a big brass porthole that shows the water, a lid with a knob
+  const bw = s * 0.72, bh = s * 0.8, cx = q.x - DC[d] * s * 0.1, cy = q.y - DR[d] * s * 0.04 + (d === 1 || d === 3 ? s * 0.02 : 0);
+  const lw = Math.max(2, s * 0.04), wob = state === 'won' ? Math.sin(t * 9) * 0.04 : 0;
+  x.save(); x.translate(cx, cy); x.rotate(wob);
+  x.fillStyle = 'rgba(40,30,20,.24)'; x.beginPath(); x.ellipse(s * 0.03, bh / 2 + s * 0.01, bw * 0.58, bh * 0.1, 0, 0, 7); x.fill();
+  const body = () => { x.beginPath(); x.moveTo(-bw * 0.42, -bh / 2); x.quadraticCurveTo(-bw * 0.58, 0, -bw * 0.42, bh / 2); x.lineTo(bw * 0.42, bh / 2); x.quadraticCurveTo(bw * 0.58, 0, bw * 0.42, -bh / 2); x.closePath(); };
+  let gr = x.createLinearGradient(-bw / 2, 0, bw / 2, 0); gr.addColorStop(0, '#b97a3e'); gr.addColorStop(0.22, '#f0bc7a'); gr.addColorStop(0.45, '#d4934e'); gr.addColorStop(0.85, '#94582a'); gr.addColorStop(1, '#6e3f1c');
+  body(); x.fillStyle = gr; x.fill();
+  x.save(); body(); x.clip();
+  x.strokeStyle = 'rgba(90,50,20,.35)'; x.lineWidth = Math.max(1, s * 0.012); x.beginPath(); for (const k of [-0.3, -0.12, 0.06, 0.24]) { x.moveTo(bw * k, -bh / 2); x.quadraticCurveTo(bw * k * 1.25, 0, bw * k, bh / 2); } x.stroke();
+  // shiny metal hoops
+  for (const yy of [-bh * 0.33, bh * 0.33]) {
+    const hg = x.createLinearGradient(0, yy - s * 0.04, 0, yy + s * 0.04); hg.addColorStop(0, '#e8edf3'); hg.addColorStop(0.45, '#9aa3b0'); hg.addColorStop(1, '#5d6574');
+    x.fillStyle = hg; x.fillRect(-bw, yy - s * 0.04, bw * 2, s * 0.08);
+    x.fillStyle = '#4a515e'; for (const sx of [-0.3, 0, 0.3]) { x.beginPath(); x.arc(bw * sx, yy, s * 0.013, 0, 7); x.fill(); }
+  }
+  x.restore();
+  body(); x.strokeStyle = '#5e3818'; x.lineWidth = lw; x.stroke();
+  x.strokeStyle = 'rgba(255,240,210,.55)'; x.lineWidth = Math.max(1.5, s * 0.025); x.lineCap = 'round'; x.beginPath(); x.moveTo(-bw * 0.36, -bh * 0.2); x.quadraticCurveTo(-bw * 0.43, 0, -bw * 0.36, bh * 0.2); x.stroke();
+  // porthole showing the water colour (it sloshes)
+  const wr = bw * 0.27;
+  const rg = x.createRadialGradient(-wr * 0.5, -wr * 0.6, wr * 0.2, 0, 0, wr * 1.35); rg.addColorStop(0, '#fff6c8'); rg.addColorStop(0.5, '#e2b64a'); rg.addColorStop(1, '#8a6418');
+  x.fillStyle = rg; x.strokeStyle = '#6e4e10'; x.lineWidth = Math.max(1.2, s * 0.02); x.beginPath(); x.arc(0, 0, wr + s * 0.05, 0, 7); x.fill(); x.stroke();
   x.save(); x.beginPath(); x.arc(0, 0, wr, 0, 7); x.clip();
-  x.fillStyle = '#e8f6ff'; x.fillRect(-wr, -wr, wr * 2, wr * 2);
-  x.fillStyle = WCOL[c.col]; x.beginPath(); x.moveTo(-wr, -wr * 0.1); for (let k = 0; k <= 8; k++) x.lineTo(-wr + k * wr / 4, -wr * 0.1 + Math.sin(t * 4 + k) * wr * 0.12); x.lineTo(wr, wr); x.lineTo(-wr, wr); x.fill();
-  x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.arc(-wr * 0.3, wr * 0.35 - ((t * 0.6) % 1) * wr, wr * 0.12, 0, 7); x.fill();
+  x.fillStyle = '#dff2ff'; x.fillRect(-wr, -wr, wr * 2, wr * 2);
+  x.fillStyle = WCOL[c.col]; x.beginPath(); x.moveTo(-wr, -wr * 0.1); for (let k = 0; k <= 8; k++) x.lineTo(-wr + k * wr / 4, -wr * 0.1 + Math.sin(t * 4 + k) * wr * 0.13); x.lineTo(wr, wr); x.lineTo(-wr, wr); x.fill();
+  x.fillStyle = 'rgba(255,255,255,.75)'; for (let k = 0; k < 2; k++) { x.beginPath(); x.arc(-wr * 0.3 + k * wr * 0.5, wr * 0.6 - ((t * 0.6 + k * 0.5) % 1) * wr * 1.2, wr * (0.12 - k * 0.04), 0, 7); x.fill(); }
+  x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.ellipse(-wr * 0.35, -wr * 0.45, wr * 0.32, wr * 0.15, -0.6, 0, 7); x.fill();
   x.restore();
-  x.strokeStyle = '#6e4724'; x.lineWidth = Math.max(1.5, s * 0.035); x.beginPath(); x.arc(0, 0, wr + s * 0.03, 0, 7); x.stroke();
-  // lid
-  x.fillStyle = '#b07a45'; x.beginPath(); x.ellipse(0, -bh / 2, bw * 0.44, bh * 0.08, 0, 0, 7); x.fill(); x.stroke();
+  x.strokeStyle = '#6e4e10'; x.lineWidth = Math.max(1, s * 0.015); x.beginPath(); x.arc(0, 0, wr, 0, 7); x.stroke();
+  x.fillStyle = '#8a6418'; for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + 0.3; x.beginPath(); x.arc(Math.cos(a) * (wr + s * 0.026), Math.sin(a) * (wr + s * 0.026), s * 0.011, 0, 7); x.fill(); }
+  // lid and knob
+  gr = x.createLinearGradient(0, -bh / 2 - bh * 0.09, 0, -bh / 2 + bh * 0.09); gr.addColorStop(0, '#e2aa6a'); gr.addColorStop(1, '#8a5a2b');
+  x.fillStyle = gr; x.strokeStyle = '#5e3818'; x.lineWidth = lw; x.beginPath(); x.ellipse(0, -bh / 2, bw * 0.45, bh * 0.09, 0, 0, 7); x.fill(); x.stroke();
+  x.fillStyle = '#c98a4a'; x.beginPath(); x.ellipse(0, -bh / 2 - bh * 0.06, bw * 0.1, bh * 0.05, 0, 0, 7); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.5)'; x.beginPath(); x.ellipse(-bw * 0.18, -bh / 2 - bh * 0.03, bw * 0.12, bh * 0.025, 0, 0, 7); x.fill();
   x.restore();
 }
 // 🌷 a flower pot (pot body style follows the theme); flower face: sleepy → happy
 function drawPot(i, c, q) {
-  const s = c.inGrid ? cs : rs, d = c.d, T = TH.pipe;
+  const s = recvS(c), d = c.d, T = TH.pipe;
   const node = i * 2, wa = FL && FL.bits[node] && nodeWet(node) ? { bits: FL.bits[node], p: Math.min(1, (t - wetAt[node]) / 0.12) } : null;
   // stub from the pot to the field
-  const st = c.inGrid ? s / 2 : rs * RING / 2 + 1;
+  const st = c.inGrid ? s / 2 : rs * RING / 2 + 1 + (d === 2 ? topLift : 0);
   x.save(); x.translate(q.x, q.y);
   if (c.inGrid) { const h = s / 2 - Math.max(1.5, s * 0.04); x.fillStyle = 'rgba(40,25,10,.25)'; rr(-h + 1, -h + s * 0.05, h * 2, h * 2, s * 0.14); x.fill(); const gr = x.createLinearGradient(-h, -h, h, h); gr.addColorStop(0, '#e6fbd2'); gr.addColorStop(1, '#a8dd88'); x.fillStyle = gr; x.strokeStyle = '#6aa84e'; x.lineWidth = 1.5; rr(-h, -h, h * 2, h * 2, s * 0.14); x.fill(); x.stroke(); }
   x.save(); x.rotate(d * Math.PI / 2);
@@ -1842,16 +2000,31 @@ function drawPot(i, c, q) {
   if (c.ok) { x.fillStyle = '#2fb565'; x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.arc(pw * 0.42, -ph * 0.45, s * 0.07, 0, 7); x.fill(); x.stroke(); x.strokeStyle = '#fff'; x.lineWidth = Math.max(1.5, s * 0.025); x.beginPath(); x.moveTo(pw * 0.42 - s * 0.03, -ph * 0.45); x.lineTo(pw * 0.42 - s * 0.005, -ph * 0.45 + s * 0.025); x.lineTo(pw * 0.42 + s * 0.035, -ph * 0.45 - s * 0.025); x.stroke(); }
   x.restore();
 }
+// 💧 a thought bubble with a drop: "I'm thirsty!" (until the water arrives)
+function drawThirst(i, c, q) {
+  const s = recvS(c), d = c.d, sd = c.inGrid ? 1 : d === 1 ? -1 : 1, ph = (t * 0.7 + i * 0.37) % 1;
+  const bx = q.x + sd * s * (c.inGrid ? 0.3 : 0.48), by = q.y - s * (c.inGrid ? 0.36 : d === 2 ? 0.62 : 0.5) + Math.sin(t * 2.4 + i) * s * 0.02;
+  const r = Math.max(10, s * 0.15) * (1 + (ph < 0.15 ? Math.sin(ph / 0.15 * Math.PI) * 0.12 : 0));
+  x.fillStyle = 'rgba(40,60,90,.18)'; x.beginPath(); x.arc(bx + 1.5, by + 2.5, r, 0, 7); x.fill();
+  x.fillStyle = '#fff'; x.strokeStyle = 'rgba(60,120,200,.6)'; x.lineWidth = Math.max(1.5, s * 0.02);
+  x.beginPath(); x.arc(bx, by, r, 0, 7); x.fill(); x.stroke();
+  x.beginPath(); x.arc(bx - sd * r * 0.95, by + r * 0.95, r * 0.22, 0, 7); x.fill(); x.stroke();
+  const dr = r * 0.62, dg = x.createLinearGradient(bx - dr, by - dr, bx + dr, by + dr); dg.addColorStop(0, WHI[c.col] || '#c4ecff'); dg.addColorStop(1, WCOL[c.col] || '#3d9bff');
+  x.fillStyle = dg; x.strokeStyle = shade(hexOf(WCOL[c.col] || '#3d9bff'), -60); x.lineWidth = Math.max(1, s * 0.014);
+  x.beginPath(); x.moveTo(bx, by - dr); x.quadraticCurveTo(bx + dr * 0.8, by + dr * 0.1, bx, by + dr * 0.75); x.quadraticCurveTo(bx - dr * 0.8, by + dr * 0.1, bx, by - dr); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.85)'; x.beginPath(); x.ellipse(bx - dr * 0.2, by + dr * 0.05, dr * 0.12, dr * 0.2, 0.3, 0, 7); x.fill();
+}
 // ---------- receivers: what the water does when it arrives ----------
 function okBadge(bx, by, r) {
   x.fillStyle = '#2fb565'; x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.arc(bx, by, r, 0, 7); x.fill(); x.stroke();
   x.strokeStyle = '#fff'; x.lineWidth = Math.max(1.5, r * 0.36); x.lineCap = 'round'; x.beginPath(); x.moveTo(bx - r * 0.42, by); x.lineTo(bx - r * 0.07, by + r * 0.36); x.lineTo(bx + r * 0.5, by - r * 0.36); x.stroke();
 }
 function drawRecv(i, c, q) {
-  const s = c.inGrid ? cs : rs, k = c.bloom || 0, d = c.d, won = state === 'won' || state === 'stage';
+  const s = recvS(c), k = c.bloom || 0, d = c.d, won = state === 'won' || state === 'stage';
   const cx = c.inGrid ? q.x : q.x - DC[d] * s * 0.2, cy = c.inGrid ? q.y + s * 0.02 : d === 2 ? q.y - s * 0.22 : q.y;
-  const pk = c.poke > 0 ? Math.sin(c.poke * Math.PI) : 0, sc = c.inGrid ? 1.02 : 1.32;
-  x.save(); x.translate(cx, cy - pk * s * 0.06); x.scale(sc, sc);
+  const pk = c.poke > 0 ? Math.sin(c.poke * Math.PI) : 0, sc = c.inGrid ? 1.04 : 1.42, hop = won && c.ok ? Math.abs(Math.sin(t * 6 + i)) * s * 0.07 : 0;
+  // a little squash when it gulps the first water, hops when everyone has some
+  x.save(); x.translate(cx, cy - pk * s * 0.06 - hop); x.scale(sc * (1 + pk * 0.06), sc * (1 - pk * 0.05));
   if (c.rk === 'pool' || c.rk === 'pond') rPool(s, k, c, i, won, c.rk === 'pond');
   else if (c.rk === 'trough' || c.rk === 'camel') rTrough(s, k, c, i, won);
   else if (c.rk === 'kettle') rKettle(s, k, c, i, won);
@@ -2159,7 +2332,7 @@ function rCoral(s, k, c, i, won) {
 }
 // 🐱 fast asleep on a cushion — until the water gets there
 function drawCat(i, c, q) {
-  const s = rs, d = c.d, cx = q.x - DC[d] * s * 0.2, cy = d === 2 ? q.y - s * 0.2 : q.y, pk = c.poke > 0 ? Math.sin(c.poke * Math.PI) : 0;
+  const s = recvS(c), d = c.d, cx = q.x - DC[d] * s * 0.2, cy = d === 2 ? q.y - s * 0.2 : q.y, pk = c.poke > 0 ? Math.sin(c.poke * Math.PI) : 0;
   const wet = c.wet, sh = wet ? Math.sin(t * 40) * s * 0.012 : 0, br = wet ? 0 : Math.sin(t * 1.6 + i) * 0.04, lw = Math.max(1.5, s * 0.03);
   const F = wet ? '#e89a55' : '#ffb066', Ln = '#b0622a';
   x.save(); x.translate(cx + sh, cy - pk * s * 0.06); x.scale(1.28, 1.28);
@@ -2169,7 +2342,8 @@ function drawCat(i, c, q) {
   x.fillStyle = 'rgba(255,255,255,.35)'; x.beginPath(); x.ellipse(-s * 0.1, s * 0.14, s * 0.2, s * 0.03, 0, 0, 7); x.fill();
   x.fillStyle = F; x.strokeStyle = Ln; x.lineWidth = lw; x.beginPath(); x.ellipse(s * 0.04, s * 0.04, s * 0.27, s * 0.16 * (1 + br), 0, 0, 7); x.fill(); x.stroke();
   x.strokeStyle = 'rgba(176,98,42,.55)'; x.lineWidth = s * 0.022; x.lineCap = 'round'; for (const sx of [0.06, 0.14, 0.22]) { x.beginPath(); x.moveTo(sx * s, -s * 0.1); x.lineTo(sx * s + s * 0.02, -s * 0.02); x.stroke(); }
-  x.strokeStyle = Ln; x.lineWidth = s * 0.085; x.beginPath(); x.arc(s * 0.08, s * 0.06, s * 0.21, 0.15, Math.PI * 0.8); x.stroke(); x.strokeStyle = F; x.lineWidth = s * 0.05; x.stroke();
+  const tw = wet ? Math.sin(t * 14) * 0.25 : Math.sin(t * 1.3 + i) * 0.14;   // the tail swishes slowly in its sleep
+  x.strokeStyle = Ln; x.lineWidth = s * 0.085; x.beginPath(); x.arc(s * 0.08, s * 0.06, s * 0.21, 0.15 + tw, Math.PI * 0.8 + tw * 0.5); x.stroke(); x.strokeStyle = F; x.lineWidth = s * 0.05; x.stroke();
   const hx = -s * 0.17, hy = -s * 0.02 + br * s * 0.1;
   x.fillStyle = F; x.strokeStyle = Ln; x.lineWidth = lw; x.lineJoin = 'round';
   for (const sd of [-1, 1]) { x.beginPath(); x.moveTo(hx + sd * s * 0.14, hy - s * 0.04); x.lineTo(hx + sd * s * 0.13, hy - s * 0.2); x.lineTo(hx + sd * s * 0.03, hy - s * 0.13); x.closePath(); x.fill(); x.stroke(); }
@@ -2257,11 +2431,15 @@ function drawHero() {
 function drawGoal() {
   const G2 = goalBox; if (!G2) return;
   const pots = P.cells.filter(c => c.k === 'pot' || c.k === 'cat');
-  x.fillStyle = '#fff'; x.strokeStyle = 'rgba(120,90,50,.28)'; x.lineWidth = 2; rr(G2.x, G2.y, G2.w, G2.h, Math.min(18, G2.h / 2)); x.fill(); x.stroke();
+  { const gg = x.createLinearGradient(0, G2.y, 0, G2.y + G2.h); gg.addColorStop(0, '#ffffff'); gg.addColorStop(1, '#e6f4ff'); x.fillStyle = gg; }
+  x.strokeStyle = 'rgba(60,130,200,.35)'; x.lineWidth = 2; rr(G2.x, G2.y, G2.w, G2.h, Math.min(18, G2.h / 2)); x.fill(); x.stroke();
+  // a little wavy water line along the bottom of the card
+  x.save(); rr(G2.x, G2.y, G2.w, G2.h, Math.min(18, G2.h / 2)); x.clip(); x.fillStyle = 'rgba(86,195,255,.16)'; x.beginPath(); x.moveTo(G2.x, G2.y + G2.h);
+  for (let k = 0; k <= 12; k++) x.lineTo(G2.x + k * G2.w / 12, G2.y + G2.h * 0.82 + Math.sin(t * 2 + k * 0.9) * 3); x.lineTo(G2.x + G2.w, G2.y + G2.h); x.fill(); x.restore();
   let gardenN = 0, gardenAll = 0;
   if (P.garden) { for (let i = 0; i < P.cells.length; i++) if (P.cells[i].k === 'pipe') { gardenAll++; if (FL && FL.bits[i * 2] && nodeWet(i * 2)) gardenN++; } }
   const sp = stages.length > 1 ? stages.length * 0.5 + 0.3 : 0;
-  const cnt = pots.length + (P.garden ? 2 : 0) + sp, isz = Math.min(G2.h - 14, (G2.w - 20) / Math.max(1, cnt) / 1.16, 64) * 0.86;
+  const cnt = pots.length + (P.garden ? 2 : 0) + sp, isz = Math.min(G2.h - 14, (G2.w - 20) / Math.max(1, cnt) / 1.16, 86) * 0.86;
   let xx = G2.x + (G2.w - cnt * isz / 0.86) / 2 + isz / 0.86 / 2;
   const yy = G2.y + G2.h / 2;
   // 📖 mission progress: one dot per little mission
@@ -2301,7 +2479,7 @@ function drawColl() {
   const B = collBox; if (!B) return;
   x.fillStyle = 'rgba(255,238,200,.9)'; x.strokeStyle = 'rgba(190,140,70,.45)'; x.lineWidth = 2; rr(B.x, B.y, B.w, B.h, Math.min(16, B.h / 2)); x.fill(); x.stroke();
   const fr = P.cells.filter(c => c.friend), gem = gemHere || gemsGot > 0, n = 3 * 0.72 + (gem ? 1 : 0) + fr.length + 0.3;
-  const sz = Math.min(B.h - 10, (B.w - 12) / n, 46), cy = B.y + B.h / 2;
+  const sz = Math.min(B.h - 8, (B.w - 12) / n, 60), cy = B.y + B.h / 2;
   let xx = B.x + (B.w - n * sz) / 2 + sz * 0.36;
   const won = state === 'won', now = won ? (hints === 0 ? 3 : hints <= 2 ? 2 : 1) : 0, best = Math.max(bestStars, now);
   for (let k = 0; k < 3; k++) {
@@ -2380,18 +2558,46 @@ function drawCan(cx, cy, s, ang) {
   x.fillStyle = 'rgba(255,255,255,.6)'; x.fillRect(-s * 0.36, -s * 0.22, s * 0.12, s * 0.45);
   x.restore();
 }
+// big chunky buttons with a drawn picture: a glowing light bulb (hint) and a round arrow (start again)
 function drawButtons() {
   for (const b of btns) {
-    const pressed = b.pressT && t - b.pressT < 0.12;
-    x.save(); if (pressed) x.translate(0, 2);
-    x.fillStyle = 'rgba(40,30,20,.18)'; rr(b.x, b.y + 4, b.w, b.h, 16); x.fill();
-    x.fillStyle = b.id === 'hint' ? '#ffd23f' : '#fff7e6'; x.strokeStyle = MG.big ? '#8a5a20' : '#c99a5a'; x.lineWidth = MG.big ? 3.5 : 2.5;
-    rr(b.x, b.y, b.w, b.h, 16); x.fill(); x.stroke();
-    let fs = Math.round(Math.min(b.h * 0.42, 19 * U)); const wt = MG.big ? 900 : 800;
-    x.font = `${wt} ${fs}px "Noto Sans TC",system-ui,sans-serif`; while (fs > 11 && x.measureText(b.label).width > b.w - 12) { fs--; x.font = `${wt} ${fs}px "Noto Sans TC",system-ui,sans-serif`; }
-    x.fillStyle = MG.big ? '#2a1a0a' : '#4a3520'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1);
+    const pressed = b.pressT && t - b.pressT < 0.12, hint = b.id === 'hint';
+    x.save(); if (pressed) x.translate(0, 3);
+    x.fillStyle = 'rgba(40,30,20,.2)'; rr(b.x + 1, b.y + 5, b.w, b.h, 18); x.fill();
+    x.fillStyle = hint ? '#e0a818' : '#d8c4a0'; rr(b.x, b.y + 3, b.w, b.h, 18); x.fill();
+    const gr = x.createLinearGradient(0, b.y, 0, b.y + b.h); gr.addColorStop(0, hint ? '#ffe680' : '#fffdf6'); gr.addColorStop(1, hint ? '#ffc93a' : '#f3e6cc');
+    x.fillStyle = gr; x.strokeStyle = MG.big ? '#8a5a20' : hint ? '#c08a10' : '#c99a5a'; x.lineWidth = MG.big ? 3.5 : 2.5;
+    rr(b.x, b.y, b.w, b.h, 18); x.fill(); x.stroke();
+    x.fillStyle = 'rgba(255,255,255,.55)'; rr(b.x + 6, b.y + 4, b.w - 12, b.h * 0.3, 12); x.fill();
+    const label = b.label.replace(/^\S+\s/, ''), ic = Math.min(b.h * 0.66, 46);
+    let fs = Math.round(Math.max(17, Math.min(b.h * 0.42, 22 * U))); const wt = MG.big ? 900 : 800;
+    x.font = `${wt} ${fs}px "Noto Sans TC",system-ui,sans-serif`; while (fs > 13 && x.measureText(label).width > b.w - ic - 26) { fs--; x.font = `${wt} ${fs}px "Noto Sans TC",system-ui,sans-serif`; }
+    const tw = x.measureText(label).width, gx = b.x + (b.w - (ic + 8 + tw)) / 2, cy = b.y + b.h / 2;
+    if (hint) drawBulb(gx + ic / 2, cy, ic, state === 'play' && t - lastAct > 8); else drawRedo(gx + ic / 2, cy, ic);
+    x.fillStyle = MG.big ? '#2a1a0a' : '#4a3520'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(label, gx + ic + 8, cy + 1);
     x.restore();
   }
+}
+function drawBulb(cx, cy, k, glow) {
+  const r = k * 0.3, by = cy - k * 0.08, pulse = glow ? 0.5 + 0.5 * Math.sin(t * 5) : 0;
+  if (glow) { x.strokeStyle = `rgba(255,170,20,${0.4 + 0.5 * pulse})`; x.lineWidth = Math.max(2, k * 0.06); x.lineCap = 'round'; x.beginPath(); for (let a = 0; a < 5; a++) { const an = -Math.PI * 0.9 + a * Math.PI * 0.2; x.moveTo(cx + Math.cos(an) * r * 1.35, by + Math.sin(an) * r * 1.35); x.lineTo(cx + Math.cos(an) * r * (1.6 + pulse * 0.15), by + Math.sin(an) * r * (1.6 + pulse * 0.15)); } x.stroke(); }
+  const g = x.createRadialGradient(cx - r * 0.35, by - r * 0.4, r * 0.1, cx, by, r * 1.1); g.addColorStop(0, '#fffbe0'); g.addColorStop(0.55, '#ffe14d'); g.addColorStop(1, '#f0a020');
+  x.fillStyle = g; x.strokeStyle = '#a8700a'; x.lineWidth = Math.max(1.5, k * 0.045);
+  x.beginPath(); x.arc(cx, by, r, Math.PI * 0.8, Math.PI * 0.2); x.lineTo(cx + r * 0.45, by + r * 1.05); x.lineTo(cx - r * 0.45, by + r * 1.05); x.closePath(); x.fill(); x.stroke();
+  x.fillStyle = '#9aa3b0'; x.strokeStyle = '#5d6574'; rr(cx - r * 0.5, by + r * 1.05, r, r * 0.55, r * 0.12); x.fill(); x.stroke();
+  x.strokeStyle = '#5d6574'; x.lineWidth = Math.max(1, k * 0.025); x.beginPath(); x.moveTo(cx - r * 0.45, by + r * 1.3); x.lineTo(cx + r * 0.45, by + r * 1.3); x.stroke();
+  x.strokeStyle = '#d0801a'; x.lineWidth = Math.max(1.2, k * 0.035); x.beginPath(); x.moveTo(cx - r * 0.25, by + r * 0.75); x.lineTo(cx - r * 0.12, by + r * 0.1); x.lineTo(cx, by + r * 0.45); x.lineTo(cx + r * 0.12, by + r * 0.1); x.lineTo(cx + r * 0.25, by + r * 0.75); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.85)'; x.beginPath(); x.ellipse(cx - r * 0.42, by - r * 0.3, r * 0.14, r * 0.26, 0.5, 0, 7); x.fill();
+}
+function drawRedo(cx, cy, k) {
+  const R = k * 0.3, a0 = -0.4, a1 = Math.PI * 1.55;
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  for (const [col, lw] of [['#2f6fb8', k * 0.17], ['#5aa8ff', k * 0.1]]) {
+    x.strokeStyle = col; x.lineWidth = lw; x.beginPath(); x.arc(cx, cy, R, a0, a1); x.stroke();
+    const ex = cx + Math.cos(a0) * R, ey = cy + Math.sin(a0) * R;
+    x.fillStyle = col; x.beginPath(); x.moveTo(ex - k * 0.2, ey - k * 0.02); x.lineTo(ex + k * 0.14, ey - k * 0.06); x.lineTo(ex + k * 0.04, ey + k * 0.26); x.closePath(); x.fill(); if (col === '#2f6fb8') { x.lineWidth = k * 0.07; x.stroke(); }
+  }
+  x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = k * 0.03; x.beginPath(); x.arc(cx, cy, R, Math.PI * 0.9, Math.PI * 1.3); x.stroke();
 }
 function drawTray() {
   if (!trayRect || !tray.length) return;
@@ -2425,8 +2631,10 @@ function drawFloats() {
 }
 function drawRainbow() {
   const k = Math.min(1, (t - winT) / 0.8); if (k <= 0) return;
-  const cx = bx0 + pL + P.n / 2 * cs, cy = by0 + pT + P.n * cs, R = P.n * cs * 0.62;
-  x.save(); x.globalAlpha = 0.5 * k; x.lineCap = 'round';
+  // a rainbow rises behind the board (it peeks out around the frame, the pipes stay clear)
+  const S = P.n * cs, pad = Math.max(7, cs * 0.16), cx = bx0 + pL + S / 2, cy = by0 + pT + S * 0.62, R = S * 0.5 + pad + cs * 0.95;
+  x.save(); x.beginPath(); x.rect(0, 0, W, H); x.roundRect(bx0 + pL - pad, by0 + pT - pad, S + pad * 2, S + pad * 2, pad * 1.7); x.clip('evenodd');
+  x.globalAlpha = 0.75 * k; x.lineCap = 'round';
   const cols = ['#ff6b6b', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#9775fa'];
   cols.forEach((c, j) => { x.strokeStyle = c; x.lineWidth = cs * 0.12; x.beginPath(); x.arc(cx, cy, R - j * cs * 0.12, Math.PI, Math.PI + Math.PI * k); x.stroke(); });
   x.restore();
@@ -2437,6 +2645,7 @@ function draw() {
   const N2 = P.cells.length;
   drawCritters();
   drawRopes();
+  if (state === 'won') drawRainbow();
   for (let i = 0; i < N2; i++) { const c = P.cells[i]; if (c.k === 'pipe' || c.k === 'rock' || c.k === 'bridge' || c.k === 'deco' || c.k === 'gate') drawTile(i, c, cellXY(i)); }
   if (hintCell && t - hintCell.t < 1.6) { const q = cellXY(hintCell.i), a = 1 - (t - hintCell.t) / 1.6; x.strokeStyle = `rgba(255,170,30,${a})`; x.lineWidth = 5; rr(q.x - cs / 2 + 2, q.y - cs / 2 + 2, cs - 4, cs - 4, cs * 0.16); x.stroke(); }
   if (cursor && cursor.on && state === 'play') { const q = cellXY(ix(cursor[0], cursor[1])); x.strokeStyle = '#ff9f1c'; x.lineWidth = 4; x.setLineDash([8, 6]); rr(q.x - cs / 2 + 1, q.y - cs / 2 + 1, cs - 2, cs - 2, cs * 0.16); x.stroke(); x.setLineDash([]); }
@@ -2444,9 +2653,9 @@ function draw() {
   // pots: draw from top to bottom so the flowers overlap nicely
   drawDrips();
   const pots = []; for (let i = 0; i < N2; i++) if (P.cells[i].k === 'pot' || P.cells[i].k === 'cat') pots.push(i);
-  pots.sort((a, b) => cellXY(a).y - cellXY(b).y).forEach(i => drawPot(i, P.cells[i], cellXY(i)));
+  pots.sort((a, b) => cellXY(a).y - cellXY(b).y).forEach(i => drawPot(i, P.cells[i], recvXY(i)));
+  if (state === 'play') for (const i of pots) if (P.cells[i].k === 'pot' && !P.cells[i].ok) drawThirst(i, P.cells[i], recvXY(i));
   drawRain();
-  if (state === 'won') drawRainbow();
   drawPanel();
   drawTray();
   drawButtons();
