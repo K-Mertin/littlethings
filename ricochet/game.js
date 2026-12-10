@@ -407,19 +407,29 @@
     if (reset) { gPage = 0; gCount = 0; $('gList').innerHTML = ''; }
     $('gMsg').textContent = '載入中…'; $('gMore').hidden = true;
     try {
-      const j = await api(`/levels?sort=${gSort}&page=${gPage}`);
-      for (const it of j.items) $('gList').appendChild(galleryCard(it));
+      const j = await api(gSort === 'mine' ? `/levels?mine=${pid}&page=${gPage}` : `/levels?sort=${gSort}&page=${gPage}`);
+      for (const it of j.items) $('gList').appendChild(galleryCard(it, gSort === 'mine'));
       gCount += j.items.length; gPage++;
       $('gMore').hidden = gCount >= j.total;
-      $('gMsg').textContent = j.total ? '' : '還沒有人上傳關卡。用「🛠 關卡編輯器」做第一關吧！';
+      $('gMsg').textContent = j.total ? '' : gSort === 'mine' ? '你還沒有上傳過關卡。用「🛠 關卡編輯器」做一關吧！' : gSort === 'featured' ? '還沒有精選關卡。' : '還沒有人上傳關卡。用「🛠 關卡編輯器」做第一關吧！';
     } catch (e) { $('gMsg').textContent = '看不到玩家關卡：' + e.message; }
   }
-  function galleryCard(it) {
+  function galleryCard(it, mine) {
     const b = document.createElement('button'); b.className = 'gcard';
     const c = document.createElement('canvas'); c.width = 344; c.height = 248;
     thumb(c, it.def);
     b.appendChild(c);
-    b.insertAdjacentHTML('beforeend', `<b>${esc(it.name)}</b><small>by ${esc(it.author)}　❤ ${it.likes}　過關 ${it.clears}/${it.plays}</small>`);
+    b.insertAdjacentHTML('beforeend', `<b>${esc(it.name)}</b><small>by ${esc(it.author)}　❤ ${it.likes}　過關 ${it.clears}/${it.plays}${mine && it.hidden ? '　（被檢舉，先藏起來了）' : ''}</small>`);
+    if (it.featured) b.insertAdjacentHTML('beforeend', '<span class="badge">⭐ 精選</span>');
+    if (mine) {
+      const d = document.createElement('span'); d.className = 'del'; d.textContent = '🗑 刪除';
+      d.onclick = async ev => {
+        ev.stopPropagation();
+        if (d.dataset.sure !== '1') { d.dataset.sure = '1'; d.textContent = '再按一次確定刪除'; return; }
+        try { await api(`/levels/${it.id}/mydel`, { pid }); b.remove(); } catch (e) { d.textContent = e.message; }
+      };
+      b.appendChild(d);
+    }
     b.onclick = () => playGallery(it);
     return b;
   }

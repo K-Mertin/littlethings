@@ -5,7 +5,13 @@
 //   POST   /api/ricochet/levels/<id>/like    { pid }          按讚（同一個 pid 只算一次）
 //   POST   /api/ricochet/levels/<id>/play    { cleared }      玩過／過關次數
 //   POST   /api/ricochet/levels/<id>/report  { pid }          檢舉；3 個不同的 pid 檢舉就自動隱藏
+//   GET    /api/ricochet/levels?sort=featured               精選（管理員標的）
+//   GET    /api/ricochet/levels?mine=<pid>                   我上傳的（含被隱藏的）
+//   POST   /api/ricochet/levels/<id>/mydel  { pid }          刪掉自己上傳的
 //   DELETE /api/ricochet/levels/<id>   標頭 x-admin = env.RICO_ADMIN（後台有設這個 secret 才能用）
+//   GET    /api/ricochet/admin/levels?filter=reported|hidden|featured|all&page=N   管理員列表（標頭 x-admin）
+//   POST   /api/ricochet/admin/levels/<id>  { hidden?, featured?, clearReports? }  管理員：隱藏／恢復、精選、清掉檢舉
+//   管理員密碼錯誤：每 IP 每小時最多 10 次
 //   GET    /api/ricochet/daily/<YYYY-MM-DD>?pid=…            每日挑戰前 20 名＋你的名次
 //   POST   /api/ricochet/daily/<YYYY-MM-DD>  { pid, name, shots, ms }   送成績（同一個 pid 只留最好的）
 // pid 是前端隨機產生、存在 localStorage 的代號，不存 IP、不存任何個資。
@@ -91,16 +97,44 @@ export class RicoBoard {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS levels(id TEXT PRIMARY KEY, name TEXT, author TEXT, theme TEXT, def TEXT, likes INTEGER DEFAULT 0, plays INTEGER DEFAULT 0, clears INTEGER DEFAULT 0, reports INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, at INTEGER)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS votes(id TEXT, pid TEXT, kind TEXT, PRIMARY KEY(id, pid, kind))`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS scores(pid TEXT PRIMARY KEY, name TEXT, shots INTEGER, ms INTEGER, at INTEGER)`);
+    // 後來加的欄位：精選、上傳者代號
+    const cols = this.rows(`PRAGMA table_info(levels)`).map(c => c.name);
+    if (!cols.includes('featured')) this.sql.exec(`ALTER TABLE levels ADD COLUMN featured INTEGER DEFAULT 0`);
+    if (!cols.includes('pid')) this.sql.exec(`ALTER TABLE levels ADD COLUMN pid TEXT DEFAULT ''`);
   }
   rows(q, ...b) { return this.sql.exec(q, ...b).toArray(); }
   async fetch(request) {
     const { op, ...a } = await request.json();
     const now = Date.now();
     if (op === 'list') {
-      const order = a.sort === 'top' ? 'likes DESC, clears DESC, at DESC' : 'at DESC';
-      const items = this.rows(`SELECT id, name, author, theme, def, likes, plays, clears, at FROM levels WHERE hidden = 0 ORDER BY ${order} LIMIT ? OFFSET ?`, PAGE, PAGE * a.page);
-      const total = this.rows(`SELECT COUNT(*) AS n FROM levels WHERE hidden = 0`)[0].n;
-      return json({ total, page: a.page, per: PAGE, items: items.map(r => ({ ...r, def: JSON.parse(r.def) })) });
+      const F = 'id, name, author, theme, def, likes, plays, clears, at, featured';
+      let where = 'hidden = 0', order = 'at DESC', b = [];
+      if (a.sort === 'top') order = 'likes DESC, clears DESC, at DESC';
+      if (a.sort === 'featured') where = 'hidden = 0 AND featured = 1';
+      if (a.mine) { where = 'pid = ?'; b = [a.mine]; }
+      const items = this.rows(`SELECT ${F}, hidden FROM levels WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`, ...b, PAGE, PAGE * a.page);
+      const total = this.rows(`SELECT COUNT(*) AS n FROM levels WHERE ${where}`, ...b)[0].n;
+      return json({ total, page: a.page, per: PAGE, items: items.map(r => ({ ...r, def: JSON.parse(r.def), hidden: a.mine ? r.hidden : undefined })) });
+    }
+    if (op === 'alist') {          // 管理員
+      const W = { reported: 'reports > 0', hidden: 'hidden = 1', featured: 'featured = 1', all: '1 = 1' }[a.filter] || '1 = 1';
+      const items = this.rows(`SELECT id, name, author, theme, def, likes, plays, clears, reports, hidden, featured, at FROM levels WHERE ${W} ORDER BY reports DESC, at DESC LIMIT 30 OFFSET ?`, 30 * a.page);
+      const total = this.rows(`SELECT COUNT(*) AS n FROM levels WHERE ${W}`)[0].n;
+      const counts = this.rows(`SELECT COUNT(*) AS n, SUM(reports > 0) AS reported, SUM(hidden) AS hidden, SUM(featured) AS featured FROM levels`)[0];
+      return json({ total, counts, items: items.map(r => ({ ...r, def: JSON.parse(r.def) })) });
+    }
+    if (op === 'aset') {
+      if (!this.rows(`SELECT id FROM levels WHERE id = ?`, a.id).length) return json({ error: '找不到這一關' }, 404);
+      if (a.hidden != null) this.sql.exec(`UPDATE levels SET hidden = ? WHERE id = ?`, a.hidden ? 1 : 0, a.id);
+      if (a.featured != null) this.sql.exec(`UPDATE levels SET featured = ? WHERE id = ?`, a.featured ? 1 : 0, a.id);
+      if (a.clearReports) { this.sql.exec(`UPDATE levels SET reports = 0 WHERE id = ?`, a.id); this.sql.exec(`DELETE FROM votes WHERE id = ? AND kind = 'report'`, a.id); }
+      return json({ ok: true, level: this.rows(`SELECT id, reports, hidden, featured FROM levels WHERE id = ?`, a.id)[0] });
+    }
+    if (op === 'mydel') {
+      const r = this.rows(`SELECT pid FROM levels WHERE id = ?`, a.id)[0];
+      if (!r || !r.pid || r.pid !== a.pid) return json({ error: '只能刪自己上傳的關卡' }, 403);
+      this.sql.exec(`DELETE FROM levels WHERE id = ?`, a.id); this.sql.exec(`DELETE FROM votes WHERE id = ?`, a.id);
+      return json({ ok: true });
     }
     if (op === 'get') {
       const r = this.rows(`SELECT id, name, author, theme, def, likes, plays, clears, at, hidden FROM levels WHERE id = ?`, a.id)[0];
@@ -111,7 +145,7 @@ export class RicoBoard {
       for (let k = 0; k < 4; k++) {
         const id = [...crypto.getRandomValues(new Uint8Array(6))].map(x => ABC[x % ABC.length]).join('');
         if (this.rows(`SELECT id FROM levels WHERE id = ?`, id).length) continue;
-        this.sql.exec(`INSERT INTO levels(id, name, author, theme, def, at) VALUES(?, ?, ?, ?, ?, ?)`, id, a.def.name, a.author, a.def.theme, JSON.stringify(a.def), now);
+        this.sql.exec(`INSERT INTO levels(id, name, author, theme, def, at, pid) VALUES(?, ?, ?, ?, ?, ?, ?)`, id, a.def.name, a.author, a.def.theme, JSON.stringify(a.def), now, a.pid || '');
         return json({ id });
       }
       return json({ error: '請再試一次' }, 500);
@@ -153,6 +187,18 @@ export class RicoBoard {
   async alarm() { await this.ctx.storage.deleteAll(); }
 }
 
+// 管理員密碼比對（固定時間比較）；同一個 IP 一小時內錯 10 次就先鎖住（連對的也不收）
+async function isAdmin(request, env, ip, allow) {
+  const key = 'radmin:' + ip;
+  if (!await allow(key, 9, 3600e3, 0)) return false;          // 只查不加：已經錯 10 次了
+  const got = request.headers.get('x-admin') || '';
+  const enc = new TextEncoder(), a = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(got))), b = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(env.RICO_ADMIN)));
+  let diff = 0; for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  if (diff === 0) return true;
+  await allow(key, 1e6, 3600e3, 1);                            // 記一次錯
+  return false;
+}
+
 // ── 路由 ──
 export async function handleRicochet(request, env, path, allow) {
   if (!env.RICO_BOARD) return json({ error: '玩家關卡還沒開放' }, 503);
@@ -167,7 +213,8 @@ export async function handleRicochet(request, env, path, allow) {
     if (request.method === 'GET') {
       if (!await read()) return json({ error: '看太多次了，等一下再來' }, 429);
       const u = new URL(request.url), page = Math.max(0, Math.min(200, parseInt(u.searchParams.get('page')) || 0));
-      return call('gallery', { op: 'list', sort: u.searchParams.get('sort') === 'top' ? 'top' : 'new', page });
+      const mine = u.searchParams.get('mine') || '', sort = u.searchParams.get('sort');
+      return call('gallery', { op: 'list', sort: ['top', 'featured'].includes(sort) ? sort : 'new', mine: PID_RE.test(mine) ? mine : '', page });
     }
     if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
     const b = await body();
@@ -176,15 +223,32 @@ export async function handleRicochet(request, env, path, allow) {
     if (!def) return json({ error: '關卡資料不對' }, 400);
     if (!await allow('rup:' + ip + ':' + day, LIMITS.uploadPerIpDay, 86400e3)) return json({ error: '今天上傳太多關了，明天再來' }, 429);
     if (!await allow('rupall:' + day, LIMITS.uploadPerDay, 86400e3)) return json({ error: '今天大家上傳好多關，明天再來' }, 429);
-    return call('gallery', { op: 'add', def, author: cleanText(b.author, 10, '神秘射手') });
+    return call('gallery', { op: 'add', def, author: cleanText(b.author, 10, '神秘射手'), pid: PID_RE.test(b.pid || '') ? b.pid : '' });
   }
 
-  let m = path.match(/^\/api\/ricochet\/levels\/([0-9A-Z]{6})(?:\/(like|play|report))?$/);
+  // 管理員（密碼 = env.RICO_ADMIN；錯太多次先擋）
+  let m = path.match(/^\/api\/ricochet\/admin\/levels(?:\/([0-9A-Z]{6}))?$/);
+  if (m) {
+    if (!env.RICO_ADMIN) return json({ error: '還沒設定 RICO_ADMIN' }, 503);
+    if (!await isAdmin(request, env, ip, allow)) return json({ error: '密碼不對' }, 403);
+    if (!m[1] && request.method === 'GET') {
+      const u = new URL(request.url);
+      return call('gallery', { op: 'alist', filter: u.searchParams.get('filter') || 'reported', page: Math.max(0, parseInt(u.searchParams.get('page')) || 0) });
+    }
+    if (m[1] && ID_RE.test(m[1]) && request.method === 'POST') {
+      const b = await body() || {};
+      return call('gallery', { op: 'aset', id: m[1], hidden: b.hidden, featured: b.featured, clearReports: !!b.clearReports });
+    }
+    if (m[1] && ID_RE.test(m[1]) && request.method === 'DELETE') return call('gallery', { op: 'del', id: m[1] });
+    return new Response('Method not allowed', { status: 405 });
+  }
+
+  m = path.match(/^\/api\/ricochet\/levels\/([0-9A-Z]{6})(?:\/(like|play|report|mydel))?$/);
   if (m && ID_RE.test(m[1])) {
     const id = m[1], act = m[2];
     if (!act && request.method === 'GET') { if (!await read()) return json({ error: '等一下再來' }, 429); return call('gallery', { op: 'get', id }); }
     if (!act && request.method === 'DELETE') {
-      if (!env.RICO_ADMIN || request.headers.get('x-admin') !== env.RICO_ADMIN) return json({ error: 'forbidden' }, 403);
+      if (!env.RICO_ADMIN || !await isAdmin(request, env, ip, allow)) return json({ error: 'forbidden' }, 403);
       return call('gallery', { op: 'del', id });
     }
     if (act && request.method === 'POST') {
@@ -192,6 +256,7 @@ export async function handleRicochet(request, env, path, allow) {
       const b = await body() || {};
       if (act === 'play') return call('gallery', { op: 'play', id, cleared: !!b.cleared });
       if (!PID_RE.test(b.pid || '')) return json({ error: 'bad pid' }, 400);
+      if (act === 'mydel') return call('gallery', { op: 'mydel', id, pid: b.pid });
       return call('gallery', { op: 'vote', id, pid: b.pid, kind: act });
     }
     return new Response('Method not allowed', { status: 405 });

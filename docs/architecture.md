@@ -24,7 +24,7 @@
 | `GET /api/tts?t=…&r=+5%&v=en` | `tts.js` | Azure 神經語音 mp3，同一句存在 DO `TtsCache` 只合成一次 |
 | `POST /api/tutor` | `tutor.js` | 學習遊戲答錯時的 AI 家教一句話提示（math、zhuyin 中文；abc 簡單英文）；`game:'go'`＝圍棋覆盤「講解這一手」（`table/go.html` 送勝率、較好的下法、引擎算好的事實短句，Claude 只講成 1～3 句白話，不自己讀盤） |
 | `POST /api/save`、`GET/PUT/DELETE /api/save/<代碼>` | `save.js` | 跨裝置進度備份（大廳「💾 進度備份」，前端 `helper/save.js`） |
-| `/api/ricochet/levels[/<id>[/like\|play\|report]]`、`/api/ricochet/daily/<日期>` | `ricochet.js` | 反彈神射手：玩家關卡集（上傳、列表、按讚、檢舉 3 次自動隱藏）、每日挑戰排行榜。說明寫在檔案開頭 |
+| `/api/ricochet/levels[/<id>[/like\|play\|report\|mydel]]`、`/api/ricochet/daily/<日期>`、`/api/ricochet/admin/levels[/<id>]` | `ricochet.js` | 反彈神射手：玩家關卡集（上傳、列表、精選、我上傳的、按讚、檢舉 3 次自動隱藏、刪自己的）、每日挑戰排行榜、管理員（`ricochet/admin.html`）。說明寫在檔案開頭 |
 
 ### Durable Objects（`wrangler.jsonc`）
 | binding | class | migration | 用途 |
@@ -54,7 +54,7 @@
 | `CLAUDE_MODEL` | var（可不設） | 小幫手模型，預設 `claude-haiku-5-5` |
 | `TUTOR_MODEL` | var（可不設） | 家教模型，預設同上 |
 | `AZURE_TTS_VOICE`, `AZURE_TTS_RATE` | var（可不設） | 預設 `zh-TW-YunJheNeural`、`+15%` |
-| `RICO_ADMIN` | secret（可不設） | 反彈神射手刪除玩家關卡用：`DELETE /api/ricochet/levels/<id>` 帶標頭 `x-admin: <這個值>`。沒設就不能刪（被檢舉 3 次會自動隱藏） |
+| `RICO_ADMIN` | secret（MK 2026-12-11 已設） | 反彈神射手管理密碼：`/ricochet/admin.html`（隱藏／恢復、精選、清檢舉、刪除），API 帶標頭 `x-admin`。同一個 IP 一小時錯 10 次就鎖一小時（連對的也不收） |
 
 沒設 secret 時 API 回 503 和友善訊息，網站其他部分照常。
 本機測試用 `.dev.vars`（已 gitignore）：可設 `ANTHROPIC_API_URL`、`GITHUB_API_URL`、`AZURE_TTS_URL` 指到假伺服器（見 testing.md）。

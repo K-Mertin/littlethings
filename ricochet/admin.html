@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>反彈神射手 · 玩家關卡管理</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{--ink:#2b2340;--mute:#6d6787;--red:#ef4b3f;--sans:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:#f6efe0;color:var(--ink);font-family:var(--sans);padding:16px}
+h1{margin:0 0 4px;font-size:26px}
+.sub{color:var(--mute);font-weight:700;margin:0 0 12px}
+button,input{font:inherit}
+button{border:0;border-radius:10px;padding:7px 11px;font-weight:800;background:#fff;box-shadow:0 2px 0 rgba(43,35,64,.15);cursor:pointer}
+button.on{background:var(--ink);color:#fff}
+button.red{background:var(--red);color:#fff}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+input{padding:8px 10px;border-radius:10px;border:2px solid rgba(43,35,64,.15);width:220px}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.card{background:#fff;border-radius:16px;padding:10px;box-shadow:0 3px 0 rgba(43,35,64,.12)}
+.card canvas{width:100%;height:auto;border-radius:10px;display:block;background:#ddd}
+.card h3{margin:8px 0 2px;font-size:17px}
+.card .meta{color:var(--mute);font-size:13px;font-weight:700;line-height:1.6}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:900;margin-right:4px}
+.t-hidden{background:#2b2340;color:#fff}.t-rep{background:#ef4b3f;color:#fff}.t-feat{background:#ffc23d}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#msg{font-weight:800;margin:8px 0}
+</style>
+</head>
+<body>
+<h1>🛡 玩家關卡管理</h1>
+<p class="sub">只有知道管理密碼（Cloudflare 的 RICO_ADMIN）的人能用。密碼只放在這個分頁，關掉就忘記。</p>
+<div class="bar" id="login"><input type="password" id="pw" placeholder="管理密碼"><button id="go" class="red">進入</button></div>
+<div id="main" hidden>
+  <div class="bar" id="filters">
+    <button data-f="reported" class="on">被檢舉的</button><button data-f="hidden">已隱藏</button><button data-f="featured">精選</button><button data-f="all">全部</button>
+    <span id="counts" class="sub" style="margin:0"></span>
+  </div>
+  <div id="msg"></div>
+  <div class="list" id="list"></div>
+  <div class="bar" style="margin-top:12px"><button id="more" hidden>看更多</button></div>
+</div>
+<script src="core.js"></script>
+<script src="art.js"></script>
+<script>
+(function () {
+  'use strict';
+  const Core = window.RicoCore, Art = window.RicoArt, C = Core.C;
+  const $ = id => document.getElementById(id);
+  let pw = sessionStorage.getItem('rico:admin') || '', filter = 'reported', page = 0;
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const enc = def => btoa(unescape(encodeURIComponent(JSON.stringify(def)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  async function api(path, method, body) {
+    const r = await fetch('/api/ricochet/admin' + path, { method: method || 'GET', headers: { 'x-admin': pw, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ('錯誤 ' + r.status));
+    return j;
+  }
+  function thumb(c, d) {
+    try {
+      const w = Core.build(d), g = c.getContext('2d'), M = Art.MARGIN, sc = c.width / (C.W + M * 2);
+      g.drawImage(Art.scene(d, w, d.theme || 'camp', 0.5, 3), 0, 0, c.width, c.height);
+      g.setTransform(sc, 0, 0, sc, M * sc, M * sc);
+      const dot = (x, y, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); };
+      for (const h of w.hostages) dot(h.x, h.y, 16, '#fff');
+      for (const e of w.enemies) dot(e.x, e.y, e.r, '#5bc36a');
+      dot(w.player.x, w.player.y, 20, '#3f8de8');
+    } catch (e) {}
+  }
+  async function load(reset) {
+    if (reset) { page = 0; $('list').innerHTML = ''; }
+    $('msg').textContent = '載入中…';
+    try {
+      const j = await api(`/levels?filter=${filter}&page=${page}`);
+      $('counts').textContent = `全部 ${j.counts.n || 0}・被檢舉 ${j.counts.reported || 0}・隱藏 ${j.counts.hidden || 0}・精選 ${j.counts.featured || 0}`;
+      for (const it of j.items) $('list').appendChild(card(it));
+      page++;
+      $('more').hidden = $('list').children.length >= j.total;
+      $('msg').textContent = j.total ? '' : '這裡沒有關卡。';
+    } catch (e) {
+      $('msg').textContent = e.message;
+      if (/密碼/.test(e.message)) { sessionStorage.removeItem('rico:admin'); $('main').hidden = true; $('login').hidden = false; }
+    }
+  }
+  function card(it) {
+    const d = document.createElement('div'); d.className = 'card';
+    const c = document.createElement('canvas'); c.width = 400; c.height = 288; thumb(c, it.def); d.appendChild(c);
+    const tags = (it.hidden ? '<span class="tag t-hidden">隱藏中</span>' : '') + (it.reports ? `<span class="tag t-rep">檢舉 ${it.reports}</span>` : '') + (it.featured ? '<span class="tag t-feat">⭐ 精選</span>' : '');
+    d.insertAdjacentHTML('beforeend', `<h3>${esc(it.name)}</h3><div class="meta">${tags}<br>代碼 ${it.id}・by ${esc(it.author)}・${new Date(it.at).toLocaleString('zh-TW')}<br>❤ ${it.likes}・玩過 ${it.plays}・過關 ${it.clears}</div>`);
+    const acts = document.createElement('div'); acts.className = 'acts';
+    const btn = (t, cls, fn) => { const b = document.createElement('button'); b.textContent = t; if (cls) b.className = cls; b.onclick = fn; acts.appendChild(b); return b; };
+    btn('▶ 試玩', '', () => window.open('index.html?custom=' + enc(it.def), '_blank'));
+    btn(it.hidden ? '恢復顯示' : '隱藏', '', () => act(it.id, { hidden: !it.hidden }));
+    btn(it.featured ? '取消精選' : '⭐ 設為精選', '', () => act(it.id, { featured: !it.featured }));
+    if (it.reports) btn('清掉檢舉', '', () => act(it.id, { clearReports: true }));
+    const del = btn('🗑 刪除', 'red', async () => {
+      if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = '再按一次確定刪除'; return; }
+      try { await api('/levels/' + it.id, 'DELETE'); d.remove(); } catch (e) { $('msg').textContent = e.message; }
+    });
+    d.appendChild(acts);
+    return d;
+  }
+  async function act(id, body) { try { await api('/levels/' + id, 'POST', body); load(true); } catch (e) { $('msg').textContent = e.message; } }
+  function enter() { $('login').hidden = true; $('main').hidden = false; load(true); }
+  $('go').onclick = () => { pw = $('pw').value; sessionStorage.setItem('rico:admin', pw); enter(); };
+  $('pw').onkeydown = e => { if (e.key === 'Enter') $('go').click(); };
+  $('filters').querySelectorAll('button').forEach(b => b.onclick = () => { filter = b.dataset.f; $('filters').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); load(true); });
+  $('more').onclick = () => load(false);
+  if (pw) enter();
+})();
+</script>
+</body>
+</html>
