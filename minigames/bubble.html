@@ -20,6 +20,7 @@ let CW = 360, CH = 580, FS = 1, FX = 0, FY = 0, LAY = 'none', SWAPB = null, CARD
 const cssK = () => (parseFloat(cv.style.width) || CW) / CW;
 const TXT = px => Math.min(px * 2.2, px * MG.textScale / Math.min(1.25, cssK()));
 const TAU = Math.PI * 2;
+const F17 = () => 17 / cssK() * (MG.big ? 1.15 : 1);   // 17 CSS px in canvas units: the smallest text on the cards
 function layout(sw, sh) {
   const a = Math.max(0.3, (sw - 22) / Math.max(1, sh - 22));   // 22 = stage padding + canvas border
   if (a >= 1) { CH = 600; CW = Math.round(CH * a); } else { CW = 360; CH = Math.round(CW / a); }
@@ -35,15 +36,14 @@ function layout(sw, sh) {
 function cardLayout() {
   CARDS = {}; bgKey = '';
   if (LAY === 'side') {
-    const bw = FX, pad = Math.max(8, Math.min(16, bw * 0.06)), cw = bw - pad * 2, fr = FX + VW * FS, gap = pad;
-    // cards sized to what they hold; the scene (hills, trees, coral…) shows below them
-    const h1 = Math.min(CH * 0.36, cw * 0.85), h2 = Math.min(CH * 0.34, cw * 0.78);
-    CARDS.info = { x: pad, y: pad + 6, w: cw, h: h1, title: '關卡' };
-    CARDS.goal = { x: pad, y: pad + 6 + h1 + gap * 2, w: cw, h: h2, title: '目標' };
-    const nh = Math.min(CH * 0.36, cw * 0.9), th = Math.min(CH * 0.09, Math.max(34, cw * 0.17)), sh = Math.min(CH * 0.3, cw * 0.72);
-    CARDS.tip = { x: fr + pad, y: pad, w: cw, h: th };
-    CARDS.shelf = { x: fr + pad, y: pad + th + gap * 2.2, w: cw, h: sh, title: '救出的朋友' };
-    CARDS.next = { x: fr + pad, y: pad + th + gap * 4.4 + sh, w: cw, h: nh, title: '下一顆' };
+    // two big cards per side, right next to the field; they fill the column (no rows of little boxes)
+    const bw = FX, pad = Math.max(8, Math.min(16, bw * 0.06)), cw = Math.min(bw - pad * 2 - 3, CH * 0.6), fr = FX + VW * FS;
+    const top = pad + 14, avail = CH - top - pad, g2 = 32, xl = FX - 3 - pad - cw, xr = fr + 3 + pad;
+    const h1 = avail * 0.37, h3 = avail * 0.4;
+    CARDS.info = { x: xl, y: top, w: cw, h: h1, title: '關卡' };
+    CARDS.goal = { x: xl, y: top + h1 + g2, w: cw, h: avail - h1 - g2, title: '目標' };
+    CARDS.shelf = { x: xr, y: top, w: cw, h: h3, title: '救出的朋友' };
+    CARDS.next = { x: xr, y: top + h3 + g2, w: cw, h: avail - h3 - g2, title: '下一顆' };
   } else if (LAY === 'bottom') {
     const by = FY + VH * FS, bh = CH - by, pad = 7, inner = CW - pad * 4;
     const w1 = inner * 0.31, w2 = inner * 0.38, w3 = inner - w1 - w2, h = bh - pad * 2;
@@ -128,6 +128,8 @@ let boomKind = 0, LV = {}, ice = [], pet = [], target = -1, shotN = 0, freed = [
 let pushLeft = 0, pushEvery = 6, pushShots = 0, pushA = 0;          // 🌊 rows squeezing in
 let SX = 0, swA = 0, swT = 0, swW = 1;                               // 🎈 swinging bunch: offset SX = swA·sin(swT)
 let petKinds = [], saved = [], startCount = 1, heroMood = 'happy', moodT = 0, heroSq = 0, winT = 0, celeb = [], fireT = 0;
+let wob = new Map(), drops = [], cheerT = 0, idleT = 0;   // looks only: neighbours wobbling, pop droplets, hero cheering, idle hint
+const FLOORY = 548;
 
 const snd = (() => { const last = {}; return (n, a, gap = 60) => { const now = performance.now(); if (now - (last[n] || 0) < gap) return; last[n] = now; MG.sfx(n, a); }; })();
 const cols = r => (r % 2 ? COLS - 1 : COLS);
@@ -185,7 +187,7 @@ function newLevel(n) {
   for (let k = 0; k < (LV.ice || 0); k++) { const q = spot(1, rows - 1); if (q) ice[q[0]][q[1]] = true; }
   target = -1;
   if (LV.color) { const cnt = Array(8).fill(0); for (const row of grid) for (const v of row) if (isCol(v)) cnt[v]++; target = cnt.indexOf(Math.max(...cnt)); }
-  ceilY = TOP0; misses = 0; shot = null; falling = []; combo = 0; shotN = 0; freed = []; bolts = []; popA = []; celeb = [];
+  ceilY = TOP0; misses = 0; shot = null; falling = []; combo = 0; shotN = 0; freed = []; bolts = []; popA = []; celeb = []; wob.clear(); drops = []; cheerT = 0; idleT = 0;
   pushLeft = LV.push || 0; pushEvery = LV.every || 6; pushShots = 0; pushA = 0;
   SX = 0; swT = 0; swW = D_().sway; swA = LV.sway ? swayMax() : 0;
   startCount = Math.max(1, countLeft()); heroMood = 'happy'; moodT = 0; winT = 0;
@@ -242,7 +244,7 @@ cv.addEventListener('pointerdown', e => {
   if (state !== 'play') return;
   const c = cv.logical(e), p = toField(c);
   if (SWAPB ? (c.x >= SWAPB.x && c.x <= SWAPB.x + SWAPB.w && c.y >= SWAPB.y && c.y <= SWAPB.y + SWAPB.h) : Math.hypot(p.x - NEXTF.x, p.y - NEXTF.y) < 28) { swap(); return; }
-  aiming = true; try { cv.setPointerCapture(e.pointerId); } catch {} setAimTo(p);
+  aiming = true; idleT = 0; try { cv.setPointerCapture(e.pointerId); } catch {} setAimTo(p);
 });
 cv.addEventListener('pointermove', e => { if (state !== 'play') return; if (aiming || e.pointerType === 'mouse') setAimTo(toField(cv.logical(e))); });
 cv.addEventListener('pointerup', e => { if (!aiming) return; aiming = false; const p = toField(cv.logical(e)); if (p.y < SHOOT.y - 8) { setAimTo(p); fire(); } });
@@ -250,6 +252,7 @@ cv.addEventListener('pointercancel', () => aiming = false);
 const held = { l: false, r: false };
 addEventListener('keydown', e => {
   if (state !== 'play' || MG.panelOpen()) return;
+  idleT = 0;
   if (e.key === 'ArrowLeft') held.l = true; else if (e.key === 'ArrowRight') held.r = true;
   else if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'Enter') { e.preventDefault(); fire(); }
   else if (e.key === 's' || e.key === 'S' || e.key === 'Shift') swap();
@@ -261,22 +264,22 @@ function fire() {
   if (shot || state !== 'play') return;
   shot = { x: SHOOT.x, y: SHOOT.y, vx: Math.cos(aim) * SPEED, vy: Math.sin(aim) * SPEED, col: cur };
   cur = nxt; nxt = LV.rainbow && ++shotN % 4 === 0 ? RAINBOW : pickColor(); MG.sfx('jump');
-  heroSq = 0.22; fireT = 0.25;
+  heroSq = 0.22; fireT = 0.25; idleT = 0;
 }
 // guide: full trajectory with wall bounces, stops at the first bubble / ceiling
 function guide() {
   const pts = [[SHOOT.x, SHOOT.y]]; let px = SHOOT.x, py = SHOOT.y, vx = Math.cos(aim), vy = Math.sin(aim);
   const L = X0 + R, Rr = X0 + COLS * D + R - R, gl = D_().guide;
-  let len = 0, after = -1;
+  let len = 0, after = -1, hit = false;
   for (let i = 0; i < 700; i++) {
     px += vx * 4; py += vy * 4; len += 4;
     if (px < L) { px = L; vx = -vx; pts.push([px, py]); if (after < 0) after = 0; }
     if (px > Rr) { px = Rr; vx = -vx; pts.push([px, py]); if (after < 0) after = 0; }
     if (after >= 0) after += 4;
-    if (py <= ceilY + R || hits(px, py)) break;
+    if (py <= ceilY + R || hits(px, py)) { hit = true; break; }
     if (gl === 'bounce' ? after > 50 : len > gl) break;      // 普通: line stops a little after the first bounce; 困難: short line
   }
-  pts.push([px, py]); return pts;
+  pts.push([px, py]); pts.hit = hit; return pts;
 }
 function hits(px, py, sx = SX) {
   for (let r = 0; r < ROWS; r++) { const yy = cy(r); if (Math.abs(yy - py) > D) continue; for (let c = 0; c < cols(r); c++) if (grid[r][c] >= 0 && Math.hypot(cx(r, c) + sx - px, yy - py) < D * 0.86) return true; }
@@ -299,12 +302,42 @@ function update(dt) {
       if (shot.y <= ceilY + R || hits(shot.x, shot.y)) settle();
     }
   }
-  for (const f of falling) { f.vy += 1400 * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.vr * dt; }
-  falling = falling.filter(f => f.y < H + 40);
+  idleT = aiming || shot ? 0 : idleT + dt;
+  stepFalling(dt);
   for (const p of pops) { p.y -= 40 * dt; p.life -= dt; } pops = pops.filter(p => p.life > 0);
   stepFx(dt);
 }
+// looks only (the score was already counted): loose bubbles tremble, let go, bump the walls, bounce once on the floor and pop
+function stepFalling(dt) {
+  const L = X0 + R, Rr = X0 + COLS * D;
+  for (const f of falling) {
+    if (f.d > 0) { f.d -= dt; continue; }
+    f.vy += 1500 * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.vr * dt; f.sq = Math.max(0, (f.sq || 0) - dt * 2.2);
+    if (f.x < L) { f.x = L; f.vx = Math.abs(f.vx) * 0.6; f.vr = -f.vr; } else if (f.x > Rr) { f.x = Rr; f.vx = -Math.abs(f.vx) * 0.6; f.vr = -f.vr; }
+    if (f.y > FLOORY - R && f.vy > 0) {
+      if (!f.b) { f.b = 1; f.y = FLOORY - R; f.vy *= -(0.3 + Math.random() * 0.14); f.vx *= 0.7; f.vr *= 0.4; f.sq = 0.28; snd('place', 0, 70); }
+      else { f.dead = true; spray(f.x, f.y, f.col, 7, 1.1); popA.push({ x: f.x, y: f.y, col: f.col, life: 0.3 }); snd('pop', 0, 45); }
+    }
+  }
+  falling = falling.filter(f => !f.dead && f.y < H + 40);
+}
+function spray(px, py, col, n = 6, sp = 1) {
+  if (drops.length > 240) return; const C = COLORS[col] || { c: '#aab2c0', l: '#eef0f4' };
+  for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = (60 + Math.random() * 150) * sp; drops.push({ x: px + Math.cos(a) * R * 0.5, y: py + Math.sin(a) * R * 0.5, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, r: 1.5 + Math.random() * 2.6, c: C.c, l: C.l, life: 0.5 + Math.random() * 0.4 }); }
+}
+function nudge(r, c, ax, ay) { wob.set(r * 16 + c, { t: 0, ax, ay }); }
+// everything close to (px,py) gets pushed away a little and springs back
+function nudgeAround(px, py, amp, far = 2.4) {
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < cols(r); c++) if (grid[r][c] >= 0) {
+    const dx = gx(r, c) - px, dy = cy(r) - py, d = Math.hypot(dx, dy); if (d < 1 || d > D * far) continue;
+    const a = amp * (1 - d / (D * far)), o = wob.get(r * 16 + c); if (o && o.t < 0.15 && Math.hypot(o.ax, o.ay) > a) continue;
+    nudge(r, c, dx / d * a, dy / d * a);
+  }
+}
 function stepFx(dt) {
+  for (const [k, w] of wob) { w.t += dt; if (w.t > 0.75) wob.delete(k); }
+  for (const d of drops) { d.vy += 900 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.life -= dt; } if (drops.length) drops = drops.filter(d => d.life > 0);
+  cheerT = Math.max(0, cheerT - dt);
   for (const f of freed) { f.y += f.vy * dt; f.x += Math.sin(f.life * 5) * 24 * dt; f.life -= dt; } freed = freed.filter(f => f.life > 0);
   for (const b of bolts) b.life -= dt; bolts = bolts.filter(b => b.life > 0);
   for (const p of popA) p.life -= dt; popA = popA.filter(p => p.life > 0);
@@ -351,9 +384,10 @@ function trigger(a, b, kill, fired) {
 }
 function settle() {
   const best = landingCell(shot.x, shot.y);
-  let col = shot.col; shot = null;
+  const shot0 = shot; let col = shot.col; shot = null;
   if (!best) return;
-  const [r, c] = best; grid[r][c] = col; MG.sfx('place');
+  const [r, c] = best, svx = shot0.vx / SPEED, svy = shot0.vy / SPEED; grid[r][c] = col; MG.sfx('place');
+  nudgeAround(gx(r, c), cy(r), 3.6); nudge(r, c, svx * 3, svy * 3);
   popA.push({ x: gx(r, c), y: cy(r), col: -1, life: 0.25, land: true });
   const kill = new Set(), fired = new Set();
   let group = [];
@@ -376,13 +410,17 @@ function settle() {
     combo++;
     // frozen bubbles next to what pops crack open
     for (const [a, b] of group) for (const [na, nb] of neighbors(a, b)) if (ice[na][nb] && !kill.has(na + ',' + nb)) { ice[na][nb] = false; MG.fx.burst(gx(na, nb), cy(na), { n: 8, colors: ['#ffffff', '#d4f3ff', '#9fdcf7'], speed: 120, up: 20, size: 3, life: 0.6, shape: 'star' }); snd('pop', 0, 40); }
-    for (const [a, b] of group) { const v = grid[a][b]; MG.fx.burst(gx(a, b), cy(a), { n: 7, colors: [(COLORS[v] || { c: '#999' }).c, '#fff'], speed: 160, up: 40, size: 4, life: 0.5 }); popA.push({ x: gx(a, b), y: cy(a), col: v, life: 0.3 }); clearCell(a, b); }
+    for (const [a, b] of group) { const v = grid[a][b]; MG.fx.burst(gx(a, b), cy(a), { n: 3, colors: [(COLORS[v] || { c: '#999' }).c, '#fff'], speed: 160, up: 40, size: 4, life: 0.5 }); spray(gx(a, b), cy(a), v, 6); popA.push({ x: gx(a, b), y: cy(a), col: v, life: 0.3 }); clearCell(a, b); }
+    for (const [a, b] of group) nudgeAround(gx(a, b), cy(a), 2.6, 1.6);
+    cheerT = 0.7;
     let pts = group.length * 10;
     // anything no longer connected to the ceiling falls
     const att = attached();
-    let dropped = 0;
+    let dropped = 0, lowRow = 0, sumX = 0, nLoose = 0;
+    for (let a = 0; a < ROWS; a++) for (let b = 0; b < cols(a); b++) if (grid[a][b] >= 0 && !att.has(a + ',' + b)) { lowRow = a; sumX += gx(a, b); nLoose++; }
+    const midX = nLoose ? sumX / nLoose : W / 2;
     for (let a = 0; a < ROWS; a++) for (let b = 0; b < cols(a); b++) if (grid[a][b] >= 0 && !att.has(a + ',' + b)) {
-      falling.push({ x: gx(a, b), y: cy(a), vx: MG.rand(-60, 60), vy: MG.rand(-120, 0), col: grid[a][b], rot: 0, vr: MG.rand(-6, 6) }); clearCell(a, b); dropped++;
+      falling.push({ x: gx(a, b), y: cy(a), vx: (gx(a, b) - midX) * 1.1 + MG.rand(-45, 45), vy: MG.rand(-150, -30), col: grid[a][b], rot: 0, vr: MG.rand(-6, 6), d: (lowRow - a) * 0.035, b: 0, sq: 0 }); clearCell(a, b); dropped++;
     }
     pts += dropped * 20; if (combo > 1) pts *= combo;
     score += pts;
@@ -419,7 +457,7 @@ function doPush() {
   const cs = present.size ? [...present] : [...Array(nColors).keys()];
   for (const r of [1, 0]) { grid[r] = Array(cols(r)).fill(-1); ice[r] = grid[r].map(() => false); pet[r] = grid[r].map(() => 0); }
   for (const r of [0, 1]) for (let c = 0; c < cols(r); c++) if (inBand(r, c)) grid[r][c] = clumpCell(r, c, D_().cl + 0.15, cs);
-  pushA = 2 * RH; shakeT = 0.25; MG.sfx('whoosh'); setTimeout(() => MG.sfx('boing'), 120);
+  wob.clear(); pushA = 2 * RH; shakeT = 0.25; MG.sfx('whoosh'); setTimeout(() => MG.sfx('boing'), 120);
   pops.push({ x: W / 2, y: ceilY + 70, t: 'Squeeze! 🌊', life: 1.2, big: true });
 }
 
@@ -437,16 +475,44 @@ function sprite(key, rp, paint) {   // rp = radius in device pixels
 const blit = (c, px, py, r, sq = 0) => { const h = r * c.width / c.q / 2; x.drawImage(c, px - h * (1 + sq), py - h * (1 - sq), h * 2 * (1 + sq), h * 2 * (1 - sq)); };
 function ell(g, a, b, rx, ry, rot = 0) { g.beginPath(); g.ellipse(a, b, rx, ry, rot, 0, TAU); }
 function ballBody(g, r, C, alpha = 1) {
-  g.fillStyle = 'rgba(30,40,90,.16)'; ell(g, r * 0.08, r * 0.14, r * 0.98, r * 0.96); g.fill();
-  const gr = g.createRadialGradient(-r * 0.38, -r * 0.42, r * 0.05, 0, 0, r * 1.02);
-  gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.18, C.l); gr.addColorStop(0.5, C.c); gr.addColorStop(1, C.d);
+  g.fillStyle = 'rgba(30,40,90,.18)'; ell(g, r * 0.07, r * 0.13, r * 0.98, r * 0.96); g.fill();   // contact shadow (light comes from the top-left)
+  const gr = g.createRadialGradient(-r * 0.3, -r * 0.36, r * 0.05, 0, 0, r);
+  gr.addColorStop(0, C.l); gr.addColorStop(0.42, C.c); gr.addColorStop(0.85, C.c); gr.addColorStop(1, C.d);
   g.globalAlpha = alpha; g.fillStyle = gr; ell(g, 0, 0, r * 0.95, r * 0.95); g.fill(); g.globalAlpha = 1;
-  g.strokeStyle = 'rgba(255,255,255,.4)'; g.lineWidth = r * 0.07; g.beginPath(); g.arc(0, 0, r * 0.78, 0.25, 1.35); g.stroke();   // bounce light
+  // thick glass: a darker rim on the shaded side and light collecting at the bottom
+  g.save(); ell(g, 0, 0, r * 0.95, r * 0.95); g.clip();
+  g.strokeStyle = C.d; g.globalAlpha = 0.42; g.lineWidth = r * 0.2; g.beginPath(); g.arc(-r * 0.08, -r * 0.1, r * 0.98, -0.5, 2.3); g.stroke(); g.globalAlpha = 1;
+  const cg = g.createRadialGradient(r * 0.22, r * 0.62, 0, r * 0.22, r * 0.62, r * 0.6); cg.addColorStop(0, 'rgba(255,255,255,.5)'); cg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = cg; g.fillRect(-r, 0, r * 2, r);
+  g.restore();
   g.strokeStyle = C.o; g.lineWidth = r * 0.075; ell(g, 0, 0, r * 0.95, r * 0.95); g.stroke();
 }
 function gloss(g, r) {
-  g.fillStyle = 'rgba(255,255,255,.85)'; ell(g, -r * 0.4, -r * 0.48, r * 0.3, r * 0.16, -0.65); g.fill();
-  g.fillStyle = 'rgba(255,255,255,.9)'; ell(g, -r * 0.02, -r * 0.68, r * 0.07, r * 0.07); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.92)'; ell(g, -r * 0.43, -r * 0.52, r * 0.33, r * 0.16, -0.72); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.95)'; ell(g, -r * 0.02, -r * 0.7, r * 0.065, r * 0.065); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = r * 0.05; g.beginPath(); g.arc(0, 0, r * 0.8, Math.PI * 1.02, Math.PI * 1.22); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,.45)'; g.lineWidth = r * 0.06; g.beginPath(); g.arc(0, 0, r * 0.8, 0.35, 1.2); g.stroke();   // bounce light
+}
+// every colour has its own shape inside (so colours can be told apart without seeing colour):
+// 紅 愛心, 黃 星星, 綠 三角, 藍 水滴, 紫 方塊, 橘 十字, 青 菱形, 粉 花朵
+function charmPath(g, i, s) {
+  g.beginPath();
+  if (i === 0) { g.moveTo(0, s * 1.05); g.bezierCurveTo(-s * 1.75, -s * 0.1, -s * 0.75, -s * 1.4, 0, -s * 0.5); g.bezierCurveTo(s * 0.75, -s * 1.4, s * 1.75, -s * 0.1, 0, s * 1.05); }
+  else if (i === 1) { for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? s * 0.72 : s * 1.25; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr + s * 0.08); } }
+  else if (i === 2) { g.moveTo(0, -s * 1.05); g.lineTo(s * 1.12, s * 0.82); g.lineTo(-s * 1.12, s * 0.82); }
+  else if (i === 3) { g.moveTo(0, -s * 1.25); g.bezierCurveTo(s * 0.3, -s * 0.55, s * 0.95, -s * 0.15, s * 0.95, s * 0.3); g.arc(0, s * 0.3, s * 0.95, 0, Math.PI); g.bezierCurveTo(-s * 0.95, -s * 0.15, -s * 0.3, -s * 0.55, 0, -s * 1.25); }
+  else if (i === 4) g.roundRect(-s * 0.92, -s * 0.88, s * 1.84, s * 1.78, s * 0.3);
+  else if (i === 5) { const a = s * 0.46, b = s * 1.08; g.moveTo(-a, -b); g.lineTo(a, -b); g.lineTo(a, -a); g.lineTo(b, -a); g.lineTo(b, a); g.lineTo(a, a); g.lineTo(a, b); g.lineTo(-a, b); g.lineTo(-a, a); g.lineTo(-b, a); g.lineTo(-b, -a); g.lineTo(-a, -a); }
+  else if (i === 6) { g.moveTo(0, -s * 1.25); g.lineTo(s * 1.05, 0); g.lineTo(0, s * 1.25); g.lineTo(-s * 1.05, 0); }
+  else { for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * TAU / 5, px = Math.cos(a) * s * 0.62, py = Math.sin(a) * s * 0.62; g.moveTo(px + s * 0.55, py); g.arc(px, py, s * 0.55, 0, TAU); } g.moveTo(s * 0.6, 0); g.arc(0, 0, s * 0.6, 0, TAU); }
+  g.closePath();
+}
+const FOFF = [-0.07, 0.03, 0.15, 0.15, -0.02, -0.03, -0.03, -0.02];   // where the face sits on each shape
+function charm(g, col, r, v) {
+  const C = COLORS[col], s = r * 0.47, fy = FOFF[col];
+  g.save(); g.translate(r * 0.05, r * 0.08); charmPath(g, col, s); g.fillStyle = C.d; g.globalAlpha = 0.4; g.fill(); g.restore();
+  charmPath(g, col, s); g.strokeStyle = C.o; g.lineWidth = r * 0.12; g.stroke();
+  const cg = g.createLinearGradient(0, -s, 0, s * 1.1); cg.addColorStop(0, '#ffffff'); cg.addColorStop(1, C.l); g.fillStyle = cg; g.fill();
+  eyes(g, r, v, 0.19, fy, 0.82); blush(g, r, 0.35, fy + 0.14, 0.8); mouth(g, r, v, fy + 0.19, 0.8);
 }
 const INK = '#3a2342';
 function eyes(g, r, v, ex = 0.3, ey = 0.02, s = 1) {
@@ -463,19 +529,19 @@ function eyes(g, r, v, ex = 0.3, ey = 0.02, s = 1) {
     }
   }
 }
-function blush(g, r, ex = 0.5, ey = 0.2) { g.fillStyle = 'rgba(255,110,140,.42)'; for (const sd of [-1, 1]) { ell(g, sd * r * ex, r * ey, r * 0.13, r * 0.075); g.fill(); } }
-function mouth(g, r, v, my = 0.22) {
-  g.strokeStyle = INK; g.fillStyle = '#c4405e'; g.lineWidth = r * 0.07;
-  if (v === 'w') { ell(g, 0, r * (my + 0.03), r * 0.08, r * 0.1); g.fillStyle = INK; g.fill(); }
-  else if (v === 'h') { g.beginPath(); g.moveTo(-r * 0.15, r * my); g.quadraticCurveTo(0, r * (my + 0.24), r * 0.15, r * my); g.closePath(); g.fillStyle = INK; g.fill(); g.fillStyle = '#ff7f9a'; ell(g, 0, r * (my + 0.1), r * 0.07, r * 0.04); g.fill(); }
-  else if (v === 'z') { g.beginPath(); g.arc(0, r * (my - 0.02), r * 0.08, 0.4, Math.PI - 0.4); g.stroke(); }
-  else { g.beginPath(); g.arc(0, r * (my - 0.06), r * 0.15, 0.35, Math.PI - 0.35); g.stroke(); }
+function blush(g, r, ex = 0.5, ey = 0.2, k = 1) { g.fillStyle = 'rgba(255,110,140,.5)'; for (const sd of [-1, 1]) { ell(g, sd * r * ex, r * ey, r * 0.13 * k, r * 0.075 * k); g.fill(); } }
+function mouth(g, r, v, my = 0.22, k = 1) {
+  g.strokeStyle = INK; g.fillStyle = '#c4405e'; g.lineWidth = r * 0.07 * k;
+  if (v === 'w') { ell(g, 0, r * (my + 0.03), r * 0.08 * k, r * 0.1 * k); g.fillStyle = INK; g.fill(); }
+  else if (v === 'h') { g.beginPath(); g.moveTo(-r * 0.15 * k, r * my); g.quadraticCurveTo(0, r * (my + 0.24 * k), r * 0.15 * k, r * my); g.closePath(); g.fillStyle = INK; g.fill(); g.fillStyle = '#ff7f9a'; ell(g, 0, r * (my + 0.1 * k), r * 0.07 * k, r * 0.04 * k); g.fill(); }
+  else if (v === 'z') { g.beginPath(); g.arc(0, r * (my - 0.02), r * 0.08 * k, 0.4, Math.PI - 0.4); g.stroke(); }
+  else { g.beginPath(); g.arc(0, r * (my - 0.06 * k), r * 0.15 * k, 0.35, Math.PI - 0.35); g.stroke(); }
 }
 // face variants: n = normal, b = blink, w = wow (falling), h = happy
 function colorSprite(col, v, rp) {
   return sprite('c' + col + v, rp, (g, r) => {
     const C = COLORS[col]; ballBody(g, r, C);
-    if (v !== 'o') { eyes(g, r, v); blush(g, r); mouth(g, r, v); }
+    if (v !== 'o') charm(g, col, r, v);
     gloss(g, r);
   });
 }
@@ -573,7 +639,10 @@ function petSprite(col, kind, rp) {
     g.fillStyle = 'rgba(30,40,90,.16)'; ell(g, r * 0.08, r * 0.14, r * 0.98, r * 0.96); g.fill();
     const gr = g.createRadialGradient(0, 0, r * 0.2, 0, 0, r); gr.addColorStop(0, C.l); gr.addColorStop(0.45, C.c); gr.addColorStop(1, C.d);
     g.fillStyle = gr; ell(g, 0, 0, r * 0.95, r * 0.95); g.fill();
-    g.save(); g.beginPath(); g.arc(0, 0, r * 0.86, 0, TAU); g.clip(); g.translate(0, r * 0.08); friendHead(g, kind, r * 0.56, 'scared'); g.restore();
+    g.save(); g.beginPath(); g.arc(0, 0, r * 0.86, 0, TAU); g.clip(); g.translate(0, r * 0.04); friendHead(g, kind, r * 0.62, 'scared');
+    for (const sd of [-1, 1]) { g.fillStyle = FR[kind].f[1]; g.strokeStyle = FR[kind].o; g.lineWidth = r * 0.05; ell(g, sd * r * 0.3, r * 0.62, r * 0.14, r * 0.11, sd * 0.3); g.fill(); g.stroke(); }
+    g.fillStyle = '#bfeaff'; g.strokeStyle = '#5aa8d8'; g.lineWidth = r * 0.035; g.beginPath(); g.moveTo(r * 0.52, -r * 0.5); g.quadraticCurveTo(r * 0.66, -r * 0.3, r * 0.52, -r * 0.24); g.quadraticCurveTo(r * 0.38, -r * 0.3, r * 0.52, -r * 0.5); g.fill(); g.stroke();
+    g.restore();
     g.strokeStyle = C.o; g.lineWidth = r * 0.1; ell(g, 0, 0, r * 0.95, r * 0.95); g.stroke();
     g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = r * 0.06; ell(g, 0, 0, r * 0.82, r * 0.82); g.stroke();
     gloss(g, r);
@@ -634,6 +703,7 @@ function drawScene(g, w, h, th) {
   if (th === 'sea') {
     sky(['#a6e8f7', '#5cc0e6', '#2f93cc', '#2479b4']);
     g.fillStyle = 'rgba(255,255,255,.13)'; for (let i = 0; i < 6; i++) { const a = w * (0.05 + i * 0.18 + rnd() * 0.05); g.beginPath(); g.moveTo(a, 0); g.lineTo(a + w * 0.06, 0); g.lineTo(a + w * 0.2, h * 0.8); g.lineTo(a + w * 0.08, h * 0.8); g.closePath(); g.fill(); }
+    g.fillStyle = 'rgba(40,120,180,.38)'; for (const [a, ww, hh] of [[0.06, 0.07, 0.34], [0.16, 0.05, 0.22], [0.82, 0.06, 0.3], [0.93, 0.08, 0.42], [0.5, 0.05, 0.2]]) { g.beginPath(); g.moveTo(w * (a - ww), h * 0.78); g.quadraticCurveTo(w * (a - ww * 0.5), h * (0.78 - hh), w * a, h * (0.78 - hh * 1.05)); g.quadraticCurveTo(w * (a + ww * 0.6), h * (0.78 - hh * 0.8), w * (a + ww), h * 0.78); g.fill(); }   // far rocks in the haze
     g.fillStyle = '#3b8fc4'; hillPath(g, w, h * 0.74, h * 0.03, 0.02, 1, h); g.fill();
     g.fillStyle = '#2f7fb4'; hillPath(g, w, h * 0.8, h * 0.025, 0.013, 3, h); g.fill();
     const sg = g.createLinearGradient(0, gy, 0, h); sg.addColorStop(0, '#f7e5b5'); sg.addColorStop(1, '#ddbd80'); g.fillStyle = sg; hillPath(g, w, gy, 6, 0.03, 0, h); g.fill();
@@ -655,6 +725,7 @@ function drawScene(g, w, h, th) {
     const sg = g.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * 3); sg.addColorStop(0, 'rgba(255,240,170,.9)'); sg.addColorStop(1, 'rgba(255,240,170,0)'); g.fillStyle = sg; g.fillRect(sx - sr * 3, sy - sr * 3, sr * 6, sr * 6);
     g.fillStyle = '#ffd84a'; ell(g, sx, sy, sr, sr); g.fill();
     g.lineWidth = Math.min(w, h) * 0.02; ['#ff8a8a', '#ffc36a', '#fff07a', '#8ee08a', '#7ac4ff', '#b49aff'].forEach((c, i) => { g.strokeStyle = c; g.globalAlpha = 0.32; g.beginPath(); g.arc(w * 0.22, h * 0.86, Math.min(w, h) * 0.5 - i * g.lineWidth, Math.PI, TAU); g.stroke(); }); g.globalAlpha = 1;
+    g.fillStyle = 'rgba(150,190,230,.38)'; g.beginPath(); g.moveTo(0, h * 0.82); for (let i = 0; i <= 8; i++) { g.lineTo(w * (i / 8 - 0.06), h * 0.8); g.lineTo(w * (i / 8), h * (0.6 + (i * 7 % 3) * 0.05)); } g.lineTo(w, h * 0.82); g.fill();   // far mountains
     for (let i = 0; i < 9; i++) cloud(g, rnd() * w, h * (0.08 + rnd() * 0.6), 20 + rnd() * 30);
     g.fillStyle = '#b7e6a2'; hillPath(g, w, h * 0.82, h * 0.035, 0.01, 2, h); g.fill();
     for (let i = 0; i < 6; i++) { const a = rnd() * w, b = h * 0.82 - 4; g.fillStyle = ['#ffeedd', '#fff6c8', '#e8f2ff'][i % 3]; g.fillRect(a, b - 12, 14, 12); g.fillStyle = ['#ff7a6a', '#6a9cff', '#ff9a3a'][i % 3]; g.beginPath(); g.moveTo(a - 3, b - 12); g.lineTo(a + 7, b - 21); g.lineTo(a + 17, b - 12); g.fill(); }
@@ -721,12 +792,16 @@ function drawScene(g, w, h, th) {
 function drawFieldStatic(g) {
   const P = TH[theme];
   g.fillStyle = P.glass; g.fillRect(VX0, VY0, VW, VH);
+  // glass tank: lit from the top-left, shaded towards the right wall, two long soft reflections
+  const gl = g.createLinearGradient(VX0, 0, VX0 + VW, 0); gl.addColorStop(0, 'rgba(255,255,255,.2)'); gl.addColorStop(0.22, 'rgba(255,255,255,0)'); gl.addColorStop(0.8, 'rgba(0,20,60,0)'); gl.addColorStop(1, 'rgba(0,20,60,.12)'); g.fillStyle = gl; g.fillRect(VX0, VY0, VW, VH);
+  g.fillStyle = 'rgba(255,255,255,.07)'; for (const [a, w2] of [[96, 30], [140, 9]]) { g.beginPath(); g.moveTo(a, VY0); g.lineTo(a + w2, VY0); g.lineTo(a + w2 - 110, VY0 + VH); g.lineTo(a - 110, VY0 + VH); g.fill(); }
   // soft inner vignette at the top so the ceiling area reads
   const v = g.createLinearGradient(0, VY0, 0, VY0 + 80); v.addColorStop(0, 'rgba(0,0,40,.10)'); v.addColorStop(1, 'rgba(0,0,40,0)'); g.fillStyle = v; g.fillRect(VX0, VY0, VW, 80);
   // floor under the launcher
   const fy = 542, fg = g.createLinearGradient(0, fy, 0, H); fg.addColorStop(0, P.ground[0]); fg.addColorStop(1, P.ground[1]);
   g.fillStyle = fg; g.beginPath(); g.moveTo(0, H); g.lineTo(0, fy + 4); for (let xx = 0; xx <= W; xx += 30) g.quadraticCurveTo(xx + 15, fy - 4, xx + 30, fy + 4); g.lineTo(W, H); g.fill();
   g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(0, fy + 3, W, 2);
+  floorProps(g, fy);
   // walls: themed posts
   for (const wx of [VX0 - 2, W - X0]) {
     const ww = X0 - VX0 + 2, gr = g.createLinearGradient(wx, 0, wx + ww, 0); gr.addColorStop(0, P.wall[1]); gr.addColorStop(0.45, P.wall[0]); gr.addColorStop(1, P.wall[1]);
@@ -738,18 +813,41 @@ function drawFieldStatic(g) {
   g.strokeStyle = 'rgba(255,80,90,.55)'; g.lineWidth = 2; g.setLineDash([8, 6]); g.beginPath(); g.moveTo(X0, DANGER); g.lineTo(W - X0, DANGER); g.stroke(); g.setLineDash([]);
   for (const fx of [X0 + 6, W - X0 - 6]) { g.strokeStyle = '#a05a5a'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(fx, DANGER); g.lineTo(fx, DANGER - 14); g.stroke(); g.fillStyle = '#ff5a6e'; g.beginPath(); g.moveTo(fx, DANGER - 14); g.lineTo(fx + (fx < W / 2 ? 9 : -9), DANGER - 10.5); g.lineTo(fx, DANGER - 7); g.fill(); }
 }
+// small things standing on the floor at both ends (never where the hero and the cart are)
+function floorProps(g, fy) {
+  const tuft = (a, col, n = 3, h = 9) => { g.strokeStyle = col; g.lineWidth = 2.4; for (let i = 0; i < n; i++) { g.beginPath(); g.moveTo(a + i * 4, fy + 6); g.quadraticCurveTo(a + i * 4 + (i - 1) * 3, fy - h * 0.4, a + i * 4 + (i - 1) * 5, fy - h + i % 2 * 3); g.stroke(); } };
+  const blob = (a, b, rx, ry, c0, c1, o) => { const gr = g.createRadialGradient(a - rx * 0.3, b - ry * 0.4, 1, a, b, Math.max(rx, ry)); gr.addColorStop(0, c0); gr.addColorStop(1, c1); g.fillStyle = gr; g.beginPath(); g.ellipse(a, b, rx, ry, 0, Math.PI, 0); g.closePath(); g.fill(); g.strokeStyle = o; g.lineWidth = 1.4; g.stroke(); };
+  g.fillStyle = 'rgba(20,30,60,.14)'; for (const a of [298, 326, 38]) { ell(g, a, fy + 9, 13, 3); g.fill(); }
+  if (theme === 'sea') {
+    for (let i = 0; i < 5; i++) { g.strokeStyle = '#d07a96'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(300, fy + 8); g.lineTo(300 + (i - 2) * 6, fy - 6 + Math.abs(i - 2) * 2.5); g.stroke(); }
+    g.fillStyle = '#ffb8cc'; g.strokeStyle = '#d07a96'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(300, fy + 9); for (let i = 0; i <= 6; i++) { const a = Math.PI + i * Math.PI / 6; g.lineTo(300 + Math.cos(a) * 14, fy + 8 + Math.sin(a) * 15 - (i % 2 ? 0 : 2)); } g.closePath(); g.fill(); g.stroke();
+    g.strokeStyle = '#ff9a5a'; g.lineWidth = 4; g.beginPath(); g.moveTo(326, fy + 8); g.lineTo(326, fy - 10); g.moveTo(326, fy - 1); g.lineTo(319, fy - 8); g.moveTo(326, fy - 4); g.lineTo(333, fy - 13); g.stroke();
+    tuft(32, '#3fb86a', 3, 16);
+  } else if (theme === 'sky') { blob(300, fy + 8, 14, 10, '#ffffff', '#dcebf8', '#a9c3de'); blob(324, fy + 9, 10, 7, '#ffffff', '#dcebf8', '#a9c3de'); tuft(30, '#5fae4c'); g.fillStyle = '#ffd23f'; ell(g, 40, fy - 2, 3, 3); g.fill(); }
+  else if (theme === 'candy') { blob(300, fy + 8, 12, 13, '#ffb0c8', '#ff5a8a', '#c23d6a'); blob(324, fy + 9, 9, 10, '#c8f0ff', '#5ab8f0', '#2f7cb0'); blob(36, fy + 9, 10, 11, '#fff0b0', '#ffc83a', '#c08a00'); }
+  else if (theme === 'forest') { g.fillStyle = '#fff4e2'; g.fillRect(296, fy - 4, 8, 13); blob(300, fy - 3, 14, 11, '#ff9a9a', '#f04a4a', '#a82828'); g.fillStyle = '#fff'; ell(g, 295, fy - 8, 2.4, 2); g.fill(); ell(g, 304, fy - 10, 2, 1.7); g.fill(); tuft(320, '#3f9a4c', 4, 12); tuft(30, '#3f9a4c', 3, 12); }
+  else if (theme === 'night') { g.fillStyle = 'rgba(255,230,120,.25)'; ell(g, 300, fy - 3, 16, 14); g.fill(); g.fillStyle = '#e8ecff'; g.fillRect(297, fy - 2, 6, 11); blob(300, fy - 1, 12, 10, '#fff8c4', '#ffd84a', '#b88a00'); tuft(322, '#5a6ac0', 3, 11); tuft(30, '#5a6ac0', 3, 11); }
+  else { blob(300, fy + 9, 16, 11, '#ffffff', '#d6e9f7', '#9cc0dc'); blob(325, fy + 9, 9, 7, '#ffffff', '#d6e9f7', '#9cc0dc'); blob(36, fy + 9, 12, 8, '#ffffff', '#d6e9f7', '#9cc0dc'); }
+}
 function cardFrame(g, c) {
-  const P = TH[theme], rr = Math.min(18, c.h * 0.16, c.w * 0.14);
-  g.fillStyle = 'rgba(20,30,60,.16)'; g.beginPath(); g.roundRect(c.x + 2, c.y + 4, c.w, c.h, rr); g.fill();
-  g.fillStyle = MG.big ? '#ffffff' : 'rgba(255,253,248,.94)'; g.strokeStyle = MG.big ? '#1d4f9e' : P.acc; g.lineWidth = MG.big ? 4 : 3;
+  const P = TH[theme], rr = Math.min(22, c.h * 0.16, c.w * 0.14);
+  g.fillStyle = 'rgba(20,30,60,.18)'; g.beginPath(); g.roundRect(c.x + 2, c.y + 5, c.w, c.h, rr); g.fill();
+  const bg = g.createLinearGradient(0, c.y, 0, c.y + c.h); bg.addColorStop(0, '#ffffff'); bg.addColorStop(1, MG.big ? '#ffffff' : '#fff6e6');
+  g.fillStyle = bg; g.strokeStyle = MG.big ? '#1d4f9e' : P.acc; g.lineWidth = MG.big ? 4 : 3.5;
   g.beginPath(); g.roundRect(c.x, c.y, c.w, c.h, rr); g.fill(); g.stroke();
-  g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(c.x + 4, c.y + 4, c.w - 8, c.h - 8, Math.max(2, rr - 4)); g.stroke();
+  if (!MG.big) {   // dotted inner border + a soft colour wash at the bottom
+    g.save(); g.beginPath(); g.roundRect(c.x + 2, c.y + 2, c.w - 4, c.h - 4, Math.max(2, rr - 2)); g.clip();
+    g.fillStyle = P.acc + '1c'; ell(g, c.x + c.w / 2, c.y + c.h + c.w * 0.5, c.w * 0.85, c.w * 0.72); g.fill();
+    g.restore();
+    g.strokeStyle = P.acc + '66'; g.lineWidth = 1.6; g.setLineDash([1, 6]); g.beginPath(); g.roundRect(c.x + 6, c.y + 6, c.w - 12, c.h - 12, Math.max(2, rr - 5)); g.stroke(); g.setLineDash([]);
+  }
   if (c.title) {   // ribbon
-    const f = Math.min(c.w * 0.13, c.h * 0.16, TXT(15)), rw = Math.min(c.w * 0.8, f * (c.title.length + 2.4)), rh = f * 1.6, rx = c.x + (c.w - rw) / 2, ry = c.y - rh * 0.32;
-    g.fillStyle = MG.big ? '#1d4f9e' : P.accD; g.beginPath(); g.moveTo(rx - 6, ry + rh * 0.3); g.lineTo(rx + 4, ry + rh * 0.3); g.lineTo(rx + 4, ry + rh + 3); g.lineTo(rx - 6, ry + rh + 3); g.lineTo(rx, ry + rh * 0.65); g.fill();
-    g.beginPath(); g.moveTo(rx + rw + 6, ry + rh * 0.3); g.lineTo(rx + rw - 4, ry + rh * 0.3); g.lineTo(rx + rw - 4, ry + rh + 3); g.lineTo(rx + rw + 6, ry + rh + 3); g.lineTo(rx + rw, ry + rh * 0.65); g.fill();
+    const f = Math.min(c.w * 0.16, Math.max(F17(), Math.min(c.w * 0.13, c.h * 0.16, TXT(18)))), rw = Math.min(c.w * 0.92, f * (c.title.length + 2.4)), rh = f * 1.6, rx = c.x + (c.w - rw) / 2, ry = c.y - rh * 0.4;
+    g.fillStyle = MG.big ? '#1d4f9e' : P.accD; g.beginPath(); g.moveTo(rx - 7, ry + rh * 0.3); g.lineTo(rx + 4, ry + rh * 0.3); g.lineTo(rx + 4, ry + rh + 3); g.lineTo(rx - 7, ry + rh + 3); g.lineTo(rx - 1, ry + rh * 0.65); g.fill();
+    g.beginPath(); g.moveTo(rx + rw + 7, ry + rh * 0.3); g.lineTo(rx + rw - 4, ry + rh * 0.3); g.lineTo(rx + rw - 4, ry + rh + 3); g.lineTo(rx + rw + 7, ry + rh + 3); g.lineTo(rx + rw + 1, ry + rh * 0.65); g.fill();
+    g.fillStyle = 'rgba(20,30,60,.18)'; g.beginPath(); g.roundRect(rx, ry + 2, rw, rh, rh * 0.3); g.fill();
     g.fillStyle = MG.big ? '#2a5cab' : P.acc; g.beginPath(); g.roundRect(rx, ry, rw, rh, rh * 0.3); g.fill();
-    g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(rx + 3, ry + 2, rw - 6, rh * 0.3);
+    g.fillStyle = 'rgba(255,255,255,.28)'; g.beginPath(); g.roundRect(rx + 3, ry + 2, rw - 6, rh * 0.32, rh * 0.16); g.fill();
     g.font = `900 ${f}px "Noto Sans TC",system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(c.title, rx + rw / 2, ry + rh / 2 + 1);
     c.top = ry + rh;
   } else c.top = c.y;
@@ -760,11 +858,12 @@ function buildBG() {
   const c = bgC || document.createElement('canvas'); c.width = Math.round(CW * k); c.height = Math.round(CH * k); bgC = c;
   const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); g.lineCap = 'round'; g.lineJoin = 'round';
   drawScene(g, CW, CH, theme);
+  { const lg = g.createRadialGradient(CW * 0.12, 0, 10, CW * 0.12, 0, CW * 0.75); lg.addColorStop(0, theme === 'night' ? 'rgba(190,200,255,.16)' : 'rgba(255,252,225,.3)'); lg.addColorStop(1, 'rgba(255,252,225,0)'); g.fillStyle = lg; g.fillRect(0, 0, CW, CH);
+    const dg = g.createLinearGradient(0, CH * 0.7, 0, CH); dg.addColorStop(0, 'rgba(10,20,60,0)'); dg.addColorStop(1, 'rgba(10,20,60,.12)'); g.fillStyle = dg; g.fillRect(0, CH * 0.7, CW, CH * 0.3); }
   g.save(); g.translate(FX, FY); g.scale(FS, FS); g.translate(-VX0, -VY0); g.beginPath(); g.rect(VX0, VY0, VW, VH); g.clip(); drawFieldStatic(g); g.restore();
   // field frame
   if (LAY !== 'none') { const P = TH[theme]; g.strokeStyle = 'rgba(20,30,60,.18)'; g.lineWidth = 6; g.beginPath(); g.roundRect(FX - 2, FY + 1, VW * FS + 4, VH * FS + 3, 8); g.stroke(); g.strokeStyle = MG.big ? '#1d4f9e' : P.accD; g.lineWidth = MG.big ? 4 : 3; g.beginPath(); g.roundRect(FX - 1.5, FY - 1.5, VW * FS + 3, VH * FS + 3, 7); g.stroke(); }
-  for (const id in CARDS) if (id !== 'tip') cardFrame(g, CARDS[id]);
-  if (CARDS.tip) { const q = CARDS.tip; g.fillStyle = 'rgba(255,255,255,.85)'; g.strokeStyle = TH[theme].acc; g.lineWidth = 2; g.beginPath(); g.roundRect(q.x, q.y, q.w, q.h, q.h / 2); g.fill(); g.stroke(); }
+  for (const id in CARDS) cardFrame(g, CARDS[id]);
 }
 // ceiling bar (cached per theme): drawn in field units, moves down in 天花板會降
 let ceilC = null, ceilKey = '';
@@ -856,35 +955,43 @@ function drawCeleb() {
 
 // ---------- draw ----------
 function launcher() {
-  const P = TH[theme], bx = SHOOT.x, by = 544;
-  // the bubble blower: a round machine with a face, wheels, a glass cradle and an arrow that turns with the aim
-  x.fillStyle = 'rgba(20,30,60,.2)'; ell(x, bx, 562, 40, 5); x.fill();
-  for (const sd of [-1, 1]) { x.fillStyle = '#5a6278'; ell(x, bx + sd * 22, 556, 7, 7); x.fill(); x.fillStyle = '#c9cede'; ell(x, bx + sd * 22, 556, 3, 3); x.fill(); }
-  const rec = fireT * 12, gr = x.createLinearGradient(0, by - 22, 0, by + 14); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.25, P.acc); gr.addColorStop(1, P.accD);
-  x.fillStyle = gr; x.strokeStyle = P.accD; x.lineWidth = 2.2; x.beginPath(); x.roundRect(bx - 34, by - 16 + rec * 0.3, 68, 30 - rec * 0.3, 14); x.fill(); x.stroke();
-  x.fillStyle = 'rgba(255,255,255,.35)'; x.fillRect(bx - 26, by - 12 + rec * 0.3, 52, 3);
-  // machine face
+  const P = TH[theme], bx = SHOOT.x, by = 544, rec = fireT * 4;   // rec 1 → 0 right after a shot
+  x.fillStyle = 'rgba(20,30,60,.2)'; ell(x, bx, 563, 44, 5); x.fill();
+  // the barrel turns with the aim and kicks back when it fires
+  x.save(); x.translate(SHOOT.x, SHOOT.y); x.rotate(aim + Math.PI / 2); x.translate(0, rec * 7);
+  x.fillStyle = P.acc; x.strokeStyle = P.accD; x.lineWidth = 2; x.beginPath(); x.roundRect(-14, -R - 17, 28, 30, 6); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.7)'; x.fillRect(-9, -R - 14, 6, 24); x.fillStyle = P.accD; x.globalAlpha = 0.45; x.fillRect(7, -R - 14, 5, 24); x.globalAlpha = 1;
+  x.fillStyle = '#ffd23f'; x.strokeStyle = '#c98a00'; x.lineWidth = 1.6; x.beginPath(); x.roundRect(-17, -R - 22, 34, 9, 4.5); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.6)'; x.fillRect(-12, -R - 20, 10, 2.5);
+  for (let i = 0; i < 2; i++) {   // arrow heads showing the way
+    const yy = -R - 31 - i * 10 - Math.sin(t * 5) * 1.5; x.globalAlpha = i ? 0.55 : 1; x.fillStyle = '#fff'; x.strokeStyle = P.accD; x.lineWidth = 1.8;
+    x.beginPath(); x.moveTo(0, yy - 7); x.lineTo(-9, yy + 3); x.lineTo(0, yy - 0.5); x.lineTo(9, yy + 3); x.closePath(); x.fill(); x.stroke();
+  }
+  x.globalAlpha = 1; x.restore();
+  if (fireT > 0.12) { const k2 = (0.25 - fireT) / 0.13; x.save(); x.translate(SHOOT.x + Math.cos(aim) * (R + 26), SHOOT.y + Math.sin(aim) * (R + 26)); x.strokeStyle = `rgba(255,255,255,${1 - k2})`; x.lineWidth = 3; x.beginPath(); x.arc(0, 0, 8 + k2 * 14, 0, TAU); x.stroke(); x.restore(); }   // puff
+  // the cart: wheels, body with a face
+  for (const sd of [-1, 1]) { x.fillStyle = '#4a5268'; ell(x, bx + sd * 23, 556, 8, 8); x.fill(); x.fillStyle = '#c9cede'; ell(x, bx + sd * 23, 556, 3.6, 3.6); x.fill(); x.strokeStyle = '#8a92a8'; x.lineWidth = 1.2; for (let i = 0; i < 3; i++) { const a = aim * 3 + i * TAU / 3; x.beginPath(); x.moveTo(bx + sd * 23, 556); x.lineTo(bx + sd * 23 + Math.cos(a) * 6.5, 556 + Math.sin(a) * 6.5); x.stroke(); } }
+  const gr = x.createLinearGradient(0, by - 22, 0, by + 14); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.25, P.acc); gr.addColorStop(1, P.accD);
+  x.fillStyle = gr; x.strokeStyle = P.accD; x.lineWidth = 2.2; x.beginPath(); x.roundRect(bx - 36, by - 16 + rec * 2, 72, 30 - rec * 2, 14); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.4)'; x.beginPath(); x.roundRect(bx - 27, by - 12 + rec * 2, 54, 3.5, 2); x.fill();
   const look = Math.cos(aim) * 2;
-  x.fillStyle = '#fff'; for (const sd of [-1, 1]) { ell(x, bx + sd * 15, by + 2, 5, 5.5); x.fill(); }
-  x.fillStyle = INK; for (const sd of [-1, 1]) { ell(x, bx + sd * 15 + look, by + 2.5, 2.6, 3); x.fill(); }
-  x.fillStyle = 'rgba(255,120,150,.5)'; for (const sd of [-1, 1]) { ell(x, bx + sd * 25, by + 7, 3.5, 2); x.fill(); }
-  x.strokeStyle = INK; x.lineWidth = 1.6; x.beginPath(); x.arc(bx, by + 6, 3.5, 0.3, Math.PI - 0.3); x.stroke();
-  // aim arrow ring
-  x.save(); x.translate(SHOOT.x, SHOOT.y); x.rotate(aim + Math.PI / 2);
-  x.fillStyle = '#ffffff'; x.strokeStyle = P.accD; x.lineWidth = 2; x.beginPath(); x.moveTo(0, -R - 15 - rec); x.lineTo(-8, -R - 5 - rec); x.lineTo(8, -R - 5 - rec); x.closePath(); x.fill(); x.stroke();
-  x.restore();
-  // glass cradle
-  x.fillStyle = 'rgba(255,255,255,.35)'; x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = 2.5; x.beginPath(); x.arc(SHOOT.x, SHOOT.y, R + 3, 0, TAU); x.fill(); x.stroke();
-  x.strokeStyle = P.accD; x.lineWidth = 1.2; x.stroke();
+  x.fillStyle = '#fff'; for (const sd of [-1, 1]) { ell(x, bx + sd * 15, by + 2, 5.2, 5.8); x.fill(); }
+  x.fillStyle = INK; for (const sd of [-1, 1]) { ell(x, bx + sd * 15 + look, by + 2.5, 2.7, 3.1); x.fill(); }
+  x.fillStyle = '#fff'; for (const sd of [-1, 1]) { ell(x, bx + sd * 15 + look - 1, by + 1.3, 1, 1); x.fill(); }
+  x.fillStyle = 'rgba(255,120,150,.55)'; for (const sd of [-1, 1]) { ell(x, bx + sd * 25, by + 7, 3.8, 2.2); x.fill(); }
+  x.strokeStyle = INK; x.lineWidth = 1.6; x.beginPath(); if (fireT > 0) { ell(x, bx, by + 7, 2.6, 3); x.fillStyle = INK; x.fill(); } else { x.arc(bx, by + 6, 3.5, 0.3, Math.PI - 0.3); x.stroke(); }
+  // glass cradle with the loaded bubble
+  x.fillStyle = 'rgba(255,255,255,.38)'; x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = 3; x.beginPath(); x.arc(SHOOT.x, SHOOT.y, R + 3.5, 0, TAU); x.fill(); x.stroke();
+  x.strokeStyle = P.accD; x.lineWidth = 1.3; x.stroke();
   if (state === 'play' && !shot) bubble(SHOOT.x, SHOOT.y, cur, R * (1 - swapT), 'n');
   // crank that the hero turns
   const ca = aim * 3;
-  x.strokeStyle = '#7a8094'; x.lineWidth = 3; x.beginPath(); x.moveTo(bx - 34, by - 2); x.lineTo(bx - 34 + Math.cos(ca) * 9, by - 2 + Math.sin(ca) * 9); x.stroke();
-  x.fillStyle = '#ff6a7a'; ell(x, bx - 34 + Math.cos(ca) * 9, by - 2 + Math.sin(ca) * 9, 3.5, 3.5); x.fill();
-  // hero
-  const near = dangerNear(), m = winT > 0 ? 'wink' : heroMood !== 'happy' ? heroMood : near ? 'wow' : 'happy';
-  const hop = winT > 0 ? Math.abs(Math.sin(winT * 7)) * 10 : 0, idle = Math.sin(t * 3) * 0.03;
-  MG.puPu(x, bx - 62, 540 - hop, 19, m, heroSq * 0.6 + idle, { look: Math.cos(aim) * 1.5, arms: 'up' });
+  x.strokeStyle = '#7a8094'; x.lineWidth = 3.4; x.beginPath(); x.moveTo(bx - 36, by - 2); x.lineTo(bx - 36 + Math.cos(ca) * 9, by - 2 + Math.sin(ca) * 9); x.stroke();
+  x.fillStyle = '#ff6a7a'; x.strokeStyle = '#b8323f'; x.lineWidth = 1; ell(x, bx - 36 + Math.cos(ca) * 9, by - 2 + Math.sin(ca) * 9, 4, 4); x.fill(); x.stroke();
+  // hero: leans with the aim, squashes on the recoil, cheers with both arms when bubbles pop
+  const near = dangerNear(), cheer = cheerT > 0 || winT > 0, m = winT > 0 ? 'wink' : heroMood !== 'happy' ? heroMood : near ? 'wow' : 'happy';
+  const hop = winT > 0 ? Math.abs(Math.sin(winT * 7)) * 12 : cheerT > 0 ? Math.abs(Math.sin(cheerT * 9)) * 7 : 0, idle = Math.sin(t * 3) * 0.03;
+  MG.puPu(x, bx - 76 - rec * 4, 537 - hop, 25, m, heroSq * 0.6 + idle, { look: Math.cos(aim) * 1.5, arms: cheer ? 'up' : 'down' });
   // next bubble basket (tap to swap) — in the panel when there is one
   if (LAY === 'none') {
     x.fillStyle = '#c98d55'; x.strokeStyle = '#8a5a2e'; x.lineWidth = 2; x.beginPath(); x.moveTo(NEXTF.x - 22, NEXTF.y - 2); x.lineTo(NEXTF.x + 22, NEXTF.y - 2); x.lineTo(NEXTF.x + 17, NEXTF.y + 14); x.lineTo(NEXTF.x - 17, NEXTF.y + 14); x.closePath(); x.fill(); x.stroke();
@@ -893,6 +1000,14 @@ function launcher() {
     const k = Math.min(1.35, Math.max(1, TXT(10) / FS / 11));
     x.font = `900 ${11 * k}px "Noto Sans TC",system-ui`; x.textAlign = 'left'; x.textBaseline = 'middle'; x.lineWidth = 3; x.strokeStyle = '#fff'; x.fillStyle = MG.big ? '#1d2f4a' : '#3a5a7a';
     x.strokeText('🔄 換', NEXTF.x + 26, NEXTF.y - 6); x.fillText('🔄 換', NEXTF.x + 26, NEXTF.y - 6);
+  }
+  // nobody has touched anything for a while: a hand shows "drag up here, let go"
+  if (state === 'play' && idleT > 6 && !MG.panelOpen()) {
+    const u = ((idleT - 6) % 2.6) / 2.6, k2 = Math.min(1, u / 0.7), hx = SHOOT.x + 46 - k2 * 96, hy = SHOOT.y - 70 - Math.sin(k2 * Math.PI) * 46;
+    x.globalAlpha = u < 0.1 ? u * 10 : u > 0.85 ? (1 - u) / 0.15 : 1;
+    if (u > 0.7) { x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.arc(hx, hy - 10, 10 + (u - 0.7) * 60, 0, TAU); x.stroke(); }
+    blit(sprite('hand', 20 * SC, (g, r) => { g.font = `${r * 1.7}px system-ui,"Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('👆', 0, 0); }), hx, hy + 8, 20);
+    x.globalAlpha = 1;
   }
 }
 function dangerNear() { if (!grid) return false; for (let a = ROWS - 1; a >= 0; a--) if (grid[a].some(v => v >= 0)) return rowY(a) + R > DANGER - RH * 1.6; return false; }
@@ -925,8 +1040,10 @@ function draw() {
   const near = dangerNear();
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < cols(r); c++) {
     const v = grid[r][c]; if (v < 0) continue;
-    const px = gx(r, c), py = cy(r), ph = r * 1.7 + c * 2.3, br = Math.sin(t * 2.2 + ph) * 0.025;
-    if (pet[r][c] && isCol(v)) blit(petSprite(v, pet[r][c] - 1, R * SC), px, py + Math.sin(t * 3 + c) * 0.6, R, br);
+    let px = gx(r, c), py = cy(r), ph = r * 1.7 + c * 2.3, br = Math.sin(t * 2.2 + ph) * 0.025;
+    const wb = wob.size ? wob.get(r * 16 + c) : null;
+    if (wb) { const e = Math.exp(-wb.t * 7) * Math.cos(wb.t * 24); px += wb.ax * e; py += wb.ay * e; br += e * 0.07; }
+    if (pet[r][c] && isCol(v)) blit(petSprite(v, pet[r][c] - 1, R * SC), px + (near ? Math.sin(t * 30 + c) * 0.5 : 0), py + Math.sin(t * 3 + c) * 0.6, R, br);
     else if (isCol(v)) { const blink = ((t * 0.7 + ph * 0.37) % 4) < 0.12; bubble(px, py, v, R, near && r >= 6 ? 'w' : blink ? 'b' : 'n', br); }
     else bubble(px, py, v, R);
     if (ice[r][c]) blit(iceSprite(R * SC), px, py, R);
@@ -947,27 +1064,43 @@ function draw() {
     if (p.land) { x.strokeStyle = `rgba(255,255,255,${1 - k2})`; x.lineWidth = 2; x.beginPath(); x.arc(p.x, p.y, R * (1 + k2 * 0.5), 0, TAU); x.stroke(); continue; }
     x.globalAlpha = 1 - k2; if (isCol(p.col)) bubble(p.x, p.y, p.col, R * (1 + k2 * 0.6), 'h'); x.globalAlpha = 1;
     x.strokeStyle = `rgba(255,255,255,${1 - k2})`; x.lineWidth = 3 * (1 - k2); x.beginPath(); x.arc(p.x, p.y, R * (1 + k2 * 1.2), 0, TAU); x.stroke();
+    x.lineWidth = 2.6 * (1 - k2) + 0.4; x.beginPath(); for (let i = 0; i < 8; i++) { const a = i * TAU / 8 + 0.3, r0 = R * (0.9 + k2 * 0.9), r1 = R * (1.15 + k2 * 1.25); x.moveTo(p.x + Math.cos(a) * r0, p.y + Math.sin(a) * r0); x.lineTo(p.x + Math.cos(a) * r1, p.y + Math.sin(a) * r1); } x.stroke();
   }
-  for (const f of freed) {   // rescued friends float away with a balloon
+  for (const d of drops) {   // droplets
+    x.globalAlpha = Math.min(1, d.life * 4); x.fillStyle = d.c; x.beginPath(); x.arc(d.x, d.y, d.r, 0, TAU); x.fill();
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(d.x - d.r * 0.3, d.y - d.r * 0.35, d.r * 0.38, 0, TAU); x.fill();
+  }
+  x.globalAlpha = 1;
+  for (const f of freed) {   // rescued friends pop out, breathe out and float away with a balloon, waving
+    const age = 1.8 - f.life, sc = age < 0.18 ? 0.6 + age / 0.18 * 0.85 : 1.45 - Math.min(0.2, (age - 0.18) * 1.2), fr = R * sc, sqz = age < 0.3 ? Math.sin(age / 0.3 * Math.PI) * 0.12 : 0;
     x.globalAlpha = Math.min(1, f.life * 1.5);
-    x.strokeStyle = '#8a7a6a'; x.lineWidth = 1; x.beginPath(); x.moveTo(f.x, f.y - R * 0.8); x.lineTo(f.x + 4, f.y - R * 1.8); x.stroke();
-    x.fillStyle = '#ff7aa8'; ell(x, f.x + 4, f.y - R * 2.4, 9, 11); x.fill(); x.fillStyle = 'rgba(255,255,255,.6)'; ell(x, f.x + 1, f.y - R * 2.6, 2.5, 3.5); x.fill();
-    blit(friendSprite(f.kind, 'happy', R * SC), f.x, f.y, R * 0.95);
+    x.strokeStyle = '#8a7a6a'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(f.x, f.y - fr * 0.8); x.quadraticCurveTo(f.x - 3, f.y - fr * 1.4, f.x + 5, f.y - fr * 2); x.stroke();
+    x.fillStyle = '#ff7aa8'; x.strokeStyle = '#d04a80'; x.lineWidth = 1.2; ell(x, f.x + 5, f.y - fr * 2.6, 10, 12.5); x.fill(); x.stroke(); x.fillStyle = 'rgba(255,255,255,.7)'; ell(x, f.x + 1.5, f.y - fr * 2.85, 2.6, 4, -0.4); x.fill();
+    for (const sd of [-1, 1]) { x.fillStyle = FR[f.kind].f[1]; x.strokeStyle = FR[f.kind].o; x.lineWidth = 1.3; ell(x, f.x + sd * fr * 0.9, f.y + fr * 0.15 - Math.abs(Math.sin(age * 9 + sd)) * fr * 0.45, fr * 0.2, fr * 0.16, sd * -0.6); x.fill(); x.stroke(); }   // waving paws
+    blit(friendSprite(f.kind, 'happy', fr * SC), f.x, f.y, fr * 0.95, sqz);
+    x.fillStyle = '#ff6a9a'; for (let i = 0; i < 3; i++) { const a = age * 2.4 + i * 2.1, hx = f.x + Math.cos(a) * fr * 1.5, hy = f.y - fr * 0.2 + Math.sin(a) * fr * 0.9, hs = 2.6 + (i % 2); x.beginPath(); x.moveTo(hx, hy + hs); x.bezierCurveTo(hx - hs * 1.7, hy - hs * 0.2, hx - hs * 0.7, hy - hs * 1.4, hx, hy - hs * 0.5); x.bezierCurveTo(hx + hs * 0.7, hy - hs * 1.4, hx + hs * 1.7, hy - hs * 0.2, hx, hy + hs); x.fill(); }
     x.globalAlpha = 1;
   }
   if (LAY === 'none' && (LV.pet || LV.color)) goalChip();
   // guide
   if (state === 'play' && !shot) {
     const pts = guide(), gc = cur === RAINBOW ? COLORS[Math.floor(t * 6) % 8] : COLORS[cur];
-    let acc = 0, n = 0; for (let i = 1; i < pts.length; i++) {
-      const [ax, ay] = pts[i - 1], [bx, by] = pts[i], len = Math.hypot(bx - ax, by - ay);
-      for (let d = (16 - acc % 16); d < len; d += 16) { const k3 = d / len, px = ax + (bx - ax) * k3, py = ay + (by - ay) * k3; n++; if (n < 2) continue; x.globalAlpha = 0.9; x.fillStyle = '#fff'; x.beginPath(); x.arc(px, py, 4.3, 0, 7); x.fill(); x.fillStyle = gc.c; x.beginPath(); x.arc(px, py, 3, 0, 7); x.fill(); }
-      acc += len;
+    const seg = []; let tot = 0; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); tot += l; }
+    // dots march towards the target and get smaller on the way; a dashed ring shows where the bubble meets the others
+    for (let d = 26 + (t * 34) % 17; d < tot - (pts.hit ? R * 0.7 : 2); d += 17) {
+      let q = d, i = 0; while (i < seg.length - 1 && q > seg[i]) { q -= seg[i]; i++; }
+      const k3 = seg[i] ? q / seg[i] : 0, px = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k3, py = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k3, rr = 4.9 - 1.7 * Math.min(1, d / 360);
+      x.globalAlpha = 0.95; x.fillStyle = '#fff'; x.beginPath(); x.arc(px, py, rr + 1.5, 0, 7); x.fill(); x.fillStyle = gc.c; x.beginPath(); x.arc(px, py, rr, 0, 7); x.fill();
     }
+    if (pts.hit) { const e = pts[pts.length - 1]; x.globalAlpha = 0.9; x.setLineDash([7, 5]); x.lineDashOffset = -t * 22; x.strokeStyle = '#fff'; x.lineWidth = 4; x.beginPath(); x.arc(e[0], e[1], R - 2, 0, TAU); x.stroke(); x.strokeStyle = gc.d; x.lineWidth = 2; x.stroke(); x.setLineDash([]); x.lineDashOffset = 0; }
     x.globalAlpha = 1;
   }
   if (shot) bubble(shot.x, shot.y, shot.col);
-  for (const f of falling) { x.save(); x.translate(f.x, f.y); x.rotate(f.rot); bubble(0, 0, f.col, R, 'w'); x.restore(); }
+  for (const f of falling) {
+    const tr = f.d > 0 ? Math.sin(t * 46 + f.y) * 1.1 : 0;   // trembles before it lets go
+    if (!f.d || f.d <= 0) { const h = (FLOORY - f.y) / 300; if (h < 1) { x.fillStyle = `rgba(20,30,60,${0.2 * (1 - Math.max(0, h))})`; ell(x, f.x, FLOORY + 1, R * (1 - Math.max(0, h) * 0.5), 3.5); x.fill(); } }
+    if (f.sq > 0.02) bubble(f.x, f.y + R * f.sq, f.col, R, 'w', f.sq); else { x.save(); x.translate(f.x + tr, f.y); x.rotate(f.rot); bubble(0, 0, f.col, R, 'w'); x.restore(); }
+  }
   launcher();
   MG.fx.draw(x);
   const pk = Math.max(1, TXT(13) / FS / 18);
@@ -983,7 +1116,7 @@ function draw() {
   drawCeleb();
 }
 function goalChip() {   // in the field (no panels): what this level asks for, and how many are left
-  const bx = 20, by = 488, bw = 92, bh = 40, n = LV.pet ? petsLeft() : targetLeft();
+  const bx = 246, by = 476, bw = 90, bh = 38, n = LV.pet ? petsLeft() : targetLeft();
   x.fillStyle = 'rgba(255,255,255,.9)'; x.strokeStyle = LV.pet ? '#ff8fbf' : COLORS[target].c; x.lineWidth = 3; x.beginPath(); x.roundRect(bx, by, bw, bh, 14); x.fill(); x.stroke();
   if (LV.pet) { let kd = petKinds[0] || 0; for (const row of pet) for (const p of row) if (p) kd = p - 1; blit(friendSprite(kd, n ? 'scared' : 'happy', 15 * SC), bx + 22, by + bh / 2, 15); }
   else bubble(bx + 22, by + bh / 2, target, 14);
@@ -992,87 +1125,115 @@ function goalChip() {   // in the field (no panels): what this level asks for, a
 // ---------- HUD panels ----------
 function t1(str, px, py, size, col, w = 900, al = 'center') { x.font = `${w} ${size}px "Noto Sans TC",system-ui,sans-serif`; x.textAlign = al; x.textBaseline = 'middle'; x.fillStyle = col; x.fillText(str, px, py); }
 const INKC = () => MG.big ? '#10233a' : '#2a4a6a', SUBC = () => MG.big ? '#1d2f4a' : '#5a7a9a';
-function infoCard(c) {   // level, scene, score (+ ceiling counter in 天花板會降)
-  const P = TH[theme], cxm = c.x + c.w / 2, top = c.top + 4, bh = c.y + c.h - top, timed = mode === 'timed' && !LV.push;
-  const compact = bh < c.w * 1.1;
-  const f1 = Math.min(c.w * 0.15, bh * (compact ? 0.19 : 0.15), TXT(24)), f2 = Math.min(c.w * 0.26, bh * (compact ? 0.3 : 0.28), TXT(56));
-  const rows = [f1 * 1.2, f1, f2, compact ? 0 : f1 * 0.8].concat(timed ? [compact ? f1 * 0.7 : f1] : []), gap = Math.max(1, (bh - rows.reduce((a, b) => a + b, 0)) / (rows.length + (compact ? 0 : 1)));
-  let y = top + (compact ? gap * 0.4 : gap) + rows[0] / 2;
-  t1(`第 ${level} 關`, cxm, y, f1 * 1.2, INKC()); y += rows[0] / 2 + gap + rows[1] / 2;
-  const tw = f1 * 5.2; x.fillStyle = MG.big ? '#e8f0ff' : P.acc + '26'; x.beginPath(); x.roundRect(cxm - tw / 2, y - f1 * 0.75, tw, f1 * 1.5, f1 * 0.75); x.fill();
-  t1(`${P.icon} ${P.name}`, cxm, y + 1, f1 * 0.85, MG.big ? '#10233a' : P.accD, 800); y += rows[1] / 2 + gap + rows[2] / 2;
-  x.lineWidth = Math.max(2, f2 * 0.08); x.strokeStyle = '#fff'; x.font = `900 ${f2}px "Noto Sans TC",system-ui,sans-serif`; x.strokeText(score, cxm, y);
-  t1(score, cxm, y, f2, '#ff7a00');
-  if (compact) { x.font = `900 ${f2}px "Noto Sans TC",system-ui,sans-serif`; t1('分', cxm + x.measureText(String(score)).width / 2 + f1 * 0.7, y + f2 * 0.12, f1 * 0.8, SUBC(), 700); }
-  y += rows[2] / 2 + gap + rows[3] / 2;
-  if (!compact) t1('分', cxm, y, f1 * 0.8, SUBC(), 700);
+const TW = new Map();   // text widths per 1px of font size (measuring every frame is slow)
+function tw1(str, w = 900) { const k = w + str; let v = TW.get(k); if (v === undefined) { if (TW.size > 400) TW.clear(); x.font = `${w} 100px "Noto Sans TC",system-ui,sans-serif`; v = x.measureText(str).width / 100; TW.set(k, v); } return v; }
+function fit(str, size, maxW, w = 900) { const m = tw1(str, w) * size; return m > maxW ? size * maxW / m : size; }
+function infoCard(c) {   // level flag, scene, score with a star (+ ceiling counter in 天花板會降)
+  const P = TH[theme], cxm = c.x + c.w / 2, top = c.top + 4, bh = c.y + c.h - top - 6, timed = mode === 'timed' && !LV.push, m17 = F17();
+  const f1 = Math.max(m17, Math.min(c.w * 0.13, bh * 0.14, TXT(22))), fL = fit(`第 ${level} 關`, Math.max(f1 * 1.25, Math.min(c.w * 0.2, bh * 0.2)), c.w * 0.74);
+  const f2 = Math.max(f1 * 1.2, Math.min(c.w * 0.24, bh * 0.26, TXT(56)));
+  const rows = [fL * 1.25, f1 * 1.5, f2 * 1.05].concat(timed ? [f1 * 0.9] : []), gap = Math.max(0, (bh - rows.reduce((a, b) => a + b, 0)) / (rows.length + 1));
+  let y = top + gap + rows[0] / 2;
+  // level on a little flag
+  const lw = tw1(`第 ${level} 關`) * fL, fx = cxm - lw / 2 - fL * 0.55;
+  if (fx - fL * 0.2 > c.x + 6) { x.strokeStyle = '#8a6a4a'; x.lineWidth = Math.max(2, fL * 0.09); x.beginPath(); x.moveTo(fx, y - fL * 0.6); x.lineTo(fx, y + fL * 0.6); x.stroke(); x.fillStyle = '#ff5a6e'; x.beginPath(); x.moveTo(fx, y - fL * 0.6); x.lineTo(fx + fL * 0.55, y - fL * 0.34 + Math.sin(t * 4) * fL * 0.04); x.lineTo(fx, y - fL * 0.06); x.fill(); }
+  t1(`第 ${level} 關`, cxm + (fx - fL * 0.2 > c.x + 6 ? fL * 0.2 : 0), y, fL, INKC()); y += rows[0] / 2 + gap + rows[1] / 2;
+  const tw = Math.min(c.w - 12, f1 * 5.4); x.fillStyle = MG.big ? '#e8f0ff' : P.acc + '2e'; x.beginPath(); x.roundRect(cxm - tw / 2, y - f1 * 0.75, tw, f1 * 1.5, f1 * 0.75); x.fill();
+  t1(`${P.icon} ${P.name}`, cxm, y + 1, fit(`${P.icon} ${P.name}`, f1, tw - 8, 800), MG.big ? '#10233a' : P.accD, 800); y += rows[1] / 2 + gap + rows[2] / 2;
+  // score: gold star + number + 分
+  const sc = String(score), fS = fit(sc, f2, c.w - f2 * 1.1 - f1 * 1.4 - 10), sw = tw1(sc) * fS, st = fS * 0.42, total = st * 2 + 6 + sw + f1 * 1.1, x0 = cxm - total / 2;
+  x.fillStyle = '#ffc93a'; x.strokeStyle = '#c98a00'; x.lineWidth = Math.max(1.5, st * 0.12); starPath(x, x0 + st, y, st * (1 + Math.sin(t * 3) * 0.04), st * 0.48); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.7)'; ell(x, x0 + st * 0.8, y - st * 0.25, st * 0.16, st * 0.1, -0.5); x.fill();
+  x.lineWidth = Math.max(2, fS * 0.1); x.strokeStyle = '#fff'; x.font = `900 ${fS}px "Noto Sans TC",system-ui,sans-serif`; x.textAlign = 'left'; x.textBaseline = 'middle'; x.strokeText(sc, x0 + st * 2 + 6, y); x.fillStyle = '#ff7a00'; x.fillText(sc, x0 + st * 2 + 6, y);
+  t1('分', x0 + st * 2 + 6 + sw + f1 * 0.15, y + fS * 0.14, Math.min(f1, fS * 0.75), SUBC(), 800, 'left');
   if (timed) {
-    y += rows[3] / 2 + gap + rows[4] / 2; const r = Math.min(f1 * 0.4, c.w / (dropEvery * 3)), step = r * 2.8;
+    y += rows[2] / 2 + gap + rows[3] / 2; const r = Math.min(f1 * 0.42, c.w / (dropEvery * 3)), step = r * 2.8;
     for (let i = 0; i < dropEvery; i++) { x.fillStyle = i < dropEvery - misses ? '#ffc93a' : 'rgba(90,122,154,.25)'; x.beginPath(); x.arc(cxm - (dropEvery - 1) * step / 2 + i * step, y, r, 0, 7); x.fill(); if (MG.big) { x.strokeStyle = '#7a5a00'; x.lineWidth = 1.5; x.stroke(); } }
   }
 }
 function goalCard(c) {
-  const cxm = c.x + c.w / 2, top = c.top + 2, bh = c.y + c.h - top, f1 = Math.min(c.w * 0.12, bh * (bh < c.w ? 0.17 : 0.13), TXT(17));
-  const label = LV.pet ? '救出小動物' : LV.color ? '清掉這個顏色' : '清光泡泡';
-  t1(label, cxm, top + f1 * 0.9, f1, INKC());
-  const by0 = top + f1 * 1.8, by1 = c.y + c.h - 8 - (LV.push ? f1 * 1.5 : 0), mid = (by0 + by1) / 2, ah = by1 - by0;
+  const cxm = c.x + c.w / 2, top = c.top + 2, bh = c.y + c.h - top, m17 = F17(), narrow = c.w < m17 * 11;
+  const label = LV.pet ? '救出小動物' : LV.color ? '清掉這個顏色' : '清光泡泡', f1 = fit(label, Math.max(m17, Math.min(c.w * 0.1, bh * 0.13, TXT(22))), c.w - 12);
+  const short = bh < f1 * 5.6;   // small card (phone): the ribbon already says 目標, keep the room for the picture
+  if (!short) t1(label, cxm, top + f1 * 0.9, f1, INKC());
+  const by0 = short ? top + 3 : top + f1 * 1.7, by1 = c.y + c.h - 8 - (LV.push ? f1 * 1.5 : 0), mid = (by0 + by1) / 2, ah = by1 - by0;
   if (LV.pet) {   // a row of the friends, waiting (in a bubble) or saved (happy)
-    const n = petKinds.length, left = petsLeft(), per = Math.min(4, n), rowsN = Math.ceil(n / per), s = Math.min(c.w / (per + 0.6) / 2.1, ah / rowsN / 2.3, 40);
+    const n = petKinds.length, left = petsLeft(), sz = p => Math.min(c.w / (p + 0.6) / 2.1, ah / Math.ceil(n / p) / 2.3, 52), per = [1, 2, 3, 4].filter(p => p <= n).reduce((a, p) => sz(p) > sz(a) + 0.5 ? p : a, Math.min(4, n)), rowsN = Math.ceil(n / per), s = sz(per);
     let leftKinds = []; for (let r = 0; r < ROWS; r++) for (let q = 0; q < cols(r); q++) if (pet[r][q]) leftKinds.push(pet[r][q] - 1);
     petKinds.forEach((kd, i) => {
       const row = Math.floor(i / per), inRow = Math.min(per, n - row * per), px = cxm + (i % per - (inRow - 1) / 2) * s * 2.3, py = mid + (row - (rowsN - 1) / 2) * s * 2.3;
       const waiting = leftKinds.includes(kd);
-      if (waiting) { x.fillStyle = 'rgba(160,200,240,.35)'; ell(x, px, py, s * 1.05, s * 1.05); x.fill(); x.strokeStyle = 'rgba(120,170,220,.8)'; x.lineWidth = 2; x.stroke(); }
-      x.globalAlpha = waiting ? 0.8 : 1; blit(friendSprite(kd, waiting ? 'scared' : 'happy', s * SC), px, py + (waiting ? 0 : -Math.abs(Math.sin(t * 4 + i)) * 3), s); x.globalAlpha = 1;
-      if (!waiting) { x.fillStyle = '#4cc96a'; ell(x, px + s * 0.8, py + s * 0.7, s * 0.34, s * 0.34); x.fill(); t1('✓', px + s * 0.8, py + s * 0.72, s * 0.45, '#fff'); }
+      if (waiting) { x.fillStyle = 'rgba(160,200,240,.4)'; ell(x, px, py, s * 1.08, s * 1.08); x.fill(); x.strokeStyle = 'rgba(100,160,220,.9)'; x.lineWidth = 2.2; x.stroke(); }
+      blit(friendSprite(kd, waiting ? 'scared' : 'happy', s * SC), px + (waiting ? Math.sin(t * 26 + i) * 0.5 : 0), py + (waiting ? 0 : -Math.abs(Math.sin(t * 4 + i)) * 3), s * (waiting ? 0.86 : 1));
+      if (waiting) { x.fillStyle = 'rgba(255,255,255,.8)'; ell(x, px - s * 0.5, py - s * 0.58, s * 0.26, s * 0.12, -0.7); x.fill(); }
+      else { x.fillStyle = '#4cc96a'; x.strokeStyle = '#fff'; x.lineWidth = 2; ell(x, px + s * 0.8, py + s * 0.7, s * 0.36, s * 0.36); x.fill(); x.stroke(); t1('✓', px + s * 0.8, py + s * 0.72, s * 0.46, '#fff'); }
     });
-    if (!left) t1('全部救出來了！', cxm, by1 - f1 * 0.2, f1 * 0.85, '#2e9a4c');
+    if (!left && ah > s * 2.3 * rowsN + f1) t1('全部救出來了！', cxm, by1 - f1 * 0.2, fit('全部救出來了！', f1 * 0.9, c.w - 10), '#2e9a4c');
   } else if (LV.color) {
-    const n = targetLeft(), r = Math.min(c.w * 0.18, ah * 0.32, 38);
-    bubble(cxm - r * 1.2, mid, target, r);
-    t1(n ? `×${n}` : '✓', cxm + r * 0.9, mid, Math.min(r * 1.2, TXT(40)), n ? INKC() : '#2e9a4c');
-  } else {   // clear everything: a jar that empties as you go
-    const left = countLeft(), frac = Math.max(0, Math.min(1, 1 - left / startCount));
-    const r = Math.min(c.w * 0.16, ah * 0.26, 32), bw = Math.min(c.w * 0.8, r * 6), bhh = Math.max(10, Math.min(r * 0.6, 22));
-    const shown = [cur, nxt].filter(isCol); const cs = []; for (const row of grid) for (const v of row) if (isCol(v) && !cs.includes(v)) cs.push(v);
-    const m = Math.min(cs.length, 5); for (let i = 0; i < m; i++) bubble(cxm + (i - (m - 1) / 2) * r * 1.15, mid - bhh, cs[i], r * 0.55);
-    void shown;
-    t1(left ? `還有 ${left} 顆` : '✓', cxm, mid + r * 0.45, Math.min(f1 * 1.05, TXT(18)), left ? INKC() : '#2e9a4c');
-    const y2 = mid + r * 0.45 + f1 * 0.9; x.fillStyle = 'rgba(90,122,154,.18)'; x.beginPath(); x.roundRect(cxm - bw / 2, y2, bw, bhh, bhh / 2); x.fill();
+    const n = targetLeft(), r = Math.min(c.w * 0.2, ah * 0.36, 46);
+    bubble(cxm - r * 1.15, mid + Math.sin(t * 2.5) * 2, target, r);
+    t1(n ? `×${n}` : '✓', cxm + r * 1.0, mid, Math.max(m17, Math.min(r * 1.25, TXT(44))), n ? INKC() : '#2e9a4c');
+  } else {   // clear everything: the colours still on the board, how many are left, a bar that fills up to a star
+    const left = countLeft(), frac = Math.max(0, Math.min(1, 1 - left / startCount)), txt = left ? `還有 ${left} 顆` : '✓ 清光了';
+    const fT = fit(txt, Math.max(m17, Math.min(f1 * 1.15, TXT(24))), c.w - 10), bhh = Math.max(10, Math.min(fT * 0.8, 22)), bw = c.w * 0.74;
+    const cs = []; for (const row of grid) for (const v of row) if (isCol(v) && !cs.includes(v)) cs.push(v); cs.sort();
+    const m = Math.min(cs.length, 8), per = m > 2 && ah > Math.max(fT * 6.5, c.w * 0.8) ? Math.ceil(m / 2) : m, rowsN = Math.ceil(m / Math.max(1, per));
+    const showB = m > 0 && ah >= fT * 3.9, rb = showB ? Math.min((c.w - 16) / (per * 2.2), (ah - fT * 1.4 - bhh - 14) / (rowsN * 2.15), 46) : 0;
+    const tot = (showB ? rb * 2.15 * rowsN + 8 : 0) + fT * 1.4 + bhh; let y = mid - tot / 2;
+    if (showB) { for (let i = 0; i < m; i++) { const rw = Math.floor(i / per), inRow = Math.min(per, m - rw * per); bubble(cxm + (i % per - (inRow - 1) / 2) * rb * 2.2, y + rb + rw * rb * 2.15 + Math.sin(t * 2.2 + i) * 1.5, cs[i], rb); } y += rb * 2.15 * rowsN + 8; }
+    t1(txt, cxm, y + fT * 0.65, fT, left ? INKC() : '#2e9a4c'); y += fT * 1.4;
+    x.fillStyle = 'rgba(90,122,154,.2)'; x.beginPath(); x.roundRect(cxm - bw / 2, y, bw, bhh, bhh / 2); x.fill();
     const gr = x.createLinearGradient(cxm - bw / 2, 0, cxm + bw / 2, 0); gr.addColorStop(0, '#7ad0ff'); gr.addColorStop(1, '#4cc96a');
-    x.fillStyle = gr; x.beginPath(); x.roundRect(cxm - bw / 2, y2, Math.max(bhh, bw * frac), bhh, bhh / 2); x.fill();
+    x.fillStyle = gr; x.beginPath(); x.roundRect(cxm - bw / 2, y, Math.max(bhh, bw * frac), bhh, bhh / 2); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.45)'; x.beginPath(); x.roundRect(cxm - bw / 2 + 3, y + 2, Math.max(bhh, bw * frac) - 6, bhh * 0.3, bhh * 0.15); x.fill();
+    x.fillStyle = frac >= 1 ? '#ffc93a' : '#fff'; x.strokeStyle = '#c98a00'; x.lineWidth = 1.6; starPath(x, cxm + bw / 2, y + bhh / 2, bhh * 0.95, bhh * 0.45); x.fill(); x.stroke();
   }
   if (LV.push) {
-    const y = c.y + c.h - 8 - f1 * 0.7, n = pushLeft;
-    t1(n ? `🌊 還會擠下來 ${n} 次` : '🌊 不會再擠了！', cxm, y, Math.min(f1 * 0.85, c.w / 11), n ? '#2f7fb4' : '#2e9a4c', 800);
+    const y = c.y + c.h - 8 - f1 * 0.7, n = pushLeft, txt = narrow ? (n ? `🌊 ×${n}` : '🌊 ✓') : (n ? `🌊 還會擠下來 ${n} 次` : '🌊 不會再擠了！');
+    t1(txt, cxm, y, fit(txt, Math.max(m17, f1 * 0.85), c.w - 10, 800), n ? '#2f7fb4' : '#2e9a4c', 800);
   }
 }
-function shelfCard(c) {   // friends rescued so far in this game
-  const top = c.top + 4, bh = c.y + c.h - top - 8, cxm = c.x + c.w / 2, n = saved.length;
-  const f1 = Math.min(c.w * 0.11, TXT(15));
-  if (!n) { blit(friendSprite(petKinds[0] || 0, 'scared', Math.min(c.w * 0.18, bh * 0.25) * SC), cxm, top + bh * 0.4, Math.min(c.w * 0.18, bh * 0.25)); t1('救出小動物', cxm, top + bh * 0.72, f1, SUBC(), 800); t1('他們會來這裡玩', cxm, top + bh * 0.72 + f1 * 1.4, f1 * 0.85, SUBC(), 700); return; }
-  const per = 3, s = Math.min(c.w / per / 2.4, 26), rowsFit = Math.max(1, Math.floor((bh - f1 * 1.6) / (s * 2.2))), maxShow = per * rowsFit, list = saved.slice(-maxShow);
-  list.forEach((kd, i) => { const row = Math.floor(i / per), px = cxm + (i % per - 1) * s * 2.3, py = top + s * 1.2 + row * s * 2.2 - Math.abs(Math.sin(t * 3 + i * 0.7)) * 2.5; blit(friendSprite(kd, 'happy', s * SC), px, py, s); });
-  t1(`💗 ${n} 位朋友`, cxm, c.y + c.h - 8 - f1 * 0.7, f1, INKC(), 800);
+function shelfCard(c) {   // the friends of this level: waiting in their bubbles, or out and playing
+  const top = c.top + 4, cxm = c.x + c.w / 2, n = saved.length, f1 = Math.max(F17(), Math.min(c.w * 0.085, TXT(20)));
+  const base = c.y + c.h - 10 - f1 * 1.7, ah = base - top;
+  x.fillStyle = MG.big ? '#e8f0ff' : TH[theme].acc + '2a'; ell(x, cxm, base - 2, c.w * 0.42, Math.min(12, ah * 0.1)); x.fill();   // a little mat to stand on
+  if (!n) {
+    const ks = petKinds.length ? petKinds.slice(0, 3) : [0], s = Math.min(c.w / (ks.length * 2.5 + 0.4), ah / 2.5, 50);
+    ks.forEach((kd, i) => {
+      const px = cxm + (i - (ks.length - 1) / 2) * s * 2.45, py = top + ah * 0.5 + Math.sin(t * 2 + i * 1.7) * 2.5;
+      x.fillStyle = 'rgba(160,200,240,.4)'; ell(x, px, py, s * 1.1, s * 1.1); x.fill(); x.strokeStyle = 'rgba(100,160,220,.9)'; x.lineWidth = 2.4; x.stroke();
+      blit(friendSprite(kd, 'scared', s * SC), px + Math.sin(t * 26 + i) * 0.5, py + s * 0.05, s * 0.86);
+      x.fillStyle = 'rgba(255,255,255,.85)'; ell(x, px - s * 0.52, py - s * 0.6, s * 0.28, s * 0.13, -0.7); x.fill();
+    });
+    const txt = '快來救我們！'; t1(txt, cxm, c.y + c.h - 9 - f1 * 0.75, fit(txt, f1, c.w - 12, 800), SUBC(), 800); return;
+  }
+  const per = n <= 2 ? n : 3, s = Math.min(c.w / per / 2.5, ah / 2.3, 46), rowsFit = Math.max(1, Math.floor(ah / (s * 2.15))), list = saved.slice(-per * rowsFit), rowsN = Math.ceil(list.length / per);
+  list.forEach((kd, i) => { const row = Math.floor(i / per), inRow = Math.min(per, list.length - row * per), px = cxm + (i % per - (inRow - 1) / 2) * s * 2.35, py = base - s * 1.05 - (rowsN - 1 - row) * s * 2.15 - Math.abs(Math.sin(t * 3 + i * 0.7)) * 4; blit(friendSprite(kd, 'happy', s * SC), px, py, s); });
+  const txt = `💗 救出 ${n} 位`; t1(txt, cxm, c.y + c.h - 9 - f1 * 0.75, fit(txt, f1, c.w - 12, 800), INKC(), 800);
 }
-function nextCard(c) {   // the next bubble; the whole card is the 換 button
+function nextCard(c) {   // the next bubble, big; the whole card is the 換 button
   SWAPB = { x: c.x, y: c.y, w: c.w, h: c.h };
-  const cxm = c.x + c.w / 2, top = c.top + 2, f1 = Math.min(c.w * 0.14, (c.h) * 0.15, TXT(18));
-  const bw2 = Math.min(c.w - 14, Math.max(f1 * 5.5, 70)), bh2 = Math.min(f1 * 2.1, c.h * 0.26), by2 = c.y + c.h - bh2 - 8;
-  const r = Math.max(8, Math.min(c.w * 0.25, (by2 - top) / 2.5, 46)), ky = (top + by2) / 2;
-  x.fillStyle = MG.big ? '#eaf2ff' : TH[theme].acc + '22'; x.beginPath(); x.arc(cxm, ky, r * 1.28, 0, 7); x.fill();
-  x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 2; x.stroke();
-  bubble(cxm, ky + Math.sin(t * 2.5) * 2, nxt, r * (1 - swapT * 1.5));
-  x.fillStyle = '#4cc96a'; x.strokeStyle = '#2e9a4c'; x.lineWidth = MG.big ? 3 : 2; x.beginPath(); x.roundRect(cxm - bw2 / 2, by2, bw2, bh2, bh2 / 2); x.fill(); x.stroke();
-  x.fillStyle = 'rgba(255,255,255,.3)'; x.fillRect(cxm - bw2 / 2 + bh2 / 2, by2 + 2, bw2 - bh2, bh2 * 0.25);
-  t1('🔄 換一顆', cxm, by2 + bh2 / 2 + 1, Math.min(f1, bh2 * 0.55), '#fff');
+  const cxm = c.x + c.w / 2, top = c.top + 2, m17 = F17(), f1 = Math.max(m17, Math.min(c.w * 0.12, c.h * 0.15, TXT(22)));
+  const bh2 = Math.min(c.h * 0.27, Math.max(44 / cssK(), f1 * 2)), bw2 = Math.min(c.w - 12, Math.max(f1 * 6.4, 70)), by2 = c.y + c.h - bh2 - 9;
+  const r = Math.max(8, Math.min(c.w * 0.3, (by2 - top) / 2.55, 84)), ky = (top + by2) / 2;
+  // a soft cushion with twinkles around it
+  x.fillStyle = MG.big ? '#eaf2ff' : TH[theme].acc + '26'; x.beginPath(); x.arc(cxm, ky, r * 1.24, 0, 7); x.fill();
+  x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = 3; x.stroke();
+  x.fillStyle = 'rgba(20,30,60,.13)'; ell(x, cxm, ky + r * 1.02, r * 0.8, r * 0.12); x.fill();
+  if (!MG.big && r > 24) { x.fillStyle = '#ffd23f'; for (let i = 0; i < 3; i++) { const a = t * 0.6 + i * 2.1, tw = 0.6 + Math.sin(t * 3 + i * 2) * 0.4; starPath(x, cxm + Math.cos(a) * r * 1.42, ky + Math.sin(a) * r * 1.2, r * 0.1 * tw, r * 0.04 * tw, 4); x.fill(); } }
+  bubble(cxm, ky + Math.sin(t * 2.5) * 2.5, nxt, r * (1 - swapT * 1.5), 'n', Math.sin(t * 2.5 + 1) * 0.02);
+  const pr = 1 + (swapT > 0 ? 0.06 : 0);
+  x.fillStyle = 'rgba(20,60,30,.22)'; x.beginPath(); x.roundRect(cxm - bw2 / 2, by2 + 3, bw2, bh2, bh2 / 2); x.fill();
+  const bg = x.createLinearGradient(0, by2, 0, by2 + bh2); bg.addColorStop(0, '#6ada84'); bg.addColorStop(1, '#3cb65a');
+  x.fillStyle = bg; x.strokeStyle = '#2e9a4c'; x.lineWidth = MG.big ? 3 : 2.2; x.beginPath(); x.roundRect(cxm - bw2 * pr / 2, by2, bw2 * pr, bh2, bh2 / 2); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.35)'; x.beginPath(); x.roundRect(cxm - bw2 / 2 + bh2 * 0.35, by2 + 3, bw2 - bh2 * 0.7, bh2 * 0.26, bh2 * 0.13); x.fill();
+  const txt = '🔄 換一顆'; t1(txt, cxm, by2 + bh2 / 2 + 1, fit(txt, Math.max(m17, Math.min(f1, bh2 * 0.5)), bw2 - 10), '#fff');
 }
 function drawBand() {
   if (CARDS.info) infoCard(CARDS.info);
   if (CARDS.goal) goalCard(CARDS.goal);
   if (CARDS.shelf) shelfCard(CARDS.shelf);
   if (CARDS.next) nextCard(CARDS.next);
-  if (CARDS.tip) { const q = CARDS.tip, f = Math.min(q.h * 0.36, q.w * 0.09, TXT(15)); t1('👆 拖曳瞄準，放開發射', q.x + q.w / 2, q.y + q.h / 2 + 1, f, INKC(), 800); }
 }
 
 // ---------- flow ----------
@@ -1171,7 +1332,7 @@ window.BBT = { toClient(px, py) { const r = cv.getBoundingClientRect(), k = (r.w
     while (state === 'play' && n < max) { if (!this.autoStep()) break; n++; for (let k = 0; k < 600 && (shot || pushA > 0); k++) update(1 / 60); }
     return { state, shots: n, info: this.info };
   } };
-MG.loop(dt => { if (state === 'play') update(dt); else { t += dt; stepFx(dt); for (const f of falling) { f.vy += 1400 * dt; f.y += f.vy * dt; } } draw(); });
+MG.loop(dt => { if (state === 'play') update(dt); else { t += dt; stepFx(dt); stepFalling(dt); } draw(); });
 </script>
 </body>
 </html>

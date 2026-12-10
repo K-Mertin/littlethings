@@ -7,7 +7,7 @@ export const BATTLES = [
   {
     id: 'plain', name: '平原對決', icon: '⚔️',
     intro: '第一戰！兩邊都是劍盾兵。先點一隊（或按「全選」），再點地上讓他們走過去；按「📏 排隊形」再在地上拖一條線，可以排成一橫排。拖曳畫面只會移動鏡頭，不會亂下命令。準備好按「開戰」。',
-    tip: '把三隊排成一直線，比較不會被包圍。',
+    tip: '把三隊排成一直線，比較不會被包圍。旗子下面金色的細線是士氣：同伴倒下、被從背後打都會掉，掉光整隊會嚇跑。',
     terrain: {},
     blue: [S(T.SWORD, 125, -26, 30), S(T.SWORD, 125, 0, 30), S(T.SWORD, 125, 26, 30)],
     red: [S(T.SWORD, 110, -26, -30, { behavior: 'wait', waitT: 4 }), S(T.SWORD, 110, 0, -30, { behavior: 'wait', waitT: 4 }), S(T.SWORD, 110, 26, -30, { behavior: 'wait', waitT: 4 })],
@@ -31,7 +31,7 @@ export const BATTLES = [
   {
     id: 'flank', name: '騎兵包抄', icon: '🐎',
     intro: '敵人有一整排弓箭手躲在後面。正面衝會被射成刺蝟，試試看讓騎兵從旁邊繞過去。',
-    tip: '騎兵跑很快、衝鋒的第一下傷害有 2.5 倍，但不要讓他們一直跟劍盾兵纏鬥。',
+    tip: '騎兵跑很快、衝鋒的第一下傷害有 2.5 倍（還會嚇到敵人，士氣大掉），但不要讓他們一直跟劍盾兵纏鬥。',
     terrain: { hills: [{ x: -70, z: 0, r: 25, h: 4 }, { x: 70, z: 0, r: 25, h: 4 }] },
     blue: [S(T.SWORD, 110, -16, 30), S(T.SWORD, 110, 16, 30), S(T.CAV, 70, -60, 36), S(T.CAV, 70, 60, 36)],
     red: [S(T.ARCHER, 90, -30, -52, { behavior: 'hold' }), S(T.ARCHER, 90, 0, -54, { behavior: 'hold' }), S(T.ARCHER, 90, 30, -52, { behavior: 'hold' }),
@@ -43,7 +43,7 @@ export const BATTLES = [
     tip: '弓箭手躲進樹林，劍盾兵守在樹林前面。',
     terrain: { forests: [{ x: -42, z: 14, r: 18 }, { x: 42, z: 14, r: 18 }, { x: 0, z: -45, r: 12 }] },
     blue: [S(T.SWORD, 110, -20, 30), S(T.SWORD, 110, 0, 30), S(T.SWORD, 110, 20, 30), S(T.ARCHER, 90, -14, 44), S(T.ARCHER, 90, 14, 44)],
-    red: [S(T.ARCHER, 58, -36, -36, { behavior: 'wait', waitT: 8 }), S(T.ARCHER, 58, -12, -38, { behavior: 'wait', waitT: 8 }), S(T.ARCHER, 58, 12, -38, { behavior: 'wait', waitT: 8 }), S(T.ARCHER, 58, 36, -36, { behavior: 'wait', waitT: 8 }),
+    red: [S(T.ARCHER, 54, -36, -36, { behavior: 'wait', waitT: 8 }), S(T.ARCHER, 54, -12, -38, { behavior: 'wait', waitT: 8 }), S(T.ARCHER, 54, 12, -38, { behavior: 'wait', waitT: 8 }), S(T.ARCHER, 54, 36, -36, { behavior: 'wait', waitT: 8 }),
       S(T.CAV, 25, -70, -30, { behavior: 'flank' }), S(T.CAV, 25, 70, -30, { behavior: 'flank' })],
   },
   {
@@ -65,12 +65,28 @@ export const BATTLES = [
       S(T.ARCHER, 50, 0, -70, { behavior: 'wait', waitT: 6 }), S(T.CAV, 35, -30, -64, { behavior: 'advance' }), S(T.CAV, 35, 30, -64, { behavior: 'advance' })],
   },
   {
+    id: 'bridge', name: '守住石橋', icon: '🌁',
+    intro: '敵人要過河打過來，這條河只有中間一座橋，河水很深，涉水過來非常慢。人比我們多，不要讓他們全部一起上岸！',
+    tip: '敵人在河裡走得很慢，又不能好好打架：趁他們一隊一隊爬上岸的時候衝上去打，弓箭手站在河邊一直射。',
+    terrain: { river: { z: 0, amp: 2, f: 0.02, w: 7, fords: [], bridges: [0], deep: true }, forests: [{ x: -70, z: 40, r: 16 }, { x: 70, z: 40, r: 16 }] },
+    blue: [S(T.SPEAR, 100, 0, 16), S(T.SWORD, 100, -22, 18), S(T.SWORD, 100, 22, 18), S(T.ARCHER, 80, -34, 30), S(T.ARCHER, 80, 34, 30)],
+    red: [-48, -16, 16, 48].map((x) => S(T.SWORD, 66, x, -38, { behavior: 'wait', waitT: 6 })).concat([S(T.CAV, 40, -30, -60, { behavior: 'wait', waitT: 14 }), S(T.CAV, 40, 30, -60, { behavior: 'wait', waitT: 14 }), S(T.ARCHER, 50, 0, -26, { behavior: 'hold' })]),
+  },
+  {
+    id: 'raw', name: '嚇跑新兵', icon: '😱',
+    intro: '敵人人很多，但都是剛來的新兵，士氣比較低（旗子下面的金色線比較短）。正面硬拚會輸，從側面或後面衝他們，整隊就會嚇跑，旁邊的隊伍也會跟著慌！',
+    tip: '劍盾兵在正面擋住，騎兵從兩邊繞到後面衝。敵人只要嚇跑了就不算還在打。',
+    terrain: { hills: [{ x: 0, z: 50, r: 24, h: 4 }] },
+    blue: [S(T.SWORD, 110, -14, 26), S(T.SWORD, 110, 14, 26), S(T.CAV, 70, -60, 34), S(T.CAV, 70, 60, 34)],
+    red: [-56, -28, 0, 28, 56].map((x) => S(T.SWORD, 100, x, -26, { behavior: 'wait', waitT: 10, morale: 55 })).concat([S(T.ARCHER, 80, -20, -48, { behavior: 'hold', morale: 55 }), S(T.ARCHER, 80, 20, -48, { behavior: 'hold', morale: 55 })]),
+  },
+  {
     id: 'grand', name: '萬軍大決戰', icon: '🏰',
     intro: '最後一戰：兩邊加起來快三千人。弓箭手、劍盾兵、騎兵全部用上！',
     tip: '先用弓箭手消耗敵人，劍盾兵頂住，騎兵等敵人纏住了再從側面衝。',
     terrain: { hills: [{ x: -60, z: 40, r: 30, h: 6 }, { x: 60, z: -40, r: 30, h: 6 }], forests: [{ x: 75, z: 25, r: 16 }, { x: -78, z: -28, r: 16 }] },
     blue: [-60, -36, -12, 12, 36, 60].map((x) => S(T.SWORD, 140, x, 22)).concat([S(T.ARCHER, 120, -60, 42), S(T.ARCHER, 120, -20, 42), S(T.ARCHER, 120, 20, 42), S(T.CAV, 80, -90, 30), S(T.CAV, 80, 90, 30)]),
-    red: [-72, -48, -24, 0, 24, 48, 72].map((x) => S(T.SWORD, 140, x, -24, { behavior: 'wait', waitT: 12 })).concat([S(T.ARCHER, 120, -40, -46, { behavior: 'hold' }), S(T.ARCHER, 120, 0, -48, { behavior: 'hold' }), S(T.ARCHER, 120, 40, -46, { behavior: 'hold' }),
+    red: [-72, -48, -24, 0, 24, 48, 72].map((x) => S(T.SWORD, 140, x, -24, { behavior: 'wait', waitT: 12 })).concat([S(T.ARCHER, 110, -40, -46, { behavior: 'hold' }), S(T.ARCHER, 120, 0, -48, { behavior: 'hold' }), S(T.ARCHER, 110, 40, -46, { behavior: 'hold' }),
       S(T.CAV, 80, -95, -30, { behavior: 'flank' }), S(T.CAV, 80, 95, -30, { behavior: 'flank' })]),
   },
 ];

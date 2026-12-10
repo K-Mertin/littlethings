@@ -31,7 +31,7 @@ export class Terrain {
   // 移動速度倍率
   speedAt(x, z) {
     let k = 1;
-    if (this.inRiver(x, z) && !this.crossing(x)) k *= 0.45;
+    if (this.inRiver(x, z) && !this.crossing(x)) k *= this.river.deep ? 0.22 : 0.45;   // deep：很深的河，幾乎要游過去
     if (this.forestAt(x, z)) k *= 0.7;
     return k;
   }

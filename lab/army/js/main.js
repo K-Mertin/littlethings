@@ -62,7 +62,7 @@ function loadBattle(d, idx) {
   ter = new Terrain(d.terrain); ter.build(world, { high: HIGH });
   b = new Battle(ter, MAXU);
   for (const [team, list] of [[0, d.blue], [1, d.red]]) for (const s of list) {
-    const sq = b.addSquad({ team, type: s.type, n: Math.max(12, Math.round(s.n * SCALE)), x: s.x, z: s.z, behavior: s.behavior || 'hold' });
+    const sq = b.addSquad({ team, type: s.type, n: Math.max(12, Math.round(s.n * SCALE)), x: s.x, z: s.z, behavior: s.behavior || 'hold', morale: s.morale ?? 100 });
     sq.waitT = s.waitT;
   }
   for (let i = 0; i < b.n; i++) b.y[i] = ter.height(b.x[i], b.z[i]);
@@ -119,9 +119,15 @@ function makeFlag(sq) {
   hm.colorNode = select(edge, vec3(0.08), select(u.x.lessThan(hp), fillC, vec3(0.2)));
   hm.opacityNode = float(0.92);
   const bar = new THREE.Sprite(hm); bar.center.set(0.5, 0); bar.renderOrder = 10;
-  g.add(pole, tip, cloth, bar);
+  // 士氣條：血條下面一條細細的金色（低了變灰白，潰散時整條閃）
+  const mo = uniform(1), mm = new THREE.SpriteNodeMaterial({ depthTest: false, transparent: true });
+  const moC = mix(vec3(0.75, 0.75, 0.8), vec3(1, 0.8, 0.25), smoothstep(0.2, 0.5, mo));
+  mm.colorNode = select(edge, vec3(0.08), select(u.x.lessThan(mo), moC, vec3(0.2)));
+  mm.opacityNode = float(0.92);
+  const mbar = new THREE.Sprite(mm); mbar.center.set(0.5, 1); mbar.renderOrder = 10;
+  g.add(pole, tip, cloth, bar, mbar);
   scene.add(g);
-  return { g, bar, hp, cloth };
+  return { g, bar, hp, cloth, mbar, mo };
 }
 function buildMarkers() {
   for (const m of markers) { scene.remove(m.spr, m.ring, m.flag.g); }
@@ -145,6 +151,10 @@ function updMarkers(dt = 0.016) {
     m.flag.g.rotation.y = cam.yaw + 0.45;   // 旗面大致朝鏡頭（斜一點比較立體）
     m.flag.hp.value = sq.alive / sq.n0;
     m.flag.bar.position.set(0, 7.3, 0); m.flag.bar.scale.set(2.6, 0.38, 1);
+    m.flag.mo.value = Math.max(0, sq.morale) / 100; m.flag.mbar.position.set(0, 7.28, 0); m.flag.mbar.scale.set(2.6, 0.22, 1);
+    m.flag.mbar.visible = !sq.rout || Math.floor(performance.now() / 250) % 2 === 0;
+    // 潰散：旗子歪一邊（被扛著逃跑）
+    m.flag.g.rotation.z += ((sq.rout ? 0.55 : 0) - m.flag.g.rotation.z) * Math.min(1, dt * 4);
     m.spr.position.set(sq.cx, gy + 9 * fs + 2, sq.cz); m.spr.scale.setScalar((sel.has(sq) ? 5.2 : 4) * Math.max(0.8, k));
     m.ring.visible = sel.has(sq);
     if (m.ring.visible) { const r = Math.sqrt(sq.alive) * STATS[sq.type].spacing * 0.75 + 2; m.ring.scale.setScalar(r); m.ring.position.set(sq.cx, ter.height(sq.cx, sq.cz) + 0.3, sq.cz); }
@@ -231,7 +241,7 @@ function endBattle(win) {
   if (win) { s = left >= 0.6 ? 3 : left >= 0.35 ? 2 : 1; if (def.id !== 'free') { save.stars[def.id] = Math.max(save.stars[def.id] || 0, s); persist(); } }
   $('rTitle').textContent = win ? '勝利！🎉' : '戰敗了…';
   $('rStars').textContent = win ? '★'.repeat(s) + '☆'.repeat(3 - s) : '';
-  $('rText').textContent = win ? `藍軍還剩 ${b.count(0)} 人（${Math.round(left * 100)}%）。剩越多星星越多。` : `敵人還有 ${b.count(1)} 人。${def.tip || ''}`;
+  $('rText').textContent = win ? `藍軍還剩 ${b.count(0)} 人（${Math.round(left * 100)}%）。剩越多星星越多。${b.fighting(1) < b.count(1) ? '剩下的敵人都逃走了。' : ''}` : `敵人還有 ${b.count(1)} 人。${b.fighting(0) < b.count(0) ? '我們的隊伍士氣崩潰了。' : ''}${def.tip || ''}`;
   $('rNext').classList.toggle('hidden', !win || defIdx < 0 || defIdx >= BATTLES.length - 1);
   sound.fanfare(win);
   setTimeout(() => $('result').classList.remove('hidden'), 1200);
@@ -374,7 +384,9 @@ function planLine(a, c) {
   return arrange([...sel], mx, mz, fx, fz, L);
 }
 function applyPlan(plan) {
+  if (plan.some((o) => o.sq.rout)) toast('💨 逃跑中的隊伍聽不到命令，等他們重新集合');
   for (const o of plan) {
+    if (o.sq.rout) continue;
     o.sq.mode = 'hold'; b.orderSquad(o.sq, o.x, o.z, o.fx, o.fz, o.w, phase !== 'deploy');
     if (phase === 'deploy') snapSquad(o.sq);
   }
@@ -492,11 +504,15 @@ function update(dt) {
     checkT -= dt;
     if (checkT <= 0) {
       checkT = 0.5;
-      if (b.count(1) <= b.start[1] * 0.08) endBattle(true);
-      else if (b.count(0) <= b.start[0] * 0.08) endBattle(false);
+      if (b.fighting(1) <= b.start[1] * 0.08) endBattle(true);
+      else if (b.fighting(0) <= b.start[0] * 0.08) endBattle(false);
+      // 士氣的消息：哪一隊潰散、哪一隊重新集合
+      const NAME = ['劍盾兵', '弓箭手', '騎兵', '長槍兵'];
+      while (b.events.routs.length) { const q = b.events.routs.shift(); toast(q.team === 0 ? `💨 我們的${NAME[q.type]}嚇跑了！讓他們離敵人遠一點就會回來` : `🎉 敵人的${NAME[q.type]}潰散了！`); }
+      while (b.events.rally.length) { const q = b.events.rally.shift(); if (q.team === 0) toast(`🚩 我們的${NAME[q.type]}重新集合了`); }
     }
   } else if (phase === 'done' && !paused) { b.step(dt * 0.5); }
-  for (const sq of [...sel]) if (!sq.alive) { sel.delete(sq); updSel(); }
+  for (const sq of [...sel]) if (!sq.alive || sq.rout) { sel.delete(sq); updSel(); }
   meshes.sync(b);
   updMarkers(dt);
   drawGhost(dt);
