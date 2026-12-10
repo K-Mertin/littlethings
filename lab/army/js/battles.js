@@ -89,6 +89,22 @@ export const BATTLES = [
     red: [-30, 0, 30].map((x) => S(T.SWORD, 110, x, -24, { behavior: 'wait', waitT: 25 })).concat([S(T.ARCHER, 90, 0, -40, { behavior: 'hold' }), S(T.CAV, 40, -60, -40, { behavior: 'flank' }), S(T.CAV, 40, 60, -40, { behavior: 'flank' }), S(T.CAT, 5, -18, -60, { behavior: 'hold' }), S(T.CAT, 5, 18, -60, { behavior: 'hold' })]),
   },
   {
+    id: 'castle', name: '城牆攻防戰', icon: '🏯',
+    intro: '我們守城！弓箭手站在城牆上，射得比較遠、也比較不怕箭。敵人會用投石車和劍盾兵猛攻城門——城門破了，他們就會衝進來。',
+    tip: '只守著會被慢慢耗光：城門破之前，帶劍盾兵、長槍兵和騎兵從城門衝出去，趁敵人擠在城門口時打他們，再去拆投石車和弓箭手。城牆上的弓箭手不要下來。',
+    terrain: {
+      walls: [{ x0: -122, z0: 22, x1: -6, z1: 22 }, { x0: 6, z0: 22, x1: 122, z1: 22 }],
+      gates: [{ x0: -6, z0: 22, x1: 6, z1: 22, hp: 2400 }],
+      hills: [{ x: 0, z: 62, r: 30, h: 2 }], forests: [{ x: -80, z: -40, r: 14 }, { x: 84, z: -46, r: 12 }],
+    },
+    blue: [-62, -26, 26, 62].map((x) => S(T.ARCHER, 70, x, 22, { onWall: true, width: 38 })).concat([
+      S(T.SPEAR, 110, 0, 32), S(T.SWORD, 120, -16, 40), S(T.SWORD, 120, 16, 40), S(T.CAV, 50, -50, 52), S(T.CAV, 50, 50, 52)]),
+    red: [-60, -36, -12, 12, 36, 60].map((x) => S(T.SWORD, 88, x, -28, { behavior: 'advance' })).concat([
+      S(T.ARCHER, 70, -30, -44, { behavior: 'advance' }), S(T.ARCHER, 70, 30, -44, { behavior: 'advance' }),
+      S(T.CAT, 5, -22, -62, { behavior: 'hold' }), S(T.CAT, 5, 22, -62, { behavior: 'hold' }),
+      S(T.CAV, 45, -80, -50, { behavior: 'wait', waitT: 50 }), S(T.CAV, 45, 80, -50, { behavior: 'wait', waitT: 50 })]),
+  },
+  {
     id: 'grand', name: '萬軍大決戰', icon: '🏰',
     intro: '最後一戰：兩邊加起來快三千人。弓箭手、劍盾兵、騎兵全部用上！',
     tip: '先用弓箭手消耗敵人，劍盾兵頂住，騎兵等敵人纏住了再從側面衝。',

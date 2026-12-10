@@ -1,17 +1,45 @@
 // 戰場地形：山丘（高度）、河流（走得慢，淺灘和橋走得快）、樹林（走得慢、可以擋箭）
 // 地圖：x −120～120、z −80～80；藍軍（玩家）在 +z（靠鏡頭），紅軍在 −z。
+// 城牆（walls）：一段段直線石牆 { x0, z0, x1, z1 }，厚 WALL.thick、高 WALL.h，走不過去；
+// 城門（gates）：也是一段線 { x0, z0, x1, z1, hp }，守方（owner，預設藍軍 0）可以進出，攻方要把城門打破（hp 歸零）才能通過。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { vec3, vec4, float, mix, smoothstep, positionWorld, normalWorld, mx_noise_float, time, sin, cos, uv, instancedArray, instanceIndex, positionGeometry, hash } from 'three/tsl';
 
 export const MAP = { w: 240, h: 160 };
+export const WALL = { thick: 3, h: 4.5 };
+
+// 點到線段：距離、最近點的參數 t、從線段指向點的單位向量
+function segInfo(px, pz, s) {
+  const ax = s.x1 - s.x0, az = s.z1 - s.z0, L2 = ax * ax + az * az || 1;
+  const t = Math.max(0, Math.min(1, ((px - s.x0) * ax + (pz - s.z0) * az) / L2));
+  const qx = s.x0 + ax * t, qz = s.z0 + az * t, dx = px - qx, dz = pz - qz, d = Math.hypot(dx, dz);
+  return { d, t, nx: d > 1e-6 ? dx / d : -az / Math.sqrt(L2), nz: d > 1e-6 ? dz / d : ax / Math.sqrt(L2) };
+}
+// 兩條線段有沒有交叉
+function cross(ax, az, bx, bz, s) {
+  const o = (px, pz, qx, qz, rx, rz) => (qx - px) * (rz - pz) - (qz - pz) * (rx - px);
+  const d1 = o(ax, az, bx, bz, s.x0, s.z0), d2 = o(ax, az, bx, bz, s.x1, s.z1), d3 = o(s.x0, s.z0, s.x1, s.z1, ax, az), d4 = o(s.x0, s.z0, s.x1, s.z1, bx, bz);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
 
 export class Terrain {
   constructor(def = {}) {
     this.hills = def.hills || [];
     this.river = def.river || null;      // { z, amp, f, w, fords: [x…], bridges: [x…] }
     this.forests = def.forests || [];    // [{ x, z, r }]
+    this.walls = (def.walls || []).map((w) => ({ ...w }));
+    this.gates = (def.gates || []).map((g) => ({ owner: 0, ...g, max: g.hp, cx: (g.x0 + g.x1) / 2, cz: (g.z0 + g.z1) / 2 }));
   }
+  // ---------------- 城牆：哪些線段會擋住這一隊（team）
+  blockers(team) {
+    if (!this.walls.length) return null;
+    return this.walls.concat(this.gates.filter((g) => g.hp > 0 && g.owner !== team));
+  }
+  segInfo(px, pz, s) { return segInfo(px, pz, s); }
+  crosses(ax, az, bx, bz, list) { for (const s of list) if (cross(ax, az, bx, bz, s)) return s; return null; }
+  // 站在城牆上面（守方的弓箭手）
+  onWall(x, z) { for (const s of this.walls) if (segInfo(x, z, s).d < WALL.thick / 2 + 0.3) return true; return false; }
   riverOff(x, z) { const r = this.river; return r ? z - (r.z + r.amp * Math.sin(x * r.f)) : 1e9; }
   inRiver(x, z) { return this.river && Math.abs(this.riverOff(x, z)) < this.river.w; }
   crossing(x) { const r = this.river; return r && [...(r.fords || []), ...(r.bridges || [])].some((fx) => Math.abs(x - fx) < 6); }
@@ -74,6 +102,7 @@ export class Terrain {
       }
     }
 
+    if (this.walls.length) this.buildWalls(scene);
     this.buildGrass(scene, high);
     this.buildBackdrop(scene);
 
@@ -193,3 +222,60 @@ Terrain.prototype.buildBackdrop = function (scene) {
 
 function smooth(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 void sin; void uv;
+
+// 城牆：石牆（磚縫用噪聲畫）＋上面一排城垛＋每隔一段一座塔；城門：木門（兩片門板、鐵條）＋門樓，破了換成倒在地上的碎木板
+Terrain.prototype.buildWalls = function (scene) {
+  const { thick, h } = WALL;
+  const stone = new THREE.MeshStandardNodeMaterial({ roughness: 0.92 });
+  { const p = positionWorld, rows = p.y.mul(2.2).floor(), off = rows.mod(2).mul(0.5);
+    const bx = p.x.add(p.z).mul(0.9).add(off).fract(), by = p.y.mul(2.2).fract();
+    const joint = smoothstep(0.04, 0.0, bx.min(bx.oneMinus())).max(smoothstep(0.06, 0.0, by.min(by.oneMinus())));
+    const n = mx_noise_float(p.mul(0.7)).mul(0.5).add(0.5);
+    stone.colorNode = mix(mix(vec3(0.52, 0.5, 0.46), vec3(0.64, 0.61, 0.55), n), vec3(0.3, 0.29, 0.27), joint.mul(0.8)); }
+  const parts = [], towers = [];
+  const box = (w, hh, d, x, y, z, ry) => { const g = new THREE.BoxGeometry(w, hh, d); g.rotateY(ry); g.translate(x, y, z); parts.push(g.toNonIndexed()); };
+  for (const s of this.walls) {
+    const dx = s.x1 - s.x0, dz = s.z1 - s.z0, L = Math.hypot(dx, dz), ry = Math.atan2(dx, dz) + Math.PI / 2, ux = dx / L, uz = dz / L, nx = -uz, nz = ux;
+    // 牆身分成幾段，每段底下跟著地面高度
+    const seg = Math.max(1, Math.round(L / 8));
+    for (let k = 0; k < seg; k++) {
+      const t0 = k / seg, t1 = (k + 1) / seg, cx = s.x0 + dx * (t0 + t1) / 2, cz = s.z0 + dz * (t0 + t1) / 2, gy = this.height(cx, cz);
+      box(L / seg + 0.05, h + 2, thick, cx, gy - 1 + (h + 2) / 2, cz, ry);
+    }
+    // 城垛：牆頂外側（攻方那一邊，−z）一排一排的小方塊，內側一道矮牆
+    for (let d = 0.8; d < L - 0.5; d += 1.7) {
+      const x = s.x0 + ux * d, z = s.z0 + uz * d, gy = this.height(x, z);
+      box(1, 1.1, 0.5, x - nx * (thick / 2 - 0.25), gy + h + 0.55, z - nz * (thick / 2 - 0.25), ry);
+    }
+    for (let d = 0; d < L; d += 8) { const x = s.x0 + ux * (d + 4), z = s.z0 + uz * (d + 4); box(Math.min(8, L - d), 0.5, 0.35, x + nx * (thick / 2 - 0.18), this.height(x, z) + h + 0.25, z + nz * (thick / 2 - 0.18), ry); }
+    // 塔：兩端，和中間每隔 40 公尺
+    for (let d = 0; d <= L; d += 40) towers.push([s.x0 + ux * Math.min(d, L), s.z0 + uz * Math.min(d, L)]);
+    towers.push([s.x1, s.z1]);
+  }
+  for (const g of this.gates) towers.push([g.x0, g.z0], [g.x1, g.z1]);
+  const seen = new Set();
+  for (const [x, z] of towers) {
+    if (Math.abs(x) > 118 || Math.abs(z) > 78) continue;
+    const key = Math.round(x) + ',' + Math.round(z); if (seen.has(key)) continue; seen.add(key);
+    const gy = this.height(x, z);
+    box(5, h + 5, 5, x, gy - 1 + (h + 5) / 2, z, 0);
+    for (const [ox, oz] of [[-2, -2], [0, -2], [2, -2], [-2, 2], [0, 2], [2, 2], [-2, 0], [2, 0]]) box(0.9, 1, 0.9, x + ox, gy + h + 4.5, z + oz, 0);
+  }
+  const wallMesh = new THREE.Mesh(mergeGeometries(parts), stone); wallMesh.castShadow = wallMesh.receiveShadow = true; scene.add(wallMesh);
+  // 城門
+  const wood = new THREE.MeshStandardNodeMaterial({ color: 0x6e4a2a, roughness: 0.85 }), iron = new THREE.MeshStandardNodeMaterial({ color: 0x3a3a3e, metalness: 0.7, roughness: 0.45 });
+  this.gateMeshes = this.gates.map((g) => {
+    const dx = g.x1 - g.x0, dz = g.z1 - g.z0, L = Math.hypot(dx, dz), ry = Math.atan2(dx, dz) + Math.PI / 2, gy = this.height(g.cx, g.cz);
+    const grp = new THREE.Group(); grp.position.set(g.cx, gy, g.cz); grp.rotation.y = ry; scene.add(grp);
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(L + 1, 2.2, thick + 0.4), stone); lintel.position.y = h + 0.6; lintel.castShadow = true; grp.add(lintel);
+    const doors = new THREE.Group(); grp.add(doors);
+    for (const sx of [-1, 1]) {
+      const d = new THREE.Mesh(new THREE.BoxGeometry(L / 2 - 0.1, h - 0.4, 0.5), wood); d.position.set(sx * L / 4, (h - 0.4) / 2, 0); d.castShadow = true; doors.add(d);
+      for (const y of [0.9, h / 2, h - 1.3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(L / 2 - 0.3, 0.22, 0.6), iron); b.position.set(sx * L / 4, y, 0); doors.add(b); }
+    }
+    // 破掉以後：幾片木板倒在地上
+    const debris = new THREE.Group(); debris.visible = false; grp.add(debris);
+    for (let k = 0; k < 6; k++) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.6 + (k % 3) * 0.5, 0.15, 2.2), wood); p.position.set((k - 2.5) * 1.6, 0.15, (k % 2 ? 1 : -1.5)); p.rotation.set(0, k * 0.9, (k % 2) * 0.3); debris.add(p); }
+    return { doors, debris, grp, g, shake: 0 };
+  });
+};

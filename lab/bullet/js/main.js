@@ -353,7 +353,7 @@ function startStage(i, fresh) {
   $('boss').classList.add('hidden');
   closeAll();
   banner(`第 ${i + 1} 關 · ${G.st.name}`, G.st.intro);
-  sound.start(); sound.music([55, 49, 41.2, 61.7][i]);
+  sound.start(); sound.music([55, 49, 41.2, 61.7, 46.2, 36.7][i]);
   if (isTouch) { $('bombBtn').classList.remove('hidden'); $('touchHint').classList.remove('hidden'); $('touchHint').style.opacity = 1; setTimeout(() => { $('touchHint').style.opacity = 0; }, 6000); }
   hud();
 }
@@ -383,7 +383,7 @@ function gameOver() {
 }
 function showResult() {
   $('rTitle').textContent = `🏆 全部過關！（${G.diff.name}）`; $('rScore').textContent = G.score.toLocaleString();
-  $('rText').textContent = `擦彈 ${G.graze} 次。${save.diff < 2 ? '試試看更難的難度吧！' : '你是真正的彈幕高手！'}`;
+  $('rText').textContent = `${STAGES[STAGES.length - 1].bossName}倒下了，宇宙恢復和平！擦彈 ${G.graze} 次。${save.diff < 2 ? '試試看更難的難度吧！' : '你是真正的彈幕高手！'}`;
   $('rGo').textContent = '再玩一次'; $('rGo').onclick = () => startStage(0, true);
   $('result').classList.remove('hidden'); sound.stopMusic(); $('bombBtn').classList.add('hidden');
 }
@@ -402,7 +402,7 @@ function hud() {
 function closeAll() { for (const id of ['menu', 'pause', 'result']) $(id).classList.add('hidden'); }
 function showMenu() {
   G.phase = 'menu'; sound.stopMusic(); closeAll();
-  { const k = Math.min(save.cleared, 3); space.setStage(STAGES[k].tint[0], STAGES[k].tint[1]); backdrop.setStage(k); } $('menu').classList.remove('hidden'); $('bombBtn').classList.add('hidden'); $('boss').classList.add('hidden');
+  { const k = Math.min(save.cleared, STAGES.length - 1); space.setStage(STAGES[k].tint[0], STAGES[k].tint[1]); backdrop.setStage(k); } $('menu').classList.remove('hidden'); $('bombBtn').classList.add('hidden'); $('boss').classList.add('hidden');
   const seg = $('diffSeg'); for (const b of seg.children) b.classList.toggle('on', +b.dataset.v === save.diff);
   const SL = $('shipList'); SL.innerHTML = '';
   SHIPS.forEach((sh, i) => { const b = document.createElement('button'); b.className = 'card' + (save.ship === i ? ' on' : ''); b.innerHTML = `<div class="h">${['🚀', '🗡️', '✨'][i]} ${sh.name}</div><p>${sh.desc}</p>`; b.onclick = () => { setShip(i); showMenu(); }; SL.appendChild(b); });

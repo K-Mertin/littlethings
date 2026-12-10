@@ -11,6 +11,8 @@ export const ENEMIES = {
   turret: { hp: 40, r: 1.3, score: 800 },
   carrier: { hp: 110, r: 2.2, score: 2500 },
   rock: { hp: 18, r: 1.1, score: 300 },
+  jelly: { hp: 10, r: 0.9, score: 250 },
+  mine: { hp: 14, r: 0.9, score: 350 },
 };
 
 // 小工具：一排敵人
@@ -109,6 +111,53 @@ export const STAGES = [
       { until: 0, cycle: 6.0, atk: [A(0, 'ring', { gun: 0, n: 40, rep: 7, interval: 0.6, spin: 0.08, speed: 7, accel: -3.5, color: 2 }), A(0.3, 'ring', { gun: 0, n: 40, rep: 7, interval: 0.6, spin: -0.08, speed: 7, accel: -3.5, color: 0 }), A(3, 'rain', { gun: 1, n: 1, speed: 8, rep: 8, interval: 0.2, color: 5 }), A(3, 'rain', { gun: 2, n: 1, speed: 8, rep: 8, interval: 0.2, color: 5 })] },
     ],
     bossHp: 2200,
+  },
+  {
+    id: 's5', name: '水母星雲', tint: [0x0f5a6a, 0x4a1f7a], boss: 'jellyking', bossName: '巨無霸水母',
+    intro: '這片星雲裡住著會發光的太空水母。小水母會一邊飄一邊吐泡泡子彈，泡泡會慢慢轉彎，要看清楚再鑽。',
+    waves: [
+      ...row(1, 'jelly', [-8, -4, 0, 4, 8], { gap: 0.35, path: 'sine', speed: 4, amp: 2, atk: [A(1.3, 'flower', { n: 8, curve: 0.5, speed: 4, color: 1 })] }),
+      ...row(6, 'jelly', [-9, -6, -3], { gap: 0.3, path: 'sine', speed: 4.5, amp: 3, atk: [A(1.2, 'ring', { n: 10, speed: 4.5, color: 4 })] }),
+      ...row(7, 'jelly', [9, 6, 3], { gap: 0.3, path: 'sine', speed: 4.5, amp: -3, atk: [A(1.2, 'ring', { n: 10, speed: 4.5, color: 4 })] }),
+      { t: 11, type: 'carrier', x: 0, path: 'stop', stopZ: -10, hold: 9, atk: [A(1, 'flower', { n: 16, rep: 10, interval: 0.7, spin: 0.15, curve: 0.6, speed: 4.5, color: 1 }), A(1.4, 'flower', { n: 16, rep: 10, interval: 0.7, spin: -0.15, curve: -0.6, speed: 4.5, color: 4 })] },
+      ...row(22, 'fighter', [-8, 8], { path: 'down', speed: 8, atk: [A(0.8, 'aim', { n: 5, spread: 0.2, speed: 8.5, rep: 2, interval: 0.4, color: 3 })] }),
+      ...row(25, 'jelly', [-9, -7, -5, -3, -1, 1, 3, 5, 7, 9], { gap: 0.15, path: 'down', speed: 5, atk: [A(1.1, 'aim', { n: 1, speed: 7, color: 1 })] }),
+      { t: 31, type: 'turret', x: -7, path: 'stop', stopZ: -9, hold: 8, atk: [A(1, 'spiral', { arms: 4, dur: 6, spin: 0.17, speed: 4.5, curve: 0.25, color: 4 })] },
+      { t: 31, type: 'turret', x: 7, path: 'stop', stopZ: -9, hold: 8, atk: [A(1.2, 'spiral', { arms: 4, dur: 6, spin: -0.17, speed: 4.5, curve: -0.25, color: 1 })] },
+      ...row(42, 'jelly', [-6, -2, 2, 6], { gap: 0.3, path: 'sine', speed: 5, amp: 4, atk: [A(1, 'flower', { n: 10, rep: 2, interval: 0.8, curve: 0.7, speed: 4.5, color: 1 })] }),
+      ...row(48, 'fighter', [-10, -6, -2, 2, 6, 10], { gap: 0.25, path: 'cross', speed: 8, z: -12, atk: [A(0.6, 'aim', { n: 3, spread: 0.25, speed: 9, color: 3 })] }),
+    ],
+    end: 56,
+    phases: [
+      { until: 0.7, cycle: 5.0, atk: [A(0, 'flower', { gun: 0, n: 18, rep: 6, interval: 0.55, spin: 0.12, curve: 0.55, speed: 4.5, color: 1 }), A(2.5, 'rain', { gun: 1, n: 1, speed: 5, rep: 8, interval: 0.22, color: 4 }), A(2.5, 'rain', { gun: 2, n: 1, speed: 5, rep: 8, interval: 0.22, color: 4 })] },
+      { until: 0.35, cycle: 5.5, atk: [A(0, 'spiral', { gun: 0, arms: 5, dur: 4, spin: 0.15, speed: 4, curve: 0.35, color: 1 }), A(0.5, 'spiral', { gun: 0, arms: 5, dur: 4, spin: -0.15, speed: 4, curve: -0.35, color: 4 }), A(4.5, 'aim', { gun: 0, n: 7, spread: 0.13, speed: 8, color: 3 })] },
+      { until: 0, cycle: 6.0, atk: [A(0, 'ring', { gun: 0, n: 36, rep: 6, interval: 0.7, spin: 0.09, speed: 6.5, accel: -3, curve: 0.25, color: 1 }), A(0.35, 'ring', { gun: 0, n: 36, rep: 6, interval: 0.7, spin: -0.09, speed: 6.5, accel: -3, curve: -0.25, color: 4 }), A(3, 'flower', { gun: 1, n: 10, rep: 4, interval: 0.6, curve: 0.8, speed: 5, color: 3 }), A(3, 'flower', { gun: 2, n: 10, rep: 4, interval: 0.6, curve: -0.8, speed: 5, color: 3 })] },
+    ],
+    bossHp: 2400,
+  },
+  {
+    id: 's6', name: '機械要塞', tint: [0x2a3a5a, 0x7a3a12], boss: 'fortress', bossName: '鋼鐵要塞',
+    intro: '最後的戰場：敵人的大要塞！水雷會一顆一顆飄下來，過一下子就會炸開一圈子彈，趁早打掉它。打倒要塞，宇宙就和平了！',
+    waves: [
+      ...row(1, 'mine', [-7, -2, 3, 8], { gap: 0.6, path: 'down', speed: 3.5, atk: [A(2.2, 'ring', { n: 12, speed: 5, color: 6 })] }),
+      ...row(5, 'fighter', [-9, -5, 5, 9], { gap: 0.2, path: 'down', speed: 9, atk: [A(0.7, 'aim', { n: 3, spread: 0.2, speed: 10, rep: 3, interval: 0.3, color: 2 })] }),
+      { t: 9, type: 'turret', x: -6, path: 'stop', stopZ: -10, hold: 8, atk: [A(1, 'ring', { n: 20, rep: 7, interval: 0.9, spin: 0.08, speed: 5.5, color: 6 })] },
+      { t: 9, type: 'turret', x: 6, path: 'stop', stopZ: -10, hold: 8, atk: [A(1.3, 'aim', { n: 3, spread: 0.2, rep: 8, interval: 0.75, speed: 7.5, color: 2 })] },
+      ...[-8, -4, 0, 4, 8, -6, -2, 2, 6].map((x, i) => ({ t: 19 + i * 0.6, type: 'mine', x, path: 'down', speed: 3.5 + (i % 3) * 0.6, atk: [A(1.8, 'ring', { n: 10, speed: 5, color: 6 })] })),
+      { t: 26, type: 'carrier', x: 0, path: 'stop', stopZ: -11, hold: 11, atk: [A(1, 'spiral', { arms: 4, dur: 9, spin: 0.19, speed: 5, accel: 0.4, color: 2 }), A(2, 'aim', { n: 9, spread: 0.12, rep: 6, interval: 1.5, speed: 8, color: 6 })] },
+      ...row(39, 'drone', [-9, -7, -5, -3, -1, 1, 3, 5, 7, 9], { gap: 0.12, path: 'sine', speed: 7, amp: 2, atk: [A(0.9, 'aim', { n: 1, speed: 8, color: 2 })] }),
+      { t: 45, type: 'turret', x: -8, path: 'stop', stopZ: -9, hold: 8, atk: [A(1, 'spiral', { arms: 3, dur: 7, spin: 0.2, speed: 5.5, color: 6 })] },
+      { t: 45, type: 'turret', x: 0, path: 'stop', stopZ: -11, hold: 8, atk: [A(1.5, 'ring', { n: 24, rep: 7, interval: 0.9, spin: 0.06, speed: 5.5, color: 2 })] },
+      { t: 45, type: 'turret', x: 8, path: 'stop', stopZ: -9, hold: 8, atk: [A(1, 'spiral', { arms: 3, dur: 7, spin: -0.2, speed: 5.5, color: 6 })] },
+      ...row(56, 'fighter', [-10, -6, -2, 2, 6, 10], { gap: 0.25, path: 'cross', speed: 9, z: -12, atk: [A(0.6, 'aim', { n: 3, spread: 0.25, speed: 10, color: 2 })] }),
+    ],
+    end: 62,
+    phases: [
+      { until: 0.7, cycle: 5.0, atk: [A(0, 'aim', { gun: 1, n: 3, spread: 0.2, speed: 8, rep: 3, interval: 0.4, color: 2 }), A(1.2, 'aim', { gun: 2, n: 3, spread: 0.2, speed: 8, rep: 3, interval: 0.4, color: 2 }), A(2.6, 'ring', { gun: 0, n: 22, rep: 3, interval: 0.9, spin: 0.06, speed: 5, color: 6 })] },
+      { until: 0.35, cycle: 5.0, atk: [A(0, 'spiral', { gun: 0, arms: 6, dur: 4, spin: 0.11, speed: 5, accel: 0.6, color: 6 }), A(1, 'rain', { gun: 1, n: 1, speed: 7, rep: 10, interval: 0.2, color: 2 }), A(1, 'rain', { gun: 2, n: 1, speed: 7, rep: 10, interval: 0.2, color: 2 })] },
+      { until: 0, cycle: 6.0, atk: [A(0, 'ring', { gun: 0, n: 34, rep: 5, interval: 0.75, spin: 0.07, speed: 6.5, accel: -3.2, color: 6 }), A(0.35, 'ring', { gun: 0, n: 34, rep: 5, interval: 0.75, spin: -0.07, speed: 6.5, accel: -3.2, color: 2 }), A(4, 'aim', { gun: 1, n: 5, spread: 0.15, speed: 9, rep: 2, interval: 0.35, color: 5 }), A(4.4, 'aim', { gun: 2, n: 5, spread: 0.15, speed: 9, rep: 2, interval: 0.35, color: 5 })] },
+    ],
+    bossHp: 2700,
   },
 ];
 

@@ -18,6 +18,7 @@ export const STATS = [
 ];
 const CELL = 2, GW = 200, GH = 140, GOX = 200, GOZ = 140;   // 格子覆蓋 x −200～200、z −140～140
 const G = 9.8;
+const WALL = { thick: 3, h: 4.5 };   // 和 terrain.js 的 WALL 一樣（sim.js 不 import 東西，才能在 node 裡跑平衡測試）
 
 export class Battle {
   constructor(terrain, max = 4000) {
@@ -29,15 +30,16 @@ export class Battle {
     });
     this.n = 0; this.squads = []; this.arrows = []; this.rocks = []; this.t = 0;
     this.head = new Int32Array(GW * GH); this.next = new Int32Array(max);
-    this.events = { clash: 0, volley: 0, deaths: [0, 0], routs: [], rally: [], general: [], booms: [] };
+    this.events = { clash: 0, volley: 0, deaths: [0, 0], routs: [], rally: [], general: [], booms: [], gateHit: 0, gateBroken: [] };
     this.gen = [null, null]; this.genLost = [false, false];
     this.routs = 0;
     this.start = [0, 0];
   }
 
   // ---------------------------------------------------------------- 建立
-  addSquad({ team, type, n, x, z, fx = 0, fz = team === 0 ? -1 : 1, behavior = 'hold', width, morale = 100, general = false }) {
-    const sq = { id: this.squads.length, team, type, units: [], n0: n, behavior, mode: 'hold', order: null, cx: x, cz: z, alive: n, engaged: false, sel: false, morale, rout: false, general };
+  addSquad({ team, type, n, x, z, fx = 0, fz = team === 0 ? -1 : 1, behavior = 'hold', width, morale = 100, general = false, onWall = false }) {
+    // onWall：站在城牆上的守軍（可以穿過城牆上下、站在牆上比較高）
+    const sq = { id: this.squads.length, team, type, units: [], n0: n, behavior, mode: 'hold', order: null, cx: x, cz: z, alive: n, engaged: false, sel: false, morale, rout: false, general, onWall };
     for (let k = 0; k < n && this.n < this.MAX; k++) {
       const i = this.n++;
       this.team[i] = team; this.type[i] = type; this.squad[i] = sq.id; this.alive[i] = 1; this.hp[i] = STATS[type].hp;
@@ -140,7 +142,7 @@ export class Battle {
       this.rt[i] -= dt;
       let look = st.look;
       if (sq.mode === 'charge') look = Math.max(look, 22);
-      if (ty === T.ARCHER && this.y[i] > 2) look *= 1.25;   // 站在山丘上射得比較遠
+      if (ty === T.ARCHER && this.y[i] > 2) look *= 1.25;   // 站在山丘上（或城牆上）射得比較遠
       if (this.rt[i] <= 0) { this.rt[i] = 0.3; this.tgt[i] = this.nearestEnemy(i, look); }
       let t = this.tgt[i]; if (t >= 0 && !this.alive[t]) { t = this.tgt[i] = -1; this.rt[i] = 0; }
       // 要往哪裡走
@@ -149,6 +151,15 @@ export class Battle {
       if (sq.rout) t = -1;   // 潰散：不打了，只顧著逃
       // 移動命令還沒走到：只理會貼在身上的敵人
       if (sq.order.move && t >= 0 && (this.x[t] - this.x[i]) ** 2 + (this.z[t] - this.z[i]) ** 2 > 9) t = -1;
+      // 城牆：會擋住這個人的牆和城門（守方的城門自己人可以走、站在牆上的守軍不受牆擋）
+      const blk = !sq.onWall ? ter.blockers(this.team[i]) : null;
+      if (blk && t >= 0 && ty !== T.ARCHER && ty !== T.CAT && ter.crosses(this.x[i], this.z[i], this.x[t], this.z[t], blk)) t = -1;   // 隔著牆打不到
+      // 高低差太大（一個在城牆上、一個在地上）：近戰打不到，只能用射的
+      const high = t >= 0 && Math.abs(this.y[t] - this.y[i]) > 2.5;
+      if (high && ty !== T.ARCHER && ty !== T.CAT) t = -1;
+      // 投石車：敵人的城門還在、又在射程內 → 先砸城門
+      const gt = ty === T.CAT ? this.gateTarget(i, st.look) : null;
+      if (gt) t = -1;
       if (t >= 0) {
         const dx = this.x[t] - this.x[i], dz = this.z[t] - this.z[i], d = Math.hypot(dx, dz);
         face = Math.atan2(dx, dz);
@@ -157,7 +168,7 @@ export class Battle {
           stop = true; gx = this.x[i]; gz = this.z[i];
           this.shotCd[i] -= dt;
           if (this.shotCd[i] <= 0) { this.lob(i, t, d); this.shotCd[i] = st.rockCd * (0.85 + Math.random() * 0.3); this.atk[i] = 1; }
-        } else if (ty === T.ARCHER && d > 4) {
+        } else if (ty === T.ARCHER && (d > 4 || high)) {
           // 弓箭手：在射程內就停下來射
           stop = true;
           this.shotCd[i] -= dt;
@@ -184,6 +195,34 @@ export class Battle {
           }
         } else { gx = this.x[t]; gz = this.z[t]; }
       } else if (sq.rout) { gx = this.x[i] + sq.runX * 10; gz = this.z[i] + sq.runZ * 10; } else { gx = s.x; gz = s.z; }
+      if (gt) {
+        stop = true; gx = this.x[i]; gz = this.z[i]; face = Math.atan2(gt.cx - this.x[i], gt.cz - this.z[i]);
+        this.shotCd[i] -= dt;
+        if (this.shotCd[i] <= 0) { this.lobAt(i, gt.cx, gt.cz, 0, 0, Math.hypot(gt.cx - this.x[i], gt.cz - this.z[i])); this.shotCd[i] = st.rockCd * (0.85 + Math.random() * 0.3); this.atk[i] = 1; }
+      }
+      // 要去的地方被牆擋住：找走得過去的城門繞過去；城門還沒破（攻方）就去打城門
+      if (blk && !stop && ter.crosses(this.x[i], this.z[i], gx, gz, blk)) {
+        let best = null, bd = 1e9;
+        for (const g of ter.gates) if (g.hp <= 0 || g.owner === this.team[i]) { const d = Math.hypot(g.cx - this.x[i], g.cz - this.z[i]); if (d < bd) { bd = d; best = g; } }
+        if (best) {
+          if (bd > 2.5) { gx = best.cx; gz = best.cz; }
+          else { const L = Math.hypot(gx - best.cx, gz - best.cz) || 1; gx = best.cx + (gx - best.cx) / L * 6; gz = best.cz + (gz - best.cz) / L * 6; }
+        } else {
+          for (const g of ter.gates) if (g.hp > 0) { const d = Math.hypot(g.cx - this.x[i], g.cz - this.z[i]); if (d < bd) { bd = d; best = g; } }
+          if (best) {
+            const q = ter.segInfo(this.x[i], this.z[i], best);
+            // 城門前面排開（沿著城門的方向散開一點，不會全部擠在正中間）
+            const ux = best.x1 - best.x0, uz = best.z1 - best.z0, UL = Math.hypot(ux, uz) || 1, off = ((i * 0.618) % 1 - 0.5) * (UL - 1);
+            gx = best.cx + q.nx * 2.2 + ux / UL * off; gz = best.cz + q.nz * 2.2 + uz / UL * off;
+            // 貼著城門就砍城門（城門很厚：一個人砍一下只掉一點點）
+            if (q.d < 2.8 && ty !== T.ARCHER && ty !== T.CAT) {
+              stop = true; face = Math.atan2(-q.nx, -q.nz);
+              this.cd[i] -= dt;
+              if (this.cd[i] <= 0) { this.hitGate(best, st.dmg * (0.8 + Math.random() * 0.4) * (ty === T.SWORD ? 0.15 : 0.1)); this.cd[i] = st.cd * (0.85 + Math.random() * 0.3); this.atk[i] = 1; }
+            }
+          }
+        }
+      }
       // 速度
       let dx = gx - this.x[i], dz = gz - this.z[i]; const dist = Math.hypot(dx, dz);
       let speed = st.speed * ter.speedAt(this.x[i], this.z[i]);
@@ -206,7 +245,12 @@ export class Battle {
       const acc = ty === T.CAV ? 4 : 8;
       this.vx[i] += (wx - this.vx[i]) * Math.min(1, dt * acc); this.vz[i] += (wz - this.vz[i]) * Math.min(1, dt * acc);
       this.x[i] = Math.max(-118, Math.min(118, this.x[i] + this.vx[i] * dt)); this.z[i] = Math.max(-78, Math.min(78, this.z[i] + this.vz[i] * dt));
-      this.y[i] = ter.height(this.x[i], this.z[i]);
+      // 撞到牆：推回牆外，往牆裡面的速度拿掉（所以會沿著牆滑開）
+      if (blk) for (const w of blk) {
+        const q = ter.segInfo(this.x[i], this.z[i], w), R = WALL.thick / 2 + (ty === T.CAV ? 1 : 0.5);
+        if (q.d < R) { this.x[i] += q.nx * (R - q.d); this.z[i] += q.nz * (R - q.d); const vn = this.vx[i] * q.nx + this.vz[i] * q.nz; if (vn < 0) { this.vx[i] -= vn * q.nx; this.vz[i] -= vn * q.nz; } }
+      }
+      this.y[i] = ter.height(this.x[i], this.z[i]) + (sq.onWall && ter.walls.length && ter.onWall(this.x[i], this.z[i]) ? WALL.h : 0);
       // 朝向
       const sp = Math.hypot(this.vx[i], this.vz[i]);
       let want = face ?? (sp > 0.4 ? Math.atan2(this.vx[i], this.vz[i]) : Math.atan2(sq.order.fx, sq.order.fz));
@@ -269,7 +313,7 @@ export class Battle {
     // 預測目標位置，算出拋物線的初速度
     const T0 = Math.max(0.8, d / 24);
     const px = this.x[t] + this.vx[t] * T0 + (Math.random() - 0.5) * (1 + d * 0.05), pz = this.z[t] + this.vz[t] * T0 + (Math.random() - 0.5) * (1 + d * 0.05);
-    const py = this.ter.height(px, pz) + 0.9;
+    const py = this.y[t] + 0.9;   // 目標的高度（站在城牆上的人比較高）
     const sx = this.x[i], sy = this.y[i] + 1.5, sz = this.z[i];
     this.arrows.push({ x: sx, y: sy, z: sz, vx: (px - sx) / T0, vy: (py - sy + 0.5 * G * T0 * T0) / T0, vz: (pz - sz) / T0, team: this.team[i], stuck: 0, life: 0 });
     this.events.volley++;
@@ -281,7 +325,7 @@ export class Battle {
       a.life += dt;
       a.vy -= G * dt; a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
       // 打到人：箭的位置附近（身高範圍內）有敵人
-      if (a.vy < 0 && a.y < this.ter.height(a.x, a.z) + 2) {
+      if (a.vy < 0 && a.y < this.ter.height(a.x, a.z) + (this.ter.walls.length ? 2 + WALL.h : 2)) {
         const c = this.cellOf(a.x, a.z);
         let hit = -1;
         if (c >= 0) {
@@ -298,6 +342,7 @@ export class Battle {
           let dmg = STATS[T.ARCHER].shoot * (0.8 + Math.random() * 0.4);
           if (this.type[hit] === T.SWORD) dmg *= 0.5;                 // 盾牌擋掉一部分的箭
           if (this.ter.forestAt(this.x[hit], this.z[hit])) dmg *= 0.5;   // 樹林擋箭
+          if (this.y[hit] - this.ter.height(this.x[hit], this.z[hit]) > 2) dmg *= 0.35;   // 城牆上有城垛擋箭
           this.hurt(hit, dmg);
           continue;   // 射中的箭就消失
         }
@@ -309,9 +354,10 @@ export class Battle {
   }
 
   // ---------------------------------------------------------------- 投石車的石頭
-  lob(i, t, d) {
+  lob(i, t, d) { this.lobAt(i, this.x[t], this.z[t], this.vx[t], this.vz[t], d); }
+  lobAt(i, tx, tz, tvx, tvz, d) {
     const T0 = Math.max(1.6, d / 18), sc = 2 + d * 0.06;   // 越遠越不準
-    const px = this.x[t] + this.vx[t] * T0 + (Math.random() - 0.5) * sc, pz = this.z[t] + this.vz[t] * T0 + (Math.random() - 0.5) * sc;
+    const px = tx + tvx * T0 + (Math.random() - 0.5) * sc, pz = tz + tvz * T0 + (Math.random() - 0.5) * sc;
     const py = this.ter.height(px, pz);
     const sx = this.x[i], sy = this.y[i] + 3, sz = this.z[i];
     this.rocks.push({ x: sx, y: sy, z: sz, vx: (px - sx) / T0, vy: (py - sy + 0.5 * G * T0 * T0) / T0, vz: (pz - sz) / T0, team: this.team[i], landed: 0 });
@@ -325,6 +371,7 @@ export class Battle {
       if (r.y > gy + 0.4) { keep.push(r); continue; }
       // 落地：砸到一圈敵人
       r.y = gy + 0.4; r.landed = 0.001; keep.push(r); this.events.booms.push({ x: r.x, z: r.z });
+      for (const g of this.ter.gates) if (g.hp > 0 && g.owner !== r.team && this.ter.segInfo(r.x, r.z, g).d < 3.5) this.hitGate(g, 60);   // 砸到城門
       const R = st.rockR, c = this.cellOf(r.x, r.z); if (c < 0) continue;
       const cx = c % GW, cz = (c / GW) | 0, rc = Math.ceil(R / CELL);
       for (let oz = -rc; oz <= rc; oz++) for (let ox = -rc; ox <= rc; ox++) {
@@ -338,6 +385,22 @@ export class Battle {
       }
     }
     this.rocks = keep;
+  }
+
+  // ---------------------------------------------------------------- 城門
+  hitGate(g, dmg) {
+    if (g.hp <= 0) return;
+    g.hp -= dmg; this.events.gateHit++;
+    if (g.hp <= 0) { g.hp = 0; this.events.gateBroken.push(g); }
+  }
+  // 投石車要砸的城門：敵人的、還沒破、在射程內（太近也不行）
+  gateTarget(i, R) {
+    let best = null, bd = R;
+    for (const g of this.ter.gates) {
+      if (g.hp <= 0 || g.owner === this.team[i]) continue;
+      const d = Math.hypot(g.cx - this.x[i], g.cz - this.z[i]); if (d < bd && d > STATS[T.CAT].minR) { bd = d; best = g; }
+    }
+    return best;
   }
 
   // ---------------------------------------------------------------- 隊伍的大腦

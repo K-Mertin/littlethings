@@ -62,7 +62,7 @@ function loadBattle(d, idx) {
   ter = new Terrain(d.terrain); ter.build(world, { high: HIGH });
   b = new Battle(ter, MAXU);
   for (const [team, list] of [[0, d.blue], [1, d.red]]) for (const s of list) {
-    const sq = b.addSquad({ team, type: s.type, n: s.type === T.CAT ? s.n : Math.max(12, Math.round(s.n * SCALE)), x: s.x, z: s.z, behavior: s.behavior || 'hold', morale: s.morale ?? 100, general: !!s.general });
+    const sq = b.addSquad({ team, type: s.type, n: s.type === T.CAT ? s.n : Math.max(12, Math.round(s.n * SCALE)), x: s.x, z: s.z, behavior: s.behavior || 'hold', morale: s.morale ?? 100, general: !!s.general, onWall: !!s.onWall, width: s.width });
     sq.waitT = s.waitT;
   }
   for (let i = 0; i < b.n; i++) b.y[i] = ter.height(b.x[i], b.z[i]);
@@ -545,6 +545,24 @@ function update(dt) {
       const NAME = ['劍盾兵', '弓箭手', '騎兵', '長槍兵', '投石車'];
       while (b.events.routs.length) { const q = b.events.routs.shift(); toast(q.team === 0 ? `💨 我們的${NAME[q.type]}嚇跑了！讓他們離敵人遠一點就會回來` : `🎉 敵人的${NAME[q.type]}潰散了！`); }
       // 投石車的石頭落地：一團塵土＋咚的一聲
+      // 城門：被打會抖、門板越來越歪；剩一半、快破了、破了都會提醒
+      if (ter.gateMeshes) for (const gm of ter.gateMeshes) {
+        const g = gm.g, f = g.hp / g.max;
+        if (b.events.gateHit) gm.shake = 0.25;
+        gm.shake = Math.max(0, gm.shake - 1 / 60);
+        gm.doors.position.z = Math.sin(performance.now() / 25) * gm.shake * 0.25;
+        gm.doors.children.forEach((d, k) => { d.rotation.z = (1 - f) * 0.08 * (k % 2 ? 1 : -1); });
+        const step = f <= 0 ? 0 : f < 0.25 ? 1 : f < 0.5 ? 2 : 3;
+        if (gm.step !== undefined && step < gm.step) toast(step === 2 ? '🚪 城門被打掉一半了！' : step === 1 ? '⚠️ 城門快撐不住了！準備在城門後面擋住' : '💥 城門被打破了！敵人衝進來了');
+        gm.step = step;
+      }
+      b.events.gateHit = 0;
+      while (b.events.gateBroken.length) {
+        const g = b.events.gateBroken.shift(), gm = ter.gateMeshes.find((m) => m.g === g);
+        if (gm) { gm.doors.visible = false; gm.debris.visible = true; }
+        for (let k = 0; k < 14; k++) dust.puff(g.cx + (Math.random() - 0.5) * 10, ter.height(g.cx, g.cz) + 0.5, g.cz + (Math.random() - 0.5) * 4, 2.5, 2.5);
+        sound.drum(0, 0.7); sound.drum(0.15, 0.6);
+      }
       while (b.events.booms.length) { const q = b.events.booms.shift(); const y = ter.height(q.x, q.z); for (let k = 0; k < 6; k++) dust.puff(q.x + (Math.random() - 0.5) * 3, y + 0.3, q.z + (Math.random() - 0.5) * 3, 2.2, 2); sound.drum(0, 0.5); }
       while (b.events.general.length) { const t = b.events.general.shift(); toast(t === 1 ? '👑 敵人的將軍逃走了！全部敵人士氣大跌' : '😱 我們的將軍倒下了！大家士氣大跌'); }
       while (b.events.rally.length) { const q = b.events.rally.shift(); if (q.team === 0) toast(`🚩 我們的${NAME[q.type]}重新集合了`); }
@@ -582,7 +600,7 @@ if (!params.has('paused') && !params.has('nomenu')) showMenu();
 
 // 自動測試用
 window.__army = {
-  get b() { return b; }, cam, sel, sun, renderer, scene, BATTLES, WEBGPU, HIGH, SCALE,
+  get b() { return b; }, get ter() { return ter; }, cam, sel, sun, renderer, scene, BATTLES, WEBGPU, HIGH, SCALE,
   load: (i) => loadBattle(BATTLES[i], i), fight, tapAt: (x, z) => tapAt(new THREE.Vector3(x, 0, z)), lineOrder: (x0, z0, x1, z1) => lineOrder(new THREE.Vector3(x0, 0, z0), new THREE.Vector3(x1, 0, z1)),
   get phase() { return phase; },
   sim(sec) { for (let i = 0; i < sec * 30; i++) update(1 / 30); },
