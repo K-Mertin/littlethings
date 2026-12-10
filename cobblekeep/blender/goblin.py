@@ -1,15 +1,18 @@
-"""哥布林（Blender 版，第二版：身體融成一整塊）。
+"""哥布林與哥布林酋長（Blender 版：身體融成一整塊）。
   python3 goblin.py preview <輸出檔名前綴>      算預覽圖
-  python3 goblin.py <輸出.bin> [面數]           輸出遊戲用的模型"""
+  python3 goblin.py <輸出.bin> [面數]           輸出遊戲用的模型
+  最後面加 chief ＝ 哥布林酋長（更壯、深色皮膚、鐵盔牛角、獸牙項鍊、肩甲斜背帶）"""
 import sys, math, numpy as np, bpy
 sys.path.insert(0, __file__.rsplit('/', 1)[0])
 from kit import *
 
+CHIEF = 'chief' in sys.argv; sys.argv = [a for a in sys.argv if a != 'chief']
+BK = 1.28 if CHIEF else 1          # 酋長：身體橫向加粗
 reset()
 PREVIEW = len(sys.argv) > 1 and sys.argv[1] == 'preview'
 TRIS = int(sys.argv[2]) if not PREVIEW and len(sys.argv) > 2 else 14000
-HY = -.04                      # 頭往前探一點
-HS, HZ = 1.12, .668            # 頭整體放大（以下巴為準）：約三頭半身
+HY = -.04 * BK                      # 頭往前探一點
+HS, HZ = (1.2 if CHIEF else 1.12), .668            # 頭整體放大（以下巴為準）：約三頭半身
 def H(p): return (p[0] * HS, HY + (p[1]) * HS, HZ + (p[2] - .668) * HS)   # 頭部零件用「原始頭座標」寫，再放到身體上
 m = lambda p, s: (p[0] * s, p[1], p[2])
 mk = lambda name, VF, lv=2: make(name, VF[0], VF[1], lv)
@@ -34,7 +37,8 @@ head = fuse(join(parts, 'head'), voxel=.0045, smooth=3, factor=.5)
 a = co(head); q = np.stack([a[:, 0] / HS, (a[:, 1] - HY) / HS, (a[:, 2] - HZ) / HS + .668], 1)
 line = np.abs(q[:, 2] - .7185 - np.abs(q[:, 0]) * .1); w = np.clip(1 - line / .009, 0, 1) * sstep(.1, .08, np.abs(q[:, 0])) * (q[:, 1] < -.035)
 a[:, 1] += w * w * .016; setco(head, a)
-tusks = [mk('tusk', loft(tube([H(p) for p in [(.048 * s, -.09, .704), (.05 * s, -.097, .728), (.051 * s, -.096, .75)]], [.011, .008, .002], 8, up=(1, 0, 0))), 1) for s in (-1, 1)]
+TK = 1.35 if CHIEF else 1
+tusks = [mk('tusk', loft(tube([H(p) for p in [(.048 * s, -.09, .704), (.05 * s, -.097, .728), (.051 * s, -.096, .75)]], [.011 * TK, .008 * TK, .002], 8, up=(1, 0, 0))), 1) for s in (-1, 1)]
 tusk = join(tusks, 'tusk')
 
 # ---------- 身體：一整塊。梨形軀幹（小胸、圓肚、窄骨盆），肩膀順著斜方肌接到手臂 ----------
@@ -77,13 +81,41 @@ for front in (1, -1):
 cloth = join(flaps, 'cloth')
 wraps = join([mk('wrap', loft(tube([m(p, s) for p in [(.232, -.034, .476), (.243, -.045, .448), (.252, -.053, .426)]], [.04, .035, .03], 10), cap0=False, cap1=False), 1) for s in (-1, 1)], 'wrap')
 
+# ---------- 酋長的裝備 ----------
+GEAR = []
+if CHIEF:
+    hp = [q for q in prof if q[0] >= .836]; hp = [(.85, .124, .1, .118, 0, 2.5)] + [q for q in hp if q[0] > .85]
+    helm = mk('helm', loft([[H(q) for q in superring((0, cy, z), rx + .012, f + .01, b + .012, 16, p)] for z, rx, f, b, cy, p in hp], cap0=False), 2)
+    rimr = [H(q) for q in superring((0, 0, .852), .139, .112, .132, 20, 2.5)]
+    rim = mk('rim', loft(tube(rimr + rimr[:1], [.011] * 21, 8, up=(0, 0, 1)), cap0=False, cap1=False), 1)
+    guard = mk('guard', loft(tube([H(q) for q in [(0, -.116, .858), (0, -.127, .822), (0, -.139, .79)]], [.016, .014, .01], 8, up=(0, 0, 1), squash=[(1, .45)] * 3)), 1)
+    helm = join([helm, rim, guard], 'helm')
+    horns = join([mk('horn', loft(tube([H(q) for q in [(.1 * s, .0, .872), (.165 * s, .012, .892), (.222 * s, .008, .945), (.222 * s, -.022, 1.01), (.19 * s, -.06, 1.055)]], [.036, .034, .028, .017, .004], 10)), 1) for s in (-1, 1)], 'horn')
+    def front(x, z, off=.008, back=False):
+        r = tor_at(z); u = max(0, 1 - abs(x / (r[1] + off)) ** r[5]) ** (1 / r[5]); return (x, r[4] + (r[3] + off) * u if back else r[4] - (r[2] + off) * u, z)
+    T = [i / 7 for i in range(8)]
+    loop = [front(.088 - .178 * t, .678 - .2 * t) for t in T] + [front(-.09 + .178 * t, .478 + .2 * t, back=True) for t in T]
+    strap = mk('strap', loft(tube(loop + loop[:1], [.02] * 17, 8, up=(0, 0, 1), squash=[(.3, 1)] * 17), cap0=False, cap1=False), 1)
+    pad = mk('pad', sphere((.128, -.022, .672), .066), 2); a = co(pad); a[:, 2] = .672 + (a[:, 2] - .672) * .78; setco(pad, a)
+    gear = join([strap, pad], 'gear')
+    spikes = [mk('spike', loft(tube([(.128 + dx, -.022 + dy, .715), (.128 + dx * 1.9, -.022 + dy * 1.9, .775)], [.014, .002], 8)), 1) for dx, dy in ((0, 0), (.036, -.03), (.036, .032))]
+    cordp = [front(.07 * math.sin(a), .705 - .05 * math.cos(a) ** 2, .006) for a in [i * math.pi / 12 - math.pi / 2 for i in range(13)]]
+    cord = mk('cord', loft(tube(cordp, [.005] * 13, 6)), 1)
+    teeth = [mk('tooth', loft(tube([(q[0], q[1] - .004, q[2]), (q[0], q[1] - .008, q[2] - .034)], [.009, .0015], 6)), 1) for q in cordp[2:-2:2]]
+    bone = join(spikes + teeth + [cord], 'bone')
+    for ob in (gear, bone): a = co(ob); a[:, 0] *= BK; a[:, 1] *= BK; setco(ob, a)
+    GEAR = [helm, horns, gear, bone]
+for ob in (body, belt, cloth, wraps): a = co(ob); a[:, 0] *= BK; a[:, 1] *= BK; setco(ob, a)
+J = {k: (v[0] * BK, v[1] * BK, v[2]) for k, v in J.items()}; GRIP = (GRIP[0] * BK, GRIP[1] * BK, GRIP[2])
+
 # ---------- 減面（body/head 各一半） ----------
 if not PREVIEW:
-    decimate(body, int(TRIS * .5)); decimate(head, int(TRIS * .36))
+    decimate(body, int(TRIS * (.42 if CHIEF else .5))); decimate(head, int(TRIS * (.3 if CHIEF else .36)))
+    for ob, k in zip(GEAR, (.07, .05, .05, .05)): decimate(ob, int(TRIS * k))
     for ob in (tusk, belt, cloth, wraps): decimate(ob, max(120, int(TRIS * .035)))
 
 # ---------- 上色 ----------
-SK, SKL, SKD, WARM, DARK = hexc('#5c8f2c'), hexc('#a2c456'), hexc('#2c4c1a'), hexc('#c07a58'), hexc('#162010')
+SK, SKL, SKD, WARM, DARK = (hexc('#4a7030'), hexc('#8aa650'), hexc('#223a18'), hexc('#b0684a'), hexc('#121a0e')) if CHIEF else (hexc('#5c8f2c'), hexc('#a2c456'), hexc('#2c4c1a'), hexc('#c07a58'), hexc('#162010'))
 def skin(P, N):
     n = vnoise(P, 16); ax = np.abs(P[:, 0]); c = mixc(SK, SKD, .12 + (n - .5) * .5)
     c = mixc(c, SKD, sstep(-.2, .8, P[:, 1] * 6 + .2) * .35 + sstep(.2, 1, -N[:, 2]) * .3)                                                  # 背面、朝下的面比較深
@@ -104,8 +136,11 @@ def face(P, N):
     c = mixc(c, WARM, sstep(.775, .745, q[:, 2]) * (q[:, 1] < -.135) * .35)                                                    # 鼻頭
     return c
 flat = lambda h, v=.25, f=40: (lambda P, N: hexc(h) * (1 - v / 2 + vnoise(P, f)[:, None] * v))
-for ob, fn in ((body, skin), (head, face), (tusk, flat('#efe4c8', .1)), (belt, flat('#3a2414')), (cloth, flat('#6a4a2e', .35, 30)), (wraps, flat('#7a5636', .3, 90))): paint(ob, fn)
-ALL = [body, head, tusk, belt, cloth, wraps]
+BKV = np.array([BK, BK, 1.])
+for ob, fn in ((body, lambda P, N: skin(P / BKV, N)), (head, face), (tusk, flat('#efe4c8', .1)), (belt, flat('#3a2414')), (cloth, flat('#4a3830' if CHIEF else '#6a4a2e', .35, 30)), (wraps, flat('#7a5636', .3, 90))): paint(ob, fn)
+if CHIEF:
+    for ob, fn in zip(GEAR, (flat('#8a8a96', .3, 60), flat('#e6dcc0', .22, 50), flat('#4a2c18', .35, 60), flat('#ece2c6', .15))): paint(ob, fn)
+ALL = [body, head, tusk, belt, cloth, wraps] + GEAR
 bake_ao(ALL, strength=.9)
 EYE = [H((.056 * s, -.08, .806)) for s in (1, -1)]; ER = .03 * HS
 
@@ -120,7 +155,7 @@ B = [['hips', None, [0, .46, 0]], ['spine', 'hips', [0, .55, .005]], ['chest', '
 for k, s in (('L', 1), ('R', -1)): B += [['arm' + k, 'chest', mg(Jg['sh'], s)], ['fore' + k, 'arm' + k, mg(Jg['el'], s)], ['hand' + k, 'fore' + k, mg(Jg['wr'], s)]]
 for k, s in (('L', 1), ('R', -1)): B += [['leg' + k, 'hips', mg(Jg['hp'], s)], ['shin' + k, 'leg' + k, mg(Jg['kn'], s)], ['foot' + k, 'shin' + k, mg(Jg['an'], s)]]
 ix = {b[0]: i for i, b in enumerate(B)}
-SEG = [(ix['hips'], [0, .41, 0], [0, .5, 0], .085, 0), (ix['spine'], [0, .5, 0], [0, .6, .01], .09, 0), (ix['chest'], [0, .6, .01], [0, .74, .03], .075, 0), (ix['head'], [0, .79, .04], [0, .95, .04], .05, 0)]
+SEG = [(ix['hips'], [0, .41, 0], [0, .5, 0], .085 * BK, 0), (ix['spine'], [0, .5, 0], [0, .6, .01], .09 * BK, 0), (ix['chest'], [0, .6, .01], [0, .74, .03], .075 * BK, 0), (ix['head'], [0, .79, .04], [0, .95, .04], .05, 0)]
 for k, s in (('L', 1), ('R', -1)):
     SEG += [(ix['arm' + k], mg(Jg['sh'], s), mg(Jg['el'], s), .03, s), (ix['fore' + k], mg(Jg['el'], s), mg(Jg['wr'], s), .025, s), (ix['hand' + k], mg(Jg['wr'], s), mg(Jg['hd'], s), .03, s),
             (ix['leg' + k], mg(Jg['hp'], s), mg(Jg['kn'], s), .04, s), (ix['shin' + k], mg(Jg['kn'], s), mg(Jg['an'], s), .03, s), (ix['foot' + k], mg(Jg['an'], s), mg(Jg['to'], s), .03, s)]
@@ -128,5 +163,6 @@ allw = lambda P: seg_w(P, SEG)
 one = lambda b: (lambda P: [(ix[b], np.ones(len(P)))])
 hipw = lambda P: seg_w(P, [g for g in SEG if g[0] in (ix['hips'], ix['legL'], ix['legR'])], .05)
 meta = dict(grip=[a - b for a, b in zip(G((-GRIP[0], GRIP[1], GRIP[2])), mg(Jg['wr'], -1))], HOLD=[0, 0, 0], HC=[0, 0, 0], HK=1, J=dict(head=B[3][2], **{k + 'L': v for k, v in Jg.items()}), eyes=[G(e) for e in EYE], eyeR=ER)
-n = export_sck(sys.argv[1], 'goblin', B, [(body, 'skin', allw), (head, 'skin', one('head')), (tusk, 'bone', one('head')), (belt, 'leather', one('hips')), (cloth, 'cloth', hipw), (wraps, 'leather', allw)], meta)
+EX = [(GEAR[0], 'steel', one('head')), (GEAR[1], 'bone', one('head')), (GEAR[2], 'leather', allw), (GEAR[3], 'bone', one('chest'))] if CHIEF else []
+n = export_sck(sys.argv[1], 'goblinChief' if CHIEF else 'goblin', B, EX + [(body, 'skin', allw), (head, 'skin', one('head')), (tusk, 'bone', one('head')), (belt, 'leather', one('hips')), (cloth, 'cloth', hipw), (wraps, 'leather', allw)], meta)
 print('tris', n)
