@@ -180,3 +180,43 @@ def chain_w(P, chain, soft=.035):
         a, b = js[i], js[i + 1]; ab = b - a; t = np.clip(((P - a) @ ab) / (ab @ ab), 0, 1); d = np.linalg.norm(P - (a + t[:, None] * ab), axis=1)
         out.append((c[0], np.exp(-(d / soft) ** 2) + 1e-6))
     out.sort(key=lambda o: -o[1].mean()); return out
+
+def sphere(c, r, n=12):
+    """一顆球（放樣出來的），給關節、肩膀用。"""
+    return loft([superring((c[0], c[1], c[2] + r * math.cos(a)), r * math.sin(a), r * math.sin(a), r * math.sin(a), n, 2.0) for a in np.linspace(math.pi * .92, math.pi * .08, 7)])
+
+def join(objs, name):
+    for o in bpy.context.scene.objects: o.select_set(o in objs)
+    bpy.context.view_layer.objects.active = objs[0]; bpy.ops.object.join(); objs[0].name = name; return objs[0]
+
+def _apply(ob, mod):
+    bpy.context.view_layer.objects.active = ob
+    for o in bpy.context.scene.objects: o.select_set(o is ob)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+
+def fuse(ob, voxel=.006, smooth=6, factor=.5):
+    """把疊在一起的零件融成一整塊皮（體素重建網格），再把接縫抹順。"""
+    m = ob.modifiers.new('r', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = voxel; m.use_smooth_shade = True; _apply(ob, m)
+    if smooth:
+        bm = bmesh.new(); bm.from_mesh(ob.data)
+        for _ in range(smooth): bmesh.ops.smooth_vert(bm, verts=bm.verts, factor=factor, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        bm.to_mesh(ob.data); bm.free()
+    ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons)); ob.data.update(); return ob
+
+def decimate(ob, tris):
+    ob.data.calc_loop_triangles(); n = len(ob.data.loop_triangles)
+    if n <= tris: return ob
+    m = ob.modifiers.new('d', 'DECIMATE'); m.ratio = tris / n; _apply(ob, m)
+    ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons)); ob.data.update(); return ob
+
+def seg_w(P, segs, soft=.03):
+    """整塊身體的蒙皮權重。segs: [(骨頭索引, 起點, 終點, 骨頭外的肉有多厚, 哪一側 +1/-1/0)]（遊戲座標）。"""
+    ws = []
+    for bi, a, b, rad, side in segs:
+        a, b = np.array(a, float), np.array(b, float); ab = b - a; t = np.clip(((P - a) @ ab) / (ab @ ab), 0, 1)
+        d = np.maximum(0, np.linalg.norm(P - (a + t[:, None] * ab), axis=1) - rad)
+        if side: d = d + (np.sign(P[:, 0]) != side) * .3
+        ws.append(np.exp(-(d / soft) ** 2) + 1e-9)
+    W = np.stack(ws, 1); top = np.argsort(-W, axis=1)[:, :4]; bidx = np.array([s[0] for s in segs])
+    return [(bidx[top[:, k]], np.take_along_axis(W, top[:, k:k + 1], 1)[:, 0]) for k in range(top.shape[1])]
+    return [(bidx[top[:, k]], np.take_along_axis(W, top[:, k:k + 1], 1)[:, 0]) for k in range(4)]
