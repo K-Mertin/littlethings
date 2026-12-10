@@ -104,14 +104,14 @@
 
   // ── 進關 ──
   function load(i) {
-    lvIdx = i; def = LEVELS[i]; world = Core.build(def);
+    lvIdx = i; def = i < 0 ? dailyDef : LEVELS[i]; world = Core.build(def);
     state = Core.newState(world);
     shotsLeft = def.shots; shotsUsed = 0; bullet = null; trail = []; fx = []; shake = 0;
     enemyAnim = world.enemies.map(() => -1);
     knock = world.enemies.map(() => [0, 0]);
     hurtT = world.enemies.map(() => -1);
     deadPos = world.enemies.map(() => null);
-    looks = world.enemies.map(e => Art.enemyLook(e.i, i + 1, e.type, def.theme));
+    looks = world.enemies.map(e => Art.enemyLook(e.i, i < 0 ? 777 : i + 1, e.type, def.theme));
     hostAnim = world.hostages.map(() => -1);
     eq = []; moveT = 1; prevTurn = 0; eWait = 0;
     hintAngle = null; hintUsed = false; hintId++;
@@ -122,8 +122,8 @@
     phase = 'aim';
     $('menu').hidden = true; $('result').hidden = true;
     $('hud').hidden = false; $('ctrl').hidden = false; $('hint').hidden = false;
-    const w = worldOf(i);
-    $('lvName').innerHTML = `<span class="t">${w + 1}-${i - WORLDS[w].from + 1}</span>${def.name}`;
+    if (i < 0) $('lvName').innerHTML = `<span class="t">📅 ${def.daily.slice(5).replace('-', '/')}</span>${def.name}`;
+    else { const w = worldOf(i); $('lvName').innerHTML = `<span class="t">${w + 1}-${i - WORLDS[w].from + 1}</span>${def.name}`; }
     showTip(def.tip);
     refresh();
   }
@@ -274,14 +274,15 @@
     if (win) {
       let stars = shotsUsed <= def.par ? 3 : shotsUsed <= def.par + 1 ? 2 : 1;
       if (hintUsed) stars = Math.min(stars, 2);
-      const prev = save.best[lvIdx] || 0;
-      if (stars > prev) { save.best[lvIdx] = stars; persist(); }
+      if (lvIdx < 0) dailyDone(stars);
+      else { const prev = save.best[lvIdx] || 0; if (stars > prev) { save.best[lvIdx] = stars; persist(); } }
       $('rTitle').textContent = stars === 3 ? '太神啦！' : '過關！';
       $('rStars').innerHTML = '★'.repeat(stars) + '<i>' + '★'.repeat(3 - stars) + '</i>';
       $('rText').textContent = stars === 3 ? `用 ${shotsUsed} 發子彈就清光了！`
         : hintUsed && shotsUsed <= def.par ? '這次有用提示，自己想出來可以拿三顆星喔！'
         : `用了 ${shotsUsed} 發。${def.par} 發${def.par === 1 ? '就' : '內'}清光可以拿三顆星喔！`;
-      $('rNext').hidden = lvIdx >= LEVELS.length - 1;
+      $('rNext').hidden = lvIdx < 0 || lvIdx >= LEVELS.length - 1;
+      if (lvIdx < 0) $('rText').textContent += ` 每日挑戰連續 ${daily.streak} 天！明天會有新的關卡。`;
       sfx.win();
     } else {
       const left = world.enemies.length - state.dead.size;
@@ -298,31 +299,70 @@
 
   // ── 提示：用解題器找這個局面的下一發（在 Worker 裡算，畫面不會卡）──
   let hintWorker = null, hintId = 0;
+  function worker() {
+    if (!hintWorker) { hintWorker = new Worker('hint-worker.js'); hintWorker.onmessage = e => hintCb[e.data.id] && hintCb[e.data.id](e.data); }
+    return hintWorker;
+  }
   function hint() {
     if (phase !== 'aim') return;
-    const id = ++hintId, lv = lvIdx, shots = shotsLeft;
+    const id = ++hintId, lv = lvIdx, shots = shotsLeft, hdef = def;
     const st = { dead: [...state.dead], boom: [...state.boom], glass: [...state.glass], turn: state.turn, hp: state.hp, bossHp: state.bossHp.slice() };
     showTip('💡 想一想…', 20000);
     const done = plan => {
-      if (id !== hintId || lv !== lvIdx || phase !== 'aim' || shots !== shotsLeft) return;   // 局面已經變了
+      if (id !== hintId || lv !== lvIdx || hdef !== def || phase !== 'aim' || shots !== shotsLeft) return;   // 局面已經變了
       if (!plan.length) { showTip('這個局面好像過不了了，按 ↻ 重來吧！', 4000); return; }
       hintAngle = plan[0].at; hintUsed = true;
       showTip(`💡 試試看 ${toShown(hintAngle).toFixed(1)}°（金色虛線）。用提示這關最多兩顆星。`, 6000);
     };
     try {
-      if (!hintWorker) { hintWorker = new Worker('hint-worker.js'); hintWorker.onmessage = e => hintCb[e.data.id] && hintCb[e.data.id](e.data.plan); }
-      hintCb[id] = plan => { delete hintCb[id]; done(plan); };
-      hintWorker.postMessage({ id, lv, st, shots });
+      worker();
+      hintCb[id] = m => { delete hintCb[id]; done(m.plan); };
+      hintWorker.postMessage({ id, def: hdef, st, shots });
     } catch (e) {                                    // 不支援 Worker：直接算
       setTimeout(() => { const s2 = Core.cloneState(state); done(Core.solve(world, s2, shots, { step: 0.25, minWin: 0.6, maxStates: 200 }).plan); }, 30);
     }
   }
   const hintCb = {};
 
+  // ── 每日挑戰：ricochet:daily = { date, def, stars, streak, lastDone } ──
+  let dailyDef = null;
+  let daily = { date: '', def: null, stars: 0, streak: 0, lastDone: '' };
+  try { const d = JSON.parse(localStorage.getItem('ricochet:daily')); if (d) daily = Object.assign(daily, d); } catch (e) {}
+  const saveDaily = () => { try { localStorage.setItem('ricochet:daily', JSON.stringify(daily)); } catch (e) {} };
+  const dstr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const today = () => dstr(new Date());
+  const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dstr(d); };
+  function dailyDone(stars) {
+    const t = today();
+    if (daily.lastDone !== t) daily.streak = daily.lastDone === yesterday() ? daily.streak + 1 : 1;
+    daily.lastDone = t; daily.stars = Math.max(daily.date === t ? daily.stars : 0, stars); daily.date = t;
+    saveDaily();
+  }
+  function startDaily() {
+    const t = today();
+    if (daily.date === t && daily.def && daily.def.daily === t) { dailyDef = daily.def; audio(); load(-1); return; }
+    $('mDaily').querySelector('small').textContent = '正在準備今天的關卡…';
+    const go = def => {
+      if (!def) { $('mDaily').querySelector('small').textContent = '今天的關卡產生失敗，晚點再試'; return; }
+      if (daily.date !== t) daily.stars = 0;
+      daily.date = t; daily.def = def; saveDaily();
+      dailyDef = def; audio(); load(-1);
+    };
+    try { const id = ++hintId; worker(); hintCb[id] = m => { delete hintCb[id]; go(m.def); }; hintWorker.postMessage({ type: 'daily', id, date: t }); }
+    catch (e) { setTimeout(() => go(window.RicoGen.daily(t)), 30); }
+  }
+  function dailyLabel() {
+    const t = today(), done = daily.lastDone === t;
+    const streak = daily.lastDone === t || daily.lastDone === yesterday() ? daily.streak : 0;
+    $('mDaily').innerHTML = `<b>📅 每日挑戰</b><span>${t.slice(5).replace('-', '/')}</span><small>${done ? '今天完成了 ' + '★'.repeat(daily.stars) + '☆'.repeat(3 - daily.stars) + '，可以再挑戰三顆星' : '每天一關新的，大家都一樣'}${streak ? `・連續 ${streak} 天 🔥` : ''}</small>`;
+  }
+  $('mDaily').onclick = startDaily;
+
   // ── 選關畫面 ──
   function unlocked(i) { return i === 0 || (save.best[i - 1] || 0) > 0; }
   function showMenu() {
     phase = 'menu'; bullet = null;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#f6efe0'; ctx.fillRect(0, 0, cv.width, cv.height);
     $('hud').hidden = true; $('ctrl').hidden = true; $('hint').hidden = true; $('tip').hidden = true; $('result').hidden = true;
     const g = $('grid'); g.innerHTML = '';
     const next = LEVELS.findIndex((_, i) => !save.best[i]);
@@ -343,6 +383,7 @@
       }
     });
     $('menu').hidden = false;
+    dailyLabel();
     $('mMute').textContent = muted ? '🔇 聲音關' : '🔊 聲音開';
     // 捲到下一關
     const nx = g.querySelector('.next');
@@ -487,7 +528,7 @@
   const themeOf = () => forceTheme || (def && def.theme) || 'camp';
   function ensureCaches() {
     const res = Math.min(3, Math.max(1, Math.ceil(s * dpr * 2) / 2));
-    const sk = lvIdx + '|' + res + '|' + themeOf();
+    const sk = lvIdx + '|' + (def.daily || '') + '|' + res + '|' + themeOf();
     if (sk !== sceneKey) { sceneKey = sk; sceneCv = Art.scene(def, world, themeOf(), res, lvIdx * 13 + 7); }
     const bk = vw + 'x' + vh + '|' + dpr + '|' + themeOf();
     if (bk !== bgKey) { bgKey = bk; bgCv = Art.backdrop(themeOf(), vw, vh, dpr, 11); }
@@ -704,6 +745,7 @@
 
   // 給測試用
   window.__rico = {
+    startDaily, get daily() { return daily; },
     get angle() { return angle; }, setAngle: a => setAngle(a, true), fire, load, hint,
     get phase() { return phase; }, get mode() { return phase === 'result' ? 'result' : phase === 'menu' ? 'menu' : 'play'; },
     get dead() { return state && state.dead.size; }, get shotsLeft() { return shotsLeft; }, get hp() { return state && state.hp; }, get hintAngle() { return hintAngle; },
