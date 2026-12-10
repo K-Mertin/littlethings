@@ -54,6 +54,7 @@
     ouch() { tone(400, 0.25, 'sawtooth', 0.1, 120); },
     boom() { noise(0.6, 0.6, 700); tone(120, 0.5, 'sawtooth', 0.12, 40); },
     step() { tone(160, 0.05, 'triangle', 0.08); },
+    revive() { [392, 523, 659].forEach((f, i) => setTimeout(() => tone(f, 0.16, 'sine', 0.1), i * 90)); },
     tick() { tone(1200, 0.025, 'square', 0.03); },
     win() { [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.12), i * 110)); },
     lose() { [392, 330, 262].forEach((f, i) => setTimeout(() => tone(f, 0.22, 'triangle', 0.1), i * 150)); },
@@ -237,11 +238,21 @@
     // 敵人回合：回合數 +1（會動的東西開始走），排隊開槍
     prevTurn = state.turn;
     eq = Core.enemyTurn(world, state);
+    for (const [h, j] of world.lastRevives || []) revived(h, j);
     moveT = world.movers.length || world.spinners.length || world.gates.length || world.enemies.some(e => e.path && !state.dead.has(e.i)) ? 0 : 1;
     if (moveT === 0) sfx.step();
     eWait = eq.length ? 0.35 : 0;
     phase = 'enemy';
     refresh();
+  }
+  // 巫醫救起同伴
+  function revived(h, j) {
+    enemyAnim[j] = -1; deadPos[j] = null; hurtT[j] = -1;
+    const [x, y] = Core.enemyPos(world, world.enemies[j], state.turn), [hx, hy] = Core.enemyPos(world, world.enemies[h], state.turn);
+    sfx.revive();
+    for (let k = 0; k < 14; k++) { const u = k / 13; fx.push({ t: 'p', x: hx + (x - hx) * u, y: hy + (y - hy) * u, vx: 0, vy: -30, life: 0.6 + u * 0.4, max: 1, color: '#7dffb6' }); }
+    fx.push({ t: 'ring', x, y, r: 16, color: '#3fcf8e', life: 0.6, max: 0.6 });
+    fx.push({ t: 'word', x, y: y - 26, text: '復活了！', color: '#7dffb6', life: 1.1, max: 1.1 });
   }
   function enemyStep(dt) {
     if (moveT < 1) { moveT = Math.min(1, moveT + dt / 0.45); return; }
@@ -598,7 +609,7 @@
       const L = Math.hypot(lp.x - x, lp.y - y) || 1;
       Art.enemy(x, y, looks[e.i], {
         t: time, dead: t, kx: kd[0], ky: kd[1], lookX: (lp.x - x) / L, lookY: (lp.y - y) / L, scared: !!bullet && bullet.owner === 'player',
-        type: e.type, shield: e.face != null && t < 0 ? shieldAt(e, x, y) : null, hp: state.bossHp[e.i], maxHp: e.hp, hurt: hurtT[e.i], cd: e.every && t < 0 ? Core.turnsUntilFire(world, state, e.i) : 0, moving: moveT < 1 && !!e.path,
+        type: e.type, shield: e.face != null && t < 0 ? shieldAt(e, x, y) : null, hp: state.bossHp[e.i], maxHp: e.hp, hurt: hurtT[e.i], cd: e.every && t < 0 ? Core.turnsUntilFire(world, state, e.i) : 0, heal: e.heal && t < 0 ? Core.turnsUntilHeal(world, state, e.i) : 0, moving: moveT < 1 && !!e.path,
       });
     }
     // 射手的警告線：下一發就會開槍的
@@ -609,6 +620,14 @@
       const from = Core.enemyPos(world, e, ns.turn);
       const r = Core.aimPath(world, Core.enemyAim(world, ns, e.i), e.smart ? 3 : 1, 120, ns, from, e.i);
       drawPath(r.segs, '#ff3b3b', 4, [8, 7], 0.8);
+    }
+    if (aiming && world.enemies.some(e => e.heal && !state.dead.has(e.i) && Core.turnsUntilHeal(world, state, e.i) === 1)) {
+      const ns = Core.cloneState(state); Core.enemyTurn(world, ns);
+      for (const [h, j] of world.lastRevives) {
+        const a = Core.enemyPos(world, world.enemies[h], ns.turn), b = deadPos[j] || Core.enemyPos(world, world.enemies[j], ns.turn);
+        drawPath([[a, b]], '#3fcf8e', 4, [6, 7], 0.85);
+      }
+      world.lastRevives = [];
     }
     if (aiming && hintAngle != null) drawPath(Core.aimPath(world, hintAngle, 2, 120, state).segs, '#ffc23d', 5, [3, 9], 0.9);
     if (aiming) drawAim();
