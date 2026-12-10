@@ -220,3 +220,19 @@ def seg_w(P, segs, soft=.03):
     W = np.stack(ws, 1); top = np.argsort(-W, axis=1)[:, :4]; bidx = np.array([s[0] for s in segs])
     return [(bidx[top[:, k]], np.take_along_axis(W, top[:, k:k + 1], 1)[:, 0]) for k in range(top.shape[1])]
     return [(bidx[top[:, k]], np.take_along_axis(W, top[:, k:k + 1], 1)[:, 0]) for k in range(4)]
+
+def pick(mask, A, B):
+    """逐點二選一的權重：mask 為真的點用 A，其餘用 B（A、B 是權重函式的回傳值）。"""
+    n = len(mask); z = (np.zeros(n, int), np.zeros(n)); A = (list(A) + [z] * 4)[:4]; B = (list(B) + [z] * 4)[:4]
+    return [(np.where(mask, np.broadcast_to(a[0], n), np.broadcast_to(b[0], n)), np.where(mask, a[1], b[1])) for a, b in zip(A, B)]
+
+def ringtube(pts, r, n=8):
+    """沿著一圈封閉的點放一條細管（鑲邊、帽帶、項鍊）。"""
+    P = [Vector(p) for p in pts]; m = len(P); c = sum(P, Vector()) / m; rings = []
+    for i, p in enumerate(P):
+        t = (P[(i + 1) % m] - P[i - 1]).normalized(); u = (p - c); u = (u - t * u.dot(t)).normalized(); v = t.cross(u)
+        rings.append([tuple(p + u * math.cos(k / n * 2 * math.pi) * r + v * math.sin(k / n * 2 * math.pi) * r) for k in range(n)])
+    V = [q for ring in rings for q in ring]; F = []
+    for j in range(m):
+        for i in range(n): a, b = j * n + i, j * n + (i + 1) % n; k = ((j + 1) % m) * n; F.append((a, b, k + (i + 1) % n, k + i))
+    return V, F
