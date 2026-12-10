@@ -24,6 +24,7 @@
 | `GET /api/tts?t=…&r=+5%&v=en` | `tts.js` | Azure 神經語音 mp3，同一句存在 DO `TtsCache` 只合成一次 |
 | `POST /api/tutor` | `tutor.js` | 學習遊戲答錯時的 AI 家教一句話提示（math、zhuyin 中文；abc 簡單英文）；`game:'go'`＝圍棋覆盤「講解這一手」（`table/go.html` 送勝率、較好的下法、引擎算好的事實短句，Claude 只講成 1～3 句白話，不自己讀盤） |
 | `POST /api/save`、`GET/PUT/DELETE /api/save/<代碼>` | `save.js` | 跨裝置進度備份（大廳「💾 進度備份」，前端 `helper/save.js`） |
+| `/api/ricochet/levels[/<id>[/like\|play\|report]]`、`/api/ricochet/daily/<日期>` | `ricochet.js` | 反彈神射手：玩家關卡集（上傳、列表、按讚、檢舉 3 次自動隱藏）、每日挑戰排行榜。說明寫在檔案開頭 |
 
 ### Durable Objects（`wrangler.jsonc`）
 | binding | class | migration | 用途 |
@@ -33,14 +34,16 @@
 | `TTS_CACHE` | `TtsCache` | v3 | 語音快取（一句一個物件） |
 | `LINK_ROOMS` | `LinkRoom` | v4 | 連線一起玩房間 |
 | `SAVE_BOX` | `SaveBox` | v5 | 進度備份，一個代碼一個物件；一年沒更新自動刪除 |
+| `RICO_BOARD` | `RicoBoard` | v6 | 反彈神射手（SQLite）：`gallery` 一個物件放玩家關卡；`daily:<日期>` 每天一個排行榜，40 天後自動刪除 |
 
-新增 DO 類別 → 加 binding、export class、**新的 migration tag（v5…）**。不要改舊的 migration。
+新增 DO 類別 → 加 binding、export class、**新的 migration tag（v7…）**。不要改舊的 migration。
 
 ### 次數限制（都用 `allow()`）
 - chat：每 IP 每小時 30 則、每 IP 每天 5 份回報、全站每天 1,500 則。
 - tts：每 IP 每小時 80 句新句子、全站每天 15,000 字（Azure F0 每月 50 萬字）。超過回 429，前端改用瀏覽器語音。
 - tutor：每 IP 每小時 300 句、全站每天 4,000 句（圍棋講解共用這個額度）。
 - save：每 IP 每天建立 10 份、每小時寫入 120 次、讀取 40 次（防猜代碼）；壓縮後最大 4 MB。
+- ricochet：每 IP 每天上傳 5 關、全站每天 300 關；每 IP 每小時讀 240 次、按讚／玩過／檢舉 200 次、送成績 30 次。名字和暱稱最多 10～12 字，含網址、@、長數字的直接換成預設名，髒話換成＊。伺服器 CPU 不夠跑解題器，「打得完」由前端（編輯器）檢查。
 
 ### Secrets 與變數（Cloudflare 後台 → littleland → Settings → Variables and Secrets）
 | 名稱 | 類型 | 說明 |
@@ -51,6 +54,7 @@
 | `CLAUDE_MODEL` | var（可不設） | 小幫手模型，預設 `claude-haiku-5-5` |
 | `TUTOR_MODEL` | var（可不設） | 家教模型，預設同上 |
 | `AZURE_TTS_VOICE`, `AZURE_TTS_RATE` | var（可不設） | 預設 `zh-TW-YunJheNeural`、`+15%` |
+| `RICO_ADMIN` | secret（可不設） | 反彈神射手刪除玩家關卡用：`DELETE /api/ricochet/levels/<id>` 帶標頭 `x-admin: <這個值>`。沒設就不能刪（被檢舉 3 次會自動隱藏） |
 
 沒設 secret 時 API 回 503 和友善訊息，網站其他部分照常。
 本機測試用 `.dev.vars`（已 gitignore）：可設 `ANTHROPIC_API_URL`、`GITHUB_API_URL`、`AZURE_TTS_URL` 指到假伺服器（見 testing.md）。

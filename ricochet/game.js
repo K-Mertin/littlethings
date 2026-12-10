@@ -120,10 +120,10 @@
     // 預設角度：朝場地中間
     angle = Math.round(norm(Math.atan2(-(C.H / 2 - world.player.y), C.W / 2 - world.player.x) * 180 / Math.PI) * 10) / 10;
     if (Math.abs(world.player.x - C.W / 2) < 60 && Math.abs(world.player.y - C.H / 2) < 60) angle = 90;
-    phase = 'aim';
-    $('menu').hidden = true; $('result').hidden = true;
+    phase = 'aim'; if (i === -1) dailyT0 = performance.now();
+    $('menu').hidden = true; $('result').hidden = true; $('gallery').hidden = true; $('board').hidden = true;
     $('hud').hidden = false; $('ctrl').hidden = false; $('hint').hidden = false;
-    if (i === -2) $('lvName').innerHTML = `<span class="t">🛠 自訂</span>${def.name || '自訂關卡'}`;
+    if (i === -2) $('lvName').innerHTML = galleryId ? `<span class="t">🌍 ${esc(galleryAuthor)}</span>${esc(def.name || '玩家關卡')}` : `<span class="t">🛠 自訂</span>${esc(def.name || '自訂關卡')}`;
     else if (i < 0) $('lvName').innerHTML = `<span class="t">📅 ${def.daily.slice(5).replace('-', '/')}</span>${def.name}`;
     else { const w = worldOf(i); $('lvName').innerHTML = `<span class="t">${w + 1}-${i - WORLDS[w].from + 1}</span>${def.name}`; }
     showTip(def.tip);
@@ -283,11 +283,12 @@
   function finish(win) {
     if (phase !== 'over') return;
     phase = 'result';
+    $('rExtra').innerHTML = '';
     if (win) {
       let stars = shotsUsed <= def.par ? 3 : shotsUsed <= def.par + 1 ? 2 : 1;
       if (hintUsed) stars = Math.min(stars, 2);
       if (lvIdx === -2) {}
-      else if (lvIdx < 0) dailyDone(stars);
+      else if (lvIdx < 0) { dailyDone(stars); submitDaily(shotsUsed, Math.round(performance.now() - dailyT0)); }
       else { const prev = save.best[lvIdx] || 0; if (stars > prev) { save.best[lvIdx] = stars; persist(); } }
       $('rTitle').textContent = stars === 3 ? '太神啦！' : '過關！';
       $('rStars').innerHTML = '★'.repeat(stars) + '<i>' + '★'.repeat(3 - stars) + '</i>';
@@ -306,6 +307,8 @@
       $('rNext').hidden = true;
       sfx.lose();
     }
+    $('rMenu').textContent = galleryId ? '🌍 回玩家關卡' : customDef && qc && lvIdx === -2 ? '🛠 回編輯器' : '☰ 選關';
+    if (galleryId) galleryResult(win);
     $('rRetry').classList.toggle('main', !win);
     $('result').hidden = false;
   }
@@ -371,12 +374,132 @@
   }
   $('mDaily').onclick = startDaily;
 
+
+  // ── 線上：玩家關卡集、每日挑戰排行榜（/api/ricochet，要有網路；沒網路時顯示提示，遊戲其他部分照常）──
+  const API = '/api/ricochet';
+  let pid = '', nick = '';
+  try {
+    pid = localStorage.getItem('ricochet:pid') || '';
+    if (!/^[a-z0-9-]{8,40}$/.test(pid)) { pid = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)).toLowerCase(); localStorage.setItem('ricochet:pid', pid); }
+    nick = localStorage.getItem('ricochet:nick') || '';
+  } catch (e) { pid = 'anon' + Math.random().toString(36).slice(2, 10); }
+  const setNick = n => { nick = n.trim().slice(0, 10); try { localStorage.setItem('ricochet:nick', nick); } catch (e) {} };
+  async function api(path, body) {
+    let r;
+    try { r = await fetch(API + path, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); }
+    catch (e) { throw new Error('需要網路'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || '網路怪怪的，等一下再試');
+    return j;
+  }
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const secs = ms => (ms / 1000).toFixed(1) + ' 秒';
+
+  // 玩家關卡集
+  let galleryId = null, galleryAuthor = '', galleryLikes = 0, gSort = 'new', gPage = 0, gCount = 0;
+  function showGallery() {
+    phase = 'gallery'; bullet = null; galleryId = null;
+    for (const id of ['menu', 'hud', 'ctrl', 'hint', 'tip', 'result', 'board']) $(id).hidden = true;
+    $('gallery').hidden = false;
+    loadGallery(true);
+  }
+  async function loadGallery(reset) {
+    if (reset) { gPage = 0; gCount = 0; $('gList').innerHTML = ''; }
+    $('gMsg').textContent = '載入中…'; $('gMore').hidden = true;
+    try {
+      const j = await api(`/levels?sort=${gSort}&page=${gPage}`);
+      for (const it of j.items) $('gList').appendChild(galleryCard(it));
+      gCount += j.items.length; gPage++;
+      $('gMore').hidden = gCount >= j.total;
+      $('gMsg').textContent = j.total ? '' : '還沒有人上傳關卡。用「🛠 關卡編輯器」做第一關吧！';
+    } catch (e) { $('gMsg').textContent = '看不到玩家關卡：' + e.message; }
+  }
+  function galleryCard(it) {
+    const b = document.createElement('button'); b.className = 'gcard';
+    const c = document.createElement('canvas'); c.width = 344; c.height = 248;
+    thumb(c, it.def);
+    b.appendChild(c);
+    b.insertAdjacentHTML('beforeend', `<b>${esc(it.name)}</b><small>by ${esc(it.author)}　❤ ${it.likes}　過關 ${it.clears}/${it.plays}</small>`);
+    b.onclick = () => playGallery(it);
+    return b;
+  }
+  // 關卡縮圖：場景＋敵人／主角的小圓點
+  function thumb(c, d) {
+    try {
+      const w = Core.build(d), g = c.getContext('2d'), M = Art.MARGIN, sc = c.width / (C.W + M * 2);
+      const sceneC = Art.scene(d, w, d.theme || 'camp', 0.5, 3);
+      g.drawImage(sceneC, 0, 0, c.width, c.height);
+      g.setTransform(sc, 0, 0, sc, M * sc, M * sc);
+      const dot = (x, y, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); };
+      for (const m of w.movers) { const b2 = Core.moverBox(m, 0); g.fillStyle = '#5aa846'; g.fillRect(b2[0], b2[1], b2[2], b2[3]); }
+      for (const gl of w.glass) { g.fillStyle = 'rgba(200,240,255,.8)'; g.fillRect(gl.box[0], gl.box[1], gl.box[2], gl.box[3]); }
+      for (const r of w.rocks) dot(r.x, r.y, r.r, '#8a7d6e');
+      for (const r of w.barrels) dot(r.x, r.y, 16, '#e8473c');
+      for (const h of w.hostages) dot(h.x, h.y, 16, '#fff');
+      for (const e of w.enemies) dot(e.x, e.y, e.r, e.type === 'boss' ? '#2c6a2a' : '#5bc36a');
+      dot(w.player.x, w.player.y, 20, '#3f8de8');
+    } catch (e) {}
+  }
+  function playGallery(it) {
+    try { Core.build(it.def); } catch (e) { $('gMsg').textContent = '這一關的資料壞掉了'; return; }
+    customDef = it.def; customDef.name = it.name; galleryId = it.id; galleryAuthor = it.author; galleryLikes = it.likes;
+    $('gallery').hidden = true; audio(); load(-2);
+  }
+  function galleryResult(win) {
+    api(`/levels/${galleryId}/play`, { cleared: win }).catch(() => {});
+    const box = $('rExtra');
+    box.innerHTML = `<button class="btn" id="xLike">❤ 喜歡這一關（${galleryLikes}）</button><br><small><a href="#" id="xReport">🚩 內容不適合小朋友？檢舉</a></small>`;
+    $('xLike').onclick = async () => {
+      $('xLike').disabled = true;
+      try { const j = await api(`/levels/${galleryId}/like`, { pid }); galleryLikes = j.likes; $('xLike').textContent = j.already ? `❤ 按過讚了（${j.likes}）` : `❤ 謝謝！（${j.likes}）`; }
+      catch (e) { $('xLike').textContent = e.message; }
+    };
+    $('xReport').onclick = async ev => {
+      ev.preventDefault();
+      try { await api(`/levels/${galleryId}/report`, { pid }); $('xReport').textContent = '收到了，謝謝你！'; } catch (e) { $('xReport').textContent = e.message; }
+    };
+  }
+
+  // 每日挑戰排行榜
+  let dailyT0 = 0;
+  async function submitDaily(shots, ms) {
+    const box = $('rExtra');
+    const send = async () => {
+      box.innerHTML = '<small>送出成績中…</small>';
+      try {
+        const j = await api(`/daily/${daily.date}`, { pid, name: nick, shots, ms });
+        box.innerHTML = `<small>🏆 你用 ${shots} 發、${secs(ms)}，今天第 <b>${j.me ? j.me.rank : '?'}</b> 名（共 ${j.total} 人）</small><button class="btn" id="xBoard">看排行榜</button>`;
+        $('xBoard').onclick = showBoard;
+      } catch (e) { box.innerHTML = `<small>排行榜：${esc(e.message)}</small>`; }
+    };
+    if (nick) return send();
+    box.innerHTML = `<div class="nick"><span>上排行榜的名字</span><input id="xNick" maxlength="10" placeholder="例如：小明"><button class="btn" id="xSend">送出</button></div><small>不要寫真實姓名喔！</small>`;
+    $('xSend').onclick = () => { const v = $('xNick').value.trim(); if (!v) { $('xNick').focus(); return; } setNick(v); send(); };
+  }
+  async function showBoard() {
+    const back = phase;
+    $('board').hidden = false; $('bList').innerHTML = ''; $('bInfo').textContent = '載入中…'; $('bNick').value = nick;
+    $('bClose').onclick = () => { $('board').hidden = true; if (back === 'menu') showMenu(); };
+    try {
+      const j = await api(`/daily/${daily.date || today()}?pid=${pid}`);
+      $('bInfo').textContent = j.total ? `今天 ${j.total} 人挑戰。子彈越少越前面，一樣多就比時間。` + (j.me ? `你是第 ${j.me.rank} 名！` : '') : '今天還沒有人上榜，快來當第一名！';
+      $('bList').innerHTML = j.top.map(r => `<li class="${r.me ? 'me' : ''}">${esc(r.name)}<span>${r.shots} 發・${secs(r.ms)}</span></li>`).join('');
+    } catch (e) { $('bInfo').textContent = '看不到排行榜：' + e.message; }
+  }
+  $('bNickSave').onclick = () => { const v = $('bNick').value.trim(); if (v) { setNick(v); $('bNickSave').textContent = '✓'; setTimeout(() => ($('bNickSave').textContent = '存'), 1200); } };
+  $('mGallery').onclick = showGallery;
+  $('mBoard').onclick = showBoard;
+  $('gBack').onclick = showMenu;
+  $('gMore').onclick = () => loadGallery(false);
+  $('gTabs').querySelectorAll('button').forEach(b => b.onclick = () => { gSort = b.dataset.s; $('gTabs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); loadGallery(true); });
+
   // ── 選關畫面 ──
   function unlocked(i) { return i === 0 || (save.best[i - 1] || 0) > 0; }
   function showMenu() {
     phase = 'menu'; bullet = null;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#f6efe0'; ctx.fillRect(0, 0, cv.width, cv.height);
-    $('hud').hidden = true; $('ctrl').hidden = true; $('hint').hidden = true; $('tip').hidden = true; $('result').hidden = true;
+    $('hud').hidden = true; $('ctrl').hidden = true; $('hint').hidden = true; $('tip').hidden = true; $('result').hidden = true; $('gallery').hidden = true; $('board').hidden = true;
+    galleryId = null;
     const g = $('grid'); g.innerHTML = '';
     const next = LEVELS.findIndex((_, i) => !save.best[i]);
     WORLDS.forEach((W, wi) => {
@@ -483,20 +606,21 @@
   $('fire').onclick = fire;
   $('bRetry').onclick = () => load(lvIdx);
   $('bHint').onclick = hint;
-  $('bMenu').onclick = showMenu;
+  const backOut = () => (galleryId ? showGallery() : customDef && qc ? toEditor() : showMenu());
+  $('bMenu').onclick = () => backOut();
   $('bMute').onclick = $('mMute').onclick = () => { muted = !muted; try { localStorage.setItem('ricochet:mute', muted ? '1' : '0'); } catch (e) {} refresh(); $('mMute').textContent = muted ? '🔇 聲音關' : '🔊 聲音開'; };
-  $('rMenu').onclick = showMenu;
+  $('rMenu').onclick = () => backOut();
   $('rRetry').onclick = () => load(lvIdx);
   $('rNext').onclick = () => load(Math.min(lvIdx + 1, LEVELS.length - 1));
 
   addEventListener('keydown', e => {
     if (phase === 'menu') { if (e.key === 'Escape') location.href = '../index.html'; return; }
+    if (phase === 'gallery') { if (e.key === 'Escape') showMenu(); return; }
     if (phase === 'closet') { if (e.key === 'Escape' || e.key === 'Enter') $('cDone').click(); return; }
     if (phase === 'result') {
-      if (e.key === 'Escape' && customDef) { toEditor(); return; }
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); (!$('rNext').hidden ? $('rNext') : $('rRetry')).click(); }
       else if (e.key === 'r' || e.key === 'R') load(lvIdx);
-      else if (e.key === 'Escape') showMenu();
+      else if (e.key === 'Escape') backOut();
       return;
     }
     const fine = e.shiftKey ? 0.1 : 0.5;
@@ -505,7 +629,7 @@
     else if (e.key === ' ' || e.key === 'Enter' || e.key === 'f' || e.key === 'F') { e.preventDefault(); fire(); }
     else if (e.key === 'h' || e.key === 'H') hint();
     else if (e.key === 'r' || e.key === 'R') load(lvIdx);
-    else if (e.key === 'Escape') { if (customDef) toEditor(); else showMenu(); }
+    else if (e.key === 'Escape') backOut();
   });
   addEventListener('resize', () => { layout(); refresh(); });
 
@@ -772,10 +896,12 @@
   }
   const toEditor = () => { location.href = 'editor.html#' + qc; };
   if (customDef) {
-    $('bMenu').onclick = toEditor; $('bMenu').title = '回關卡編輯器'; $('bMenu').textContent = '🛠';
-    $('rMenu').onclick = toEditor; $('rMenu').textContent = '🛠 回編輯器';
+    $('bMenu').title = '回關卡編輯器'; $('bMenu').textContent = '🛠'; $('rMenu').textContent = '🛠 回編輯器';
     load(-2);
   }
+  // 分享的玩家關卡：?level=ID
+  const ql = new URLSearchParams(location.search).get('level');
+  if (ql && /^[0-9A-Z]{6}$/.test(ql)) api('/levels/' + ql).then(playGallery).catch(e => { showMenu(); $('mGallery').querySelector('small').textContent = '找不到分享的關卡：' + e.message; });
   // 網址帶 ?lv=3 直接進第 3 關（測試用）
   const q = new URLSearchParams(location.search).get('lv');
   if (q && LEVELS[+q - 1]) load(+q - 1);
@@ -783,6 +909,7 @@
 
   // 給測試用
   window.__rico = {
+    showGallery, showBoard, get galleryId() { return galleryId; },
     startDaily, get daily() { return daily; },
     get angle() { return angle; }, setAngle: a => setAngle(a, true), fire, load, hint,
     get phase() { return phase; }, get mode() { return phase === 'result' ? 'result' : phase === 'menu' ? 'menu' : 'play'; },
