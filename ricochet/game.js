@@ -12,6 +12,10 @@
   let save = { best: {} };
   try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.best) save = s; } catch (e) {}
   const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} };
+  // 換裝：ricochet:look = { hat, gun, shirt, trail }
+  let look = { hat: 'cowboy', gun: 'revolver', shirt: 'blue', trail: 'gold' };
+  try { const l = JSON.parse(localStorage.getItem('ricochet:look')); if (l) look = Object.assign(look, l); } catch (e) {}
+  const totalStars = () => Object.values(save.best).reduce((a, b) => a + (b || 0), 0);
   let muted = false;
   try { muted = localStorage.getItem('ricochet:mute') === '1'; } catch (e) {}
 
@@ -345,6 +349,49 @@
     if (nx && nx.scrollIntoView) setTimeout(() => nx.scrollIntoView({ block: 'center' }), 0);
   }
 
+  // ── 衣櫃 ──
+  let cTab = 'hat';
+  const TAB_NAMES = { hat: '帽子', gun: '槍', shirt: '衣服', trail: '子彈軌跡' };
+  function showCloset() {
+    phase = 'closet';
+    $('menu').hidden = true; $('closet').hidden = false;
+    renderCloset();
+  }
+  function renderCloset() {
+    const stars = totalStars();
+    $('cStars').textContent = `你有 ★ ${stars} 顆星星。過關拿越多星星，解鎖越多裝扮！`;
+    $('cTabs').innerHTML = '';
+    for (const k in TAB_NAMES) {
+      const b = document.createElement('button'); b.textContent = TAB_NAMES[k]; b.className = k === cTab ? 'on' : '';
+      b.onclick = () => { cTab = k; renderCloset(); }; $('cTabs').appendChild(b);
+    }
+    $('cItems').innerHTML = '';
+    for (const [id, name, need] of Art.WARDROBE[cTab]) {
+      const b = document.createElement('button'), open = stars >= need;
+      b.className = (look[cTab] === id ? 'on' : '') + (open ? '' : ' lock');
+      b.innerHTML = `${name}<small>${open ? (look[cTab] === id ? '穿著中' : '可以換') : '🔒 ★' + need}</small>`;
+      if (open) b.onclick = () => { look[cTab] = id; try { localStorage.setItem('ricochet:look', JSON.stringify(look)); } catch (e) {} sfx.tick(); renderCloset(); };
+      $('cItems').appendChild(b);
+    }
+  }
+  const pcv = $('cPrev'), pctx = pcv.getContext('2d');
+  let demoB = null;
+  function drawCloset(dt) {
+    const k = Math.min(2, window.devicePixelRatio || 1);
+    if (pcv.width !== 360 * k) { pcv.width = 360 * k; pcv.height = 150 * k; }
+    pctx.setTransform(k, 0, 0, k, 0, 0); pctx.clearRect(0, 0, 360, 150);
+    Art.use(pctx, false);
+    // 示範：每隔一下開一槍，讓你看軌跡
+    if (!demoB || demoB.x > 380) demoB = { x: 95, y: 92, hist: [], t0: time };
+    demoB.x += dt * 260; demoB.y = 92 - Math.sin((demoB.x - 95) / 60) * 18;
+    demoB.hist.push([demoB.x, demoB.y]); if (demoB.hist.length > 14) demoB.hist.shift();
+    if (demoB.hist.length > 1) trailArt(pctx, demoB.hist, look.trail, time);
+    pctx.fillStyle = '#fff6cf'; pctx.beginPath(); pctx.arc(demoB.x, demoB.y, 6, 0, 7); pctx.fill();
+    Art.hero(60, 100, 8, Object.assign({ t: time, recoil: Math.max(0, 1 - (time - demoB.t0) * 6), mood: 'idle', blink: (time % 4.2) < 0.13 }, look));
+  }
+  $('mCloset').onclick = showCloset;
+  $('cDone').onclick = () => { $('closet').hidden = true; showMenu(); };
+
   // ── 操作 ──
   function setAngle(a, quiet) {
     const na = Math.round(norm(a) * 10) / 10;
@@ -390,6 +437,7 @@
 
   addEventListener('keydown', e => {
     if (phase === 'menu') { if (e.key === 'Escape') location.href = '../index.html'; return; }
+    if (phase === 'closet') { if (e.key === 'Escape' || e.key === 'Enter') $('cDone').click(); return; }
     if (phase === 'result') {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); (!$('rNext').hidden ? $('rNext') : $('rRetry')).click(); }
       else if (e.key === 'r' || e.key === 'R') load(lvIdx);
@@ -511,7 +559,7 @@
     if (aiming && hintAngle != null) drawPath(Core.aimPath(world, hintAngle, 2, 120, state).segs, '#ffc23d', 5, [3, 9], 0.9);
     if (aiming) drawAim();
     if (aiming || phase === 'shot') Art.protractor(lp.x, lp.y, shownAngle(), portrait ? Math.PI / 2 : 0);
-    Art.hero(lp.x, lp.y, shownAngle(), { t: time, recoil: hero.recoil, mood: hero.mood, blink: (time % 4.2) < 0.13 });
+    Art.hero(lp.x, lp.y, shownAngle(), Object.assign({ t: time, recoil: hero.recoil, mood: hero.mood, blink: (time % 4.2) < 0.13 }, look));
     drawTrail();
     if (bullet) drawBullet(bullet.x, bullet.y, bullet.owner !== 'player');
     drawFx();
@@ -548,15 +596,35 @@
   function drawTrail() {
     if (trail.length < 2) return;
     const enemy = bullet && bullet.owner !== 'player';
-    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    for (let i = 1; i < trail.length; i++) {
-      const k = i / trail.length;
-      ctx.globalAlpha = k * 0.35; ctx.strokeStyle = enemy ? '#ffb0b0' : '#fff3b0'; ctx.lineWidth = 4 + k * 12;
-      ctx.beginPath(); ctx.moveTo(trail[i - 1][0], trail[i - 1][1]); ctx.lineTo(trail[i][0], trail[i][1]); ctx.stroke();
-      ctx.globalAlpha = k * 0.9; ctx.strokeStyle = enemy ? '#e8473c' : '#ffab3d'; ctx.lineWidth = 2 + k * 5;
-      ctx.beginPath(); ctx.moveTo(trail[i - 1][0], trail[i - 1][1]); ctx.lineTo(trail[i][0], trail[i][1]); ctx.stroke();
+    trailArt(ctx, trail, enemy ? 'enemy' : look.trail, time);
+  }
+  // 子彈軌跡（換裝可以換樣式）。P：由舊到新的點
+  function trailArt(c, P, kind, t) {
+    c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+    const n = P.length;
+    if (kind === 'gold' || kind === 'enemy' || kind === 'rainbow' || kind === 'fire') {
+      for (let i = 1; i < n; i++) {
+        const k = i / n;
+        let glow = '#fff3b0', core = '#ffab3d';
+        if (kind === 'enemy') { glow = '#ffb0b0'; core = '#e8473c'; }
+        else if (kind === 'rainbow') { const h = (i * 26 + t * 200) % 360; glow = `hsl(${h},100%,85%)`; core = `hsl(${h},90%,55%)`; }
+        else if (kind === 'fire') { glow = i % 2 ? '#ffd36b' : '#ff8a3d'; core = k > 0.6 ? '#fff1a8' : '#ff4b2b'; }
+        const wob = kind === 'fire' ? Math.sin(t * 40 + i) * 2 : 0;
+        c.globalAlpha = k * 0.35; c.strokeStyle = glow; c.lineWidth = 4 + k * (kind === 'fire' ? 18 : 12) + wob;
+        c.beginPath(); c.moveTo(P[i - 1][0], P[i - 1][1]); c.lineTo(P[i][0], P[i][1]); c.stroke();
+        c.globalAlpha = k * 0.9; c.strokeStyle = core; c.lineWidth = 2 + k * 5;
+        c.beginPath(); c.moveTo(P[i - 1][0], P[i - 1][1]); c.lineTo(P[i][0], P[i][1]); c.stroke();
+      }
+    } else {
+      for (let i = 0; i < n; i += 2) {
+        const k = (i + 1) / n, [x, y] = P[i];
+        c.globalAlpha = k;
+        if (kind === 'hearts') { c.fillStyle = '#ff5c8a'; Art.use(c, c === ctx && portrait); Art.upright(x, y, () => { const r = 3 + k * 4; c.beginPath(); c.moveTo(0, r * 0.9); c.bezierCurveTo(-r * 1.6, -r * 0.2, -r * 0.7, -r * 1.3, 0, -r * 0.45); c.bezierCurveTo(r * 0.7, -r * 1.3, r * 1.6, -r * 0.2, 0, r * 0.9); c.fill(); }); }
+        else if (kind === 'stars') { c.fillStyle = i % 4 ? '#ffd34d' : '#fff'; c.save(); c.translate(x, y); c.rotate(t * 4 + i); Art.use(c, c === ctx && portrait); Art.star(0, 0, 3 + k * 5); c.restore(); }
+        else if (kind === 'bubble') { c.strokeStyle = '#7fd6ff'; c.lineWidth = 2; c.beginPath(); c.arc(x + Math.sin(i + t * 5) * 3, y, 2 + k * 6, 0, 7); c.stroke(); c.fillStyle = 'rgba(255,255,255,.8)'; c.beginPath(); c.arc(x - 1.5, y - 1.5, 1.2, 0, 7); c.fill(); }
+      }
     }
-    ctx.restore();
+    c.restore();
   }
   function drawBullet(x, y, enemy) {
     const g = ctx.createRadialGradient(x, y, 1, x, y, 16);
@@ -603,7 +671,7 @@
     bctx.save(); bctx.setLineDash([8, 7]); bctx.lineDashOffset = -time * 40; bctx.strokeStyle = 'rgba(239,75,63,.6)'; bctx.lineWidth = 3;
     bctx.beginPath(); bctx.moveTo(95, 78); bctx.lineTo(215, 14); bctx.lineTo(330, 70); bctx.stroke(); bctx.restore();
     bctx.fillStyle = '#ef4b3f'; bctx.beginPath(); bctx.arc(215, 14, 4, 0, 7); bctx.fill();
-    Art.hero(70, 82, aim, { t: time, recoil: 0, mood: 'idle', blink: (time % 4.2) < 0.13 });
+    Art.hero(70, 82, aim, Object.assign({ t: time, recoil: 0, mood: 'idle', blink: (time % 4.2) < 0.13 }, look));
     [[300, 84], [345, 66], [385, 90]].forEach(([x, y], i) => Art.enemy(x, y, bLooks[i], { t: time + i, dead: -1, lookX: -1, lookY: 0 }));
   }
 
@@ -614,7 +682,7 @@
     time += dt;
     if (playing()) update(dt);
     else for (let i = 0; i < enemyAnim.length; i++) if (enemyAnim[i] >= 0) enemyAnim[i] += dt;
-    if (phase === 'menu') drawBanner(); else draw();
+    if (phase === 'menu') drawBanner(); else if (phase === 'closet') drawCloset(dt); else draw();
     requestAnimationFrame(frame);
   }
   layout();
