@@ -19,8 +19,8 @@ import * as weapons from './models/weapons.mjs';
 import * as pickups from './models/pickups.mjs';
 import * as projectiles from './models/projectiles.mjs';
 
-// 已改用 Blender 做的角色（blender/*.py）不在這裡輸出，免得蓋掉：哥布林、哥布林酋長、小惡魔法師、黑巫師
-const MODELS = { bat: bats.bat, batQueen: bats.batQueen, knight: knights.knight, wisp: wisps.wisp, totem: wisps.totem, mummy: bosses.mummy, giant: bosses.giant, cactus: props.cactus, flower: props.flower, cursedCrystal: props.cursedCrystal, barrel: props.barrel, keg: props.keg, chestBody: props.chestBody, chestLid: props.chestLid, ...Object.fromEntries(Object.entries(weapons)), ...Object.fromEntries(Object.entries(pickups)), ...Object.fromEntries(Object.entries(projectiles)) };
+// 已改用 Blender 做的角色（blender/*.py）不在這裡輸出，免得蓋掉：哥布林、哥布林酋長、小惡魔法師、黑巫師、蝙蝠、蝙蝠女王
+const MODELS = { knight: knights.knight, wisp: wisps.wisp, totem: wisps.totem, mummy: bosses.mummy, giant: bosses.giant, cactus: props.cactus, flower: props.flower, cursedCrystal: props.cursedCrystal, barrel: props.barrel, keg: props.keg, chestBody: props.chestBody, chestLid: props.chestLid, ...Object.fromEntries(Object.entries(weapons)), ...Object.fromEntries(Object.entries(pickups)), ...Object.fromEntries(Object.entries(projectiles)) };
 // triangle budgets per model, shared between its pieces by size
 const LODS = { hi: { budget: 18000, min: 300, err: .01 }, lo: { budget: 5000, min: 120, err: .04 } };
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'cast');
