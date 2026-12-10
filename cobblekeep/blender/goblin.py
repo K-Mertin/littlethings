@@ -78,7 +78,9 @@ cloth = join(flaps, 'cloth')
 wraps = join([mk('wrap', loft(tube([m(p, s) for p in [(.232, -.034, .476), (.243, -.045, .448), (.252, -.053, .426)]], [.04, .035, .03], 10), cap0=False, cap1=False), 1) for s in (-1, 1)], 'wrap')
 
 # ---------- 減面（body/head 各一半） ----------
-if not PREVIEW: decimate(body, int(TRIS * .5)); decimate(head, int(TRIS * .42))
+if not PREVIEW:
+    decimate(body, int(TRIS * .5)); decimate(head, int(TRIS * .36))
+    for ob in (tusk, belt, cloth, wraps): decimate(ob, max(120, int(TRIS * .035)))
 
 # ---------- 上色 ----------
 SK, SKL, SKD, WARM, DARK = hexc('#5c8f2c'), hexc('#a2c456'), hexc('#2c4c1a'), hexc('#c07a58'), hexc('#162010')
@@ -126,5 +128,5 @@ allw = lambda P: seg_w(P, SEG)
 one = lambda b: (lambda P: [(ix[b], np.ones(len(P)))])
 hipw = lambda P: seg_w(P, [g for g in SEG if g[0] in (ix['hips'], ix['legL'], ix['legR'])], .05)
 meta = dict(grip=[a - b for a, b in zip(G((-GRIP[0], GRIP[1], GRIP[2])), mg(Jg['wr'], -1))], HOLD=[0, 0, 0], HC=[0, 0, 0], HK=1, J=dict(head=B[3][2], **{k + 'L': v for k, v in Jg.items()}), eyes=[G(e) for e in EYE], eyeR=ER)
-n = export_sck(sys.argv[1], 'goblinB', B, [(body, 'skin', allw), (head, 'skin', one('head')), (tusk, 'bone', one('head')), (belt, 'leather', one('hips')), (cloth, 'cloth', hipw), (wraps, 'leather', allw)], meta)
+n = export_sck(sys.argv[1], 'goblin', B, [(body, 'skin', allw), (head, 'skin', one('head')), (tusk, 'bone', one('head')), (belt, 'leather', one('hips')), (cloth, 'cloth', hipw), (wraps, 'leather', allw)], meta)
 print('tris', n)
