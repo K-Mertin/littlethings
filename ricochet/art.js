@@ -40,6 +40,7 @@
     ice: { name: '冰晶洞', bg: '#cfe9f7', bg2: '#b4dcf1', floor: 'ice', wall: '#8fd0f0', wallDark: '#3c7fa8', frame: '#e9f6ff', soft: '#9b6bff' },
     factory: { name: '機關工廠', bg: '#59616e', bg2: '#4b525d', floor: 'metal', wall: '#6f7d8c', wallDark: '#2c333d', frame: '#3b434e', soft: '#9b6bff' },
     pirate: { name: '海盜船', bg: '#2f8fd0', bg2: '#1f6fb0', floor: 'deck', wall: '#b07a45', wallDark: '#5a3b22', frame: '#7a4a24', soft: '#9b6bff' },
+    jungle: { name: '叢林', bg: '#2f7d3a', bg2: '#1f5e2a', floor: 'grass', wall: '#8b8f74', wallDark: '#3d4a2c', frame: '#c9a54a', soft: '#9b6bff' },
     space: { name: '太空站', bg: '#0e0b2a', bg2: '#1a1240', floor: 'panel', wall: '#d8dde6', wallDark: '#5a6478', frame: '#c9d0da', soft: '#9b6bff' },
     castle: { name: '魔王城堡', bg: '#2d2340', bg2: '#251c36', floor: 'stone', wall: '#5d5674', wallDark: '#211b30', frame: '#4a4260', soft: '#9b6bff' },
   };
@@ -89,6 +90,16 @@
         c.stroke();
       }
       for (let i = 0; i < n / 10; i++) { const x = R() * w, y = R() * h; c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.ellipse(x, y, 6 + R() * 8, 2, 0, 0, TAU); c.fill(); }
+    } else if (key === 'jungle') {
+      for (let i = 0; i < n / 2; i++) {        // 大葉子
+        const x = R() * w, y = R() * h, sz = 14 + R() * 26, a = R() * TAU;
+        c.save(); c.translate(x, y); c.rotate(a);
+        c.fillStyle = ['#3f9a47', '#2f8a3d', '#4fae52', '#276f31'][Math.floor(R() * 4)];
+        c.beginPath(); c.moveTo(0, -sz); c.quadraticCurveTo(sz * 0.7, 0, 0, sz); c.quadraticCurveTo(-sz * 0.7, 0, 0, -sz); c.fill();
+        c.strokeStyle = 'rgba(0,40,0,.35)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(0, -sz); c.lineTo(0, sz); c.stroke();
+        c.restore();
+      }
+      for (let i = 0; i < n / 25; i++) { const x = R() * w, y = R() * h; c.fillStyle = ['#ff6b9a', '#ffd34d', '#ff8a3d'][i % 3]; for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; c.beginPath(); c.arc(x + Math.cos(a) * 4, y + Math.sin(a) * 4, 3.4, 0, TAU); c.fill(); } }
     } else if (key === 'space') {
       for (let i = 0; i < n; i++) { const x = R() * w, y = R() * h, r = R() * 1.4 + 0.2; c.fillStyle = `rgba(255,255,255,${0.3 + R() * 0.7})`; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); }
       const pg = c.createRadialGradient(w * 0.88, h * 0.2, 5, w * 0.88, h * 0.2, 90); pg.addColorStop(0, '#ffb36b'); pg.addColorStop(0.7, '#d9643a'); pg.addColorStop(1, 'rgba(217,100,58,0)');
@@ -127,6 +138,7 @@
     for (const p of world.polys) { c.save(); c.translate(7, 9); path(c, p.pts); c.fill(); c.restore(); }
     c.restore();
     frame(c, T, def.softBorder || {}, R, key);
+    for (const v of world.vines || []) vine(c, v);
     for (const p of world.polys) {
       if (p.kind === 'wall') WALLS[key](c, box(p.pts), T, R);
       else if (p.kind === 'soft') sponge(c, box(p.pts), R);
@@ -159,6 +171,22 @@
         }
         c.fillStyle = 'rgba(80,40,10,.4)'; c.fillRect(0, y + rowH - 1.5, C.W, 2);
       }
+    },
+    grass(c, R) {
+      const g = c.createLinearGradient(0, 0, 0, C.H); g.addColorStop(0, '#7cbf55'); g.addColorStop(1, '#69ad47'); c.fillStyle = g; c.fillRect(0, 0, C.W, C.H);
+      // 泥土小路
+      c.strokeStyle = 'rgba(170,120,60,.55)'; c.lineWidth = 70; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(-40, 380 + R() * 120); c.bezierCurveTo(250, 200 + R() * 200, 520, 450 - R() * 200, 840, 150 + R() * 250); c.stroke();
+      for (let i = 0; i < 900; i++) {          // 草
+        const x = R() * C.W, y = R() * C.H, s2 = 3 + R() * 5;
+        c.strokeStyle = R() < 0.5 ? 'rgba(40,110,30,.4)' : 'rgba(170,230,120,.4)'; c.lineWidth = 1.5; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x - s2 * 0.4, y - s2); c.moveTo(x, y); c.lineTo(x + s2 * 0.4, y - s2); c.stroke();
+      }
+      for (let i = 0; i < 40; i++) {           // 落葉
+        const x = R() * C.W, y = R() * C.H, a = R() * TAU; c.save(); c.translate(x, y); c.rotate(a);
+        c.fillStyle = ['rgba(200,160,60,.6)', 'rgba(150,190,70,.6)', 'rgba(210,110,50,.5)'][i % 3]; c.beginPath(); c.ellipse(0, 0, 7, 3.5, 0, 0, TAU); c.fill(); c.restore();
+      }
+      for (let i = 0; i < 12; i++) { const x = R() * C.W, y = R() * C.H; c.fillStyle = 'rgba(0,0,0,.08)'; c.beginPath(); c.ellipse(x, y, 30 + R() * 40, 18 + R() * 20, R() * 3, 0, TAU); c.fill(); }   // 樹蔭
     },
     panel(c, R) {
       const s = 80;
@@ -259,6 +287,16 @@
         c.fillStyle = g; c.fillRect(x, y, w, h);
         c.strokeStyle = 'rgba(60,30,10,.35)'; c.lineWidth = 1.2;
         for (let k = 0; k < 3; k++) { c.beginPath(); if (horiz) { const yy = y + 6 + k * 8; c.moveTo(x, yy); c.lineTo(x + w, yy + 1); } else { const xx = x + 6 + k * 8; c.moveTo(xx, y); c.lineTo(xx + 1, y + h); } c.stroke(); }
+      } else if (key === 'jungle') {
+        c.fillStyle = '#6b8a3a'; c.fillRect(x, y, w, h);
+        const horiz = w > h, n2 = Math.ceil((horiz ? w : h) / 22);
+        for (let k = 0; k < n2; k++) {           // 竹子
+          const bx = horiz ? x + k * 22 : x + 3, by = horiz ? y + 3 : y + k * 22, bw = horiz ? 20 : w - 6, bh = horiz ? h - 6 : 20;
+          const g = horiz ? c.createLinearGradient(bx, 0, bx + bw, 0) : c.createLinearGradient(0, by, 0, by + bh);
+          g.addColorStop(0, '#c9b45a'); g.addColorStop(0.5, '#e8d683'); g.addColorStop(1, '#a8923e');
+          c.fillStyle = g; c.fillRect(bx, by, bw, bh);
+          c.fillStyle = '#8a7530'; if (horiz) c.fillRect(bx, by + bh * 0.45, bw, 2); else c.fillRect(bx + bw * 0.45, by, 2, bh);
+        }
       } else if (key === 'space') {
         const g = w > h ? c.createLinearGradient(0, y, 0, y + h) : c.createLinearGradient(x, 0, x + w, 0);
         g.addColorStop(0, '#e6ebf2'); g.addColorStop(1, '#8e98aa'); c.fillStyle = g; c.fillRect(x, y, w, h);
@@ -334,6 +372,16 @@
       }
       c.lineWidth = 3; c.strokeStyle = '#4a2a12'; c.strokeRect(x, y, w, h);
     },
+    jungle(c, b, T, R) {
+      bricks(c, b, R, ['#9aa07e', '#8c926f', '#a5aa88', '#858b6a'], '#3d4a2c', true);
+      const [x, y, w, h] = b;                     // 爬藤
+      c.strokeStyle = '#3f8a3a'; c.lineWidth = 3;
+      for (let k = 0; k < Math.max(1, (w + h) / 90); k++) {
+        const sx = x + R() * w; c.beginPath(); c.moveTo(sx, y); let yy = y;
+        while (yy < y + Math.min(h, 40 + R() * h)) { yy += 10; c.lineTo(sx + Math.sin(yy / 8) * 4, yy); } c.stroke();
+        c.fillStyle = '#5cbf4e'; for (let q = y + 8; q < yy; q += 14) { c.beginPath(); c.ellipse(sx + Math.sin(q / 8) * 4 + 4, q, 5, 3, 0.6, 0, TAU); c.fill(); }
+      }
+    },
     space(c, b, T, R) {
       const [x, y, w, h] = b;
       const g = c.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, '#f1f4f8'); g.addColorStop(1, '#aeb7c6');
@@ -382,6 +430,27 @@
     c.fillStyle = 'rgba(255,255,255,.25)'; c.fillRect(x, y, w, 3);
     c.restore();
     c.lineWidth = 2.5; c.strokeStyle = '#5a2fc0'; rr(c, x, y, w, h, flat ? 4 : 10); c.stroke();
+  }
+  // 單向藤蔓：粗藤＋葉子，箭頭指「可以穿過去」的方向
+  function vine(c, v) {
+    const [x1, y1, x2, y2] = v.seg, L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+    c.save(); c.lineCap = 'round';
+    c.strokeStyle = 'rgba(20,40,10,.3)'; c.lineWidth = 12; c.beginPath(); c.moveTo(x1 + 4, y1 + 6); c.lineTo(x2 + 4, y2 + 6); c.stroke();
+    c.strokeStyle = '#4a7a2a'; c.lineWidth = 10; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+    c.strokeStyle = '#7fc04f'; c.lineWidth = 3;
+    c.beginPath(); for (let d = 0; d <= L; d += 6) { const w2 = Math.sin(d / 9) * 4; const px = x1 + ux * d - uy * w2, py = y1 + uy * d + ux * w2; d ? c.lineTo(px, py) : c.moveTo(px, py); } c.stroke();
+    // 擋住的那一面（v.nx, v.ny）畫葉子，另一面畫箭頭
+    for (let d = 14; d < L - 8; d += 26) {
+      const px = x1 + ux * d, py = y1 + uy * d;
+      c.fillStyle = '#5cbf4e'; c.beginPath(); c.ellipse(px + v.nx * 9, py + v.ny * 9, 8, 4, Math.atan2(v.ny, v.nx), 0, TAU); c.fill();
+    }
+    // 箭頭：子彈順著 n 的方向走就能穿過（v·n > 0 不會撞），畫在進入的那一面、尖端朝藤蔓
+    for (let d = 28; d < L - 14; d += 56) {
+      const px = x1 + ux * d, py = y1 + uy * d, ax = px - v.nx * 22, ay = py - v.ny * 22;
+      c.beginPath(); c.moveTo(ax + v.nx * 10, ay + v.ny * 10); c.lineTo(ax + ux * 9, ay + uy * 9); c.lineTo(ax - ux * 9, ay - uy * 9); c.closePath();
+      c.fillStyle = '#fff'; c.lineWidth = 2.5; c.strokeStyle = '#2b4a1a'; c.lineJoin = 'round'; c.stroke(); c.fill();
+    }
+    c.restore();
   }
   function mirror(c, P) {
     path(c, P); c.fillStyle = '#5b6a7d'; c.fill();       // 金屬框
@@ -549,12 +618,13 @@
   // ── 敵人：調皮的小哥布林，每隻配色和配件都不一樣 ──
   const SKINS = [['#6cc36a', '#3d8a3f'], ['#59b8a6', '#2f7f70'], ['#9bc95a', '#5d8a2a'], ['#7fc98a', '#3f8f52'], ['#4fae7e', '#2b7350']];
   const GEAR = ['none', 'helmet', 'horns', 'bandana', 'eyepatch', 'mohawk', 'none', 'cap'];
-  const TYPE_SKIN = { sniper: [['#9aa36a', '#5d6630'], ['#a9a17a', '#665c34']], gunner: [['#f39a4a', '#b5571c'], ['#f08a5d', '#a94a22']], shield: [['#7fb4c9', '#3c6f86'], ['#8cc0b8', '#3f7a72']], walker: [['#b08be0', '#6c47a8'], ['#c39ae8', '#7a4fb4']], boss: [['#5fae5a', '#2c6a2a']] };
-  const TYPE_GEAR = { sniper: ['beret'], gunner: ['bandana', 'mohawk', 'eyepatch'], shield: ['helmet'], walker: ['cap', 'horns', 'none'], boss: ['crown'] };
+  const TYPE_SKIN = { shaman: [['#c99a6a', '#7a5534'], ['#b98a5a', '#6a4524']], sniper: [['#9aa36a', '#5d6630'], ['#a9a17a', '#665c34']], gunner: [['#f39a4a', '#b5571c'], ['#f08a5d', '#a94a22']], shield: [['#7fb4c9', '#3c6f86'], ['#8cc0b8', '#3f7a72']], walker: [['#b08be0', '#6c47a8'], ['#c39ae8', '#7a4fb4']], boss: [['#5fae5a', '#2c6a2a']] };
+  const TYPE_GEAR = { shaman: ['feather'], sniper: ['beret'], gunner: ['bandana', 'mohawk', 'eyepatch'], shield: ['helmet'], walker: ['cap', 'horns', 'none'], boss: ['crown'] };
   Art.enemyLook = (i, seed, type, theme) => {
     const R = rng((seed || 1) * 97 + i * 31 + 5);
     const skins = TYPE_SKIN[type] || SKINS;
     let gears = TYPE_GEAR[type] || GEAR;
+    if (theme === 'jungle' && type !== 'shield' && type !== 'shaman' && type !== 'sniper') gears = type === 'boss' ? ['crown'] : ['leaf', 'leaf', 'bandana'];
     if (theme === 'space' && type !== 'shield') gears = type === 'boss' ? ['crown'] : ['bubble'];
     if (theme === 'pirate' && type !== 'shield' && type !== 'sniper') gears = type === 'boss' ? ['pirhat'] : ['pirhat', 'eyepatch', 'bandana'];
     return { skin: skins[Math.floor(R() * skins.length)], gear: gears[Math.floor(R() * gears.length)], ph: R() * TAU, size: type === 'boss' ? C.BOSS_R / C.ENEMY_R : 0.95 + R() * 0.12, type: type || 'grunt' };
@@ -616,6 +686,7 @@
       if (hurt) ctx.translate(Math.sin(st.hurt * 80) * 3, 0);
       body(R0, look, t, hurt ? 'flash' : st.scared ? 'scared' : st.cd === 1 ? 'angry' : 'idle', lx, ly);
       ctx.restore();
+      if (type === 'shaman') staff(R0, t, st.heal === 1);
       if (type === 'sniper') rifle(R0, lx, ly, st.cd === 1, t);
       else if (type === 'gunner' || (type === 'boss' && st.cd)) blaster(R0, lx, ly, st.cd === 1, t);
       // 頭上的資訊：開槍倒數、魔王血量
@@ -624,6 +695,15 @@
         const n = st.maxHp, w = 13;
         for (let k = 0; k < n; k++) { ctx.fillStyle = k < st.hp ? '#ef4b3f' : 'rgba(43,35,64,.25)'; heart(-((n - 1) * w) / 2 + k * w, top, 5.5); }
         top -= 18;
+      }
+      if (st.heal) {           // 巫醫：綠色 + 倒數
+        const warn = st.heal === 1, pul = warn ? 1 + Math.sin(t * 10) * 0.12 : 1;
+        ctx.save(); ctx.translate(R0 * 0.75, top + 6); ctx.scale(pul, pul);
+        ctx.fillStyle = warn ? '#3fcf8e' : '#fff'; ctx.beginPath(); ctx.arc(0, 0, 10, 0, TAU); ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = warn ? '#1d7a4e' : '#2b2340'; ctx.stroke();
+        ctx.fillStyle = warn ? '#fff' : '#1d7a4e'; ctx.font = '900 12px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(warn ? '+' : String(st.heal), 0, 0.5);
+        ctx.restore();
       }
       if (st.cd) {
         const warn = st.cd === 1, pul = warn ? 1 + Math.sin(t * 10) * 0.12 : 1;
@@ -644,6 +724,14 @@
     ctx.fillStyle = hot ? '#ff6b5e' : '#7a7f8f'; ctx.fillRect(R * 0.75, -6, 6, 12);
     if (hot) { ctx.fillStyle = `rgba(255,120,90,${0.5 + Math.sin(t * 14) * 0.3})`; ctx.beginPath(); ctx.arc(R * 0.95 + 6, 0, 5, 0, TAU); ctx.fill(); }
     ctx.fillStyle = '#7a4a24'; rr(ctx, 0, 2, 8, 10, 2); ctx.fill();
+    ctx.restore();
+  }
+  // 巫醫的木杖（快救人時頂端的綠光會閃）
+  function staff(R, t, hot) {
+    ctx.save(); ctx.translate(R * 0.9, R * 0.1);
+    ctx.strokeStyle = '#7a4a24'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, R * 0.8); ctx.lineTo(2, -R * 0.9); ctx.stroke();
+    const g = ctx.createRadialGradient(2, -R, 1, 2, -R, R * 0.5); g.addColorStop(0, '#eaffd6'); g.addColorStop(1, hot ? 'rgba(63,207,142,.9)' : 'rgba(63,207,142,.45)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(2, -R, R * (0.28 + (hot ? Math.sin(t * 10) * 0.06 : 0)), 0, TAU); ctx.fill();
     ctx.restore();
   }
   // 神射手的長槍（有瞄準鏡、快開槍時紅點閃）
@@ -742,6 +830,16 @@
       ctx.fillStyle = '#2b2340'; ctx.beginPath(); ctx.moveTo(-R * 1.05, -R * 0.55); ctx.quadraticCurveTo(-R * 0.7, -R * 1.45, 0, -R * 1.35); ctx.quadraticCurveTo(R * 0.7, -R * 1.45, R * 1.05, -R * 0.55); ctx.quadraticCurveTo(0, -R * 0.85, -R * 1.05, -R * 0.55); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -R * 1.05, R * 0.16, 0, TAU); ctx.fill(); ctx.fillRect(-R * 0.1, -R * 0.95, R * 0.2, R * 0.1);
       ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-R * 0.95, -R * 0.6); ctx.quadraticCurveTo(0, -R * 0.9, R * 0.95, -R * 0.6); ctx.stroke();
+      return;
+    }
+    if (g === 'leaf') {
+      for (let k = -2; k <= 2; k++) { ctx.save(); ctx.translate(k * R * 0.22, -R * 0.82); ctx.rotate(k * 0.35); ctx.fillStyle = k % 2 ? '#4fae52' : '#6cc75e'; ctx.beginPath(); ctx.ellipse(0, -R * 0.25, R * 0.14, R * 0.34, 0, 0, TAU); ctx.fill(); ctx.restore(); }
+      return;
+    }
+    if (g === 'feather') {
+      const cols = ['#e8473c', '#ffd34d', '#3fae5a', '#4a9dff', '#e8473c'];
+      for (let k = -2; k <= 2; k++) { ctx.save(); ctx.translate(k * R * 0.26, -R * 0.75); ctx.rotate(k * 0.3); ctx.fillStyle = cols[k + 2]; ctx.beginPath(); ctx.ellipse(0, -R * 0.42, R * 0.13, R * 0.48, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -R * 0.85); ctx.stroke(); ctx.restore(); }
+      ctx.fillStyle = '#8a5a32'; ctx.fillRect(-R * 0.75, -R * 0.82, R * 1.5, R * 0.16);
       return;
     }
     if (g === 'bubble') {

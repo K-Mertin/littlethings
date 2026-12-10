@@ -25,7 +25,7 @@
   const TOOLS = [
     ['select', '👆 選取'], ['player', '🤠 主角'], ['grunt', '👹 哥布林'], ['gunner', '🔫 射手'], ['sniper', '🎯 神射手'], ['shield', '🛡️ 盾牌兵'], ['boss', '👑 大王'],
     ['hostage', '🐰 小雪兔'], ['barrel', '🧨 炸藥桶'], ['wall', '🧱 牆'], ['soft', '🟪 海綿'], ['glass', '🧊 玻璃'], ['mirror', '🪞 鏡子'],
-    ['spinner', '🌀 轉轉鏡'], ['rock', '🪨 隕石'], ['portal', '🌌 傳送門'], ['walker', '🚶 走路怪'], ['mover', '↔️ 滑動牆'], ['gate', '⚡ 能量門'], ['erase', '🧽 刪除'],
+    ['spinner', '🌀 轉轉鏡'], ['rock', '🪨 隕石'], ['portal', '🌌 傳送門'], ['walker', '🚶 走路怪'], ['shaman', '🪶 巫醫'], ['vine', '🌿 單向藤蔓'], ['mover', '↔️ 滑動牆'], ['gate', '⚡ 能量門'], ['erase', '🧽 刪除'],
   ];
   let tool = 'select';
   function renderTools() {
@@ -60,6 +60,7 @@
     for (let i = (def.spinners || []).length - 1; i >= 0; i--) if (d(def.spinners[i].c[0], def.spinners[i].c[1]) < 22) return { kind: 'spinners', i };
     for (let i = (def.rocks || []).length - 1; i >= 0; i--) { const r = def.rocks[i]; if (d(r[0], r[1]) < (r[2] || 34)) return { kind: 'rocks', i }; }
     for (let i = (def.mirrors || []).length - 1; i >= 0; i--) { const m = def.mirrors[i]; if (segDist(p, m) < 12) return { kind: 'mirrors', i }; }
+    for (let i = (def.vines || []).length - 1; i >= 0; i--) { const m = def.vines[i]; if (segDist(p, m) < 12) return { kind: 'vines', i }; }
     for (const k of ['movers', 'gates']) for (let i = (def[k] || []).length - 1; i >= 0; i--) { const b = def[k][i].box; if (p.x >= b[0] && p.x <= b[0] + b[2] && p.y >= b[1] && p.y <= b[1] + b[3]) return { kind: k, i }; }
     for (const k of ['glass', 'soft', 'walls']) for (let i = (def[k] || []).length - 1; i >= 0; i--) { const b = def[k][i]; if (p.x >= b[0] && p.x <= b[0] + b[2] && p.y >= b[1] && p.y <= b[1] + b[3]) return { kind: k, i }; }
     return null;
@@ -75,7 +76,7 @@
     const o = def[sel.kind][sel.i];
     if (sel.kind === 'spinners') { o.c = [clampX(o.c[0] + dx), clampY(o.c[1] + dy)]; return; }
     if (sel.kind === 'portals') { if (sel.end) { o[2] += dx; o[3] += dy; } else { o[0] += dx; o[1] += dy; } return; }
-    if (sel.kind === 'mirrors') { o[0] += dx; o[1] += dy; o[2] += dx; o[3] += dy; return; }
+    if (sel.kind === 'mirrors' || sel.kind === 'vines') { o[0] += dx; o[1] += dy; o[2] += dx; o[3] += dy; return; }
     if (sel.kind === 'movers' || sel.kind === 'gates') { o.box[0] += dx; o.box[1] += dy; return; }
     if (sel.kind === 'enemies' && o[2] && o[2].path) o[2].path = o[2].path.map(q => [q[0] + dx, q[1] + dy]);
     o[0] += dx; o[1] += dy;
@@ -88,7 +89,7 @@
   function renderSel() {
     const box = $('selBtns'); box.innerHTML = '';
     if (!sel) { $('sel').textContent = '點一下場地上的東西可以選取、拖曳移動。'; return; }
-    const NAMES = { movers: '滑動牆', gates: '能量門', player: '主角', enemies: '敵人', hostages: '小雪兔', barrels: '炸藥桶', walls: '牆', soft: '海綿牆', glass: '冰晶玻璃', mirrors: '鏡子', spinners: '轉轉鏡', rocks: '隕石', portals: '傳送門' };
+    const NAMES = { vines: '單向藤蔓', movers: '滑動牆', gates: '能量門', player: '主角', enemies: '敵人', hostages: '小雪兔', barrels: '炸藥桶', walls: '牆', soft: '海綿牆', glass: '冰晶玻璃', mirrors: '鏡子', spinners: '轉轉鏡', rocks: '隕石', portals: '傳送門' };
     $('sel').textContent = '選到：' + NAMES[sel.kind];
     const btn = (t, fn) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { snapshot(); fn(); changed(); renderSel(); }; box.appendChild(b); };
     const o = sel.kind === 'player' ? null : def[sel.kind][sel.i];
@@ -116,6 +117,8 @@
       const k = PAT.findIndex(p => p.join() === o.on.join());
       btn('開關：' + o.on.map(v => v ? '開' : '關').join('→') + '（換）', () => { o.on = PAT[(k + 1) % PAT.length].slice(); });
     }
+    if (sel.kind === 'vines') btn('翻面（換擋住的那邊）', () => { o.splice(0, 4, o[2], o[3], o[0], o[1]); });
+    if (sel.kind === 'enemies' && (o[2] || {}).type === 'shaman') btn(`每 ${o[2].heal || 2} 回合救人（換）`, () => { o[2].heal = (o[2].heal || 2) >= 4 ? 1 : (o[2].heal || 2) + 1; });
     if (sel.kind === 'rocks') { btn('變大', () => { o[2] = Math.min(70, (o[2] || 34) + 6); }); btn('變小', () => { o[2] = Math.max(18, (o[2] || 34) - 6); }); }
     if (sel.kind === 'spinners') { btn('起始 ↺ 45°', () => { o.a = (o.a + 45) % 360; }); btn(`每回合轉 ${o.step}°（換）`, () => { o.step = { 45: 90, 90: -45, '-45': -90, '-90': 45 }[o.step] || 45; }); }
     if (sel.kind === 'mirrors') btn('轉 45°', () => { const cx = (o[0] + o[2]) / 2, cy = (o[1] + o[3]) / 2, a = Math.atan2(o[3] - o[1], o[2] - o[0]) + Math.PI / 4, L = Math.hypot(o[2] - o[0], o[3] - o[1]) / 2; o.splice(0, 4, ...[cx - Math.cos(a) * L, cy - Math.sin(a) * L, cx + Math.cos(a) * L, cy + Math.sin(a) * L].map(Math.round)); });
@@ -139,7 +142,7 @@
       if (sel) { snapshot(); drag = { mode: 'move', last: sp, moved: false }; }
       return;
     }
-    if (['wall', 'soft', 'glass', 'mirror', 'portal', 'mover', 'gate'].includes(tool)) { drag = { mode: 'draw', start: sp, last: sp }; return; }
+    if (['wall', 'soft', 'glass', 'mirror', 'portal', 'mover', 'gate', 'vine'].includes(tool)) { drag = { mode: 'draw', start: sp, last: sp }; return; }
     place(tool, sp);
   });
   cv.addEventListener('pointermove', e => {
@@ -167,6 +170,7 @@
     else if (t === 'hostage') arr('hostages').push([x, y]);
     else if (t === 'barrel') arr('barrels').push([x, y]);
     else if (t === 'rock') arr('rocks').push([x, y, 34]);
+    else if (t === 'shaman') def.enemies.push([x, y, { type: 'shaman', heal: 2 }]);
     else if (t === 'walker') def.enemies.push([x, y, { type: 'walker', path: [[clampX(x + 150), y]] }]);
     else if (t === 'spinner') arr('spinners').push({ c: [x, y], len: 110, a: 45, step: 45 });
     if (def.enemies.length > 8) def.enemies.length = 8;
@@ -175,7 +179,8 @@
   function finishDraw(a, b) {
     snapshot();
     const small = Math.hypot(b.x - a.x, b.y - a.y) < 15;
-    if (tool === 'mirror') { if (small) arr('mirrors').push([a.x - 40, a.y + 40, a.x + 40, a.y - 40]); else arr('mirrors').push([a.x, a.y, b.x, b.y]); }
+    if (tool === 'vine') { if (small) arr('vines').push([a.x, a.y - 100, a.x, a.y + 100]); else arr('vines').push([a.x, a.y, b.x, b.y]); }
+    else if (tool === 'mirror') { if (small) arr('mirrors').push([a.x - 40, a.y + 40, a.x + 40, a.y - 40]); else arr('mirrors').push([a.x, a.y, b.x, b.y]); }
     else if (tool === 'portal') { if (small) arr('portals').push([a.x, a.y, clampX(a.x + 200), a.y]); else arr('portals').push([a.x, a.y, b.x, b.y]); }
     else {
       let x = Math.min(a.x, b.x), y = Math.min(a.y, b.y), w = Math.abs(b.x - a.x), h = Math.abs(b.y - a.y);
@@ -276,7 +281,7 @@
     ctx.fillStyle = '#efe6d2'; ctx.fillRect(0, 0, cv.width, cv.height);
     let w;
     try { w = Core.build(def); } catch (e) { return; }
-    const key = JSON.stringify([def.walls, def.soft, def.mirrors, def.softBorder, def.theme, s]);   // 會動的東西每格另外畫
+    const key = JSON.stringify([def.walls, def.soft, def.mirrors, def.vines, def.softBorder, def.theme, s]);   // 會動的東西每格另外畫
     if (key !== sceneKey) { sceneKey = key; sceneCv = Art.scene(def, w, def.theme || 'camp', Math.min(2, Math.max(1, s * dpr * 1.5)), 5); }
     ctx.setTransform(s * dpr, 0, 0, s * dpr, ox * dpr, oy * dpr);
     Art.use(ctx, false);
@@ -303,7 +308,7 @@
     w.hostages.forEach(h => Art.hostage(h.x, h.y, { t: time + h.i, hurt: -1 }));
     w.enemies.forEach(e => {
       const L = Math.hypot(def.player[0] - e.x, def.player[1] - e.y) || 1;
-      Art.enemy(e.x, e.y, looks(e.i), { t: time, dead: -1, lookX: (def.player[0] - e.x) / L, lookY: (def.player[1] - e.y) / L, type: e.type, shield: e.face != null ? Core.shieldPts(w, e, 0) : null, hp: e.hp, maxHp: e.hp, cd: e.every || 0 });
+      Art.enemy(e.x, e.y, looks(e.i), { t: time, dead: -1, lookX: (def.player[0] - e.x) / L, lookY: (def.player[1] - e.y) / L, type: e.type, shield: e.face != null ? Core.shieldPts(w, e, 0) : null, hp: e.hp, maxHp: e.hp, cd: e.every || 0, heal: e.heal || 0 });
     });
     Art.hero(def.player[0], def.player[1], 0, { t: time, recoil: 0, mood: 'idle', blink: (time % 4.2) < 0.13 });
     // 正在畫的形狀
@@ -320,7 +325,7 @@
       const o = sel.kind === 'player' ? def.player : def[sel.kind][sel.i];
       if (['walls', 'soft', 'glass'].includes(sel.kind)) ctx.strokeRect(o[0] - 4, o[1] - 4, o[2] + 8, o[3] + 8);
       else if (sel.kind === 'movers' || sel.kind === 'gates') ctx.strokeRect(o.box[0] - 4, o.box[1] - 4, o.box[2] + 8, o.box[3] + 8);
-      else if (sel.kind === 'mirrors') { ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(o[2], o[3]); ctx.lineWidth = 18; ctx.globalAlpha = 0.4; ctx.stroke(); }
+      else if (sel.kind === 'mirrors' || sel.kind === 'vines') { ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(o[2], o[3]); ctx.lineWidth = 18; ctx.globalAlpha = 0.4; ctx.stroke(); }
       else { const [x, y] = sel.kind === 'spinners' ? o.c : sel.kind === 'portals' && sel.end ? [o[2], o[3]] : o; ctx.beginPath(); ctx.arc(x, y, sel.kind === 'rocks' ? (o[2] || 34) + 6 : 32, 0, 7); ctx.stroke(); }
       ctx.restore();
     }

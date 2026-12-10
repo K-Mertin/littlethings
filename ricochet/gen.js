@@ -9,10 +9,10 @@
     let s = seed >>> 0;
     return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), 1 | t); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
-  const THEMES = ['camp', 'ice', 'factory', 'castle', 'pirate', 'space'];
+  const THEMES = ['camp', 'ice', 'factory', 'castle', 'pirate', 'space', 'jungle'];
   const NAMES = {
     camp: ['靶場特訓', '木牆迷陣', '訓練營突襲'], ice: ['冰窟探險', '冰牆迴廊', '雪地伏擊'], factory: ['齒輪工坊', '輸送帶', '機關密室'],
-    castle: ['地牢走廊', '城堡塔頂', '王座前廳'], pirate: ['甲板混戰', '貨艙伏擊', '船長室'], space: ['小行星帶', '太空艙', '能量核心'],
+    castle: ['地牢走廊', '城堡塔頂', '王座前廳'], pirate: ['甲板混戰', '貨艙伏擊', '船長室'], space: ['小行星帶', '太空艙', '能量核心'], jungle: ['藤蔓小徑', '古老神殿', '巫醫營地'],
   };
   // 日期字串 → 種子
   function seedOf(dateStr) { let h = 2166136261; for (const ch of dateStr) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -40,6 +40,7 @@
     if (theme === 'pirate') def.spinners = [{ c: [rint(300, 600), rint(120, 440)], len: 110, a: pick([0, 45, 90, 135]), step: pick([45, -45, 90]) }];
     if (theme === 'space') { def.rocks = []; for (let k = 0; k < rint(2, 3); k++) def.rocks.push([rint(230, 620), rint(80, 480), rint(28, 42)]); }
     if (theme === 'factory' && R() < 0.6) def.movers = [{ box: [rint(300, 520), rint(150, 380), 30, rint(100, 160)], path: [[0, 0], [0, pick([-120, 120])]] }];
+    if (theme === 'jungle') { const x = rint(300, 520), y1 = rint(40, 200), L = rint(200, 320); def.vines = [R() < 0.5 ? [x, y1, x, Math.min(540, y1 + L)] : [x, Math.min(540, y1 + L), x, y1]]; }
     if (R() < 0.35) def.barrels = [[rint(420, 700), rint(80, 480)]];
     // 敵人：在遠的那一邊
     const ne = rint(2, 4);
@@ -56,7 +57,8 @@
     if (def.enemies.length < 2) return null;
     // 有時候其中一隻會開槍
     const gr = R();
-    if (gr < 0.25) def.enemies[0].push({ type: 'gunner', every: 2 });
+    if (theme === 'jungle' && gr < 0.4) def.enemies[0].push({ type: 'shaman', heal: 2 });
+    else if (gr < 0.25) def.enemies[0].push({ type: 'gunner', every: 2 });
     else if (gr < 0.38) def.enemies[0].push({ type: theme === 'pirate' ? 'sniper' : 'shield', every: theme === 'pirate' ? 3 : 0, face: theme === 'pirate' ? null : Math.round(Math.atan2(-(P[1] - def.enemies[0][1]), P[0] - def.enemies[0][0]) * 180 / Math.PI) });
     if (def.enemies[0][2] && def.enemies[0][2].face == null) delete def.enemies[0][2].face;
     const w = Core.build(def);

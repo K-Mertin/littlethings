@@ -45,6 +45,12 @@
     edges.push({ ax: 0, ay: 0, bx: 0, by: H, nx: 1, ny: 0, kind: sb.left ? 'soft' : 'wall', border: 1 });
     edges.push({ ax: W, ay: 0, bx: W, by: H, nx: -1, ny: 0, kind: sb.right ? 'soft' : 'wall', border: 1 });
     for (const g of glass) pushEdges(edges, g.pts, 'glass', { glass: g.i });
+    // 單向藤蔓：[x1,y1,x2,y2]，從「左手邊」（沿 1→2 走時的左邊，畫面上）來的子彈會被彈回去，從另一邊可以直接穿過
+    const vines = (def.vines || []).map((v, i) => {
+      const L = Math.hypot(v[2] - v[0], v[3] - v[1]), nx = (v[3] - v[1]) / L, ny = -(v[2] - v[0]) / L;
+      edges.push({ ax: v[0], ay: v[1], bx: v[2], by: v[3], nx, ny, kind: 'vine', vine: i });
+      return { i, seg: v, nx, ny };
+    });
     const enemies = def.enemies.map((e, i) => {
       const o = Object.assign({}, e[2] || {});
       const type = o.type || 'grunt';
@@ -52,7 +58,8 @@
         i, type, x: e[0], y: e[1],
         path: o.path ? [[e[0], e[1]]].concat(o.path) : null,      // 走路怪：每回合走到下一格（最後一格走完回到起點）
         every: o.every != null ? o.every : (type === 'gunner' || type === 'boss' || type === 'sniper' ? 2 : 0),   // 射手：每幾回合開一槍（0 = 不開槍）
-        smart: type === 'sniper' || !!o.smart,                       // 神射手：直線打不到時，會找一面牆反彈打你
+        smart: type === 'sniper' || !!o.smart,
+        heal: type === 'shaman' ? (o.heal || 2) : 0,                 // 巫醫：每 heal 回合救起一隻倒下的同伴                       // 神射手：直線打不到時，會找一面牆反彈打你
         face: o.face == null ? null : o.face,                        // 盾牌朝哪個角度
         hp: o.hp || (type === 'boss' ? 3 : 1),
         r: type === 'boss' ? C.BOSS_R : C.ENEMY_R,
@@ -66,7 +73,7 @@
     // 隕石：圓形，子彈照圓面反彈
     const rocks = (def.rocks || []).map((r, i) => ({ i, x: r[0], y: r[1], r: r[2] || 34 }));
     const world = {
-      def, polys, glass, movers, portals, spinners, gates, rocks, staticEdges: edges, edgeCache: new Map(), aimCache: new Map(),
+      def, polys, glass, vines, movers, portals, spinners, gates, rocks, staticEdges: edges, edgeCache: new Map(), aimCache: new Map(),
       player: { x: def.player[0], y: def.player[1] },
       enemies,
       hostages: (def.hostages || []).map((h, i) => ({ i, x: h[0], y: h[1] })),
@@ -75,10 +82,10 @@
     };
     // 會動的東西多久循環一次（解題器用）
     const lens = movers.map(m => m.path.length).concat(enemies.map(e => e.path ? e.path.length : 1)).concat(enemies.map(e => e.every || 1))
-      .concat(gates.map(g => g.on.length))
+      .concat(gates.map(g => g.on.length)).concat(enemies.map(e => e.heal || 1))
       .concat(spinners.map(m => { const st = ((Math.round(m.step) % 360) + 360) % 360; return st ? 360 / gcd(st, 360) : 1; }));
     world.period = lens.reduce((a, b) => lcm(a, b), 1);
-    world.hasTurns = movers.length > 0 || spinners.length > 0 || gates.length > 0 || enemies.some(e => e.path || e.every);
+    world.hasTurns = enemies.some(e => e.heal) || movers.length > 0 || spinners.length > 0 || gates.length > 0 || enemies.some(e => e.path || e.every);
     return world;
   }
   const gcd = (a, b) => b ? gcd(b, a % b) : a;
@@ -335,8 +342,17 @@
   // ── 回合 ──
   const allDead = (world, state) => state.dead.size >= world.enemies.length;
   // 敵人回合開始：回合數 +1，回傳這回合要開槍的敵人（照順序；開槍前要再確認牠還活著）
+  const HEAL_R = 230;
   function enemyTurn(world, state) {
     state.turn++;
+    // 巫醫：救起範圍內最早倒下的那一隻（照編號，不救大王、不救其他巫醫）
+    world.lastRevives = [];
+    for (const e of world.enemies) {
+      if (!e.heal || state.dead.has(e.i) || state.turn % e.heal !== 0) continue;
+      const [x, y] = enemyPos(world, e, state.turn);
+      const t = world.enemies.find(o => state.dead.has(o.i) && o.type !== 'boss' && !o.heal && Math.hypot(enemyPos(world, o, state.turn)[0] - x, enemyPos(world, o, state.turn)[1] - y) <= HEAL_R);
+      if (t) { state.dead.delete(t.i); state.bossHp[t.i] = t.hp; world.lastRevives.push([e.i, t.i]); }
+    }
     return world.enemies.filter(e => e.every && !state.dead.has(e.i) && state.turn % e.every === 0).map(e => e.i);
   }
   // 敵人瞄準主角的角度
@@ -360,6 +376,8 @@
     world.aimCache.set(key, pick);
     return pick;
   }
+  // 巫醫再過幾回合會救人（0 = 不是巫醫）
+  function turnsUntilHeal(world, state, i) { const e = world.enemies[i]; return e.heal ? e.heal - (state.turn % e.heal) : 0; }
   // 再過幾回合會開槍（0 = 不會）
   function turnsUntilFire(world, state, i) {
     const e = world.enemies[i]; if (!e.every) return 0;
@@ -491,7 +509,7 @@
     return null;
   }
 
-  const api = { C, build, newState, cloneState, makeBullet, advance, simulate, aimPath, insideSolid, enemyTurn, enemyAim, enemyPos, moverBox, shieldPts, turnsUntilFire, playTurn, judge, allDead, edgesAt, solve, spinnerSeg, gateOn };
+  const api = { C, build, newState, cloneState, makeBullet, advance, simulate, aimPath, insideSolid, enemyTurn, enemyAim, enemyPos, moverBox, shieldPts, turnsUntilFire, playTurn, judge, allDead, edgesAt, solve, spinnerSeg, gateOn, turnsUntilHeal, HEAL_R };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RicoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
