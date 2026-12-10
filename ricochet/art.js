@@ -40,6 +40,7 @@
     ice: { name: '冰晶洞', bg: '#cfe9f7', bg2: '#b4dcf1', floor: 'ice', wall: '#8fd0f0', wallDark: '#3c7fa8', frame: '#e9f6ff', soft: '#9b6bff' },
     factory: { name: '機關工廠', bg: '#59616e', bg2: '#4b525d', floor: 'metal', wall: '#6f7d8c', wallDark: '#2c333d', frame: '#3b434e', soft: '#9b6bff' },
     pirate: { name: '海盜船', bg: '#2f8fd0', bg2: '#1f6fb0', floor: 'deck', wall: '#b07a45', wallDark: '#5a3b22', frame: '#7a4a24', soft: '#9b6bff' },
+    sea: { name: '海底', bg: '#1e6fa8', bg2: '#0f4a7a', floor: 'sand', wall: '#e8846a', wallDark: '#9a3f3a', frame: '#8a6a4a', soft: '#9b6bff' },
     jungle: { name: '叢林', bg: '#2f7d3a', bg2: '#1f5e2a', floor: 'grass', wall: '#8b8f74', wallDark: '#3d4a2c', frame: '#c9a54a', soft: '#9b6bff' },
     space: { name: '太空站', bg: '#0e0b2a', bg2: '#1a1240', floor: 'panel', wall: '#d8dde6', wallDark: '#5a6478', frame: '#c9d0da', soft: '#9b6bff' },
     castle: { name: '魔王城堡', bg: '#2d2340', bg2: '#251c36', floor: 'stone', wall: '#5d5674', wallDark: '#211b30', frame: '#4a4260', soft: '#9b6bff' },
@@ -90,6 +91,16 @@
         c.stroke();
       }
       for (let i = 0; i < n / 10; i++) { const x = R() * w, y = R() * h; c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.ellipse(x, y, 6 + R() * 8, 2, 0, 0, TAU); c.fill(); }
+    } else if (key === 'sea') {
+      for (let k = 0; k < 7; k++) {            // 光柱
+        const x = R() * w; c.fillStyle = 'rgba(200,240,255,.06)'; c.beginPath(); c.moveTo(x, 0); c.lineTo(x + 60, 0); c.lineTo(x + 160, h); c.lineTo(x + 40, h); c.closePath(); c.fill();
+      }
+      for (let i = 0; i < n / 3; i++) { const x = R() * w, y = R() * h, r = 1 + R() * 4; c.strokeStyle = `rgba(220,245,255,${0.25 + R() * 0.4})`; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); }
+      for (let i = 0; i < n / 30; i++) {       // 小魚
+        const x = R() * w, y = R() * h, sz = 5 + R() * 6, col = ['#ffb347', '#ffd34d', '#7fd6ff', '#ff8fb0'][i % 4];
+        c.fillStyle = col; c.beginPath(); c.ellipse(x, y, sz, sz * 0.55, 0, 0, TAU); c.fill();
+        c.beginPath(); c.moveTo(x - sz * 0.8, y); c.lineTo(x - sz * 1.6, y - sz * 0.6); c.lineTo(x - sz * 1.6, y + sz * 0.6); c.closePath(); c.fill();
+      }
     } else if (key === 'jungle') {
       for (let i = 0; i < n / 2; i++) {        // 大葉子
         const x = R() * w, y = R() * h, sz = 14 + R() * 26, a = R() * TAU;
@@ -171,6 +182,23 @@
         }
         c.fillStyle = 'rgba(80,40,10,.4)'; c.fillRect(0, y + rowH - 1.5, C.W, 2);
       }
+    },
+    sand(c, R) {
+      const g = c.createLinearGradient(0, 0, 0, C.H); g.addColorStop(0, '#f2dfa8'); g.addColorStop(1, '#e6cd8e'); c.fillStyle = g; c.fillRect(0, 0, C.W, C.H);
+      c.strokeStyle = 'rgba(190,150,80,.28)'; c.lineWidth = 2;        // 沙紋
+      for (let y = 10; y < C.H; y += 22) { c.beginPath(); const ph = R() * 40; for (let x = 0; x <= C.W; x += 10) { const v = y + Math.sin((x + ph) / 28) * 4; x ? c.lineTo(x, v) : c.moveTo(x, v); } c.stroke(); }
+      for (let i = 0; i < 22; i++) {           // 貝殼、海星
+        const x = R() * C.W, y = R() * C.H;
+        if (i % 2) { c.fillStyle = 'rgba(255,140,110,.6)'; c.save(); c.translate(x, y); c.rotate(R() * 6); for (let k = 0; k < 5; k++) { c.rotate(TAU / 5); c.beginPath(); c.ellipse(0, -6, 2.5, 6, 0, 0, TAU); c.fill(); } c.restore(); }
+        else { c.fillStyle = 'rgba(255,240,230,.75)'; c.beginPath(); c.arc(x, y, 5, Math.PI, 0); c.closePath(); c.fill(); c.strokeStyle = 'rgba(200,160,140,.7)'; c.lineWidth = 1; for (let k = -2; k <= 2; k++) { c.beginPath(); c.moveTo(x, y); c.lineTo(x + k * 2.2, y - 4.5); c.stroke(); } }
+      }
+      for (let i = 0; i < 14; i++) {           // 海草
+        const x = R() * C.W, y = R() * C.H, hh = 18 + R() * 22;
+        c.strokeStyle = 'rgba(60,150,90,.55)'; c.lineWidth = 3; c.lineCap = 'round';
+        for (let k = -1; k <= 1; k++) { c.beginPath(); c.moveTo(x + k * 4, y); c.quadraticCurveTo(x + k * 4 + 8, y - hh / 2, x + k * 4, y - hh); c.stroke(); }
+      }
+      const cg = c.createRadialGradient(C.W / 2, C.H / 2, 60, C.W / 2, C.H / 2, 460); cg.addColorStop(0, 'rgba(120,200,255,.08)'); cg.addColorStop(1, 'rgba(20,80,140,.22)');
+      c.fillStyle = cg; c.fillRect(0, 0, C.W, C.H);
     },
     grass(c, R) {
       const g = c.createLinearGradient(0, 0, 0, C.H); g.addColorStop(0, '#7cbf55'); g.addColorStop(1, '#69ad47'); c.fillStyle = g; c.fillRect(0, 0, C.W, C.H);
@@ -287,6 +315,10 @@
         c.fillStyle = g; c.fillRect(x, y, w, h);
         c.strokeStyle = 'rgba(60,30,10,.35)'; c.lineWidth = 1.2;
         for (let k = 0; k < 3; k++) { c.beginPath(); if (horiz) { const yy = y + 6 + k * 8; c.moveTo(x, yy); c.lineTo(x + w, yy + 1); } else { const xx = x + 6 + k * 8; c.moveTo(xx, y); c.lineTo(xx + 1, y + h); } c.stroke(); }
+      } else if (key === 'sea') {
+        c.fillStyle = '#7a6048'; c.fillRect(x, y, w, h);
+        c.fillStyle = '#a08060'; if (w > h) for (let k = x; k < x + w; k += 40) c.fillRect(k + 2, y + 4, 36, h - 8); else for (let k = y; k < y + h; k += 40) c.fillRect(x + 4, k + 2, w - 8, 36);
+        c.fillStyle = 'rgba(80,160,120,.6)'; for (let k = 0; k < (w + h) / 30; k++) { c.beginPath(); c.arc(x + R() * w, y + R() * h, 3 + R() * 4, 0, TAU); c.fill(); }
       } else if (key === 'jungle') {
         c.fillStyle = '#6b8a3a'; c.fillRect(x, y, w, h);
         const horiz = w > h, n2 = Math.ceil((horiz ? w : h) / 22);
@@ -371,6 +403,18 @@
         c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(bx + 2, by + 2, cw - 4, 3);
       }
       c.lineWidth = 3; c.strokeStyle = '#4a2a12'; c.strokeRect(x, y, w, h);
+    },
+    sea(c, b, T, R) {
+      const [x, y, w, h] = b;
+      const g = c.createLinearGradient(x, y, x, y + h); g.addColorStop(0, '#f6a08a'); g.addColorStop(1, '#d9685a');
+      c.fillStyle = g; rr(c, x, y, w, h, 10); c.fill(); c.lineWidth = 3; c.strokeStyle = '#9a3f3a'; c.stroke();
+      c.save(); rr(c, x, y, w, h, 10); c.clip();
+      for (let k = 0; k < (w * h) / 220; k++) { const px = x + R() * w, py = y + R() * h; c.fillStyle = R() < 0.5 ? 'rgba(255,220,200,.5)' : 'rgba(150,50,50,.3)'; c.beginPath(); c.arc(px, py, 1.5 + R() * 3, 0, TAU); c.fill(); }
+      c.restore();
+      for (let k = 0; k < Math.max(1, (w + h) / 70); k++) {   // 珊瑚枝
+        const px = x + 6 + R() * (w - 12), py = y + 2; c.strokeStyle = ['#ff7aa8', '#ffb347', '#b58cff'][k % 3]; c.lineWidth = 3.5; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(px, py + 4); c.lineTo(px, py - 10); c.moveTo(px, py - 4); c.lineTo(px - 6, py - 12); c.moveTo(px, py - 6); c.lineTo(px + 6, py - 13); c.stroke();
+      }
     },
     jungle(c, b, T, R) {
       bricks(c, b, R, ['#9aa07e', '#8c926f', '#a5aa88', '#858b6a'], '#3d4a2c', true);
@@ -528,7 +572,7 @@
   };
   // ── 換裝：帽子、槍、衣服、子彈軌跡（名字、要幾顆星）──
   Art.WARDROBE = {
-    hat: [['cowboy', '牛仔帽', 0], ['cap', '棒球帽', 10], ['pirate', '海盜帽', 25], ['wizard', '巫師帽', 40], ['astro', '太空頭盔', 60], ['ninja', '忍者頭巾', 75], ['crown', '金皇冠', 100]],
+    hat: [['cowboy', '牛仔帽', 0], ['cap', '棒球帽', 10], ['pirate', '海盜帽', 25], ['wizard', '巫師帽', 40], ['astro', '太空頭盔', 60], ['ninja', '忍者頭巾', 75], ['crown', '金皇冠', 100], ['leaf', '葉子王冠', 110], ['diver', '潛水面罩', 130], ['alien', '外星觸角', 160]],
     gun: [['revolver', '左輪槍', 0], ['water', '水槍', 15], ['laser', '雷射槍', 35], ['cannon', '小砲', 55], ['banana', '香蕉槍', 85]],
     shirt: [['blue', '藍上衣', 0], ['red', '紅上衣', 5], ['green', '綠上衣', 12], ['purple', '紫上衣', 30], ['gold', '金上衣', 70]],
     trail: [['gold', '金色', 0], ['rainbow', '彩虹', 20], ['hearts', '愛心', 30], ['stars', '星星', 45], ['fire', '火焰', 65], ['bubble', '泡泡', 95]],
@@ -569,6 +613,26 @@
       ctx.fillStyle = '#2b2340'; ctx.beginPath(); ctx.ellipse(0, -21, 15.5, 5, 0, 0, TAU); ctx.fill(); ctx.fillRect(-15, -26, 30, 6);
       ctx.fillStyle = '#c0c6cf'; rr(ctx, -5, -27, 10, 7, 1.5); ctx.fill();
       ctx.fillStyle = '#2b2340'; ctx.beginPath(); ctx.moveTo(-f * 14, -24); ctx.lineTo(-f * 26, -26 + Math.sin(t * 7) * 3); ctx.lineTo(-f * 24, -20 + Math.sin(t * 7 + 1) * 3); ctx.closePath(); ctx.fill();
+    },
+    leaf(t) {
+      for (let k = -3; k <= 3; k++) { ctx.save(); ctx.translate(k * 4.5, -26); ctx.rotate(k * 0.28 + Math.sin(t * 3 + k) * 0.05); ctx.fillStyle = k % 2 ? '#4fae52' : '#7fcf5e'; ctx.beginPath(); ctx.ellipse(0, -6, 3.5, 8, 0, 0, TAU); ctx.fill(); ctx.restore(); }
+      ctx.fillStyle = '#8a5a32'; ctx.fillRect(-14, -26, 28, 3.5);
+      ctx.fillStyle = '#ff6b9a'; ctx.beginPath(); ctx.arc(8, -27, 3, 0, TAU); ctx.fill();
+    },
+    diver(t) {
+      ctx.fillStyle = '#2b2340'; ctx.fillRect(-15, -18, 30, 3);
+      ctx.fillStyle = 'rgba(150,220,255,.55)'; ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 3; rr(ctx, -12, -21, 24, 13, 5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillRect(-9, -19, 5, 3);
+      ctx.strokeStyle = '#3fae5a'; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(13, -14); ctx.lineTo(16, -32); ctx.stroke();
+      ctx.strokeStyle = 'rgba(200,240,255,.8)'; ctx.lineWidth = 1.2; const by = -36 - ((t * 20) % 14); ctx.beginPath(); ctx.arc(17, by, 2.5, 0, TAU); ctx.stroke();
+    },
+    alien(t) {
+      for (const sd of [-1, 1]) {
+        const sw = Math.sin(t * 4 + sd) * 3;
+        ctx.strokeStyle = '#6bd36b'; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sd * 6, -27); ctx.quadraticCurveTo(sd * 10 + sw, -36, sd * 8 + sw, -42); ctx.stroke();
+        ctx.fillStyle = '#b6ff6b'; ctx.beginPath(); ctx.arc(sd * 8 + sw, -43, 3.6, 0, TAU); ctx.fill();
+      }
+      ctx.fillStyle = '#6bd36b'; ctx.beginPath(); ctx.ellipse(0, -26, 14, 4, 0, 0, TAU); ctx.fill();
     },
     crown(t) {
       ctx.save(); ctx.translate(0, -25);
@@ -618,12 +682,13 @@
   // ── 敵人：調皮的小哥布林，每隻配色和配件都不一樣 ──
   const SKINS = [['#6cc36a', '#3d8a3f'], ['#59b8a6', '#2f7f70'], ['#9bc95a', '#5d8a2a'], ['#7fc98a', '#3f8f52'], ['#4fae7e', '#2b7350']];
   const GEAR = ['none', 'helmet', 'horns', 'bandana', 'eyepatch', 'mohawk', 'none', 'cap'];
-  const TYPE_SKIN = { shaman: [['#c99a6a', '#7a5534'], ['#b98a5a', '#6a4524']], sniper: [['#9aa36a', '#5d6630'], ['#a9a17a', '#665c34']], gunner: [['#f39a4a', '#b5571c'], ['#f08a5d', '#a94a22']], shield: [['#7fb4c9', '#3c6f86'], ['#8cc0b8', '#3f7a72']], walker: [['#b08be0', '#6c47a8'], ['#c39ae8', '#7a4fb4']], boss: [['#5fae5a', '#2c6a2a']] };
-  const TYPE_GEAR = { shaman: ['feather'], sniper: ['beret'], gunner: ['bandana', 'mohawk', 'eyepatch'], shield: ['helmet'], walker: ['cap', 'horns', 'none'], boss: ['crown'] };
+  const TYPE_SKIN = { crab: [['#f0644a', '#a8301e']], shaman: [['#c99a6a', '#7a5534'], ['#b98a5a', '#6a4524']], sniper: [['#9aa36a', '#5d6630'], ['#a9a17a', '#665c34']], gunner: [['#f39a4a', '#b5571c'], ['#f08a5d', '#a94a22']], shield: [['#7fb4c9', '#3c6f86'], ['#8cc0b8', '#3f7a72']], walker: [['#b08be0', '#6c47a8'], ['#c39ae8', '#7a4fb4']], boss: [['#5fae5a', '#2c6a2a']] };
+  const TYPE_GEAR = { crab: ['none'], shaman: ['feather'], sniper: ['beret'], gunner: ['bandana', 'mohawk', 'eyepatch'], shield: ['helmet'], walker: ['cap', 'horns', 'none'], boss: ['crown'] };
   Art.enemyLook = (i, seed, type, theme) => {
     const R = rng((seed || 1) * 97 + i * 31 + 5);
     const skins = TYPE_SKIN[type] || SKINS;
     let gears = TYPE_GEAR[type] || GEAR;
+    if (theme === 'sea' && !['shield', 'crab', 'shaman', 'sniper'].includes(type)) gears = type === 'boss' ? ['crown'] : ['goggles', 'goggles', 'none'];
     if (theme === 'jungle' && type !== 'shield' && type !== 'shaman' && type !== 'sniper') gears = type === 'boss' ? ['crown'] : ['leaf', 'leaf', 'bandana'];
     if (theme === 'space' && type !== 'shield') gears = type === 'boss' ? ['crown'] : ['bubble'];
     if (theme === 'pirate' && type !== 'shield' && type !== 'sniper') gears = type === 'boss' ? ['pirhat'] : ['pirhat', 'eyepatch', 'bandana'];
@@ -637,7 +702,12 @@
     const type = look.type;
     if (st.dead >= 0) {
       const d = st.dead, fly = type === 'boss' ? 14 : 34;
-      if (d < 0.7) {               // 被打飛：往子彈方向滑出去、轉圈、變小
+      if (type === 'crab' && d < 0.7) {   // 寄居蟹：翻肚滑出去、變淡
+        const k = d / 0.7, ease = 1 - (1 - k) * (1 - k);
+        ctx.save(); ctx.globalAlpha = 1 - k * 0.7;
+        crab(x + st.kx * fly * ease, y + st.ky * fly * ease, R0 * (1 - k * 0.3), look, t, { hidden: false });
+        ctx.restore();
+      } else if (d < 0.7) {               // 被打飛：往子彈方向滑出去、轉圈、變小
         const k = d / 0.7, ease = 1 - (1 - k) * (1 - k);
         upright(x + st.kx * fly * ease, y + st.ky * fly * ease, () => {
           ctx.rotate(ease * (type === 'boss' ? 2 : 5) * (st.kx >= 0 ? 1 : -1)); ctx.globalAlpha = 1 - k * 0.6; const sc = 1 - k * 0.35; ctx.scale(sc, sc);
@@ -666,6 +736,7 @@
       return;
     }
     if (st.shield) shield(st.shield, t);
+    if (type === 'crab') { crab(x, y, R0, look, t, st); return; }
     upright(x, y, () => {
       const [lx, ly] = localDir(st.lookX || 0, st.lookY || 0);
       ctx.fillStyle = 'rgba(30,20,40,.25)'; ctx.beginPath(); ctx.ellipse(0, R0 * 0.85, R0 * 0.95, R0 * 0.32, 0, 0, TAU); ctx.fill();
@@ -725,6 +796,46 @@
     if (hot) { ctx.fillStyle = `rgba(255,120,90,${0.5 + Math.sin(t * 14) * 0.3})`; ctx.beginPath(); ctx.arc(R * 0.95 + 6, 0, 5, 0, TAU); ctx.fill(); }
     ctx.fillStyle = '#7a4a24'; rr(ctx, 0, 2, 8, 10, 2); ctx.fill();
     ctx.restore();
+  }
+  // 寄居蟹：露出來＝紅色螃蟹（有大鉗子）；躲起來＝螺旋貝殼、只露眼睛
+  function crab(x, y, R, look, t, st) {
+    upright(x, y, () => {
+      ctx.fillStyle = 'rgba(30,20,40,.25)'; ctx.beginPath(); ctx.ellipse(2, R * 0.85, R, R * 0.32, 0, 0, TAU); ctx.fill();
+      // 殼（一直都在背上）
+      const sg = ctx.createRadialGradient(-R * 0.3, -R * 0.5, 2, 0, -R * 0.1, R * 1.1);
+      sg.addColorStop(0, '#fff1d6'); sg.addColorStop(1, st.hidden ? '#c9915a' : '#d9a066');
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(0, st.hidden ? 0 : -R * 0.35, R * (st.hidden ? 1 : 0.78), 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#8a5a32'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.strokeStyle = 'rgba(138,90,50,.7)'; ctx.lineWidth = 2; ctx.beginPath();
+      const cy = st.hidden ? 0 : -R * 0.35, sr = R * (st.hidden ? 1 : 0.78);
+      for (let a = 0; a < 3 * TAU; a += 0.2) { const r = sr * (1 - a / (3 * TAU)) * 0.9; const px = Math.cos(a) * r, py = cy + Math.sin(a) * r; a ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.stroke();
+      if (st.hidden) {          // 從殼縫偷看
+        ctx.fillStyle = '#2b2340'; ctx.beginPath(); ctx.arc(-5, R * 0.55, 2.2, 0, TAU); ctx.arc(5, R * 0.55, 2.2, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = '900 11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🛡', R * 0.9, -R * 0.8);
+        return;
+      }
+      const [skin, dark] = look.skin, wave = Math.sin(t * 5) * 0.25;
+      // 腳
+      ctx.strokeStyle = dark; ctx.lineWidth = 3; ctx.lineCap = 'round';
+      for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(sd * R * 0.5, R * 0.3 + k * 4); ctx.lineTo(sd * (R * 0.95 + k * 2), R * 0.55 + k * 5 + Math.sin(t * 8 + k) * 2); ctx.stroke(); }
+      // 身體
+      ctx.fillStyle = skin; ctx.beginPath(); ctx.ellipse(0, R * 0.25, R * 0.72, R * 0.48, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = dark; ctx.lineWidth = 2.5; ctx.stroke();
+      // 大鉗子
+      for (const sd of [-1, 1]) {
+        ctx.save(); ctx.translate(sd * R * 0.8, R * 0.05); ctx.rotate(sd * (0.4 + wave));
+        ctx.fillStyle = skin; ctx.beginPath(); ctx.ellipse(sd * 6, -6, 9, 7, 0, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff4ea'; ctx.beginPath(); ctx.moveTo(sd * 10, -10); ctx.lineTo(sd * 16, -6); ctx.lineTo(sd * 9, -4); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+      // 眼睛（長在柄上）
+      for (const sd of [-1, 1]) {
+        ctx.strokeStyle = dark; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sd * 5, R * 0.05); ctx.lineTo(sd * 7, -R * 0.35); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sd * 7, -R * 0.42, 4.5, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#2b2340'; ctx.beginPath(); ctx.arc(sd * 7 + (st.lookX || 0) * 1.5, -R * 0.42, 2.2, 0, TAU); ctx.fill();
+      }
+      ctx.strokeStyle = '#5a1e2a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, R * 0.32, 4, 0.2, Math.PI - 0.2); ctx.stroke();
+      if (st.hideNext) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2b2340'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(R * 0.95, -R * 0.95, 9, 0, TAU); ctx.fill(); ctx.stroke(); ctx.font = '900 10px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#2b2340'; ctx.fillText('🐚', R * 0.95, -R * 0.95); }
+    });
   }
   // 巫醫的木杖（快救人時頂端的綠光會閃）
   function staff(R, t, hot) {
@@ -830,6 +941,12 @@
       ctx.fillStyle = '#2b2340'; ctx.beginPath(); ctx.moveTo(-R * 1.05, -R * 0.55); ctx.quadraticCurveTo(-R * 0.7, -R * 1.45, 0, -R * 1.35); ctx.quadraticCurveTo(R * 0.7, -R * 1.45, R * 1.05, -R * 0.55); ctx.quadraticCurveTo(0, -R * 0.85, -R * 1.05, -R * 0.55); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -R * 1.05, R * 0.16, 0, TAU); ctx.fill(); ctx.fillRect(-R * 0.1, -R * 0.95, R * 0.2, R * 0.1);
       ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-R * 0.95, -R * 0.6); ctx.quadraticCurveTo(0, -R * 0.9, R * 0.95, -R * 0.6); ctx.stroke();
+      return;
+    }
+    if (g === 'goggles') {
+      ctx.strokeStyle = '#2b2340'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-R, -R * 0.2); ctx.lineTo(R, -R * 0.2); ctx.stroke();
+      for (const sd of [-1, 1]) { ctx.fillStyle = 'rgba(150,220,255,.55)'; ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(sd * R * 0.36, -R * 0.2, R * 0.3, R * 0.26, 0, 0, TAU); ctx.fill(); ctx.stroke(); }
+      ctx.strokeStyle = '#3fae5a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(R * 0.7, -R * 0.1); ctx.lineTo(R * 0.9, -R * 1.1); ctx.stroke();
       return;
     }
     if (g === 'leaf') {
@@ -986,6 +1103,26 @@
       ctx.fillStyle = 'rgba(60,50,40,.35)'; ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, cr, 0, TAU); ctx.fill();
       ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.arc(x + Math.cos(a) * d - cr * 0.3, y + Math.sin(a) * d - cr * 0.3, cr * 0.5, 0, TAU); ctx.fill();
     }
+  };
+
+  // ── 方向泡泡：透明泡泡＋裡面的箭頭（next：下一回合的方向，會轉的才畫）──
+  Art.bubble = function (x, y, deg, next, t) {
+    const R = C.BUBBLE_R, wob = Math.sin(t * 2.5) * 1.2;
+    ctx.save(); ctx.translate(x, y);
+    const g = ctx.createRadialGradient(-R * 0.35, -R * 0.35, 2, 0, 0, R + wob);
+    g.addColorStop(0, 'rgba(255,255,255,.85)'); g.addColorStop(0.6, 'rgba(160,225,255,.35)'); g.addColorStop(1, 'rgba(90,190,255,.55)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R + wob, 0, TAU); ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(60,150,220,.9)'; ctx.stroke();
+    const arrow = (d, col, a) => {
+      const q = -d * Math.PI / 180; ctx.save(); ctx.rotate(q); ctx.globalAlpha = a;
+      ctx.fillStyle = col; ctx.strokeStyle = '#1b5a8a'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(R * 0.75, 0); ctx.lineTo(R * 0.05, -R * 0.45); ctx.lineTo(R * 0.05, -R * 0.18); ctx.lineTo(-R * 0.6, -R * 0.18); ctx.lineTo(-R * 0.6, R * 0.18); ctx.lineTo(R * 0.05, R * 0.18); ctx.lineTo(R * 0.05, R * 0.45); ctx.closePath();
+      ctx.stroke(); ctx.fill(); ctx.restore();
+    };
+    if (next != null) arrow(next, 'rgba(255,255,255,.6)', 0.5);
+    arrow(deg, '#ffd34d', 1);
+    ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.beginPath(); ctx.ellipse(-R * 0.4, -R * 0.45, R * 0.2, R * 0.12, -0.6, 0, TAU); ctx.fill();
+    ctx.restore();
   };
 
   // ── 轉轉鏡：中間有軸的鏡子，旁邊的箭頭表示轉的方向 ──

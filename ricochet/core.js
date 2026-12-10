@@ -23,6 +23,7 @@
     PLAYER_HIT_R: 17,   // 子彈打到主角的範圍
     PORTAL_R: 24,       // 傳送門畫出來的大小
     PORTAL_IN: 14,      // 子彈碰到這個半徑就傳送
+    BUBBLE_R: 24, BUBBLE_IN: 16,   // 方向泡泡：畫的大小、碰到就轉向的半徑
     SHIELD_LEN: 52, SHIELD_T: 9, SHIELD_D: 28,   // 盾牌：長、厚、離身體中心多遠
     HP: 3,
   };
@@ -59,7 +60,8 @@
         path: o.path ? [[e[0], e[1]]].concat(o.path) : null,      // 走路怪：每回合走到下一格（最後一格走完回到起點）
         every: o.every != null ? o.every : (type === 'gunner' || type === 'boss' || type === 'sniper' ? 2 : 0),   // 射手：每幾回合開一槍（0 = 不開槍）
         smart: type === 'sniper' || !!o.smart,
-        heal: type === 'shaman' ? (o.heal || 2) : 0,                 // 巫醫：每 heal 回合救起一隻倒下的同伴                       // 神射手：直線打不到時，會找一面牆反彈打你
+        heal: type === 'shaman' ? (o.heal || 2) : 0,                 // 巫醫：每 heal 回合救起一隻倒下的同伴
+        hide: Array.isArray(o.hide) && o.hide.length ? o.hide : type === 'crab' ? [0, 1] : null,   // 寄居蟹：1 = 那一回合躲在殼裡（打不到，子彈會彈開）                       // 神射手：直線打不到時，會找一面牆反彈打你
         face: o.face == null ? null : o.face,                        // 盾牌朝哪個角度
         hp: o.hp || (type === 'boss' ? 3 : 1),
         r: type === 'boss' ? C.BOSS_R : C.ENEMY_R,
@@ -72,8 +74,10 @@
     const gates = (def.gates || []).map((g, i) => ({ i, box: g.box, on: g.on && g.on.length ? g.on : [1, 0] }));
     // 隕石：圓形，子彈照圓面反彈
     const rocks = (def.rocks || []).map((r, i) => ({ i, x: r[0], y: r[1], r: r[2] || 34 }));
+    // 方向泡泡：子彈碰到就從中心往 a 度飛出去；step 不是 0 的話每回合轉 step 度
+    const bubbles = (def.bubbles || []).map((m, i) => ({ i, c: m.c, a: m.a || 0, step: m.step || 0 }));
     const world = {
-      def, polys, glass, vines, movers, portals, spinners, gates, rocks, staticEdges: edges, edgeCache: new Map(), aimCache: new Map(),
+      def, polys, glass, vines, movers, portals, spinners, gates, rocks, bubbles, staticEdges: edges, edgeCache: new Map(), aimCache: new Map(),
       player: { x: def.player[0], y: def.player[1] },
       enemies,
       hostages: (def.hostages || []).map((h, i) => ({ i, x: h[0], y: h[1] })),
@@ -82,10 +86,11 @@
     };
     // 會動的東西多久循環一次（解題器用）
     const lens = movers.map(m => m.path.length).concat(enemies.map(e => e.path ? e.path.length : 1)).concat(enemies.map(e => e.every || 1))
-      .concat(gates.map(g => g.on.length)).concat(enemies.map(e => e.heal || 1))
+      .concat(gates.map(g => g.on.length)).concat(enemies.map(e => e.heal || 1)).concat(enemies.map(e => e.hide ? e.hide.length : 1))
+      .concat(bubbles.map(m => { const st = ((Math.round(m.step) % 360) + 360) % 360; return st ? 360 / gcd(st, 360) : 1; }))
       .concat(spinners.map(m => { const st = ((Math.round(m.step) % 360) + 360) % 360; return st ? 360 / gcd(st, 360) : 1; }));
     world.period = lens.reduce((a, b) => lcm(a, b), 1);
-    world.hasTurns = enemies.some(e => e.heal) || movers.length > 0 || spinners.length > 0 || gates.length > 0 || enemies.some(e => e.path || e.every);
+    world.hasTurns = enemies.some(e => e.heal || e.hide) || bubbles.some(m => m.step) || movers.length > 0 || spinners.length > 0 || gates.length > 0 || enemies.some(e => e.path || e.every);
     return world;
   }
   const gcd = (a, b) => b ? gcd(b, a % b) : a;
@@ -118,6 +123,8 @@
     const cx = x + dx * C.SHIELD_D, cy = y + dy * C.SHIELD_D, px = -dy * C.SHIELD_LEN / 2, py = dx * C.SHIELD_LEN / 2;
     return segPts([cx - px, cy - py, cx + px, cy + py], C.SHIELD_T);
   }
+  function crabHidden(e, turn) { return !!(e.hide && e.hide[turn % e.hide.length]); }
+  function bubbleDir(m, turn) { return m.a + m.step * turn; }
   function gateOn(g, turn) { return !!g.on[turn % g.on.length]; }
   function spinnerSeg(m, turn) {
     const a = (m.a + m.step * turn) * Math.PI / 180, dx = Math.cos(a) * m.len / 2, dy = -Math.sin(a) * m.len / 2;
@@ -188,7 +195,7 @@
     return {
       x: o[0], y: o[1], vx, vy, bounces: 0, dist: 0, dead: false, path: [[o[0], o[1]]],
       owner: owner == null ? 'player' : owner, maxB: owner == null || owner === 'player' ? C.MAX_BOUNCE : C.ENEMY_BOUNCE,
-      inside: new Set(), portalSkip: -1,
+      inside: new Set(), portalSkip: -1, bubbleSkip: -1,
     };
   }
 
@@ -209,10 +216,22 @@
       const tp = rayCircle(b.x, b.y, b.vx, b.vy, pt[0], pt[1], C.PORTAL_IN, t);
       if (tp >= 0 && tp < t) { t = tp; portal = k; }
     }
-    let rock = null;
+    let rock = null, bubble = null;
     for (const r of world.rocks) {
       const tr = rayCircle(b.x, b.y, b.vx, b.vy, r.x, r.y, r.r, t);
       if (tr >= 0 && tr < t) { t = tr; rock = r; portal = null; }
+    }
+    for (const e of world.enemies) {            // 躲在殼裡的寄居蟹：像隕石一樣彈開
+      if (state.dead.has(e.i) || !crabHidden(e, state.turn)) continue;
+      const [cx, cy] = enemyPos(world, e, state.turn);
+      const tr = rayCircle(b.x, b.y, b.vx, b.vy, cx, cy, e.r, t);
+      if (tr >= 0 && tr < t) { t = tr; rock = { x: cx, y: cy, r: e.r, crab: e.i }; portal = null; }
+    }
+    if (b.bubbleSkip >= 0) { const m = world.bubbles[b.bubbleSkip]; if (Math.hypot(b.x - m.c[0], b.y - m.c[1]) > C.BUBBLE_IN + 0.5) b.bubbleSkip = -1; }
+    for (const m of world.bubbles) {
+      if (m.i === b.bubbleSkip) continue;
+      const tr = rayCircle(b.x, b.y, b.vx, b.vy, m.c[0], m.c[1], C.BUBBLE_IN, t);
+      if (tr >= 0 && tr < t) { t = tr; bubble = m; rock = null; portal = null; }
     }
     const nx = b.x + b.vx * t, ny = b.y + b.vy * t;
     touch(world, b, b.x, b.y, nx, ny, state, ev);
@@ -220,6 +239,15 @@
     b.x = nx; b.y = ny; b.dist += t;
     // 路上剛打倒盾牌兵、或炸碎了玻璃：原本要撞的那條邊已經不在了，子彈繼續直飛
     if (hit && t === hit.t && ((hit.e.enemy != null && state.dead.has(hit.e.enemy)) || (hit.e.glass != null && state.glass.has(hit.e.glass)))) return t;
+    if (bubble) {
+      b.path.push([nx, ny], [bubble.c[0], bubble.c[1]]);
+      if (b.bounces >= b.maxB) { b.dead = true; ev('stop', { x: nx, y: ny }); return t; }
+      const a = bubbleDir(bubble, state.turn) * Math.PI / 180;
+      b.x = bubble.c[0]; b.y = bubble.c[1]; b.vx = Math.cos(a); b.vy = -Math.sin(a);
+      b.bubbleSkip = bubble.i; b.bounces++;
+      ev('bubble', { i: bubble.i, x: b.x, y: b.y });
+      return t;
+    }
     if (rock) {
       b.path.push([nx, ny]);
       if (b.bounces >= b.maxB) { b.dead = true; ev('stop', { x: nx, y: ny }); return t; }
@@ -240,7 +268,7 @@
       ev('portal', { from: portal, to: portal ^ 1, x: b.x, y: b.y });
       return t;
     }
-    if (hit && t === hit.t && !rock) {
+    if (hit && t === hit.t && !rock && !bubble) {
       b.path.push([nx, ny]);
       const k = hit.e.kind;
       if (k === 'glass') {          // 玻璃：打破，子彈直直穿過去
@@ -275,6 +303,7 @@
     for (const e of world.enemies) {
       if (state.dead.has(e.i)) continue;
       if (!mine && e.i === b.owner && b.bounces === 0) continue;     // 自己剛射出去的子彈不會打到自己
+      if (crabHidden(e, state.turn)) continue;                        // 躲在殼裡打不到
       const [x, y] = enemyPos(world, e, state.turn);
       const r = e.r + C.BULLET_R - 1;
       const u = segCircle(ax, ay, bx, by, x, y, r);
@@ -315,7 +344,7 @@
   }
   function stopAt(b, ax, ay, bx, by, u) { b.x = ax + (bx - ax) * u; b.y = ay + (by - ay) * u; b.dead = true; }
   function damage(world, e, state, ev, how, b) {
-    if (state.dead.has(e.i)) return;
+    if (state.dead.has(e.i) || crabHidden(e, state.turn)) return;
     state.bossHp[e.i]--;
     const [x, y] = enemyPos(world, e, state.turn);
     if (state.bossHp[e.i] <= 0) { state.dead.add(e.i); ev('hit', { i: e.i, x, y, how, vx: b ? b.vx : 0, vy: b ? b.vy : 0 }); }
@@ -499,6 +528,7 @@
   function insideSolid(world, x, y) {
     const polys = world.polys.concat(world.glass.map(g => ({ pts: g.pts, kind: 'glass' }))).concat(world.movers.map(m => ({ pts: boxPts(moverBox(m, 0)), kind: 'mover' })));
     for (const r of world.rocks) if (Math.hypot(x - r.x, y - r.y) < r.r) return { kind: 'rock' };
+    for (const m of world.bubbles) if (Math.hypot(x - m.c[0], y - m.c[1]) < C.BUBBLE_IN) return { kind: 'bubble' };
     for (const p of polys) {
       let inside = false; const P = p.pts;
       for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
@@ -509,7 +539,7 @@
     return null;
   }
 
-  const api = { C, build, newState, cloneState, makeBullet, advance, simulate, aimPath, insideSolid, enemyTurn, enemyAim, enemyPos, moverBox, shieldPts, turnsUntilFire, playTurn, judge, allDead, edgesAt, solve, spinnerSeg, gateOn, turnsUntilHeal, HEAL_R };
+  const api = { C, build, newState, cloneState, makeBullet, advance, simulate, aimPath, insideSolid, enemyTurn, enemyAim, enemyPos, moverBox, shieldPts, turnsUntilFire, playTurn, judge, allDead, edgesAt, solve, spinnerSeg, gateOn, turnsUntilHeal, HEAL_R, crabHidden, bubbleDir };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RicoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
