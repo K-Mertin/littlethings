@@ -914,7 +914,7 @@
   };
 
   // ── 會滑動的牆：有箭頭紋路的方塊；ghost = 下一回合的位置（虛線框）──
-  Art.mover = function (b, key, kind) {
+  Art.mover = function (b, key, kind, slideX) {
     const [x, y, w, h] = b;
     ctx.fillStyle = 'rgba(20,10,30,.25)'; rr(ctx, x + 6, y + 8, w, h, 6); ctx.fill();
     const base = kind === 'soft' ? ['#b393ff', '#7f4fe6', '#5a2fc0'] : key === 'ice' ? ['#9fe0ff', '#4aa8dc', '#2a6f9e'] : key === 'factory' ? ['#ffcf5a', '#e0a020', '#8a5c00'] : key === 'castle' ? ['#a88bd8', '#6c4fa8', '#3a2668'] : ['#9fd88a', '#5aa846', '#336a26'];
@@ -923,8 +923,8 @@
     ctx.lineWidth = 3; ctx.strokeStyle = base[2]; ctx.stroke();
     ctx.save(); rr(ctx, x, y, w, h, 6); ctx.clip();
     ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
-    const horiz = w >= h;
-    for (let k = -1; k <= 1; k++) {          // 雙向箭頭：表示會滑動
+    const horiz = slideX == null ? w >= h : slideX;
+    for (let k = -1; k <= 1; k++) {          // 箭頭：滑動的方向
       ctx.beginPath();
       if (horiz) { const cx = x + w / 2 + k * 26; ctx.moveTo(cx - 5, y + h / 2 - 6); ctx.lineTo(cx + 2, y + h / 2); ctx.lineTo(cx - 5, y + h / 2 + 6); }
       else { const cy = y + h / 2 + k * 26; ctx.moveTo(x + w / 2 - 6, cy - 5); ctx.lineTo(x + w / 2, cy + 2); ctx.lineTo(x + w / 2 + 6, cy - 5); }
