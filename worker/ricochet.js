@@ -34,8 +34,8 @@ function cleanText(s, max, fallback) {
 }
 
 // ── 關卡資料檢查：只留認得的欄位、數字都要在場地裡 ──
-const THEMES = ['camp', 'ice', 'factory', 'castle', 'pirate', 'space', 'jungle'];
-const TYPES = ['grunt', 'gunner', 'shield', 'walker', 'boss', 'sniper', 'shaman'];
+const THEMES = ['camp', 'ice', 'factory', 'castle', 'pirate', 'space', 'jungle', 'sea'];
+const TYPES = ['grunt', 'gunner', 'shield', 'walker', 'boss', 'sniper', 'shaman', 'crab'];
 const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
 const pt = p => Array.isArray(p) && num(p[0], -50, 850) && num(p[1], -50, 610);
 const rnd = v => Math.round(v * 10) / 10;
@@ -56,6 +56,7 @@ function cleanDef(d) {
       if (num(o.hp, 1, 9)) oo.hp = Math.round(o.hp);
       if (num(o.face, -360, 720)) oo.face = Math.round(o.face);
       if (o.smart === true) oo.smart = true;
+      if (Array.isArray(o.hide) && o.hide.length && o.hide.length <= 6) oo.hide = o.hide.map(v => v ? 1 : 0);
       if (Array.isArray(o.path)) { if (o.path.length > 8 || !o.path.every(pt)) return null; oo.path = o.path.map(p => p.slice(0, 2).map(rnd)); }
       en.push(oo);
     }
@@ -75,6 +76,11 @@ function cleanDef(d) {
     if (d.spinners.length > 6) return null;
     out.spinners = [];
     for (const m of d.spinners) { if (!m || !pt(m.c)) return null; out.spinners.push({ c: m.c.slice(0, 2).map(rnd), len: num(m.len, 30, 300) ? m.len : 110, a: num(m.a, -720, 720) ? m.a : 0, step: num(m.step, -180, 180) ? m.step : 45 }); }
+  }
+  if (Array.isArray(d.bubbles) && d.bubbles.length) {
+    if (d.bubbles.length > 8) return null;
+    out.bubbles = [];
+    for (const m of d.bubbles) { if (!m || !pt(m.c)) return null; out.bubbles.push({ c: m.c.slice(0, 2).map(rnd), a: num(m.a, -720, 720) ? m.a : 0, step: num(m.step, -180, 180) ? m.step : 0 }); }
   }
   if (Array.isArray(d.movers) && d.movers.length) {
     if (d.movers.length > 6) return null;

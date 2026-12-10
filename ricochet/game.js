@@ -184,6 +184,10 @@
         fx.push({ t: 'shard', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 12, sz: 4 + Math.random() * 7, life: 0.7 + Math.random() * 0.4, max: 1.1 });
       }
       fx.push({ t: 'word', x: d.x, y: d.y, text: '鏘！', color: '#bfe8ff', life: 0.8, max: 0.8 });
+    } else if (type === 'bubble') {
+      sfx.portal(); const m = world.bubbles[d.i];
+      fx.push({ t: 'ring', x: m.c[0], y: m.c[1], r: 18, color: '#bfe8ff', life: 0.4, max: 0.4 });
+      for (let k = 0; k < 6; k++) fx.push({ t: 'p', x: m.c[0], y: m.c[1], vx: (Math.random() - 0.5) * 120, vy: -60 - Math.random() * 80, life: 0.6, max: 0.6, color: '#dff6ff' });
     } else if (type === 'portal') {
       sfx.portal();
       fx.push({ t: 'ring', x: d.x, y: d.y, r: 14, color: portalColor(d.to >> 1), life: 0.4, max: 0.4 });
@@ -239,7 +243,7 @@
     prevTurn = state.turn;
     eq = Core.enemyTurn(world, state);
     for (const [h, j] of world.lastRevives || []) revived(h, j);
-    moveT = world.movers.length || world.spinners.length || world.gates.length || world.enemies.some(e => e.path && !state.dead.has(e.i)) ? 0 : 1;
+    moveT = world.movers.length || world.spinners.length || world.gates.length || world.bubbles.some(m => m.step) || world.enemies.some(e => e.path && !state.dead.has(e.i)) ? 0 : 1;
     if (moveT === 0) sfx.step();
     eWait = eq.length ? 0.35 : 0;
     phase = 'enemy';
@@ -718,6 +722,8 @@
       if (aiming) Art.moverGhost(Core.moverBox(m, state.turn + 1));
       Art.mover(shownMoverBox(m), th, m.kind, m.path.some(q => Math.abs(q[0]) > Math.abs(q[1])));
     }
+    // 方向泡泡
+    world.bubbles.forEach(m => Art.bubble(m.c[0], m.c[1], Core.bubbleDir(m, state.turn), m.step && aiming ? Core.bubbleDir(m, state.turn + 1) : null, time + m.i));
     // 隕石、能量門
     world.rocks.forEach(r => Art.rock(r.x, r.y, r.r, r.i + lvIdx));
     world.gates.forEach(g => Art.gate(g.box, Core.gateOn(g, state.turn), Core.gateOn(g, state.turn + 1), time + g.i));
@@ -743,7 +749,7 @@
       const L = Math.hypot(lp.x - x, lp.y - y) || 1;
       Art.enemy(x, y, looks[e.i], {
         t: time, dead: t, kx: kd[0], ky: kd[1], lookX: (lp.x - x) / L, lookY: (lp.y - y) / L, scared: !!bullet && bullet.owner === 'player',
-        type: e.type, shield: e.face != null && t < 0 ? shieldAt(e, x, y) : null, hp: state.bossHp[e.i], maxHp: e.hp, hurt: hurtT[e.i], cd: e.every && t < 0 ? Core.turnsUntilFire(world, state, e.i) : 0, heal: e.heal && t < 0 ? Core.turnsUntilHeal(world, state, e.i) : 0, moving: moveT < 1 && !!e.path,
+        type: e.type, shield: e.face != null && t < 0 ? shieldAt(e, x, y) : null, hp: state.bossHp[e.i], maxHp: e.hp, hurt: hurtT[e.i], cd: e.every && t < 0 ? Core.turnsUntilFire(world, state, e.i) : 0, heal: e.heal && t < 0 ? Core.turnsUntilHeal(world, state, e.i) : 0, hidden: Core.crabHidden(e, state.turn), hideNext: e.hide && aiming && !Core.crabHidden(e, state.turn) && Core.crabHidden(e, state.turn + 1), moving: moveT < 1 && !!e.path,
       });
     }
     // 射手的警告線：下一發就會開槍的
