@@ -51,15 +51,18 @@
       return {
         i, type, x: e[0], y: e[1],
         path: o.path ? [[e[0], e[1]]].concat(o.path) : null,      // 走路怪：每回合走到下一格（最後一格走完回到起點）
-        every: o.every || (type === 'gunner' ? 2 : type === 'boss' ? 2 : 0),   // 射手：每幾回合開一槍（0 = 不開槍）
+        every: o.every != null ? o.every : (type === 'gunner' || type === 'boss' || type === 'sniper' ? 2 : 0),   // 射手：每幾回合開一槍（0 = 不開槍）
+        smart: type === 'sniper' || !!o.smart,                       // 神射手：直線打不到時，會找一面牆反彈打你
         face: o.face == null ? null : o.face,                        // 盾牌朝哪個角度
         hp: o.hp || (type === 'boss' ? 3 : 1),
         r: type === 'boss' ? C.BOSS_R : C.ENEMY_R,
       };
     });
     const portals = (def.portals || []).map((p, i) => ({ i, a: [p[0], p[1]], b: [p[2], p[3]] }));
+    // 轉轉鏡：中心 c、長 len、一開始 a 度，每回合轉 step 度
+    const spinners = (def.spinners || []).map((m, i) => ({ i, c: m.c, len: m.len || 110, a: m.a || 0, step: m.step == null ? 45 : m.step }));
     const world = {
-      def, polys, glass, movers, portals, staticEdges: edges, edgeCache: new Map(),
+      def, polys, glass, movers, portals, spinners, staticEdges: edges, edgeCache: new Map(), aimCache: new Map(),
       player: { x: def.player[0], y: def.player[1] },
       enemies,
       hostages: (def.hostages || []).map((h, i) => ({ i, x: h[0], y: h[1] })),
@@ -67,9 +70,10 @@
       period: 1,
     };
     // 會動的東西多久循環一次（解題器用）
-    const lens = movers.map(m => m.path.length).concat(enemies.map(e => e.path ? e.path.length : 1)).concat(enemies.map(e => e.every || 1));
+    const lens = movers.map(m => m.path.length).concat(enemies.map(e => e.path ? e.path.length : 1)).concat(enemies.map(e => e.every || 1))
+      .concat(spinners.map(m => { const st = ((Math.round(m.step) % 360) + 360) % 360; return st ? 360 / gcd(st, 360) : 1; }));
     world.period = lens.reduce((a, b) => lcm(a, b), 1);
-    world.hasTurns = movers.length > 0 || enemies.some(e => e.path || e.every);
+    world.hasTurns = movers.length > 0 || spinners.length > 0 || enemies.some(e => e.path || e.every);
     return world;
   }
   const gcd = (a, b) => b ? gcd(b, a % b) : a;
@@ -102,12 +106,17 @@
     const cx = x + dx * C.SHIELD_D, cy = y + dy * C.SHIELD_D, px = -dy * C.SHIELD_LEN / 2, py = dx * C.SHIELD_LEN / 2;
     return segPts([cx - px, cy - py, cx + px, cy + py], C.SHIELD_T);
   }
+  function spinnerSeg(m, turn) {
+    const a = (m.a + m.step * turn) * Math.PI / 180, dx = Math.cos(a) * m.len / 2, dy = -Math.sin(a) * m.len / 2;
+    return [m.c[0] - dx, m.c[1] - dy, m.c[0] + dx, m.c[1] + dy];
+  }
   function edgesAt(world, turn) {
     const key = turn % world.period;
     let es = world.edgeCache.get(key);
     if (es) return es;
     es = world.staticEdges.slice();
     for (const m of world.movers) pushEdges(es, boxPts(moverBox(m, turn)), m.kind, { mover: m.i });
+    for (const m of world.spinners) pushEdges(es, segPts(spinnerSeg(m, turn), C.MIRROR_T), 'mirror', { spinner: m.i });
     for (const e of world.enemies) if (e.face != null) pushEdges(es, shieldPts(world, e, turn), 'shield', { enemy: e.i });
     world.edgeCache.set(key, es);
     return es;
@@ -310,7 +319,23 @@
   // 敵人瞄準主角的角度
   function enemyAim(world, state, i) {
     const e = world.enemies[i]; const [x, y] = enemyPos(world, e, state.turn);
-    return Math.atan2(-(world.player.y - y), world.player.x - x) * 180 / Math.PI;
+    const direct = Math.atan2(-(world.player.y - y), world.player.x - x) * 180 / Math.PI;
+    if (!e.smart) return direct;
+    // 神射手：直線打得到就直接打；打不到就每 0.5° 試一發，挑反彈最少、最接近直線的那一發（同一個局面只算一次）
+    const key = i + '|' + sigOf(world, state) + '|' + state.turn;
+    if (world.aimCache.has(key)) return world.aimCache.get(key);
+    let pick = direct, best = null;
+    const tryAt = deg => { const s2 = cloneState(state); const r = simulate(world, deg, s2, [x, y], i); return s2.hp < state.hp ? r.bullet.bounces : -1; };
+    if (tryAt(direct) < 0) {
+      for (let k = 0; k < 720; k++) {
+        const deg = direct + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.5;     // 從直線往兩邊慢慢展開
+        const nb = tryAt(deg);
+        if (nb >= 0 && (!best || nb < best.nb)) { best = { deg, nb }; if (nb <= 1) break; }
+      }
+      if (best) pick = best.deg;
+    }
+    world.aimCache.set(key, pick);
+    return pick;
   }
   // 再過幾回合會開槍（0 = 不會）
   function turnsUntilFire(world, state, i) {
@@ -442,7 +467,7 @@
     return null;
   }
 
-  const api = { C, build, newState, cloneState, makeBullet, advance, simulate, aimPath, insideSolid, enemyTurn, enemyAim, enemyPos, moverBox, shieldPts, turnsUntilFire, playTurn, judge, allDead, edgesAt, solve };
+  const api = { C, build, newState, cloneState, makeBullet, advance, simulate, aimPath, insideSolid, enemyTurn, enemyAim, enemyPos, moverBox, shieldPts, turnsUntilFire, playTurn, judge, allDead, edgesAt, solve, spinnerSeg };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RicoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

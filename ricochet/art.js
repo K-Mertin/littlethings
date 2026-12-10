@@ -39,6 +39,7 @@
     camp: { name: '訓練營', bg: '#86c35d', bg2: '#6fae49', floor: 'wood', wall: '#9a95a8', wallDark: '#4b4560', frame: '#8a5a32', soft: '#9b6bff' },
     ice: { name: '冰晶洞', bg: '#cfe9f7', bg2: '#b4dcf1', floor: 'ice', wall: '#8fd0f0', wallDark: '#3c7fa8', frame: '#e9f6ff', soft: '#9b6bff' },
     factory: { name: '機關工廠', bg: '#59616e', bg2: '#4b525d', floor: 'metal', wall: '#6f7d8c', wallDark: '#2c333d', frame: '#3b434e', soft: '#9b6bff' },
+    pirate: { name: '海盜船', bg: '#2f8fd0', bg2: '#1f6fb0', floor: 'deck', wall: '#b07a45', wallDark: '#5a3b22', frame: '#7a4a24', soft: '#9b6bff' },
     castle: { name: '魔王城堡', bg: '#2d2340', bg2: '#251c36', floor: 'stone', wall: '#5d5674', wallDark: '#211b30', frame: '#4a4260', soft: '#9b6bff' },
   };
   Art.THEMES = THEMES;
@@ -79,6 +80,14 @@
         c.fillStyle = pg; c.fillRect(0, y, w, t);
         for (let x = R() * 120; x < w; x += 140 + R() * 120) { c.fillStyle = '#56606b'; c.fillRect(x, y - 3, 10, t + 6); }
       }
+    } else if (key === 'pirate') {
+      for (let y = 10; y < h; y += 26) {
+        c.strokeStyle = `rgba(255,255,255,${0.12 + R() * 0.2})`; c.lineWidth = 2;
+        c.beginPath(); const ph = R() * 50;
+        for (let x = -20; x < w + 20; x += 8) { const yy = y + Math.sin((x + ph) / 22) * 4; x === -20 ? c.moveTo(x, yy) : c.lineTo(x, yy); }
+        c.stroke();
+      }
+      for (let i = 0; i < n / 10; i++) { const x = R() * w, y = R() * h; c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.ellipse(x, y, 6 + R() * 8, 2, 0, 0, TAU); c.fill(); }
     } else if (key === 'castle') {
       for (let i = 0; i < n / 3; i++) { const x = R() * w, y = R() * h; c.fillStyle = `rgba(255,240,200,${0.15 + R() * 0.5})`; c.beginPath(); c.arc(x, y, R() * 1.4 + 0.3, 0, TAU); c.fill(); }
     }
@@ -142,6 +151,25 @@
         }
         c.fillStyle = 'rgba(80,40,10,.4)'; c.fillRect(0, y + rowH - 1.5, C.W, 2);
       }
+    },
+    deck(c, R) {
+      const pw = 46;
+      for (let x = 0; x < C.W; x += pw) {
+        let y = -R() * 300;
+        while (y < C.H) {
+          const L = 180 + R() * 220, base = ['#b98552', '#ad7a48', '#c08d5a', '#a87444'][Math.floor(R() * 4)];
+          const g = c.createLinearGradient(x, 0, x + pw, 0); g.addColorStop(0, shade(base, 0.08)); g.addColorStop(1, shade(base, -0.08));
+          c.fillStyle = g; c.fillRect(x, y, pw, L);
+          c.strokeStyle = 'rgba(70,40,15,.16)'; c.lineWidth = 1.2;
+          for (let k = 0; k < 3; k++) { const xx = x + 8 + R() * (pw - 16), ph = R() * 6; c.beginPath(); for (let yy = y; yy <= y + L; yy += 12) { const v = xx + Math.sin(yy / 34 + ph) * 2; yy === y ? c.moveTo(v, yy) : c.lineTo(v, yy); } c.stroke(); }
+          c.fillStyle = '#2b1d12'; c.fillRect(x, y + L - 2, pw, 3);
+          c.fillStyle = 'rgba(40,30,20,.6)'; for (const ny of [y + 8, y + L - 10]) for (const nx of [x + 10, x + pw - 10]) { c.beginPath(); c.arc(nx, ny, 1.8, 0, TAU); c.fill(); }
+          y += L;
+        }
+        c.fillStyle = '#2b1d12'; c.fillRect(x + pw - 2, 0, 3, C.H);    // 船縫（焦油）
+      }
+      // 繩圈和水桶印
+      for (let k = 0; k < 2; k++) { const x = 100 + R() * 600, y = 80 + R() * 400; c.strokeStyle = 'rgba(200,160,90,.35)'; c.lineWidth = 3; for (let r = 8; r < 26; r += 5) { c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); } }
     },
     ice(c, R) {
       const s = 80;
@@ -209,6 +237,14 @@
         c.fillStyle = g; c.fillRect(x, y, w, h);
         c.strokeStyle = 'rgba(60,30,10,.35)'; c.lineWidth = 1.2;
         for (let k = 0; k < 3; k++) { c.beginPath(); if (horiz) { const yy = y + 6 + k * 8; c.moveTo(x, yy); c.lineTo(x + w, yy + 1); } else { const xx = x + 6 + k * 8; c.moveTo(xx, y); c.lineTo(xx + 1, y + h); } c.stroke(); }
+      } else if (key === 'pirate') {
+        c.fillStyle = '#6d4425'; c.fillRect(x, y, w, h);
+        c.fillStyle = '#8a5a32'; if (w > h) c.fillRect(x, y + 4, w, h - 14); else c.fillRect(x + 4, y, w - 14, h);
+        c.fillStyle = '#ffd34d';
+        if (w > h) for (let k = x + 20; k < x + w; k += 60) { c.beginPath(); c.arc(k, y + h / 2 - 2, 3, 0, TAU); c.fill(); }
+        else for (let k = y + 20; k < y + h; k += 60) { c.beginPath(); c.arc(x + w / 2 - 2, k, 3, 0, TAU); c.fill(); }
+        c.strokeStyle = '#d9b47a'; c.lineWidth = 3; c.setLineDash([6, 4]);       // 繩子
+        c.beginPath(); if (w > h) { c.moveTo(x, y + h - 5); c.lineTo(x + w, y + h - 5); } else { c.moveTo(x + w - 5, y); c.lineTo(x + w - 5, y + h); } c.stroke(); c.setLineDash([]);
       } else if (key === 'ice') {
         c.fillStyle = '#f4fbff'; c.fillRect(x, y, w, h);
         c.fillStyle = '#d6ecf8'; for (let k = 0; k < (w + h) / 18; k++) { const px = x + R() * w, py = y + R() * h; c.beginPath(); c.arc(px, py, 4 + R() * 8, 0, TAU); c.fill(); }
@@ -256,6 +292,19 @@
       if (w > 26 && h > 26) { const t = Math.min(10, Math.min(w, h) / 4); if (w >= h) hazard(c, x + 4, y + h / 2 - t / 2, w - 8, t); else hazard(c, x + w / 2 - t / 2, y + 4, t, h - 8); }
       c.fillStyle = '#3b444f';
       for (const [rx, ry] of [[x + 6, y + 6], [x + w - 6, y + 6], [x + 6, y + h - 6], [x + w - 6, y + h - 6]]) { c.beginPath(); c.arc(rx, ry, 2.5, 0, TAU); c.fill(); }
+    },
+    pirate(c, b, T, R) {
+      const [x, y, w, h] = b, cs = Math.max(28, Math.min(46, Math.min(w, h)));
+      const nx = Math.max(1, Math.round(w / cs)), ny = Math.max(1, Math.round(h / cs)), cw = w / nx, ch = h / ny;
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+        const bx = x + i * cw, by = y + j * ch, base = ['#c08a52', '#b47e48', '#c99660'][Math.floor(R() * 3)];
+        c.fillStyle = base; c.fillRect(bx, by, cw, ch);
+        c.strokeStyle = '#6d4425'; c.lineWidth = 2.5; c.strokeRect(bx + 1.5, by + 1.5, cw - 3, ch - 3);
+        c.strokeStyle = 'rgba(109,68,37,.8)'; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(bx + 4, by + 4); c.lineTo(bx + cw - 4, by + ch - 4); c.moveTo(bx + cw - 4, by + 4); c.lineTo(bx + 4, by + ch - 4); c.stroke();
+        c.fillStyle = 'rgba(255,255,255,.18)'; c.fillRect(bx + 2, by + 2, cw - 4, 3);
+      }
+      c.lineWidth = 3; c.strokeStyle = '#4a2a12'; c.strokeRect(x, y, w, h);
     },
     castle(c, b, T, R) { bricks(c, b, R, ['#2f2a42', '#28233a', '#35304a', '#2b2640'], '#0f0b18', false); c.strokeStyle = '#c9a24a'; c.lineWidth = 2; rr(c, b[0] + 3, b[1] + 3, b[2] - 6, b[3] - 6, 3); c.stroke(); },
   };
@@ -461,11 +510,13 @@
   // ── 敵人：調皮的小哥布林，每隻配色和配件都不一樣 ──
   const SKINS = [['#6cc36a', '#3d8a3f'], ['#59b8a6', '#2f7f70'], ['#9bc95a', '#5d8a2a'], ['#7fc98a', '#3f8f52'], ['#4fae7e', '#2b7350']];
   const GEAR = ['none', 'helmet', 'horns', 'bandana', 'eyepatch', 'mohawk', 'none', 'cap'];
-  const TYPE_SKIN = { gunner: [['#f39a4a', '#b5571c'], ['#f08a5d', '#a94a22']], shield: [['#7fb4c9', '#3c6f86'], ['#8cc0b8', '#3f7a72']], walker: [['#b08be0', '#6c47a8'], ['#c39ae8', '#7a4fb4']], boss: [['#5fae5a', '#2c6a2a']] };
-  const TYPE_GEAR = { gunner: ['bandana', 'mohawk', 'eyepatch'], shield: ['helmet'], walker: ['cap', 'horns', 'none'], boss: ['crown'] };
-  Art.enemyLook = (i, seed, type) => {
+  const TYPE_SKIN = { sniper: [['#9aa36a', '#5d6630'], ['#a9a17a', '#665c34']], gunner: [['#f39a4a', '#b5571c'], ['#f08a5d', '#a94a22']], shield: [['#7fb4c9', '#3c6f86'], ['#8cc0b8', '#3f7a72']], walker: [['#b08be0', '#6c47a8'], ['#c39ae8', '#7a4fb4']], boss: [['#5fae5a', '#2c6a2a']] };
+  const TYPE_GEAR = { sniper: ['beret'], gunner: ['bandana', 'mohawk', 'eyepatch'], shield: ['helmet'], walker: ['cap', 'horns', 'none'], boss: ['crown'] };
+  Art.enemyLook = (i, seed, type, theme) => {
     const R = rng((seed || 1) * 97 + i * 31 + 5);
-    const skins = TYPE_SKIN[type] || SKINS, gears = TYPE_GEAR[type] || GEAR;
+    const skins = TYPE_SKIN[type] || SKINS;
+    let gears = TYPE_GEAR[type] || GEAR;
+    if (theme === 'pirate' && type !== 'shield' && type !== 'sniper') gears = type === 'boss' ? ['pirhat'] : ['pirhat', 'eyepatch', 'bandana'];
     return { skin: skins[Math.floor(R() * skins.length)], gear: gears[Math.floor(R() * gears.length)], ph: R() * TAU, size: type === 'boss' ? C.BOSS_R / C.ENEMY_R : 0.95 + R() * 0.12, type: type || 'grunt' };
   };
   // look：enemyLook；st：{ t, dead(秒，-1=活著), lookX/lookY（看向哪裡的世界方向）, kx/ky（被打飛的方向）, scared,
@@ -525,7 +576,8 @@
       if (hurt) ctx.translate(Math.sin(st.hurt * 80) * 3, 0);
       body(R0, look, t, hurt ? 'flash' : st.scared ? 'scared' : st.cd === 1 ? 'angry' : 'idle', lx, ly);
       ctx.restore();
-      if (type === 'gunner' || (type === 'boss' && st.cd)) blaster(R0, lx, ly, st.cd === 1, t);
+      if (type === 'sniper') rifle(R0, lx, ly, st.cd === 1, t);
+      else if (type === 'gunner' || (type === 'boss' && st.cd)) blaster(R0, lx, ly, st.cd === 1, t);
       // 頭上的資訊：開槍倒數、魔王血量
       let top = -R0 - (look.gear === 'horns' || look.gear === 'mohawk' || type === 'boss' ? 26 : 16);
       if (st.maxHp > 1) {
@@ -552,6 +604,17 @@
     ctx.fillStyle = hot ? '#ff6b5e' : '#7a7f8f'; ctx.fillRect(R * 0.75, -6, 6, 12);
     if (hot) { ctx.fillStyle = `rgba(255,120,90,${0.5 + Math.sin(t * 14) * 0.3})`; ctx.beginPath(); ctx.arc(R * 0.95 + 6, 0, 5, 0, TAU); ctx.fill(); }
     ctx.fillStyle = '#7a4a24'; rr(ctx, 0, 2, 8, 10, 2); ctx.fill();
+    ctx.restore();
+  }
+  // 神射手的長槍（有瞄準鏡、快開槍時紅點閃）
+  function rifle(R, lx, ly, hot, t) {
+    const a = Math.atan2(ly, lx);
+    ctx.save(); ctx.translate(lx * R * 0.4, R * 0.2 + ly * R * 0.35); ctx.rotate(a);
+    ctx.fillStyle = '#5a3b22'; rr(ctx, -6, -3, 16, 8, 3); ctx.fill();
+    ctx.fillStyle = '#3b3f4a'; ctx.fillRect(8, -2.5, R * 1.5, 5);
+    ctx.fillStyle = '#2b2340'; rr(ctx, 10, -9, 14, 6, 2); ctx.fill();
+    ctx.fillStyle = '#7fd6ff'; ctx.beginPath(); ctx.arc(24, -6, 2.2, 0, TAU); ctx.fill();
+    if (hot) { ctx.fillStyle = `rgba(255,60,60,${0.6 + Math.sin(t * 16) * 0.4})`; ctx.beginPath(); ctx.arc(8 + R * 1.5 + 4, 0, 3.5, 0, TAU); ctx.fill(); }
     ctx.restore();
   }
   // 盾牌（畫在世界座標：它真的會擋子彈）
@@ -635,6 +698,17 @@
   }
   function gear(R, g, dark) {
     if (g === 'crown') { ctx.fillStyle = '#ffd34d'; crown(0, -R * 0.72, R / 24); return; }
+    if (g === 'pirhat') {
+      ctx.fillStyle = '#2b2340'; ctx.beginPath(); ctx.moveTo(-R * 1.05, -R * 0.55); ctx.quadraticCurveTo(-R * 0.7, -R * 1.45, 0, -R * 1.35); ctx.quadraticCurveTo(R * 0.7, -R * 1.45, R * 1.05, -R * 0.55); ctx.quadraticCurveTo(0, -R * 0.85, -R * 1.05, -R * 0.55); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -R * 1.05, R * 0.16, 0, TAU); ctx.fill(); ctx.fillRect(-R * 0.1, -R * 0.95, R * 0.2, R * 0.1);
+      ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-R * 0.95, -R * 0.6); ctx.quadraticCurveTo(0, -R * 0.9, R * 0.95, -R * 0.6); ctx.stroke();
+      return;
+    }
+    if (g === 'beret') {
+      ctx.fillStyle = '#4f5a2a'; ctx.beginPath(); ctx.ellipse(-R * 0.1, -R * 0.75, R * 0.8, R * 0.35, -0.2, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#c0392b'; ctx.beginPath(); ctx.arc(R * 0.3, -R * 0.8, 2.6, 0, TAU); ctx.fill();
+      return;
+    }
     if (g === 'helmet') {
       ctx.fillStyle = '#9aa3ad'; ctx.beginPath(); ctx.arc(0, -R * 0.35, R * 0.85, Math.PI * 1.05, Math.PI * 1.95); ctx.closePath(); ctx.fill();
       ctx.strokeStyle = '#5c6570'; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = '#c9d0d7'; ctx.fillRect(-R * 0.15, -R * 1.2, R * 0.3, R * 0.5);
@@ -730,6 +804,29 @@
       const a = t * 1.6 + k * TAU / 6; ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(Math.cos(a) * R * 1.05, Math.sin(a) * R * 1.05, 1.8, 0, TAU); ctx.fill();
     }
     ctx.restore();
+  };
+
+  // ── 轉轉鏡：中間有軸的鏡子，旁邊的箭頭表示轉的方向 ──
+  Art.spinner = function (seg, c0, step, t) {
+    const [x1, y1, x2, y2] = seg;
+    const L = Math.hypot(x2 - x1, y2 - y1), ox = -(y2 - y1) / L * C.MIRROR_T / 2, oy = (x2 - x1) / L * C.MIRROR_T / 2;
+    const P = [[x1 + ox, y1 + oy], [x2 + ox, y2 + oy], [x2 - ox, y2 - oy], [x1 - ox, y1 - oy]];
+    ctx.fillStyle = 'rgba(20,10,30,.25)'; ctx.save(); ctx.translate(5, 7); path(ctx, P); ctx.fill(); ctx.restore();
+    mirror(ctx, P);
+    // 軸
+    ctx.fillStyle = '#ffd34d'; ctx.beginPath(); ctx.arc(c0[0], c0[1], 8, 0, TAU); ctx.fill(); ctx.strokeStyle = '#8a5c00'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#8a5c00'; ctx.beginPath(); ctx.arc(c0[0], c0[1], 2.5, 0, TAU); ctx.fill();
+    // 轉的方向（逆時針為正：畫面上看起來的方向要考慮 y 往下）
+    const dir = step >= 0 ? -1 : 1, r = 20;
+    ctx.strokeStyle = 'rgba(255,211,77,.9)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    const a0 = t * 0.8 * dir;
+    ctx.beginPath(); ctx.arc(c0[0], c0[1], r, a0, a0 + 1.6 * dir, dir < 0); ctx.stroke();
+    const ae = a0 + 1.6 * dir, hx = c0[0] + Math.cos(ae) * r, hy = c0[1] + Math.sin(ae) * r, tx = -Math.sin(ae) * dir, ty = Math.cos(ae) * dir;
+    ctx.fillStyle = 'rgba(255,211,77,.95)'; ctx.beginPath(); ctx.moveTo(hx + tx * 6, hy + ty * 6); ctx.lineTo(hx - ty * 5, hy + tx * 5); ctx.lineTo(hx + ty * 5, hy - tx * 5); ctx.closePath(); ctx.fill();
+  };
+  Art.spinnerGhost = function (seg) {
+    ctx.save(); ctx.setLineDash([7, 6]); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(43,35,64,.45)'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(seg[0], seg[1]); ctx.lineTo(seg[2], seg[3]); ctx.stroke(); ctx.restore();
   };
 
   // ── 會滑動的牆：有箭頭紋路的方塊；ghost = 下一回合的位置（虛線框）──

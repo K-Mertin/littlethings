@@ -5,6 +5,8 @@
 //     [x,y,{ type:'shield', face:180 }]  盾牌兵：盾牌朝 face 角度，從前面打會被彈開
 //     [x,y,{ type:'walker', path:[[x,y]…] }]  走路怪：每回合走到下一格，走完回到起點
 //     [x,y,{ type:'boss', hp:3, every:2 }]   哥布林大王：要打 hp 下；every 不寫就是 2（0 = 不開槍）
+//     [x,y,{ type:'sniper', every:2 }]   神射手：直線打不到時，會找一面牆反彈打你（警告線畫兩段）
+//     任何會開槍的敵人加 smart:true 也會這樣瞄
 //     walker 也可以加 face（拿盾牌走路）、加 every（邊走邊開槍）
 //   walls  [[x,y,w,h]…]  會反彈的牆
 //   soft   [[x,y,w,h]…]  海綿牆：子彈會被吸住、不反彈
@@ -14,6 +16,7 @@
 //   glass  [[x,y,w,h]…]  冰晶玻璃：子彈打到就碎，直接穿過去（之後的子彈也能過）
 //   portals [[ax,ay,bx,by]…]  一對傳送門：子彈碰到 A 從 B 出來（方向不變），反過來也行
 //   movers [{ box:[x,y,w,h], path:[[dx,dy]…] }]  會滑動的牆：每打一發換到下一個位移（循環）
+//   spinners [{ c:[x,y], len:110, a:0, step:45 }…]  轉轉鏡：中心 c、長 len、一開始 a 度，每打一發轉 step 度（正的逆時針）
 //   hostages [[x,y]…]  被抓住的小雪兔：打到（或炸到）就失敗
 //   hp     愛心數（預設 3）。子彈反彈回來打到自己、被敵人打中、被炸到都會少一顆
 //   theme  場景主題（不寫就用世界的主題）
@@ -289,6 +292,73 @@
       barrels: [[560, 400]],
       portals: [[60, 480, 740, 480]],
     },
+
+    // ───────── 第五世界：海盜船 ─────────
+    {
+      name: '轉轉鏡', shots: 3, par: 2,
+      tip: '金色軸心的鏡子每打一發就轉 45°，虛線是它下一次的角度。看準時機！',
+      player: [120, 460], enemies: [[715, 110], [400, 120]],
+      walls: [[600, 0, 30, 260]],
+      spinners: [{ c: [715, 440], len: 120, a: 0, step: 45 }],
+    },
+    {
+      name: '海盜神射手', shots: 3, par: 1,
+      tip: '戴扁帽的神射手很聰明，直線打不到你時會找牆反彈！先下手為強。',
+      player: [150, 450], enemies: [[650, 130, { type: 'sniper', every: 2 }], [650, 430]],
+      walls: [[380, 150, 40, 300]],
+    },
+    {
+      name: '雙轉鏡', shots: 3, par: 2,
+      player: [100, 280], enemies: [[700, 80], [700, 480], [400, 480]],
+      walls: [[300, 120, 30, 320], [480, 0, 30, 200]],
+      spinners: [{ c: [400, 80], len: 110, a: 90, step: 45 }, { c: [650, 280], len: 120, a: 0, step: -45 }],
+    },
+    {
+      name: '貨艙', shots: 3, par: 2,
+      player: [100, 480], enemies: [[700, 90, { type: 'sniper', every: 2 }], [450, 90], [700, 330]],
+      walls: [[0, 370, 260, 40], [260, 200, 40, 210], [400, 200, 300, 40], [560, 400, 40, 160]],
+      glass: [[300, 200, 100, 30]],
+    },
+    {
+      name: '火藥甲板', shots: 3, par: 1,
+      player: [100, 100], enemies: [[560, 420], [680, 470], [680, 360], [300, 480]],
+      barrels: [[620, 420]], hostages: [[440, 300]],
+      walls: [[0, 200, 220, 30], [220, 200, 30, 160]],
+      spinners: [{ c: [400, 120], len: 120, a: 135, step: 45 }],
+    },
+    {
+      name: '傳送艙門', shots: 3, par: 2,
+      player: [120, 140], enemies: [[680, 440, { type: 'sniper', every: 2 }], [680, 140]],
+      walls: [[390, 0, 30, 560]],
+      portals: [[200, 440, 520, 300]],
+    },
+    {
+      name: '搖擺甲板', shots: 4, par: 2,
+      player: [400, 500], enemies: [[100, 90], [700, 90], [400, 90, { type: 'gunner', every: 2 }]],
+      movers: [{ box: [250, 230, 300, 26], path: [[0, 0], [0, -100]] }],
+      spinners: [{ c: [120, 380], len: 110, a: 45, step: 90 }, { c: [680, 380], len: 110, a: 135, step: 90 }],
+    },
+    {
+      name: '神射手對決', shots: 3, par: 2,
+      player: [400, 480], enemies: [[100, 100, { type: 'sniper', every: 2 }], [700, 100, { type: 'sniper', every: 3 }], [400, 100, { type: 'shield', face: 270 }]],
+      walls: [[200, 220, 30, 140], [570, 220, 30, 140], [330, 300, 140, 30]],
+    },
+    {
+      name: '桅杆之間', shots: 4, par: 2,
+      player: [100, 280], enemies: [[500, 100, { type: 'walker', path: [[700, 100], [700, 460], [500, 460]] }], [600, 280]],
+      walls: [[380, 180, 30, 200]],
+      spinners: [{ c: [250, 90], len: 110, a: 0, step: 45 }],
+      hostages: [[700, 280]],
+    },
+    {
+      name: '海盜船長', shots: 5, par: 3,
+      tip: '船長也是神射手！先找掩護的角度，再慢慢打掉牠的血。',
+      player: [400, 500], enemies: [[400, 100, { type: 'boss', hp: 3, every: 2, smart: true }], [130, 120, { type: 'sniper', every: 3 }], [670, 120], [130, 330, { type: 'walker', path: [[270, 330]] }]],
+      walls: [[220, 210, 30, 100], [550, 210, 30, 100]],
+      spinners: [{ c: [650, 340], len: 110, a: 45, step: 45 }],
+      barrels: [[520, 140]],
+      glass: [[300, 240, 200, 22]],
+    },
   ];
   // 世界：每個世界一段連續的關卡、一種場景主題
   const WORLDS = [
@@ -296,6 +366,7 @@
     { name: '冰晶洞', theme: 'ice', from: 12, to: 21 },
     { name: '機關工廠', theme: 'factory', from: 22, to: 31 },
     { name: '魔王城堡', theme: 'castle', from: 32, to: 39 },
+    { name: '海盜船', theme: 'pirate', from: 40, to: 49 },
   ];
   WORLDS.forEach(w => { for (let i = w.from; i <= w.to; i++) if (LEVELS[i] && !LEVELS[i].theme) LEVELS[i].theme = w.theme; });
   LEVELS.WORLDS = WORLDS;
