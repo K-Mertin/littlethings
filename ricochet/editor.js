@@ -251,6 +251,30 @@
     };
     if (checked && checked.ok) go(); else check(go);
   };
+  // ── 上傳到玩家關卡（/api/ricochet/levels）──
+  let pid = '';
+  try {
+    pid = localStorage.getItem('ricochet:pid') || '';
+    if (!/^[a-z0-9-]{8,40}$/.test(pid)) { pid = (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)).toLowerCase(); localStorage.setItem('ricochet:pid', pid); }
+    $('fAuthor').value = localStorage.getItem('ricochet:nick') || '';
+  } catch (e) {}
+  $('fAuthor').onchange = () => { try { localStorage.setItem('ricochet:nick', $('fAuthor').value.trim().slice(0, 10)); } catch (e) {} };
+  $('bUpload').onclick = () => {
+    const author = $('fAuthor').value.trim();
+    if (!author) { status('先寫一個作者暱稱（不要寫真名）。', 'bad'); $('fAuthor').focus(); return; }
+    const go = async () => {
+      status('🌍 上傳中…', '');
+      try {
+        const r = await fetch('/api/ricochet/levels', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ def, author, pid }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || '上傳失敗');
+        const url = new URL('index.html?level=' + j.id, location.href).href;
+        try { await navigator.clipboard.writeText(url); } catch (e) {}
+        status(`🎉 上傳好了！關卡代碼 <b>${j.id}</b>，大家在「🌍 玩家關卡」就看得到。<br><small>分享連結（已複製）：${url}</small>`, 'ok');
+      } catch (e) { status('上傳不了：' + (e.message === 'Failed to fetch' ? '需要網路' : e.message), 'bad'); }
+    };
+    if (checked && checked.ok && checked.snap === JSON.stringify(def)) go(); else check(go);
+  };
   $('bUndo').onclick = undo;
   $('bClear').onclick = () => { snapshot(); def = Object.assign(blank(), { theme: def.theme }); sel = null; changed(); renderSel(); };
 
