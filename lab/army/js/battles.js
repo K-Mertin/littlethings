@@ -81,6 +81,14 @@ export const BATTLES = [
     red: [-56, -28, 0, 28, 56].map((x) => S(T.SWORD, 100, x, -26, { behavior: 'wait', waitT: 10, morale: 55 })).concat([S(T.ARCHER, 80, -20, -48, { behavior: 'hold', morale: 55 }), S(T.ARCHER, 80, 20, -48, { behavior: 'hold', morale: 55 })]),
   },
   {
+    id: 'siege', name: '投石車來了', icon: '🪨',
+    intro: '敵人在後面架了投石車，石頭會從很遠的地方砸過來，一砸就是一片！我們也有一隊投石車。',
+    tip: '投石車打不到很近的敵人：派騎兵從旁邊繞過去衝投石車。我們的投石車可以先砸敵人的弓箭手。',
+    terrain: { hills: [{ x: 0, z: -58, r: 26, h: 5 }], forests: [{ x: -72, z: -10, r: 14 }, { x: 72, z: -10, r: 14 }] },
+    blue: [S(T.SWORD, 110, -26, 20), S(T.SWORD, 110, 0, 20), S(T.SWORD, 110, 26, 20), S(T.ARCHER, 90, -14, 38), S(T.ARCHER, 90, 14, 38), S(T.CAV, 60, -66, 30), S(T.CAV, 60, 66, 30), S(T.CAT, 4, 0, 56)],
+    red: [-30, 0, 30].map((x) => S(T.SWORD, 110, x, -24, { behavior: 'wait', waitT: 25 })).concat([S(T.ARCHER, 90, 0, -40, { behavior: 'hold' }), S(T.CAV, 40, -60, -40, { behavior: 'flank' }), S(T.CAV, 40, 60, -40, { behavior: 'flank' }), S(T.CAT, 5, -18, -60, { behavior: 'hold' }), S(T.CAT, 5, 18, -60, { behavior: 'hold' })]),
+  },
+  {
     id: 'grand', name: '萬軍大決戰', icon: '🏰',
     intro: '最後一戰：兩邊加起來快三千人。弓箭手、劍盾兵、騎兵全部用上！',
     tip: '先用弓箭手消耗敵人，劍盾兵頂住，騎兵等敵人纏住了再從側面衝。',
@@ -103,6 +111,7 @@ export function freeBattle(cfg) {
     const out = [], z0 = team === 0 ? 1 : -1;
     const row = (type, k, z, n) => { for (let i = 0; i < k; i++) out.push(S(type, n, (i - (k - 1) / 2) * 26, z * z0, team === 1 ? { behavior: 'wait', waitT: 5 } : {})); };
     row(T.SWORD, c.sword, 26, 110); row(T.SPEAR, c.spear || 0, 14, 110); row(T.ARCHER, c.archer, 44, 100);
+    for (let i = 0; i < (c.cat || 0); i++) out.push(S(T.CAT, 5, (i - ((c.cat || 0) - 1) / 2) * 34, 62 * z0, team === 1 ? { behavior: 'hold' } : {}));
     for (let i = 0; i < c.cav; i++) out.push(S(T.CAV, 60, (i % 2 ? 1 : -1) * (75 + Math.floor(i / 2) * 18), 34 * z0, team === 1 ? { behavior: 'flank' } : {}));
     return out;
   };

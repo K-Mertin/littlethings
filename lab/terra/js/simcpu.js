@@ -15,7 +15,7 @@ export class CpuSim {
   }
   setSprings(list) { this.springs = list.slice(0, 8); }
   step(dt, o) {
-    const { N, H, H2, W, S, S2, F, V } = this, NN = N * N, g = dt * K.G;
+    const { N, H, H2, W, S, S2, F, V } = this, NN = N * N, fz = o.freeze || 0, g = dt * K.G * (1 - fz * 0.97);
     const b = o.brush, rain = o.rain || 0;
     const bk = (x, y) => { if (!b) return 0; const d = Math.hypot(x - b.x, y - b.y); const t = Math.min(1, Math.max(0, (b.r - d) / (b.r * 0.7))); return t * t * (3 - 2 * t); };
     // A 水管
@@ -38,7 +38,7 @@ export class CpuSim {
       let w1 = w0 + dt * (inL + inR + inT + inB - out) + rain * dt;
       if (b && b.mode === 3) w1 += bk(x, y) * b.amt * dt;
       for (const s of this.springs) { const d = Math.hypot(x - s.x, y - s.y); if (d < s.r) w1 += (1 - d / s.r) * s.rate * dt; }
-      w1 = Math.max(0, w1 * (1 - dt * K.Ke));
+      w1 = Math.max(0, w1 * (1 - dt * K.Ke * (1 - fz)));
       if (H[i] < 0) w1 = -H[i];
       W[i] = w1;
       const dep = Math.max((w0 + w1) * 0.5, 0.05);

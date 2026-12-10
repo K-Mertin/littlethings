@@ -1,6 +1,6 @@
 // 畫面：一開始的島（程式產生的地形）、地面和水的材質（高度從模擬的貼圖讀）、外海、天空、樹
 import * as THREE from 'three';
-import { Fn, textureLoad, ivec2, positionGeometry, vec3, vec2, float, normalize, smoothstep, mix, max, min, abs, varyingProperty, normalLocal, mx_noise_float, mx_fractal_noise_float, positionWorld, time, clamp, round, select, length, uniformArray, atan, sin } from 'three/tsl';
+import { Fn, textureLoad, ivec2, positionGeometry, vec3, vec2, float, normalize, smoothstep, mix, max, min, abs, varyingProperty, normalLocal, mx_noise_float, mx_fractal_noise_float, positionWorld, time, clamp, round, select, length, uniformArray, atan, sin, attribute, normalWorld, hash, instanceIndex } from 'three/tsl';
 
 // ---------------------------------------------------------------- 產生一座島：好幾層噪聲疊起來，越外面越低（變成海）
 function rng(seed) { let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
@@ -29,7 +29,9 @@ export function makeIsland(N, seed = 7) {
 
 // ---------------------------------------------------------------- 地面與水
 export class World {
-  constructor(scene, N, tex, { high }) {
+  constructor(scene, N, tex, { high, season }) {
+    // 季節：season.snow 0–1（冬天地上積雪）、season.ice 0–1（河和湖結冰）
+    const SN = season ? season.snow : float(0), ICE = season ? season.ice : float(0), AU = season ? season.autumn : float(0);
     this.N = N; const half = (N - 1) / 2;
     const T = (dx, dy) => { const x = clamp(round(positionGeometry.x.add(half + dx)), 0, N - 1), y = clamp(round(positionGeometry.z.add(half + dy)), 0, N - 1); return textureLoad(tex, ivec2(x, y), 0); };
     const geo = new THREE.PlaneGeometry(N - 1, N - 1, N - 1, N - 1); geo.rotateX(-Math.PI / 2);
@@ -58,6 +60,11 @@ export class World {
       c = mix(c, forest, smoothstep(0.45, 0.65, n1).mul(smoothstep(3, 6, vH)).mul(smoothstep(22, 16, vH)).mul(0.8));
       c = mix(c, rock, max(smoothstep(0.28, 0.5, vSl), smoothstep(22, 30, vH)));
       c = mix(c, snow, smoothstep(31, 36, vH.add(n2.mul(3))).mul(smoothstep(0.55, 0.35, vSl)));
+      // 秋天：草地變得黃黃的
+      c = mix(c, c.mul(vec3(1.25, 0.95, 0.5)), AU.mul(0.75).mul(smoothstep(1.5, 3, vH)).mul(smoothstep(0.3, 0.2, vSl)));
+      // 冬天：雪線從山頂一路降到海邊（越冷越低），陡坡和有水流的地方積不住雪
+      const snowLine = mix(float(32), float(0.4), SN);
+      c = mix(c, snow.mul(mix(float(0.92), float(1.02), n2)), smoothstep(snowLine, snowLine.add(2.5), vH.add(n2.mul(2.5))).mul(smoothstep(0.6, 0.35, vSl)).mul(smoothstep(0.15, 0.02, vW).max(ICE)).mul(smoothstep(0.02, 0.15, SN)));
       // 村莊旁邊的田：平平、乾的草地上，一條一條黃綠相間（村莊越大田越大）
       for (let k = 0; k < 6; k++) {
         const f = FU.element(k), d = length(p.xz.sub(f.xy)), on = smoothstep(f.z, f.z.sub(1.5), d).mul(smoothstep(2.2, 3.2, d)).mul(select(f.z.greaterThan(0.5), float(1), float(0)));
@@ -125,9 +132,13 @@ export class World {
       let c = mix(shallow, deep, smoothstep(0.2, 4, wW));
       c = mix(c, muddy, smoothstep(0.01, 0.2, wS).mul(0.75));
       const foam = smoothstep(5, 8, wSp).mul(ripple).mul(smoothstep(0.3, 0.8, wW)).mul(0.6);   // 有一點深度的急流才有白沫（很淺的一層水流得快只是濕濕亮亮的）
-      return mix(c, vec3(0.95, 0.97, 1), clamp(foam, 0, 1));
+      c = mix(c, vec3(0.95, 0.97, 1), clamp(foam, 0, 1));
+      // 結冰：陸地上的河和湖（不是海）變成白藍色的冰，上面有裂紋
+      const crack = smoothstep(0.03, 0, abs(mx_noise_float(positionWorld.xz.mul(0.5)))).mul(0.25);
+      const iceC = mix(vec3(0.72, 0.85, 0.95), vec3(0.9, 0.95, 1), ripple).sub(crack);
+      return mix(c, iceC, ICE.mul(smoothstep(-0.1, 0.3, wH)));
     })();
-    wm.opacityNode = Fn(() => clamp(smoothstep(0.01, 0.6, wW).mul(0.72).add(smoothstep(0.5, 3, wW).mul(0.23)).add(smoothstep(5, 8, wSp).mul(smoothstep(0.3, 0.8, wW)).mul(0.2)), 0, 0.95))();
+    wm.opacityNode = Fn(() => max(ICE.mul(smoothstep(-0.1, 0.3, wH)).mul(smoothstep(0.004, 0.05, wW)).mul(0.95), clamp(smoothstep(0.01, 0.6, wW).mul(0.72).add(smoothstep(0.5, 3, wW).mul(0.23)).add(smoothstep(5, 8, wSp).mul(smoothstep(0.3, 0.8, wW)).mul(0.2)), 0, 0.95)))();
     this.water = new THREE.Mesh(geo.clone(), wm); this.water.frustumCulled = false; this.water.renderOrder = 2; scene.add(this.water);
 
     // ---------------- 外海：格子外面的一大片海，水面高度 0
@@ -147,7 +158,7 @@ export class World {
 
 // ---------------------------------------------------------------- 樹：長在平緩、乾的草地上（每隔一陣子用讀回來的高度重新決定哪些樹在）
 export class Trees {
-  constructor(scene, N, count = 900) {
+  constructor(scene, N, count = 900, snowU = null, autumnU = null) {
     this.N = N; const R = rng(99);
     this.cells = Array.from({ length: count }, () => [Math.floor(R() * N), Math.floor(R() * N), 0.7 + R() * 0.8, R() * 6.28, R()]);
     // 兩種樹：高的地方是針葉樹（尖尖的兩層），低的地方多半是圓圓的闊葉樹
@@ -160,12 +171,23 @@ export class Trees {
     const b2 = new THREE.IcosahedronGeometry(0.42, 1); b2.translate(0.32, 1.05, 0.15);
     const b3 = new THREE.IcosahedronGeometry(0.4, 1); b3.translate(-0.28, 1.1, -0.2);
     const leaf = mergeG([trunk2, b1, b2, b3], [0x5f4128, 0x4f8a2e, 0x467d29, 0x5a9433]);
-    const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
-    this.meshes = [pine, leaf].map((g) => { const m = new THREE.InstancedMesh(g, mat, count); m.castShadow = true; m.count = 0; m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3).fill(1), 3); scene.add(m); return m; });
+    // 冬天：朝上的面蓋上一層雪（snowU 0–1）
+    // 闊葉樹的葉子（綠色的頂點）：秋天每棵樹各自變黃、橘、紅（用 instanceIndex 的亂數挑顏色），冬天葉子掉光變灰褐色
+    const vc = attribute('color', 'vec3'), snowTop = (c, a = 0.35, b = 0.75) => (snowU ? mix(c, vec3(0.95, 0.97, 1), snowU.mul(smoothstep(a, b, normalWorld.y))) : c);
+    const pineMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, flatShading: true }); pineMat.colorNode = snowTop(vc, 0.1, 0.45);
+    const leafMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, flatShading: true });
+    leafMat.colorNode = Fn(() => {
+      const isLeaf = smoothstep(0.02, 0.08, vc.g.sub(vc.r)), h = hash(instanceIndex);
+      const fallC = mix(mix(vec3(0.75, 0.5, 0.04), vec3(0.8, 0.25, 0.02), smoothstep(0.3, 0.5, h)), vec3(0.55, 0.06, 0.03), smoothstep(0.7, 0.85, h));
+      let c = mix(vc, fallC, isLeaf.mul(autumnU || float(0)).mul(smoothstep(0.05, 0.15, h)));
+      c = mix(c, vec3(0.16, 0.12, 0.09), isLeaf.mul(snowU || float(0)));
+      return snowTop(c);
+    })();
+    this.meshes = [[pine, pineMat], [leaf, leafMat]].map(([g, mat]) => { const m = new THREE.InstancedMesh(g, mat, count); m.castShadow = true; m.count = 0; m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3).fill(1), 3); scene.add(m); return m; });
     this.mesh = this.meshes[0];
     this.s = new Float32Array(count); this.M = new THREE.Matrix4(); this.Q = new THREE.Quaternion(); this.Y = new THREE.Vector3(0, 1, 0); this.C = new THREE.Color();
   }
-  update(H, W, dt) {
+  update(H, W, dt, autumn = 0, winter = 0) {
     if (!H) return;
     const N = this.N, half = (N - 1) / 2, n = [0, 0];
     this.cells.forEach(([x, y, sc, rot, r], k) => {
@@ -180,10 +202,11 @@ export class Trees {
       m.setMatrixAt(n[type], this.M);
       // 每棵樹顏色深淺不一樣；闊葉樹偶爾是秋天的黃色、紅色
       const v = 0.85 + ((k * 37) % 10) / 30;
-      if (type === 1 && r > 0.88) this.C.setRGB(1.7 * v, 1.05 * v, 0.35); else if (type === 1 && r > 0.8) this.C.setRGB(1.8 * v, 0.7 * v, 0.3); else this.C.setRGB(v, v, v);
+      // 平常偶爾有一棵黃色或紅色的闊葉樹（秋天、冬天的顏色在 shader 裡變）
+      if (type === 1 && r > 0.9 && autumn < 0.1 && winter < 0.1) this.C.setRGB(1.6 * v, 1.0 * v, 0.4); else this.C.setRGB(v, v, v);
       m.setColorAt(n[type]++, this.C);
     });
-    this.meshes.forEach((m, t) => { m.count = n[t]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; });
+    void autumn; this.meshes.forEach((m, t) => { m.count = n[t]; m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; });
   }
 }
 function mergeG(list, colors) {

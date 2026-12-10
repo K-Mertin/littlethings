@@ -6,13 +6,15 @@
 // 勝負看「還在打的人」：整隊都逃了也算輸。
 // 將軍：每一邊有一位將軍跟著一隊（金色旗子）。30 公尺內的友軍士氣掉得比較慢（×0.6）、回得比較快（×1.5）、
 // 40 就能重新集合；將軍那一隊全滅或潰散＝將軍倒下／逃走，全軍士氣 −25（只會發生一次）。
-export const T = { SWORD: 0, ARCHER: 1, CAV: 2, SPEAR: 3 };
+export const T = { SWORD: 0, ARCHER: 1, CAV: 2, SPEAR: 3, CAT: 4 };
 export const STATS = [
   { name: '劍盾兵', hp: 100, dmg: 11, cd: 1.0, range: 1.15, speed: 3.2, look: 10, spacing: 1.3 },
   { name: '弓箭手', hp: 70, dmg: 6, cd: 1.0, range: 1.1, speed: 3.0, look: 34, spacing: 1.4, shoot: 15, shootCd: 3.2 },
   { name: '騎兵', hp: 200, dmg: 18, cd: 1.0, range: 1.6, speed: 7.2, look: 14, spacing: 2.3 },
   // 長槍兵：槍很長（打得到比較遠），專門剋騎兵：打騎兵傷害 ×3，騎兵衝過來會被槍尖頂住（衝鋒加成沒了，還會被刺傷）；沒有盾，怕箭
   { name: '長槍兵', hp: 110, dmg: 8, cd: 1.15, range: 2.0, speed: 2.9, look: 10, spacing: 1.2 },
+  // 投石車：很慢、射很遠（75 公尺），石頭落地砸一圈（半徑 3.2，越中間越痛），也很嚇人（士氣掉）；太近（14 公尺內）就打不到，近戰很弱
+  { name: '投石車', hp: 160, dmg: 4, cd: 1.5, range: 1.6, speed: 1.4, look: 75, spacing: 5, rock: 34, rockR: 3.2, rockCd: 7, minR: 14 },
 ];
 const CELL = 2, GW = 200, GH = 140, GOX = 200, GOZ = 140;   // 格子覆蓋 x −200～200、z −140～140
 const G = 9.8;
@@ -25,9 +27,9 @@ export class Battle {
       x: F(), z: F(), y: F(), vx: F(), vz: F(), hd: F(), hp: F(), team: U(), type: U(), squad: I(), alive: U(),
       tgt: I(), cd: F(), atk: F(), ph: F(), death: F(), rt: F(), slot: I(), shotCd: F(),
     });
-    this.n = 0; this.squads = []; this.arrows = []; this.t = 0;
+    this.n = 0; this.squads = []; this.arrows = []; this.rocks = []; this.t = 0;
     this.head = new Int32Array(GW * GH); this.next = new Int32Array(max);
-    this.events = { clash: 0, volley: 0, deaths: [0, 0], routs: [], rally: [], general: [] };
+    this.events = { clash: 0, volley: 0, deaths: [0, 0], routs: [], rally: [], general: [], booms: [] };
     this.gen = [null, null]; this.genLost = [false, false];
     this.routs = 0;
     this.start = [0, 0];
@@ -54,7 +56,7 @@ export class Battle {
   orderSquad(sq, x, z, fx, fz, width, move = false) {
     const L = Math.hypot(fx, fz) || 1; fx /= L; fz /= L;
     const st = STATS[sq.type], n = Math.max(1, sq.alive);
-    const cols = width ? Math.max(3, Math.round(width / st.spacing)) : Math.max(4, Math.ceil(Math.sqrt(n * (sq.type === T.ARCHER ? 4 : 2.6))));
+    const cols = sq.type === T.CAT ? n : width ? Math.max(3, Math.round(width / st.spacing)) : Math.max(4, Math.ceil(Math.sqrt(n * (sq.type === T.ARCHER ? 4 : 2.6))));   // 投石車排成一排
     sq.order = { x, z, fx, fz, cols, move, t: this.t };
     // 重新排隊：活著的人依照離新位置的遠近重新分配位置
     const live = sq.units.filter((i) => this.alive[i]);
@@ -150,7 +152,12 @@ export class Battle {
       if (t >= 0) {
         const dx = this.x[t] - this.x[i], dz = this.z[t] - this.z[i], d = Math.hypot(dx, dz);
         face = Math.atan2(dx, dz);
-        if (ty === T.ARCHER && d > 4) {
+        if (ty === T.CAT && d > st.minR) {
+          // 投石車：停下來，裝填好了就丟石頭
+          stop = true; gx = this.x[i]; gz = this.z[i];
+          this.shotCd[i] -= dt;
+          if (this.shotCd[i] <= 0) { this.lob(i, t, d); this.shotCd[i] = st.rockCd * (0.85 + Math.random() * 0.3); this.atk[i] = 1; }
+        } else if (ty === T.ARCHER && d > 4) {
           // 弓箭手：在射程內就停下來射
           stop = true;
           this.shotCd[i] -= dt;
@@ -207,7 +214,7 @@ export class Battle {
       this.hd[i] += dh * Math.min(1, dt * 6);
       this.ph[i] += dt * sp * (ty === T.CAV ? 1.6 : 2.8);
     }
-    this.stepArrows(dt);
+    this.stepArrows(dt); this.stepRocks(dt);
   }
 
   hurt(t, dmg) {
@@ -301,6 +308,38 @@ export class Battle {
     this.arrows = keep;
   }
 
+  // ---------------------------------------------------------------- 投石車的石頭
+  lob(i, t, d) {
+    const T0 = Math.max(1.6, d / 18), sc = 2 + d * 0.06;   // 越遠越不準
+    const px = this.x[t] + this.vx[t] * T0 + (Math.random() - 0.5) * sc, pz = this.z[t] + this.vz[t] * T0 + (Math.random() - 0.5) * sc;
+    const py = this.ter.height(px, pz);
+    const sx = this.x[i], sy = this.y[i] + 3, sz = this.z[i];
+    this.rocks.push({ x: sx, y: sy, z: sz, vx: (px - sx) / T0, vy: (py - sy + 0.5 * G * T0 * T0) / T0, vz: (pz - sz) / T0, team: this.team[i], landed: 0 });
+  }
+  stepRocks(dt) {
+    const st = STATS[T.CAT], keep = [];
+    for (const r of this.rocks) {
+      if (r.landed) { r.landed += dt; if (r.landed < 3) keep.push(r); continue; }
+      r.vy -= G * dt; r.x += r.vx * dt; r.y += r.vy * dt; r.z += r.vz * dt;
+      const gy = this.ter.height(r.x, r.z);
+      if (r.y > gy + 0.4) { keep.push(r); continue; }
+      // 落地：砸到一圈敵人
+      r.y = gy + 0.4; r.landed = 0.001; keep.push(r); this.events.booms.push({ x: r.x, z: r.z });
+      const R = st.rockR, c = this.cellOf(r.x, r.z); if (c < 0) continue;
+      const cx = c % GW, cz = (c / GW) | 0, rc = Math.ceil(R / CELL);
+      for (let oz = -rc; oz <= rc; oz++) for (let ox = -rc; ox <= rc; ox++) {
+        const gx = cx + ox, gz2 = cz + oz; if (gx < 0 || gz2 < 0 || gx >= GW || gz2 >= GH) continue;
+        for (let j = this.head[gz2 * GW + gx]; j >= 0; j = this.next[j]) {
+          if (this.team[j] === r.team || !this.alive[j]) continue;
+          const d = Math.hypot(this.x[j] - r.x, this.z[j] - r.z); if (d > R) continue;
+          this.hurt(j, st.rock * (1 - d / R * 0.6) * (this.type[j] === T.CAT ? 0.5 : 1));
+          this.shaken(j, 0.8);
+        }
+      }
+    }
+    this.rocks = keep;
+  }
+
   // ---------------------------------------------------------------- 隊伍的大腦
   nearestSquad(sq, team, noRout = false) {
     let best = null, bd = Infinity;
@@ -322,6 +361,7 @@ export class Battle {
       return;
     }
     if (sq.team === 0) return;   // 玩家的隊伍只照命令
+    if (sq.type === T.CAT) return;   // 電腦的投石車：站在原地一直丟
     // 電腦
     const b = sq.behavior;
     if (b === 'hold') { if (d < (sq.type === T.ARCHER ? 30 : 26)) sq.mode = 'charge'; return; }
@@ -329,7 +369,7 @@ export class Battle {
     if (b === 'advance') { sq.mode = 'charge'; return; }
     if (b === 'flank') {
       // 騎兵：先繞到側邊，再衝弓箭手（沒有弓箭手就衝最近的）
-      const archers = this.squads.filter((o) => o.team !== sq.team && o.alive && o.type === T.ARCHER);
+      const archers = this.squads.filter((o) => o.team !== sq.team && o.alive && (o.type === T.ARCHER || o.type === T.CAT));
       const tgt = archers[0] || e;
       if (!sq.flankDone) {
         const side = sq.cx < 0 ? -1 : 1;

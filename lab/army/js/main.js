@@ -15,7 +15,7 @@ const step = (k, m) => { $('loadBar').style.width = Math.round(k * 100) + '%'; i
 const SAVE_KEY = 'mwLabArmy.v1';
 const save = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; } })();
 save.stars = save.stars || {}; save.free = save.free || { blue: { sword: 3, archer: 2, cav: 1 }, red: { sword: 3, archer: 2, cav: 1 }, terrain: 'plain' };
-for (const sd of ['blue', 'red']) if (save.free[sd].spear == null) save.free[sd].spear = 0;   // 舊存檔沒有長槍兵
+for (const sd of ['blue', 'red']) { if (save.free[sd].spear == null) save.free[sd].spear = 0; if (save.free[sd].cat == null) save.free[sd].cat = 0; }   // 舊存檔沒有長槍兵、投石車
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { } };
 
 // ---------------------------------------------------------------- 渲染器
@@ -62,7 +62,7 @@ function loadBattle(d, idx) {
   ter = new Terrain(d.terrain); ter.build(world, { high: HIGH });
   b = new Battle(ter, MAXU);
   for (const [team, list] of [[0, d.blue], [1, d.red]]) for (const s of list) {
-    const sq = b.addSquad({ team, type: s.type, n: Math.max(12, Math.round(s.n * SCALE)), x: s.x, z: s.z, behavior: s.behavior || 'hold', morale: s.morale ?? 100, general: !!s.general });
+    const sq = b.addSquad({ team, type: s.type, n: s.type === T.CAT ? s.n : Math.max(12, Math.round(s.n * SCALE)), x: s.x, z: s.z, behavior: s.behavior || 'hold', morale: s.morale ?? 100, general: !!s.general });
     sq.waitT = s.waitT;
   }
   for (let i = 0; i < b.n; i++) b.y[i] = ter.height(b.x[i], b.z[i]);
@@ -80,10 +80,10 @@ function badge(type, team) {
   x.beginPath(); x.arc(64, 60, 50, 0, Math.PI * 2); x.fill(); x.stroke();
   x.beginPath(); x.moveTo(44, 104); x.lineTo(64, 126); x.lineTo(84, 104); x.fillStyle = '#fff'; x.fill();
   x.font = '56px system-ui, "Apple Color Emoji", "Segoe UI Emoji"'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillText(['⚔️', '🏹', '🐎', '🔱'][type], 64, 64);
+  x.fillText(['⚔️', '🏹', '🐎', '🔱', '🪨'][type], 64, 64);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-const BADGES = [[0, 1, 2, 3].map((t) => badge(t, 0)), [0, 1, 2, 3].map((t) => badge(t, 1))];
+const BADGES = [[0, 1, 2, 3, 4].map((t) => badge(t, 0)), [0, 1, 2, 3, 4].map((t) => badge(t, 1))];
 // 軍旗的布：隊伍色＋金邊＋兵種圖示
 function flagTex(type, team) {
   const c = document.createElement('canvas'); c.width = 192; c.height = 128; const x = c.getContext('2d');
@@ -92,10 +92,10 @@ function flagTex(type, team) {
   x.strokeStyle = '#f2c94c'; x.lineWidth = 10; x.strokeRect(5, 5, 182, 118);
   x.beginPath(); x.arc(96, 64, 40, 0, Math.PI * 2); x.fillStyle = 'rgba(255,255,255,.92)'; x.fill();
   x.font = '50px system-ui, "Apple Color Emoji", "Segoe UI Emoji"'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillText(['⚔️', '🏹', '🐎', '🔱'][type], 96, 68);
+  x.fillText(['⚔️', '🏹', '🐎', '🔱', '🪨'][type], 96, 68);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-const FLAGS = [[0, 1, 2, 3].map((t) => flagTex(t, 0)), [0, 1, 2, 3].map((t) => flagTex(t, 1))];
+const FLAGS = [[0, 1, 2, 3, 4].map((t) => flagTex(t, 0)), [0, 1, 2, 3, 4].map((t) => flagTex(t, 1))];
 const poleMat = new THREE.MeshStandardNodeMaterial({ color: 0x6b4a2b, roughness: 0.8 });
 const poleGeo = new THREE.CylinderGeometry(0.07, 0.09, 6.4, 6); poleGeo.translate(0, 3.2, 0);
 const tipGeo = new THREE.ConeGeometry(0.18, 0.5, 6); tipGeo.translate(0, 6.6, 0);
@@ -221,7 +221,7 @@ function updSel() {
   if (!sel.size) { el.classList.add('hidden'); return; }
   const by = [0, 0, 0, 0], men = [0, 0, 0, 0];
   for (const sq of sel) { by[sq.type]++; men[sq.type] += sq.alive; }
-  el.innerHTML = '已選：' + [0, 1, 2, 3].filter((t) => by[t]).map((t) => `${STATS[t].name} ${by[t]} 隊（${men[t]} 人）`).join('、') + `<br><span style="opacity:.75">${cmd === 'line' ? '📏 在地上拖一條線排隊形' : '點地面＝走過去 · 長按另一隊＝加選 · 📏＝畫線排隊形'}</span>`;
+  el.innerHTML = '已選：' + [0, 1, 2, 3, 4].filter((t) => by[t]).map((t) => `${STATS[t].name} ${by[t]} 隊（${men[t]} 人）`).join('、') + `<br><span style="opacity:.75">${cmd === 'line' ? '📏 在地上拖一條線排隊形' : '點地面＝走過去 · 長按另一隊＝加選 · 📏＝畫線排隊形'}</span>`;
   el.classList.remove('hidden');
 }
 function fight() {
@@ -244,7 +244,7 @@ function showMenu() {
   });
   // 自由對戰設定
   const F = save.free, f = $('free'); f.innerHTML = '<span></span><span class="hd b">藍軍（你）</span><span class="hd r">紅軍</span>';
-  for (const [k, nm] of [['sword', '劍盾兵（隊）'], ['spear', '長槍兵（隊）'], ['archer', '弓箭手（隊）'], ['cav', '騎兵（隊）']]) {
+  for (const [k, nm] of [['sword', '劍盾兵（隊）'], ['spear', '長槍兵（隊）'], ['archer', '弓箭手（隊）'], ['cav', '騎兵（隊）'], ['cat', '投石車（隊）']]) {
     f.insertAdjacentHTML('beforeend', `<span>${nm}</span>`);
     for (const side of ['blue', 'red']) {
       const w = document.createElement('span'); w.className = 'stp';
@@ -542,8 +542,10 @@ function update(dt) {
       if (b.fighting(1) <= b.start[1] * 0.08) endBattle(true);
       else if (b.fighting(0) <= b.start[0] * 0.08) endBattle(false);
       // 士氣的消息：哪一隊潰散、哪一隊重新集合
-      const NAME = ['劍盾兵', '弓箭手', '騎兵', '長槍兵'];
+      const NAME = ['劍盾兵', '弓箭手', '騎兵', '長槍兵', '投石車'];
       while (b.events.routs.length) { const q = b.events.routs.shift(); toast(q.team === 0 ? `💨 我們的${NAME[q.type]}嚇跑了！讓他們離敵人遠一點就會回來` : `🎉 敵人的${NAME[q.type]}潰散了！`); }
+      // 投石車的石頭落地：一團塵土＋咚的一聲
+      while (b.events.booms.length) { const q = b.events.booms.shift(); const y = ter.height(q.x, q.z); for (let k = 0; k < 6; k++) dust.puff(q.x + (Math.random() - 0.5) * 3, y + 0.3, q.z + (Math.random() - 0.5) * 3, 2.2, 2); sound.drum(0, 0.5); }
       while (b.events.general.length) { const t = b.events.general.shift(); toast(t === 1 ? '👑 敵人的將軍逃走了！全部敵人士氣大跌' : '😱 我們的將軍倒下了！大家士氣大跌'); }
       while (b.events.rally.length) { const q = b.events.rally.shift(); if (q.team === 0) toast(`🚩 我們的${NAME[q.type]}重新集合了`); }
     }

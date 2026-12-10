@@ -193,16 +193,37 @@ export class UnitMeshes {
     })();
     this.arrows = new THREE.Mesh(ag, am); this.arrows.count = 0; this.arrows.frustumCulled = false; scene.add(this.arrows);
     this.AR = AR; this.AD = AD;
+
+    // 投石車（人數很少，用 CPU 算矩陣就好）：木頭車架＋輪子、會甩的投臂（另一個 mesh）、隊伍色的布、飛出去的石頭
+    const wood = new THREE.MeshStandardNodeMaterial({ color: 0x7a5534, roughness: 0.85 }), dark = new THREE.MeshStandardNodeMaterial({ color: 0x3e2c1c, roughness: 0.9 });
+    const parts = [];
+    const bx = (w, h, d, x, y, z, rx = 0) => { const g = new THREE.BoxGeometry(w, h, d); g.rotateX(rx); g.translate(x, y, z); parts.push(g); };
+    for (const sx of [-0.9, 0.9]) { bx(0.22, 0.22, 3.6, sx, 0.6, 0); bx(0.2, 2.2, 0.2, sx, 1.5, 0.3); bx(0.16, 0.16, 2.0, sx, 1.4, -0.6, -0.85); }
+    bx(2.0, 0.2, 0.2, 0, 0.6, 1.6); bx(2.0, 0.2, 0.2, 0, 0.6, -1.6); bx(2.2, 0.18, 0.18, 0, 2.5, 0.3); bx(1.6, 0.3, 0.6, 0, 0.9, -1.2);
+    const frameG = mergeGeos(parts);
+    const wheels = [];
+    for (const [x, z] of [[-1.1, 1.3], [1.1, 1.3], [-1.1, -1.3], [1.1, -1.3]]) { const w = new THREE.CylinderGeometry(0.55, 0.55, 0.18, 12); w.rotateZ(Math.PI / 2); w.translate(x, 0.55, z); wheels.push(w); }
+    const armG = mergeGeos([(() => { const g = new THREE.BoxGeometry(0.2, 0.2, 4.2); g.translate(0, 0, -1.6); return g; })(), (() => { const g = new THREE.CylinderGeometry(0.42, 0.3, 0.35, 10); g.translate(0, 0.15, -3.6); return g; })()]);
+    const M = 120;
+    this.catFrame = new THREE.InstancedMesh(frameG, wood, M); this.catWheels = new THREE.InstancedMesh(mergeGeos(wheels), dark, M); this.catArm = new THREE.InstancedMesh(armG, wood, M);
+    const clothG = new THREE.BoxGeometry(1.7, 0.08, 1.0); clothG.translate(0, 1.0, -1.2);
+    this.catCloth = new THREE.InstancedMesh(clothG, new THREE.MeshStandardNodeMaterial({ roughness: 0.8 }), M);
+    this.catCloth.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(M * 3).fill(1), 3);
+    this.rockMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.45, 1), new THREE.MeshStandardNodeMaterial({ color: 0x77736d, roughness: 0.95, flatShading: true }), 300);
+    for (const m of [this.catFrame, this.catWheels, this.catArm, this.catCloth, this.rockMesh]) { m.count = 0; m.frustumCulled = false; m.castShadow = shadows; scene.add(m); }
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3(1, 1, 1);
     void int; void uniform; void vec4; void min;
   }
 
   // 把模擬結果寫進 GPU 緩衝區
   sync(b) {
-    const cnt = this.types.map(() => 0);
+    const cnt = this.types.map(() => 0), cats = [];
     const arrs = this.types.map((t) => [t.A.value.array, t.B.value.array]);
     for (let i = 0; i < b.n; i++) {
       if (!b.alive[i] && b.death[i] >= 2.2) continue;   // 沉下去了，不畫
-      const ty = b.type[i], k = cnt[ty]++, [A, B] = arrs[ty], o = k * 4;
+      const ty = b.type[i];
+      if (ty === T.CAT) { cats.push(i); continue; }
+      const k = cnt[ty]++, [A, B] = arrs[ty], o = k * 4;
       A[o] = b.x[i]; A[o + 1] = b.y[i]; A[o + 2] = b.z[i]; A[o + 3] = b.hd[i];
       B[o] = b.ph[i]; B[o + 1] = b.atk[i]; B[o + 2] = b.alive[i] ? 0 : b.death[i]; B[o + 3] = b.team[i] + 2 * (i % 4096);   // 隊伍（0/1）＋每個人固定的編號（給長相變化用）
     }
@@ -215,5 +236,33 @@ export class UnitMeshes {
       D[o] = a.vx || 0.001; D[o + 1] = a.vy; D[o + 2] = a.vz || 0.001; n++;
     }
     this.arrows.count = n; this.AR.value.needsUpdate = true; this.AD.value.needsUpdate = true;
+    // 投石車：倒下的歪一邊慢慢沉下去；投臂平常往後躺，丟的時候甩到前面
+    const { _m, _q, _e, _v, _s } = this; let c = 0;
+    for (const i of cats) {
+      if (c >= this.catFrame.instanceMatrix.count) break;
+      const dead = !b.alive[i], dd = dead ? b.death[i] : 0;
+      _e.set(0, b.hd[i], dead ? Math.min(0.5, dd) : 0, 'YXZ'); _q.setFromEuler(_e);
+      _v.set(b.x[i], b.y[i] - (dd > 1 ? (dd - 1) * 1.2 : 0), b.z[i]);
+      _m.compose(_v, _q, _s);
+      this.catFrame.setMatrixAt(c, _m); this.catWheels.setMatrixAt(c, _m); this.catCloth.setMatrixAt(c, _m);
+      this.catCloth.setColorAt(c, TEAM[b.team[i]]);
+      const arm = dead ? -0.46 : -0.46 + b.atk[i] * 2.1;
+      _e.set(arm, b.hd[i], dead ? Math.min(0.5, dd) : 0, 'YXZ'); _q.setFromEuler(_e);
+      const ax = Math.sin(b.hd[i]) * 0.3, az = Math.cos(b.hd[i]) * 0.3;
+      _v.set(b.x[i] + ax, b.y[i] + 2.5 - (dd > 1 ? (dd - 1) * 1.2 : 0), b.z[i] + az);
+      _m.compose(_v, _q, _s); this.catArm.setMatrixAt(c, _m);
+      c++;
+    }
+    for (const m of [this.catFrame, this.catWheels, this.catArm, this.catCloth]) { m.count = c; m.instanceMatrix.needsUpdate = true; }
+    if (c) this.catCloth.instanceColor.needsUpdate = true;
+    let r = 0;
+    for (const k of b.rocks) { if (r >= 300) break; _v.set(k.x, k.y, k.z); _q.identity(); _m.compose(_v, _q, _s); this.rockMesh.setMatrixAt(r++, _m); }
+    this.rockMesh.count = r; this.rockMesh.instanceMatrix.needsUpdate = true;
   }
+}
+
+function mergeGeos(list) {
+  const pos = [], nor = [];
+  for (const g0 of list) { const g = g0.index ? g0.toNonIndexed() : g0; pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); return g;
 }
