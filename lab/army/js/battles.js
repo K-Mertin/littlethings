@@ -91,15 +91,15 @@ export const BATTLES = [
   {
     id: 'castle', name: '城牆攻防戰', icon: '🏯',
     intro: '我們守城！弓箭手站在城牆上，射得比較遠、也比較不怕箭。敵人會用投石車和劍盾兵猛攻城門——城門破了，他們就會衝進來。',
-    tip: '只守著會被慢慢耗光：城門破之前，帶劍盾兵、長槍兵和騎兵從城門衝出去，趁敵人擠在城門口時打他們，再去拆投石車和弓箭手。城牆上的弓箭手不要下來。',
+    tip: '城牆上的弓箭手往下射特別痛，不要讓他們下來。守在城門後面也能贏，但會打得很辛苦；趁敵人擠在城門口時從城門衝出去，再去拆投石車和弓箭手，可以剩下更多人。',
     terrain: {
       walls: [{ x0: -122, z0: 22, x1: -6, z1: 22 }, { x0: 6, z0: 22, x1: 122, z1: 22 }],
-      gates: [{ x0: -6, z0: 22, x1: 6, z1: 22, hp: 2400 }],
+      gates: [{ x0: -6, z0: 22, x1: 6, z1: 22, hp: 4000 }],
       hills: [{ x: 0, z: 62, r: 30, h: 2 }], forests: [{ x: -80, z: -40, r: 14 }, { x: 84, z: -46, r: 12 }],
     },
     blue: [-62, -26, 26, 62].map((x) => S(T.ARCHER, 70, x, 22, { onWall: true, width: 38 })).concat([
       S(T.SPEAR, 110, 0, 32), S(T.SWORD, 120, -16, 40), S(T.SWORD, 120, 16, 40), S(T.CAV, 50, -50, 52), S(T.CAV, 50, 50, 52)]),
-    red: [-60, -36, -12, 12, 36, 60].map((x) => S(T.SWORD, 88, x, -28, { behavior: 'advance' })).concat([
+    red: [-60, -36, -12, 12, 36, 60].map((x) => S(T.SWORD, 82, x, -28, { behavior: 'advance' })).concat([
       S(T.ARCHER, 70, -30, -44, { behavior: 'advance' }), S(T.ARCHER, 70, 30, -44, { behavior: 'advance' }),
       S(T.CAT, 5, -22, -62, { behavior: 'hold' }), S(T.CAT, 5, 22, -62, { behavior: 'hold' }),
       S(T.CAV, 45, -80, -50, { behavior: 'wait', waitT: 50 }), S(T.CAV, 45, 80, -50, { behavior: 'wait', waitT: 50 })]),
@@ -121,14 +121,25 @@ export const FREE_TERRAINS = {
   hills: { name: '山丘', def: { hills: [{ x: -50, z: 35, r: 30, h: 6 }, { x: 50, z: -35, r: 30, h: 6 }] } },
   river: { name: '河流', def: { river: { z: 0, amp: 5, f: 0.03, w: 6, fords: [-60, 60], bridges: [0] } } },
   forest: { name: '樹林', def: { forests: [{ x: -40, z: 0, r: 18 }, { x: 40, z: 0, r: 18 }] } },
+  // 城堡：藍軍在城裡守，紅軍在城外攻（城門耐久跟「城牆攻防戰」一樣）
+  castle: { name: '城堡', def: { walls: [{ x0: -122, z0: 22, x1: -6, z1: 22 }, { x0: 6, z0: 22, x1: 122, z1: 22 }], gates: [{ x0: -6, z0: 22, x1: 6, z1: 22, hp: 4000 }] } },
 };
 export function freeBattle(cfg) {
   const side = (team, c) => {
     const out = [], z0 = team === 0 ? 1 : -1;
-    const row = (type, k, z, n) => { for (let i = 0; i < k; i++) out.push(S(type, n, (i - (k - 1) / 2) * 26, z * z0, team === 1 ? { behavior: 'wait', waitT: 5 } : {})); };
+    const castle = cfg.terrain === 'castle', inside = castle && team === 0;
+    const row = (type, k, z, n, o = {}) => { for (let i = 0; i < k; i++) out.push(S(type, n, (i - (k - 1) / 2) * 26, z * z0, team === 1 ? { behavior: castle ? 'advance' : 'wait', waitT: 5, ...o } : o)); };
+    if (inside) {
+      // 城堡的藍軍：弓箭手站在城牆上（平均分在城門兩邊），近戰在城裡、騎兵在後面、投石車在最後面
+      row(T.SWORD, c.sword, 42, 110); row(T.SPEAR, c.spear || 0, 32, 110);
+      const na = c.archer; for (let i = 0; i < na; i++) { const side = i % 2 ? 1 : -1, k = Math.floor(i / 2); out.push(S(T.ARCHER, 100, side * (26 + k * 34), 22, { onWall: true, width: 30 })); }
+      for (let i = 0; i < (c.cat || 0); i++) out.push(S(T.CAT, 5, (i - ((c.cat || 0) - 1) / 2) * 34, 70));
+      for (let i = 0; i < c.cav; i++) out.push(S(T.CAV, 60, (i % 2 ? 1 : -1) * (40 + Math.floor(i / 2) * 18), 56));
+      return out;
+    }
     row(T.SWORD, c.sword, 26, 110); row(T.SPEAR, c.spear || 0, 14, 110); row(T.ARCHER, c.archer, 44, 100);
     for (let i = 0; i < (c.cat || 0); i++) out.push(S(T.CAT, 5, (i - ((c.cat || 0) - 1) / 2) * 34, 62 * z0, team === 1 ? { behavior: 'hold' } : {}));
-    for (let i = 0; i < c.cav; i++) out.push(S(T.CAV, 60, (i % 2 ? 1 : -1) * (75 + Math.floor(i / 2) * 18), 34 * z0, team === 1 ? { behavior: 'flank' } : {}));
+    for (let i = 0; i < c.cav; i++) out.push(S(T.CAV, 60, (i % 2 ? 1 : -1) * (75 + Math.floor(i / 2) * 18), 34 * z0, team === 1 ? { behavior: castle ? 'wait' : 'flank', waitT: 40 } : {}));
     return out;
   };
   return { id: 'free', name: '自由對戰', icon: '🎲', intro: '自由對戰！排好隊形就按「開戰」。', tip: '', terrain: FREE_TERRAINS[cfg.terrain].def, blue: side(0, cfg.blue), red: side(1, cfg.red) };
