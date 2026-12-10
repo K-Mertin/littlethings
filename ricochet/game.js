@@ -571,7 +571,7 @@
     // 會動的牆（瞄準時顯示下一回合的位置）
     for (const m of world.movers) {
       if (aiming) Art.moverGhost(Core.moverBox(m, state.turn + 1));
-      Art.mover(shownMoverBox(m), th, m.kind);
+      Art.mover(shownMoverBox(m), th, m.kind, m.path.some(q => Math.abs(q[0]) > Math.abs(q[1])));
     }
     // 隕石、能量門
     world.rocks.forEach(r => Art.rock(r.x, r.y, r.r, r.i + lvIdx));
