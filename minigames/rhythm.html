@@ -8,9 +8,22 @@
 <style>
 .mg-stage{padding:6px}.rh-stars{font-size:38px;letter-spacing:.12em;margin:2px 0 4px}
 .rh-res{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
-.rh-res div{background:#fff;border:2px solid #e2cf9c;border-radius:10px;padding:4px 2px;font-size:13px;color:var(--mute)}
-.rh-res b{display:block;font-size:22px;color:var(--ink)}
+.rh-res div{background:#fff;border:3px solid #e2cf9c;border-radius:16px;padding:4px 2px 5px;font-size:13px;color:var(--mute);box-shadow:0 3px 0 rgba(60,20,60,.1),inset 0 3px 0 rgba(255,255,255,.75)}
+.rh-res b{display:block;font-size:24px;line-height:1.1;color:var(--ink)}
+.rh-res i{display:block;font-style:normal;font-size:20px;line-height:1.2}
+.rh-res .p{background:linear-gradient(#fff0f6,#ffcfe2);border-color:#f59ac0}.rh-res .g{background:linear-gradient(#eef7ff,#cce6ff);border-color:#8fc0f2}.rh-res .m{background:linear-gradient(#f8f6fb,#e6e0ee);border-color:#cfc6da}
 .rh-res .p b{color:#e8508a}.rh-res .g b{color:#2f7fd8}.rh-res .m b{color:#9a8fa8}
+/* pictorial scorecard: the hero on a little stage, stars that pop in, an accuracy ring */
+.rh-card{display:flex;flex-direction:column;align-items:center;margin:-6px 0 0}
+.rh-hero{width:210px;max-width:70%;height:auto;aspect-ratio:21/13;display:block}
+.rh-stars span{display:inline-block;animation:rhpop .55s cubic-bezier(.3,1.7,.5,1) both}
+.rh-stars span:nth-child(2){animation-delay:.18s}.rh-stars span:nth-child(3){animation-delay:.36s}
+@keyframes rhpop{from{transform:scale(0) rotate(-50deg)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.rh-stars span{animation:none}}
+.rh-meta{display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;margin:4px 0;font-size:14px;color:var(--mute)}
+.rh-meta b{color:var(--ink);font-size:17px}
+.rh-ring{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#4cc96a calc(var(--a) * 1%),#ece6f0 0)}
+.rh-ring span{width:44px;height:44px;border-radius:50%;background:#fff;display:grid;place-items:center;font-size:11px;line-height:1.05}
 /* a tall start panel must stay scrollable to its top on small phones */
 .mg-over{align-items:flex-start}.mg-card{margin:auto}
 .mg-pick:has(> [data-pk="diff"]){grid-template-columns:repeat(3,1fr)}
@@ -596,7 +609,7 @@ const LANE_PAL = { heart: MG.JELLY.pink, star: MG.JELLY.yellow, diamond: MG.JELL
 const LANE_SETS = { 2: ['heart', 'drop'], 3: ['heart', 'star', 'drop'], 4: ['heart', 'star', 'diamond', 'drop'] };
 const KEY_LABELS = { 2: ['F', 'J'], 3: ['D', 'F', 'J'], 4: ['D', 'F', 'J', 'K'] };
 // perspective highway: lanes narrow toward the back of the stage (TOPS = width at the top), notes grow as they come
-let TOPS = 0.55, hwTop = 0, CX = 240, bandPos = [], crowd = [];
+let TOPS = 0.55, hwTop = 0, CX = 240, bandPos = [], crowd = [], lamps = [];
 const persp = y => Math.max(0.3, TOPS + (1 - TOPS) * (y - hwTop) / Math.max(1, hitY - hwTop));
 const laneXat = (l, y) => CX + (laneW * (l + 0.5) - nLanes() * laneW / 2) * persp(y);
 const edgeX = (e, y) => CX + (laneW * e - nLanes() * laneW / 2) * persp(y);
@@ -629,6 +642,7 @@ function layout() {
   }
   hwTop = fieldTop + 30;
   lanesX = (W - n * laneW) / 2; CX = lanesX + n * laneW / 2;
+  if (!land) { const r = 25; pupuS = { x: CX, y: hwTop + 12 - r * 0.9, r, stage: 1 }; }
   padRx = Math.min(laneW * 0.42, 74);
   padBottom = Math.min(H - 10, hitY + Math.max(40, (H - hitY) * (land ? 0.72 : 0.5)));
   noteR = clamp(laneW * 0.32, 22, 44);
@@ -647,6 +661,10 @@ function layout() {
     const cnt = Math.max(2, Math.floor(side / 54));
     for (const x0 of [0, sideR.x]) for (let k = 0; k < cnt; k++) crowd.push({ x: x0 + (k + 0.5) * side / cnt + (rc() - 0.5) * 8, y: H + 6, r: 20 + rc() * 4, kind: (k + (x0 ? 3 : 0)) % 6, ph: rc() * 6 });
   }
+  // stage lamps under the valance: in the space beside the hero (portrait) or across the top (landscape)
+  const LC = ['#ff6fae', '#ffd23f', '#5ce0ff', '#8cff7a', '#c39bff'], ly = fieldTop + 44;
+  const lxs = land ? [0.3, 0.42, 0.58, 0.7].map(f => lanesX + (n * laneW) * (f - 0.3) / 0.4) : [CX - 70, CX + 70];
+  lamps = lxs.map((lx, k) => ({ x: lx, y: land ? fieldTop + 50 : ly, col: LC[(k + song) % 5], ang: lx < CX ? -0.35 : 0.35 }));
   layerKey = ''; sprites.clear();
 }
 
@@ -677,37 +695,73 @@ function shapePath(g, kind, cx, cy, r) {
   else { g.moveTo(cx, cy - r * 1.05); g.bezierCurveTo(cx + r * 0.25, cy - r * 0.6, cx + r * 0.9, cy - r * 0.05, cx + r * 0.9, cy + r * 0.3); g.arc(cx, cy + r * 0.3, r * 0.9, 0, Math.PI); g.bezierCurveTo(cx - r * 0.9, cy - r * 0.05, cx - r * 0.25, cy - r * 0.6, cx, cy - r * 1.05); }
   g.closePath();
 }
-// a falling candy: shape + glossy gradient + tiny face, with a soft glow (one cached canvas per lane)
+// a falling candy character: chunky jelly body (thick base + glossy top light + rim light), coloured outline and a face.
+// face: 0 = happy, 1 = excited (close to the drum), grey = missed (sad). One cached canvas per lane × face.
 const sprites = new Map();
-function noteSprite(kind, pal, grey) {
-  const sc = cv._mgScale || 1, k = `${kind}|${grey ? 1 : 0}|${noteR}|${sc}`;
+function noteSprite(kind, pal, grey, face = 0) {
+  const sc = cv._mgScale || 1, k = `${kind}|${grey ? 1 : 0}|${face}|${noteR}|${sc}`;
   let c = sprites.get(k);
   if (c) return c;
   const S = noteR * 3.2; c = document.createElement('canvas'); c.width = Math.ceil(S * sc); c.height = Math.ceil(S * sc);
   const g = c.getContext('2d'); g.scale(sc, sc);
-  const cx = S / 2, cy = S / 2, r = noteR;
+  const cx = S / 2, cy = S / 2 - noteR * 0.04, r = noteR;
   const p = grey ? ['#f2eef6', '#d8d2de', '#bdb5c7', '#a59cb2', '#8a8098'] : pal;
-  if (!grey) { const gl = g.createRadialGradient(cx, cy, r * 0.4, cx, cy, r * 1.55); gl.addColorStop(0, p[1] + 'cc'); gl.addColorStop(1, p[1] + '00'); g.fillStyle = gl; g.fillRect(0, 0, S, S); }
-  g.fillStyle = 'rgba(40,20,60,.2)'; shapePath(g, kind, cx + 2, cy + 4, r); g.fill();
-  // glossy candy: radial body light from the top-left, darker rim, inner rim light at the bottom, two specular highlights
-  const gr = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r * 1.25); gr.addColorStop(0, p[0]); gr.addColorStop(0.4, p[1]); gr.addColorStop(0.85, p[2]); gr.addColorStop(1, p[3]);
+  if (!grey) { const gl = g.createRadialGradient(cx, cy, r * 0.4, cx, cy, r * 1.55); gl.addColorStop(0, p[1] + 'b0'); gl.addColorStop(1, p[1] + '00'); g.fillStyle = gl; g.fillRect(0, 0, S, S); }
+  g.fillStyle = 'rgba(40,20,60,.22)'; shapePath(g, kind, cx + 2, cy + r * 0.2, r); g.fill();
+  // the jelly's thick bottom (seen below the body) gives it weight
+  g.fillStyle = p[3]; shapePath(g, kind, cx, cy + r * 0.1, r); g.fill();
+  g.lineWidth = Math.max(2.4, r * 0.13); g.strokeStyle = p[4]; g.lineJoin = 'round'; g.stroke();
+  // body: radial light from the top-left
+  const gr = g.createRadialGradient(cx - r * 0.35, cy - r * 0.45, r * 0.08, cx, cy, r * 1.2); gr.addColorStop(0, p[0]); gr.addColorStop(0.38, p[1]); gr.addColorStop(0.82, p[2]); gr.addColorStop(1, p[3]);
   g.fillStyle = gr; shapePath(g, kind, cx, cy, r); g.fill();
   g.save(); shapePath(g, kind, cx, cy, r); g.clip();
-  const rim = g.createLinearGradient(0, cy + r * 0.2, 0, cy + r); rim.addColorStop(0, 'rgba(255,255,255,0)'); rim.addColorStop(1, 'rgba(255,255,255,.45)');
+  // rim light along the bottom edge
+  const rim = g.createLinearGradient(0, cy + r * 0.15, 0, cy + r); rim.addColorStop(0, 'rgba(255,255,255,0)'); rim.addColorStop(1, 'rgba(255,255,255,.5)');
   g.fillStyle = rim; g.fillRect(cx - r * 1.5, cy, r * 3, r * 1.2);
   g.restore();
-  g.lineWidth = Math.max(2, r * 0.12); g.strokeStyle = p[4]; g.lineJoin = 'round'; shapePath(g, kind, cx, cy, r); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.ellipse(cx - r * 0.36, cy - r * 0.32, r * 0.22, r * 0.12, -0.7, 0, 7); g.fill();
-  g.fillStyle = 'rgba(255,255,255,.7)'; dot(g, cx - r * 0.08, cy - r * 0.5, r * 0.06);
-  // face
-  const ink = grey ? '#7d7488' : '#3a1f2a';
-  g.fillStyle = ink; dot(g, cx - r * 0.22, cy + r * 0.08, r * 0.1); dot(g, cx + r * 0.22, cy + r * 0.08, r * 0.1);
-  if (!grey) { g.fillStyle = '#fff'; dot(g, cx - r * 0.25, cy + r * 0.04, r * 0.04); dot(g, cx + r * 0.19, cy + r * 0.04, r * 0.04); }
-  g.strokeStyle = ink; g.lineWidth = Math.max(1.2, r * 0.065); g.lineCap = 'round';
-  g.beginPath(); if (grey) { g.moveTo(cx - r * 0.1, cy + r * 0.32); g.lineTo(cx + r * 0.1, cy + r * 0.32); } else g.arc(cx, cy + r * 0.22, r * 0.11, 0.2, Math.PI - 0.2); g.stroke();
-  if (!grey) { g.fillStyle = 'rgba(255,90,130,.45)'; g.beginPath(); g.ellipse(cx - r * 0.42, cy + r * 0.25, r * 0.11, r * 0.065, 0, 0, 7); g.ellipse(cx + r * 0.42, cy + r * 0.25, r * 0.11, r * 0.065, 0, 0, 7); g.fill(); }
+  g.lineWidth = Math.max(2.4, r * 0.13); g.strokeStyle = p[4]; shapePath(g, kind, cx, cy, r); g.stroke();
+  // gloss: a big soft highlight and a sparkle dot
+  g.fillStyle = 'rgba(255,255,255,.88)'; g.beginPath(); g.ellipse(cx - r * 0.36, cy - r * 0.34, r * 0.24, r * 0.13, -0.7, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.75)'; dot(g, cx - r * 0.06, cy - r * 0.52, r * 0.065);
+  // face: big eyes with two catchlights, blush, a mouth that reacts
+  const ink = grey ? '#7d7488' : '#3a1f2a', ey = cy + r * 0.06, ex = r * 0.24;
+  if (grey) {
+    g.strokeStyle = ink; g.lineWidth = Math.max(1.4, r * 0.07); g.lineCap = 'round';
+    for (const s0 of [-1, 1]) { g.beginPath(); g.arc(cx + s0 * ex, ey + r * 0.06, r * 0.08, Math.PI + 0.4, -0.4); g.stroke(); }
+    g.beginPath(); g.arc(cx, cy + r * 0.4, r * 0.1, Math.PI + 0.5, -0.5); g.stroke();
+    g.fillStyle = '#9fd8ff'; g.beginPath(); g.moveTo(cx + r * 0.42, ey - r * 0.12); g.quadraticCurveTo(cx + r * 0.52, ey + r * 0.06, cx + r * 0.42, ey + r * 0.1); g.quadraticCurveTo(cx + r * 0.32, ey + r * 0.06, cx + r * 0.42, ey - r * 0.12); g.fill();
+  } else {
+    const eh = face ? r * 0.17 : r * 0.14;
+    g.fillStyle = ink; for (const s0 of [-1, 1]) { g.beginPath(); g.ellipse(cx + s0 * ex, ey, r * 0.115, eh, 0, 0, 7); g.fill(); }
+    g.fillStyle = '#fff'; for (const s0 of [-1, 1]) { dot(g, cx + s0 * ex - r * 0.04, ey - eh * 0.4, r * 0.05); dot(g, cx + s0 * ex + r * 0.04, ey + eh * 0.35, r * 0.025); }
+    g.fillStyle = 'rgba(255,90,130,.5)'; g.beginPath(); g.ellipse(cx - r * 0.45, cy + r * 0.27, r * 0.12, r * 0.07, 0, 0, 7); g.ellipse(cx + r * 0.45, cy + r * 0.27, r * 0.12, r * 0.07, 0, 0, 7); g.fill();
+    if (face) { g.fillStyle = '#7a2a3a'; g.beginPath(); g.moveTo(cx - r * 0.15, cy + r * 0.24); g.quadraticCurveTo(cx, cy + r * 0.22, cx + r * 0.15, cy + r * 0.24); g.quadraticCurveTo(cx + r * 0.12, cy + r * 0.46, cx, cy + r * 0.47); g.quadraticCurveTo(cx - r * 0.12, cy + r * 0.46, cx - r * 0.15, cy + r * 0.24); g.fill(); g.fillStyle = '#ff8aa0'; g.beginPath(); g.ellipse(cx, cy + r * 0.41, r * 0.08, r * 0.045, 0, 0, 7); g.fill(); }
+    else { g.strokeStyle = ink; g.lineWidth = Math.max(1.4, r * 0.07); g.lineCap = 'round'; g.beginPath(); g.arc(cx, cy + r * 0.2, r * 0.12, 0.25, Math.PI - 0.25); g.stroke(); }
+  }
   c._S = S; sprites.set(k, c);
   return c;
+}
+// pre-rendered soft glows (one per colour) for hero light, pad rings and lamp beams — drawn with globalAlpha, never shadowBlur
+function glowSprite(col) {
+  const k = 'glow|' + col; let c = sprites.get(k); if (c) return c;
+  c = document.createElement('canvas'); c.width = c.height = 96; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(48, 48, 2, 48, 48, 48); gr.addColorStop(0, col); gr.addColorStop(0.35, col + 'aa'); gr.addColorStop(1, col + '00');
+  g.fillStyle = gr; g.fillRect(0, 0, 96, 96); sprites.set(k, c); return c;
+}
+// judgement words: drawn once (thick white outline + coloured fill + soft dark edge) and then only scaled/rotated
+function wordSprite(text, col, size) {
+  const sc = cv._mgScale || 1, k = `w|${text}|${col}|${Math.round(size)}|${sc}`; let c = sprites.get(k); if (c) return c;
+  const m = document.createElement('canvas').getContext('2d'); m.font = `900 ${size}px ${FONT}`;
+  const tw = m.measureText(text).width, Wd = tw + size * 0.9, Hd = size * 1.7;
+  c = document.createElement('canvas'); c.width = Math.ceil(Wd * sc); c.height = Math.ceil(Hd * sc);
+  const g = c.getContext('2d'); g.scale(sc, sc); g.font = `900 ${size}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const cx = Wd / 2, cy = Hd / 2;
+  g.strokeStyle = 'rgba(60,20,60,.25)'; g.lineWidth = size * 0.42; g.strokeText(text, cx + 1, cy + size * 0.08);
+  g.strokeStyle = '#fff'; g.lineWidth = size * 0.3; g.strokeText(text, cx, cy);
+  const fg = g.createLinearGradient(0, cy - size * 0.5, 0, cy + size * 0.5); fg.addColorStop(0, shade(col, 0.35)); fg.addColorStop(0.55, col); fg.addColorStop(1, shade(col, -0.2));
+  g.fillStyle = fg; g.fillText(text, cx, cy);
+  g.fillStyle = 'rgba(255,255,255,.45)'; g.save(); g.beginPath(); g.rect(0, 0, Wd, cy - size * 0.12); g.clip(); g.fillText(text, cx, cy); g.restore();
+  c._W = Wd; c._H = Hd; sprites.set(k, c); return c;
 }
 
 let layer = null, layerKey = '';
@@ -941,12 +995,20 @@ function buildLayer() {
   // ---- the highway: glossy road with one coloured strip per lane, rails with bulbs ----
   const yB = padBottom - 4, hp = (y0, y1, ex) => { g.beginPath(); g.moveTo(edgeX(0, y0) - ex * persp(y0), y0); g.lineTo(edgeX(n, y0) + ex * persp(y0), y0); g.lineTo(edgeX(n, y1) + ex * persp(y1), y1); g.lineTo(edgeX(0, y1) - ex * persp(y1), y1); g.closePath(); };
   g.fillStyle = 'rgba(40,20,60,.16)'; hp(hwTop + 6, yB + 8, 14); g.fill();
+  // the runway's thick side edge (stage depth), then a glossy theme-tinted floor
+  g.fillStyle = dark ? 'rgba(10,5,30,.55)' : shade(th.acc, -0.15) + '88'; hp(hwTop + 4, yB + 10, 13); g.fill();
   const road = g.createLinearGradient(0, hwTop, 0, yB);
-  if (dark) { road.addColorStop(0, 'rgba(20,10,50,.35)'); road.addColorStop(1, 'rgba(30,15,70,.7)'); } else { road.addColorStop(0, 'rgba(255,255,255,.35)'); road.addColorStop(1, 'rgba(255,255,255,.78)'); }
+  if (dark) { road.addColorStop(0, 'rgba(20,10,50,.45)'); road.addColorStop(1, 'rgba(30,15,70,.8)'); } else { road.addColorStop(0, shade(th.acc, 0.72) + '90'); road.addColorStop(0.5, shade(th.acc, 0.82) + 'd0'); road.addColorStop(1, shade(th.acc, 0.9) + 'f0'); }
   g.fillStyle = road; hp(hwTop, yB, 8); g.fill();
+  // floor boards in perspective (closer boards are wider apart)
+  for (let k = 1; k < 12; k++) {
+    const yy = hwTop + (yB - hwTop) * (k / 12) ** 1.5, s0 = persp(yy);
+    g.strokeStyle = dark ? 'rgba(0,0,0,.25)' : shade(th.acc, -0.2) + '30'; g.lineWidth = 2 * s0; g.beginPath(); g.moveTo(edgeX(0, yy), yy); g.lineTo(edgeX(n, yy), yy); g.stroke();
+    g.strokeStyle = dark ? 'rgba(255,255,255,.07)' : 'rgba(255,255,255,.5)'; g.lineWidth = 1.2 * s0; g.beginPath(); g.moveTo(edgeX(0, yy + 2 * s0), yy + 2 * s0); g.lineTo(edgeX(n, yy + 2 * s0), yy + 2 * s0); g.stroke();
+  }
   for (const L of lanes) {
     const lg = g.createLinearGradient(0, hwTop, 0, hitY);
-    lg.addColorStop(0, L.pal[1] + '10'); lg.addColorStop(1, L.pal[1] + (dark ? '70' : '80'));
+    lg.addColorStop(0, L.pal[1] + '28'); lg.addColorStop(0.6, L.pal[1] + (dark ? '48' : '50')); lg.addColorStop(1, L.pal[1] + (dark ? '80' : '96'));
     g.fillStyle = lg; const i = L.i, ins = 4;
     g.beginPath(); g.moveTo(edgeX(i, hwTop) + ins * TOPS, hwTop); g.lineTo(edgeX(i + 1, hwTop) - ins * TOPS, hwTop); g.lineTo(edgeX(i + 1, yB) - ins, yB); g.lineTo(edgeX(i, yB) + ins, yB); g.closePath(); g.fill();
     // a soft gloss streak down the middle of each lane
@@ -975,6 +1037,16 @@ function buildLayer() {
     g.fillStyle = '#ffd86a'; rr(g, Math.min(x0, x0 + dir * w), cy0 + h * 0.7, w, 7, 3); g.fill();
   };
   drape(0, 1); drape(W, -1);
+  for (const lp of lamps) {
+    g.strokeStyle = dark ? '#8a7aa8' : '#7a6a80'; g.lineWidth = 3; g.beginPath(); g.moveTo(lp.x, fieldTop + 14); g.lineTo(lp.x, lp.y - 8); g.stroke();
+    g.save(); g.translate(lp.x, lp.y); g.rotate(lp.ang);
+    const lg2 = g.createLinearGradient(-9, 0, 9, 0); lg2.addColorStop(0, '#3a3048'); lg2.addColorStop(0.4, '#7a6c8c'); lg2.addColorStop(1, '#2a2236');
+    g.fillStyle = lg2; rr(g, -9, -10, 18, 18, 5); g.fill(); g.strokeStyle = '#1e1828'; g.lineWidth = 1.5; g.stroke();
+    const bl = (hitY - lp.y) * 0.8, bg2 = g.createLinearGradient(0, 9, 0, bl); bg2.addColorStop(0, lp.col + (dark ? '40' : '30')); bg2.addColorStop(1, lp.col + '00');
+    g.fillStyle = bg2; g.beginPath(); g.moveTo(-6, 9); g.lineTo(6, 9); g.lineTo(bl * 0.15, bl); g.lineTo(-bl * 0.15, bl); g.closePath(); g.fill();
+    g.fillStyle = lp.col; g.beginPath(); g.ellipse(0, 9, 8, 3.5, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.7)'; dot(g, -3, 8, 1.6);
+    g.restore();
+  }
   // ---- HUD (portrait) and side cards (landscape) ----
   const card = (cx0, cy1, w, h) => {
     g.fillStyle = 'rgba(40,20,60,.14)'; rr(g, cx0 + 2, cy1 + 4, w, h, 20); g.fill();
@@ -1003,7 +1075,7 @@ function buildLayer() {
     g.fillStyle = '#ffd86a'; for (let k = 0; k < 5; k++) dot(g, px0 - r * 0.8 + k * r * 0.4, py + r * 0.3, 2.2);
   };
   for (const B of bandPos) podium(B.x, B.y, B.R * 1.35);
-  if (land && pupuS) podium(pupuS.x, pupuS.y + pupuS.r * 0.9, pupuS.r * 1.3);
+  if (pupuS) podium(pupuS.x, pupuS.y + pupuS.r * 0.9, pupuS.r * (land ? 1.3 : 1.15));
   layerKey = `${W}x${H}:${px}:${song}:${diff}:${mode}:${demo}`;
 }
 
@@ -1063,8 +1135,9 @@ function finishSong() {
   hud2(true);
   setTimeout(() => {
     if (state !== 'end' || at !== runId || MG.panelOpen()) return;
-    const counts = `<div class="rh-res"><div class="p"><b>${P}</b>好棒</div><div class="g"><b>${G}</b>不錯</div><div class="m"><b>${M}</b>錯過</div></div>` +
-      `<p>最多連擊 <b>${maxCombo}</b>　正確率 <b>${Math.round(acc * 100)}%</b>　${score} 分</p>`;
+    const pc = Math.round(acc * 100);
+    const counts = `<div class="rh-res"><div class="p"><i>🌟</i><b>${P}</b>好棒</div><div class="g"><i>👍</i><b>${G}</b>不錯</div><div class="m"><i>💨</i><b>${M}</b>錯過</div></div>` +
+      `<div class="rh-meta"><span>🔥 最多連擊 <b>${maxCombo}</b></span><span class="rh-ring" style="--a:${pc}"><span>正確率<b>${pc}%</b></span></span><span>🏅 <b>${score}</b> 分</span></div>`;
     const nextBtn = { label: '下一首', alt: true, on: () => { const nx = (song + 1) % SONGS.length; MG.store.set('rhythm.pickLevel', nx + 1); startSong(nx); } };
     if (demo) {
       MG.panel({ title: '示範結束！', html: `<p>「${SONG().nm}」噗噗全部都打到了！糖果掉到鼓上的時候敲一下就對了，換你試試看 ^_^</p>`,
@@ -1073,11 +1146,33 @@ function finishSong() {
       MG.panel({ title: '差一點點！', html: `<p>噗噗的能量用完了，可是歌還是唱完了！再試一次一定可以 ^_^</p>${counts}`,
         buttons: [{ label: '🐢 改成慢慢玩', on: () => { mode = 'relax'; MG.store.set('rhythm.pickMode', 'relax'); startSong(song); } }, { label: '再玩一次', alt: true, on: () => startSong(song) }, { label: '選歌', alt: true, on: menu }] });
     } else {
-      MG.panel({ title: `${SONG().ic} 歌曲完成！`, html: `<div class="rh-stars">${'⭐'.repeat(stars)}${'☆'.repeat(3 - stars)}</div><p>「${SONG().nm}」${DIFFS[diff].nm}，噗噗跳得好開心！</p>${counts}` +
+      MG.panel({ title: `${SONG().ic} 歌曲完成！`, html: `<div class="rh-card">${resultArt()}<div class="rh-stars">${'<span>⭐</span>'.repeat(stars)}${'<span>☆</span>'.repeat(3 - stars)}</div></div><p>「${SONG().nm}」${DIFFS[diff].nm}，噗噗跳得好開心！</p>${counts}` +
         (isNew && old ? '<p class="new">這首歌的新紀錄！</p>' : '') + `<p>一共拿到 ${totalStars} 顆星</p>`,
         buttons: [{ label: '再玩一次', on: () => startSong(song) }, nextBtn, { label: '選歌', alt: true, on: menu }] });
     }
   }, 1500);
+}
+// the result card's picture: the hero cheering on a little stage under a spotlight, with the song's band beside it
+function resultArt() {
+  try {
+    const Wd = 210, Hd = 130, c = document.createElement('canvas'), k = 2; c.width = Wd * k; c.height = Hd * k;
+    const g = c.getContext('2d'); g.scale(k, k);
+    const th = theme(), acc = th.acc;
+    const sg = g.createRadialGradient(105, 70, 4, 105, 70, 100); sg.addColorStop(0, 'rgba(255,248,200,.95)'); sg.addColorStop(1, 'rgba(255,248,200,0)'); g.fillStyle = sg; g.fillRect(0, 0, Wd, Hd);
+    // stage
+    g.fillStyle = 'rgba(40,20,60,.18)'; g.beginPath(); g.ellipse(105, 116, 92, 12, 0, 0, 7); g.fill();
+    const pg = g.createLinearGradient(15, 0, 195, 0); pg.addColorStop(0, shade(acc, -0.2)); pg.addColorStop(0.4, shade(acc, 0.3)); pg.addColorStop(1, shade(acc, -0.3));
+    g.fillStyle = pg; g.beginPath(); g.moveTo(15, 104); g.lineTo(15, 112); g.ellipse(105, 112, 90, 11, 0, Math.PI, 0, true); g.lineTo(195, 104); g.closePath(); g.fill();
+    g.fillStyle = shade(acc, 0.6); g.beginPath(); g.ellipse(105, 104, 90, 11, 0, 0, 7); g.fill(); g.strokeStyle = shade(acc, -0.35); g.lineWidth = 2; g.stroke();
+    g.fillStyle = '#ffd86a'; for (let q = 0; q < 9; q++) dot(g, 27 + q * 19.5, 112 + Math.sin(q / 8 * Math.PI) * 9, 2.2);
+    const [k0, k1] = bandOf(song);
+    drawCritter(g, k0, 40, 104, 15, { mood: 'cheer', dir: 1, ct: 1 });
+    drawCritter(g, k1, 170, 104, 15, { mood: 'cheer', dir: -1, ct: -1 });
+    MG.puPu(g, 105, 72, 32, 'love', 0, { arms: 'up' });
+    const cols = ['#ff8fbf', '#ffd23f', '#4cc96a', '#4c9cf0', '#a07cf2'];
+    for (let q = 0; q < 16; q++) { g.fillStyle = cols[q % 5]; g.save(); g.translate(12 + (q * 53) % 190, 8 + (q * 37) % 48); g.rotate(q); g.fillRect(-4, -1.5, 8, 3); g.restore(); }
+    return `<img class="rh-hero" alt="" src="${c.toDataURL()}">`;
+  } catch { return ''; }
 }
 // ---------- ☰ pause: suspend the audio clock, freeze the notes, count in again on resume ----------
 function pauseGame() {
@@ -1206,7 +1301,7 @@ function completeHold(n, quiet) {
   if (!quiet) { SND.hold(n.lane); juice('sparkle'); const L = lanes[n.lane]; MG.fx.burst(L.cx, hitY, { n: 14, colors: [L.pal[1], '#fff', '#ffd23f'], shape: 'star', speed: 200, up: 120, size: 6, life: 0.7 }); floatAt(n.lane, 'Hold! 🌈', L.pal[3]); }
 }
 function hit(n, r, d) {
-  n.st = r;
+  n.st = r; n.hitT = t;
   if (r === 1) P++; else G++;
   combo++; maxCombo = Math.max(maxCombo, combo);
   score += (r === 1 ? 100 : 50) + Math.min(combo, 50) * 2;
@@ -1214,7 +1309,7 @@ function hit(n, r, d) {
   judgeLog.push({ id: n.id, r: r === 1 ? 'perfect' : 'good', d: Math.round(d * 1000) });
   const L = lanes[n.lane];
   (r === 1 ? SND.perfect : SND.good)(n.lane);
-  MG.fx.burst(L.cx, hitY - 4, { n: r === 1 ? 14 : 8, colors: [L.pal[1], L.pal[0], '#fff', '#ffd23f'], shape: 'star', speed: 190, up: 90, size: r === 1 ? 6 : 4.5, life: 0.6 });
+  MG.fx.burst(L.cx, hitY - 4, { n: r === 1 ? 14 : 8, colors: [L.pal[1], L.pal[0], '#fff', '#ffd23f'], shape: hitN & 1 ? 'sq' : 'star', speed: 190, up: 90, size: r === 1 ? 6 : 4.5, life: 0.6 });
   floatAt(n.lane, r === 1 ? MG.WORDS.perfect : MG.WORDS.good, r === 1 ? '#ff4f93' : '#2f86e0');
   if (r === 1 && combo >= 5) juice('sparkle');   // a soft shimmer on top of the lane note once a streak is going
   armsT = 0; if (moodT <= 0 || mood === 'ouch') { mood = 'happy'; moodT = 0; }
@@ -1534,14 +1629,15 @@ function crowdSprite(kind, r) {
 function drawCrowd() {
   if (!crowd.length) return;
   const b = beatNow(), playing = (state === 'play' && !paused && !inCount()) || state === 'end';
-  const cheer = crowdCheer > 0 || (state === 'end' && !failed);
+  const cheer = crowdCheer > 0 || (state === 'end' && !failed) || (state === 'play' && combo >= 25);
+  const sticks = cheer || (state === 'play' && combo >= 10), amp = 1 + (combo >= 25 ? 0.8 : combo >= 10 ? 0.4 : 0);
   const STICK = ['#ff6fae', '#ffd23f', '#5ce0ff', '#8cff7a', '#c39bff'];
   for (const [k, c] of crowd.entries()) {
     const spr = crowdSprite(c.kind, c.r), S = spr._S;
-    const bob = playing ? Math.abs(Math.sin((b + (k % 2) * 0.5) * Math.PI)) * c.r * 0.22 : Math.sin(t * 1.6 + c.ph) * 2;
-    const jy = cheer ? Math.abs(Math.sin(t * 8 + c.ph)) * c.r * 0.5 : 0;
+    const bob = playing ? Math.abs(Math.sin((b + (k % 2) * 0.5) * Math.PI)) * c.r * 0.22 * amp : Math.sin(t * 1.6 + c.ph) * 2;
+    const jy = cheer && (crowdCheer > 0 || state === 'end') ? Math.abs(Math.sin(t * 8 + c.ph)) * c.r * 0.5 : 0;
     const hx = c.x, hy = c.y - c.r * 0.55 - bob - jy;
-    if (cheer) {
+    if (sticks && (cheer || k % 2 === 0)) {
       // waving light sticks
       const sw = Math.sin(t * (cheer ? 9 : 4) + c.ph) * 0.5, col = STICK[(k + c.kind) % 5];
       for (const s0 of cheer ? [-1, 1] : [k % 2 ? 1 : -1]) {
@@ -1570,6 +1666,14 @@ function drawStageFx(tNow) {
     x.save(); x.translate(ox, oy); x.rotate(ang); x.globalAlpha = dark ? 0.55 : 0.4; x.drawImage(spotSpr, -len * 0.18, 0, len * 0.36, len); x.restore();
   }
   x.globalAlpha = 1;
+  if (lamps.length) {
+    const bi = Math.floor(b), on = playing || won ? 1 : 0.5, bf = ((b % 1) + 1) % 1;
+    lamps.forEach((lp, k) => {
+      const lit = (k + bi) % 2 === 0, a = (lit ? 0.55 + 0.45 * Math.exp(-bf * 3) : 0.18) * on;
+      x.globalAlpha = a; const gs = glowSprite(lp.col), gx = lp.x - Math.sin(lp.ang) * 9, gy = lp.y + Math.cos(lp.ang) * 9; x.drawImage(gs, gx - 18, gy - 18, 36, 36);
+    });
+    x.globalAlpha = 1;
+  }
   // beat lines
   if ((state === 'play' || state === 'end') && SD && SD.beats) {
     const app = DIFFS[diff].app, pxs = dist / app;
@@ -1593,32 +1697,79 @@ function drawStageFx(tNow) {
     }
   }
 }
+// drum pads: the shell and the drum head are pre-rendered per lane; per frame only the head moves (press depth) and glows
+function padSprite(i, part, lit) {
+  const sc = cv._mgScale || 1, k = `pad|${i}|${part}|${lit ? 1 : 0}|${padRx}|${hitY}|${padBottom}|${sc}`; let c = sprites.get(k); if (c) return c;
+  const L = lanes[i], pal = L.pal, rx = padRx, ry = rx * 0.34, m = 10;
+  c = document.createElement('canvas');
+  if (part === 'body') {
+    const Wd = rx * 2 + m * 2, Hd = padBottom - hitY + ry * 2 + m * 2; c.width = Math.ceil(Wd * sc); c.height = Math.ceil(Hd * sc);
+    const g = c.getContext('2d'); g.scale(sc, sc);
+    const cx = Wd / 2, fy = ry + m, bot = fy + (padBottom - hitY);
+    g.fillStyle = 'rgba(40,20,60,.24)'; g.beginPath(); g.ellipse(cx + 3, bot + 6, rx * 1.08, ry * 0.95, 0, 0, 7); g.fill();
+    const shell = () => { g.beginPath(); g.moveTo(cx - rx, fy); g.lineTo(cx - rx, bot); g.ellipse(cx, bot, rx, ry, 0, Math.PI, 0, true); g.lineTo(cx + rx, fy); g.closePath(); };
+    const bg = g.createLinearGradient(cx - rx, 0, cx + rx, 0);
+    bg.addColorStop(0, pal[3]); bg.addColorStop(0.22, pal[1]); bg.addColorStop(0.36, pal[0]); bg.addColorStop(0.55, pal[2]); bg.addColorStop(1, pal[4]);
+    g.fillStyle = bg; shell(); g.fill();
+    // zig-zag cord between the hoops (a classic marching drum)
+    const yA = fy + ry * 0.9, yB2 = bot - ry * 0.15;
+    if (yB2 - yA > 14) {
+      g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = Math.max(2, rx * 0.045); g.beginPath();
+      for (let k2 = 0; k2 <= 8; k2++) { const a = Math.PI * (k2 / 8), xx = cx - Math.cos(a) * rx * 0.94, yy = (k2 % 2 ? yB2 : yA) + Math.sin(a) * ry * 0.9; if (k2) g.lineTo(xx, yy); else g.moveTo(xx, yy); }
+      g.stroke();
+      g.fillStyle = '#ffd86a'; g.strokeStyle = '#b07a10'; g.lineWidth = 1.5;
+      for (let k2 = 1; k2 < 8; k2 += 2) { const a = Math.PI * (k2 / 8), xx = cx - Math.cos(a) * rx * 0.94, yy = (yA + yB2) / 2 + Math.sin(a) * ry * 0.9; rr(g, xx - rx * 0.05, yy - 5, rx * 0.1, 10, 3); g.fill(); g.stroke(); }
+    }
+    // metal hoops top and bottom
+    for (const [yy, w] of [[fy + ry * 0.55, rx * 0.12], [bot - ry * 0.05, rx * 0.1]]) {
+      g.strokeStyle = shade(pal[4], -0.1); g.lineWidth = w + 2; g.beginPath(); g.ellipse(cx, yy, rx, ry, 0, 0.05, Math.PI - 0.05); g.stroke();
+      g.strokeStyle = '#fff2c8'; g.lineWidth = w; g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = w * 0.35; g.beginPath(); g.ellipse(cx, yy - w * 0.2, rx, ry, 0, Math.PI * 0.55, Math.PI * 0.85); g.stroke();
+    }
+    // a gloss stripe down the shell
+    g.fillStyle = 'rgba(255,255,255,.28)'; rr(g, cx - rx * 0.66, fy + ry, rx * 0.14, Math.max(4, bot - fy - ry * 1.2), rx * 0.07); g.fill();
+    g.strokeStyle = pal[4]; g.lineWidth = 2.5; shell(); g.stroke();
+    // the dark well under the drum head: it shows as a crescent when the head is pressed down
+    g.fillStyle = shade(pal[4], -0.35); g.beginPath(); g.ellipse(cx, fy, rx, ry, 0, 0, 7); g.fill();
+    c._ox = cx; c._oy = fy; c._W = Wd; c._H = Hd;
+  } else {
+    const Wd = rx * 2 + m * 2, Hd = ry * 2 + m * 2; c.width = Math.ceil(Wd * sc); c.height = Math.ceil(Hd * sc);
+    const g = c.getContext('2d'); g.scale(sc, sc);
+    const cx = Wd / 2, fy = Hd / 2;
+    // rim
+    g.fillStyle = shade(pal[2], -0.05); g.beginPath(); g.ellipse(cx, fy, rx, ry, 0, 0, 7); g.fill();
+    g.strokeStyle = pal[4]; g.lineWidth = 2.5; g.stroke();
+    // head
+    const fg = g.createRadialGradient(cx - rx * 0.3, fy - ry * 0.45, 2, cx, fy, rx * 0.92);
+    fg.addColorStop(0, '#ffffff'); fg.addColorStop(0.5, lit ? '#fffbe0' : shade(pal[0], 0.4)); fg.addColorStop(1, lit ? pal[0] : pal[1]);
+    g.fillStyle = fg; g.beginPath(); g.ellipse(cx, fy, rx * 0.88, ry * 0.8, 0, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, fy, rx * 0.93, ry * 0.86, 0, Math.PI * 1.05, Math.PI * 1.7); g.stroke();
+    // target outline of this lane's candy (shape = a second cue besides colour)
+    g.save(); g.translate(cx, fy); g.scale(1, 0.5); g.globalAlpha = lit ? 0.85 : 0.6; g.strokeStyle = pal[3]; g.lineWidth = 3.2; shapePath(g, L.kind, 0, 0, noteR * 0.82); g.stroke();
+    g.globalAlpha = 0.18; g.fillStyle = pal[2]; g.fill(); g.restore();
+    c._ox = cx; c._oy = fy; c._W = Wd; c._H = Hd;
+  }
+  sprites.set(k, c); return c;
+}
 function drawPads(tNow) {
   const n = nLanes();
   for (const L of lanes) {
     const i = L.i, pal = L.pal, cx = L.cx, rx = padRx, ry = rx * 0.34;
     const a = padAnim[i], sq = a < 0.22 ? Math.sin(a / 0.22 * Math.PI) * 0.16 : 0, held = laneHeld(i);
     const dn = (held ? 3 : 0) + sq * 10, fy = hitY + dn, bot = padBottom;
-    // next note in this lane coming close → the drum face glows
+    // next note in this lane coming close → the drum glows
     let near = 0;
     if (state === 'play') for (let k = scanFrom; k < notes.length && notes[k].t < tNow + 0.6; k++) { const q = notes[k]; if (q.lane === i && !q.st) { near = Math.max(near, 1 - Math.abs(q.t - tNow) / 0.6); break; } }
-    x.fillStyle = 'rgba(40,20,60,.2)'; x.beginPath(); x.ellipse(cx, bot + 5, rx * 1.05, ry * 0.9, 0, 0, 7); x.fill();
-    const bg = x.createLinearGradient(cx - rx, 0, cx + rx, 0);
-    bg.addColorStop(0, pal[3]); bg.addColorStop(0.3, pal[1]); bg.addColorStop(0.62, pal[2]); bg.addColorStop(1, pal[3]);
-    x.fillStyle = bg; x.beginPath(); x.moveTo(cx - rx, fy); x.lineTo(cx - rx, bot); x.ellipse(cx, bot, rx, ry, 0, Math.PI, 0, true); x.lineTo(cx + rx, fy); x.closePath(); x.fill();
-    x.strokeStyle = pal[4]; x.lineWidth = 2.5; x.stroke();
-    // hoops
-    x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 3;
-    for (const yy of [fy + (bot - fy) * 0.25, bot - 6]) { x.beginPath(); x.ellipse(cx, yy, rx - 1, ry, 0, 0.15, Math.PI - 0.15); x.stroke(); }
-    // face
-    const fg = x.createRadialGradient(cx - rx * 0.3, fy - ry * 0.4, 2, cx, fy, rx);
-    fg.addColorStop(0, '#ffffff'); fg.addColorStop(0.55, held ? '#fffbe8' : pal[0]); fg.addColorStop(1, held ? pal[0] : pal[1]);
-    x.fillStyle = fg; x.beginPath(); x.ellipse(cx, fy, rx, ry * (1 - sq * 0.6), 0, 0, 7); x.fill();
-    x.strokeStyle = pal[4]; x.lineWidth = 2.5; x.stroke();
+    const body = padSprite(i, 'body', false);
+    x.drawImage(body, cx - body._ox, hitY - body._oy, body._W, body._H);
+    const gl = Math.max(near * 0.85, held ? 0.9 : 0, a < 0.25 ? 1 - a / 0.25 : 0);
+    if (gl > 0.02) { x.globalAlpha = gl; x.drawImage(glowSprite(pal[1]), cx - rx * 1.5, fy - ry * 2.4, rx * 3, ry * 4.2); x.globalAlpha = 1; }
+    const face = padSprite(i, 'face', held || a < 0.12);
+    x.save(); x.translate(cx, fy); x.scale(1 + sq * 0.05, 1 - sq * 0.6); x.drawImage(face, -face._ox, -face._oy, face._W, face._H); x.restore();
     if (near > 0 || held) { x.strokeStyle = `rgba(255,214,60,${Math.max(near, held ? 0.9 : 0)})`; x.lineWidth = 5; x.beginPath(); x.ellipse(cx, fy, rx + 3, ry + 3, 0, 0, 7); x.stroke(); }
-    // target outline of this lane's candy
-    x.save(); x.translate(cx, fy); x.scale(1, 0.5); x.globalAlpha = 0.55; x.strokeStyle = pal[3]; x.lineWidth = 3; shapePath(x, L.kind, 0, 0, noteR * 0.82); x.stroke(); x.restore();
-    if (!isTouch || n < 0) txt(KEY_LABELS[n][i], cx, fy + (bot - fy) * 0.62, clamp((bot - fy) * 0.38, 14, 26), '#fff', 'center', pal[4], 4);
+    // a ring of light pops out of the drum when it is hit
+    if (a < 0.3) { const k2 = a / 0.3; x.globalAlpha = 1 - k2; x.strokeStyle = '#fff'; x.lineWidth = 4 * (1 - k2) + 1; x.beginPath(); x.ellipse(cx, fy, rx * (1 + k2 * 0.35), ry * (1 + k2 * 0.6), 0, 0, 7); x.stroke(); x.globalAlpha = 1; }
+    if (!isTouch || n < 0) txt(KEY_LABELS[n][i], cx, hitY + (bot - hitY) * 0.62, clamp((bot - hitY) * 0.38, 14, 26), '#fff', 'center', pal[4], 4);
   }
 }
 let spotSpr = null, tunes = [];
@@ -1639,8 +1790,11 @@ function drawGhost(q, L, y, tNow, pxs) {
   x.fillStyle = 'rgba(255,255,255,.8)'; x.beginPath(); x.ellipse(cx0 - r * 0.35, y - r * 0.4, r * 0.25, r * 0.13, -0.6, 0, 7); x.fill();
   txt('♪', cx0, y + r * 0.05, r * 1.1, L.pal[3]);
 }
+const NOTE_K = 1.12;     // candies are drawn a little bigger than their layout size (positions and timing unchanged)
 function drawNotes(tNow) {
   const n = nLanes(), app = DIFFS[diff].app, pxs = dist / app;
+  // every candy squashes a little on each beat (as if landing on it) and stretches back
+  const bf = ((beatNow() % 1) + 1) % 1, bsq = state === 'play' && !paused ? Math.exp(-bf * 7) * 0.1 : 0;
   x.save(); x.beginPath(); x.rect(0, hwTop - 4, W, hitY + noteR * 1.6 - hwTop + 4); x.clip();
   // doubles: a little candy bar joins the two candies that must be hit together
   for (let k = Math.max(0, scanFrom - 8); k < notes.length - 1; k++) {
@@ -1681,10 +1835,21 @@ function drawNotes(tNow) {
         if (q.hs === 1) { const gl = x.createRadialGradient(L.cx, hitY, 4, L.cx, hitY, noteR * 1.7); gl.addColorStop(0, 'rgba(255,255,255,.95)'); gl.addColorStop(1, 'rgba(255,230,120,0)'); x.fillStyle = gl; dot(x, L.cx, hitY, noteR * 1.7); }
       }
     }
-    if (q.st === 1 || q.st === 2) continue;
+    if (q.st === 1 || q.st === 2) {
+      // a hit candy squashes flat on the drum and pops (plus a coloured ring) — about 0.2 s
+      const age = q.hitT != null ? t - q.hitT : 9;
+      if (age < 0.22) {
+        const k2 = age / 0.22, spr = noteSprite(L.kind, L.pal, false, 1), S = spr._S * NOTE_K, hy = hitY - noteR * 0.15;
+        x.globalAlpha = 1 - k2 * k2;
+        x.save(); x.translate(L.cx, hy); x.scale(1 + k2 * 0.7, 1 - k2 * 0.55); x.drawImage(spr, -S / 2, -S / 2, S, S); x.restore();
+        x.strokeStyle = q.st === 1 ? '#fff6b0' : L.pal[0]; x.lineWidth = 7 * (1 - k2); x.beginPath(); x.ellipse(L.cx, hitY, noteR * (1 + k2 * 1.3), noteR * (0.45 + k2 * 0.5), 0, 0, 7); x.stroke();
+        x.globalAlpha = 1;
+      }
+      continue;
+    }
     if (y < hwTop - noteR * 1.6) continue;
     if (y > hitY + noteR * 3) continue;
-    const grey = q.st === 3, spr = noteSprite(L.kind, L.pal, grey), s = persp(y), S = spr._S * s;
+    const grey = q.st === 3, spr = noteSprite(L.kind, L.pal, grey, !grey && dt < 0.32 ? 1 : 0), s = persp(y), S = spr._S * s * NOTE_K;
     if (grey) x.globalAlpha = clamp(1 - (y - hitY) / (noteR * 3), 0, 0.8);
     let nx = laneXat(q.lane, y), ny = y;
     // 跳跳糖: starts in another lane, then jumps (with a little arc) into its own lane
@@ -1704,7 +1869,8 @@ function drawNotes(tNow) {
     // a gentle wobble so the candies feel alive
     const wob = Math.sin(t * 6 + q.id) * 0.06;
     if (q.dbl && !grey) { x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 4 * s; x.beginPath(); x.arc(nx, ny, noteR * 1.25 * s, 0, 7); x.stroke(); }
-    x.save(); x.translate(nx, ny); x.rotate(wob); x.drawImage(spr, -S / 2, -S / 2, S, S); x.restore();
+    const nsq = grey ? 0 : bsq;
+    x.save(); x.translate(nx, ny); x.rotate(wob); if (nsq) x.scale(1 + nsq, 1 - nsq); x.drawImage(spr, -S / 2, -S / 2, S, S); x.restore();
     if (q.swipe && !grey) drawSwipeBadge(nx, ny, s, q.st === 5);
     x.globalAlpha = 1;
   }
@@ -1771,9 +1937,13 @@ function drawPupu() {
   let sq = f < 0.12 ? 0.14 * (1 - f / 0.12) : -0.06 * hop;
   if (!playing && state !== 'menu' && state !== 'calib') sq = Math.sin(t * 2.2) * 0.02;
   const won = state === 'end' && !failed;
-  const yOff = -hop * Pp.r * (state === 'menu' ? 0.12 : 0.3) - (won ? Math.abs(Math.sin(t * 6)) * Pp.r * 0.25 : 0);
-  const lean = playing ? Math.sin(b * Math.PI) * 0.12 : 0;
+  const yOff = -hop * Pp.r * (state === 'menu' ? 0.12 : Pp.stage ? 0.18 : 0.3) - (won ? Math.abs(Math.sin(t * 6)) * Pp.r * (Pp.stage ? 0.15 : 0.25) : 0);
+  let lean = playing ? Math.sin(b * Math.PI) * 0.12 : 0;
   const m = won ? 'love' : moodT > 0 ? mood : 'happy';
+  if (m === 'ouch') lean += Math.sin(t * 30) * 0.2 * clamp(moodT / 0.5, 0, 1);      // wobbles after a miss
+  // a warm light grows behind the hero as the combo climbs
+  const tier = won ? 3 : combo >= 25 ? 3 : combo >= 10 ? 2 : combo >= 5 ? 1 : 0;
+  if (tier && (state === 'play' || state === 'end')) { const gr = Pp.r * (1.9 + tier * 0.25); x.globalAlpha = 0.25 + tier * 0.12 + 0.12 * Math.sin(t * 6); x.drawImage(glowSprite('#fff3a0'), Pp.x - gr, Pp.y - gr * 0.8, gr * 2, gr * 2); x.globalAlpha = 1; }
   x.save(); x.translate(Pp.x, Pp.y + Pp.r * 0.9); x.rotate(lean);
   MG.puPu(x, 0, -Pp.r * 0.9 + yOff, Pp.r, m, sq, { arms: armsT < 0.18 || won || (playing && f < 0.3) ? 'up' : false });
   x.restore();
@@ -1837,6 +2007,11 @@ function drawHud() {
   const pill = (px0, py, w, h, label, hot) => { x.fillStyle = hot ? '#ff6fa8' : dark ? 'rgba(255,255,255,.14)' : shade(theme().acc, 0.78); rr(x, px0, py - h / 2, w, h, h / 2); x.fill(); fitTxt(label, px0 + w / 2, py + 1, w - 10, h * 0.62, hot ? '#fff' : ink); };
   if (hud) {
     const lx = hud.x + 78, rx = demoB.x - 10, tw = rx - lx;
+    { const bx = hud.x + 38, by = hud.y + 50, br = 27;
+      const bg = x.createRadialGradient(bx - br * 0.3, by - br * 0.35, 2, bx, by, br); bg.addColorStop(0, '#fff'); bg.addColorStop(1, shade(theme().acc, 0.5));
+      x.fillStyle = 'rgba(40,20,60,.15)'; dot(x, bx + 1, by + 3, br); x.fillStyle = bg; dot(x, bx, by, br); x.strokeStyle = theme().acc; x.lineWidth = 3; x.beginPath(); x.arc(bx, by, br, 0, 7); x.stroke();
+      x.fillStyle = 'rgba(255,255,255,.8)'; x.beginPath(); x.ellipse(bx - br * 0.4, by - br * 0.45, br * 0.22, br * 0.12, -0.6, 0, 7); x.fill();
+      txt(SONG().ic, bx, by + 2, br * 1.15, '#000'); }
     fitTxt(SONG().ic + ' ' + title, lx, hud.y + 21, tw, 20, ink, 'left');
     progressBar(lx, hud.y + 39, tw, 9, prog);
     const yy = hud.y + (mode === 'challenge' && !demo ? 63 : 72);
@@ -1890,7 +2065,7 @@ function drawOverlays(tNow) {
   if (state === 'play' && SD && SD.callBar && SD.s.fx && SD.s.fx.call && !inCount()) {
     const k = SD.callBar[SD.barAt(tNow)];
     if (k) {
-      const mine = k === 'echo', label = mine ? 'Your turn! 👉' : 'Listen… 👂', w = 168 * Math.min(U, 1.2), h = 36 * Math.min(U, 1.2), py = hwTop + 30;
+      const mine = k === 'echo', label = mine ? 'Your turn! 👉' : 'Listen… 👂', w = 168 * Math.min(U, 1.2), h = 36 * Math.min(U, 1.2), py = hwTop + (pupuS && pupuS.stage ? 64 : 30);
       const sc = 1 + Math.exp(-((beatNow() % 1 + 1) % 1) * 6) * 0.06;
       x.save(); x.translate(cx, py); x.scale(sc, sc);
       x.fillStyle = 'rgba(40,20,60,.2)'; rr(x, -w / 2 + 2, -h / 2 + 4, w, h, h / 2); x.fill();
@@ -1908,8 +2083,12 @@ function drawOverlays(tNow) {
     x.globalAlpha = 1;
   }
   for (const f of floats) {
+    const age = 0.6 - f.life, size = Math.round(Math.min(28 * Math.min(U, 1.2), laneW * 0.28)), spr = wordSprite(f.text, f.col, size);
+    const pop = age < 0.09 ? 0.4 + age / 0.09 * 0.85 : 1.25 - Math.min(0.25, (age - 0.09) * 2.2);
+    const fit = Math.min(1, laneW * 1.02 / spr._W), sx = spr._W * fit * pop, sy = spr._H * fit * pop, miss = f.col === '#9a8fa8';
     x.globalAlpha = clamp(f.life * 3, 0, 1);
-    fitTxt(f.text, f.x, f.y - (0.6 - f.life) * 40, laneW * 0.92, Math.min(26 * Math.min(U, 1.2), laneW * 0.26), f.col, 'center', '#fff', 5);
+    x.save(); x.translate(f.x + (miss ? Math.sin(age * 40) * 4 * (1 - age / 0.6) : 0), f.y - age * (miss ? 18 : 46)); x.rotate((f.lane % 2 ? 0.07 : -0.07) * (miss ? -1 : 1));
+    x.drawImage(spr, -sx / 2, -sy / 2, sx, sy); x.restore();
   }
   x.globalAlpha = 1;
   // win party: the song's own icon rains down with streamers
@@ -1958,10 +2137,11 @@ function draw() {
   drawBand();
   drawHitLine();
   drawPads(tNow);
+  if (pupuS && pupuS.stage) drawPupu();
   if (state === 'play' || state === 'end') drawNotes(tNow);
   MG.fx.draw(x);
   drawHudCached();
-  drawPupu();
+  if (pupuS && !pupuS.stage) drawPupu();
   drawCrowd();
   drawOverlays(tNow);
 }
