@@ -1729,7 +1729,7 @@ const SCULPT = (() => {
   function load() {
     if (ready) return ready;
     if (location.protocol === 'file:') return ready = Promise.resolve();   // fetch can't read local files; keep the stand-ins
-    ready = Promise.all(WANT.map(n => fetch(`assets/cast/${n}.${/^w[A-Z]/.test(n) ? 'hi' : LOD}.bin`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => { const P = parse(b); DRESS[n] && DRESS[n](P); if (KIND[n] !== 'prop') restyle(P.root); P.root.traverse(o => { if (o.isMesh) o.castShadow = LOD === 'hi'; }); PROTO[n] = P; }).catch(err => console.warn('sculpt', n, err.message))))
+    ready = Promise.all(WANT.map(n => fetch(`assets/cast/${n}.${/^w[A-Z]/.test(n) ? 'hi' : LOD}.bin`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => { const P = parse(b); DRESS[n] && DRESS[n](P); if (KIND[n] !== 'prop') restyle(P.root, n === 'wisp'); P.root.traverse(o => { if (o.isMesh) o.castShadow = LOD === 'hi'; }); PROTO[n] = P; }).catch(err => console.warn('sculpt', n, err.message))))
       .then(() => { for (const f of onReady) f(); onReady = []; });
     return ready;
   }
@@ -1738,7 +1738,7 @@ const SCULPT = (() => {
   const RAMP = (() => { const d = new Uint8Array([95, 95, 95, 255, 170, 170, 170, 255, 255, 255, 255, 255]), t = new THREE.DataTexture(d, 3, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t; })();
   const inkMat = w => { const m = new THREE.MeshBasicMaterial({ color: '#170f14', side: THREE.BackSide }); m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normalize(normal) * ${w.toFixed(4)};`); }; return m; };
   const INK = { toon: inkMat(.009), facet: inkMat(.008), paint: inkMat(.0045) }[LOOK];
-  function restyle(root) {
+  function restyle(root, noInk) {
     if (!LOOK) return; const list = [], conv = new Map();
     root.traverse(o => { if (o.isMesh && !o.material.isMeshBasicMaterial && !o.material.transparent) list.push(o); });
     for (const o of list) {
@@ -1756,6 +1756,7 @@ const SCULPT = (() => {
         conv.set(m, n);
       }
       o.material = n;
+      if (noInk) continue;   // 火靈的石殼滿是細裂縫，描邊會把裂縫塗黑、蓋住裡面的岩漿
       const ink = o.isSkinnedMesh ? new THREE.SkinnedMesh(o.geometry, INK) : new THREE.Mesh(o.geometry, INK); if (o.isSkinnedMesh) ink.bind(o.skeleton, o.bindMatrix); ink.name = 'ink'; ink.frustumCulled = o.frustumCulled; o.add(ink);
     }
   }
