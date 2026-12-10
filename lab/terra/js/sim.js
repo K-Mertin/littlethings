@@ -23,7 +23,7 @@ export class GpuSim {
     this.tex = new THREE.StorageTexture(N, N); this.tex.type = THREE.HalfFloatType; this.tex.magFilter = this.tex.minFilter = THREE.NearestFilter;
     // 參數（每一步都可能改）
     this.u = {
-      dt: uniform(0.05), rain: uniform(0),
+      dt: uniform(0.05), rain: uniform(0), freeze: uniform(0),   // freeze：冬天結冰（水幾乎不流、不蒸發）
       brush: uniform(new THREE.Vector4(0, 0, 8, 0)),      // x, y（格子座標）, 半徑, 種類（0 沒有 1 堆高 2 挖低 3 下雨 4 整平 5 火山）
       bAmt: uniform(0),
     };
@@ -39,7 +39,7 @@ export class GpuSim {
       const [x, y] = cell(), i = id(x, y);
       const hc = H.element(i).add(W.element(i));
       const hn = (dx, dy) => { const j = id(x.add(dx), y.add(dy)); return H.element(j).add(W.element(j)); };
-      const f0 = F.element(i), g = u.dt.mul(K.G);
+      const f0 = F.element(i), g = u.dt.mul(K.G).mul(float(1).sub(u.freeze.mul(0.97)));
       const edge = (cx) => select(cx, float(0), float(1));   // 邊界外面不流
       const fl = max(f0.x.add(g.mul(hc.sub(hn(-1, 0)))), 0).mul(edge(x.lessThan(1)));
       const fr = max(f0.y.add(g.mul(hc.sub(hn(1, 0)))), 0).mul(edge(x.greaterThan(N - 2)));
@@ -64,7 +64,7 @@ export class GpuSim {
       w1 = w1.add(u.rain.mul(u.dt)).add(select(u.brush.w.equal(3), brushK(x, y).mul(u.bAmt).mul(u.dt), float(0)));
       // 泉水：最多 8 個
       for (let k = 0; k < 8; k++) { const s = SP.element(k); w1 = w1.add(smoothstep(s.z, s.z.mul(0.2), vec2(x, y).sub(s.xy).length()).mul(s.w).mul(u.dt)); }
-      w1 = max(w1.mul(float(1).sub(u.dt.mul(K.Ke))), 0);
+      w1 = max(w1.mul(float(1).sub(u.dt.mul(K.Ke).mul(float(1).sub(u.freeze)))), 0);
       const h = H.element(i);
       w1 = select(h.lessThan(0), max(h.negate(), float(0)), w1);   // 海：水面固定在 0
       W.element(i).assign(w1);
@@ -123,7 +123,7 @@ export class GpuSim {
   setSprings(list) { for (let k = 0; k < 8; k++) { const s = list[k]; if (s) this.springsArr[k].set(s.x, s.y, s.r, s.rate); else this.springsArr[k].set(-99, -99, 0.1, 0); } }
   step(dt, o) {
     const u = this.u;
-    u.dt.value = dt; u.rain.value = o.rain || 0;
+    u.dt.value = dt; u.rain.value = o.rain || 0; u.freeze.value = o.freeze || 0;
     const b = o.brush; if (b) { u.brush.value.set(b.x, b.y, b.r, b.mode); u.bAmt.value = b.amt; } else { u.brush.value.w = 0; u.bAmt.value = 0; }
     this.renderer.compute(this.passA); this.renderer.compute(this.passB); this.renderer.compute(this.passC); this.renderer.compute(this.passD);
   }

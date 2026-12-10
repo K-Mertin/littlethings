@@ -35,6 +35,10 @@ const scene = new THREE.Scene();
 const skyMat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false });
 const gloom = uniform(0);   // 下雨時天空變灰
 const night = uniform(0);   // 0 白天 → 1 晚上（日夜循環）
+// 季節：自動四季（每季 90 秒）或固定一季。snow＝地上積雪、ice＝河和湖結冰（水幾乎不流）
+const season = { snow: uniform(0), ice: uniform(0), autumn: uniform(0) };
+let seasonMode = save.season ?? 0, seasonT = 0.2, autumnV = 0, meltT = 0, lastSeason = -1;
+const SEASON_NAMES = ['春天', '夏天', '秋天', '冬天'];
 skyMat.colorNode = (() => { const d = normalize(positionWorld); const c = mix(mix(vec3(0.85, 0.78, 0.68), vec3(0.45, 0.66, 0.9), smoothstep(-0.02, 0.25, d.y)), vec3(0.18, 0.36, 0.7), smoothstep(0.25, 0.9, d.y)); const day = mix(c, vec3(0.5, 0.55, 0.6).mul(float(1).sub(d.y.mul(0.3))), gloom.mul(0.8));
   // 晚上：深藍漸層＋星星（雨天看不到星星）
   const nightC = mix(vec3(0.05, 0.06, 0.14), vec3(0.01, 0.015, 0.05), smoothstep(0, 0.6, d.y));
@@ -54,8 +58,8 @@ function build(seed) {
   const H = makeIsland(N, seed);
   if (world) { scene.remove(world.terrain, world.water); }
   sim = WEBGPU ? new GpuSim(renderer, N, H) : new CpuSim(N, H);
-  world = new World(scene, N, sim.tex, { high: HIGH });
-  if (!trees) trees = new Trees(scene, N, Math.round(N * N / 70));
+  world = new World(scene, N, sim.tex, { high: HIGH, season });
+  if (!trees) trees = new Trees(scene, N, Math.round(N * N / 70), season.snow, season.autumn);
   snap = { H: H.slice(), W: new Float32Array(N * N) }; H0 = H.slice();
   springs = []; sim.setSprings(springs); refreshSpringMarks();
   if (!villages) villages = new Villages(scene, N, night); villages.clear(); undoStack.length = 0; touched = new Uint8Array(N * N); volcs = []; parts.length = 0;
@@ -162,6 +166,7 @@ function dock() {
   const sep = document.createElement('span'); sep.className = 'sep'; d.appendChild(sep);
   add(`<b>${globalRain ? '☔' : '☀️'}</b>${globalRain ? '全島下雨' : '晴天'}`, '整座島一起下雨', () => { globalRain = !globalRain; dock(); toast(globalRain ? '☔ 整座島都在下雨，看看河流會怎麼長出來' : '☀️ 雨停了，水會慢慢流走、蒸發'); }, globalRain);
   add(`<b>${['🌗', '☀️', '🌙'][dayMode]}</b>${['日夜', '白天', '晚上'][dayMode]}`, '切換：自動日夜／一直白天／一直晚上', () => { dayMode = (dayMode + 1) % 3; save.dayMode = dayMode; persist(); dock(); toast(['🌗 太陽會慢慢下山，晚上村莊的窗戶會亮', '☀️ 一直是白天', '🌙 一直是晚上：看看岩漿和村莊的燈'][dayMode]); });
+  add(`<b>${['🔄', '🌸', '☀️', '🍁', '❄️'][seasonMode]}</b>${['四季', ...SEASON_NAMES][seasonMode]}`, '切換：四季輪流／固定春、夏、秋、冬', () => { seasonMode = (seasonMode + 1) % 5; save.season = seasonMode; persist(); dock(); if (!seasonMode) toast('🔄 四季會輪流（每季一分半）'); });
   add('<b>↩️</b>復原', '回到上一筆之前的地形', undo).disabled = !undoStack.length;
   add('<b>🔄</b>新的島', '換一座新的島（會清掉現在的地形）', () => { if (!confirm('要換一座新的島嗎？現在的地形會不見。')) return; save.seed = (save.seed * 31 + 17) % 9973; persist(); clearWorld(); build(save.seed); toast('🏝️ 新的島出現了'); });
   // 筆刷大小：只有用筆刷的工具才出現
@@ -549,6 +554,19 @@ function updateRain(dt) {
   gloom.value = weather;
   // 日夜：自動模式一天 6 分鐘（白天比較長），太陽繞一圈；晚上太陽變成藍藍的月光
   if (dayMode === 0) dayT = (dayT + dt / 360) % 1;
+  // 四季：決定現在是哪一季，雪和冰慢慢積起來、慢慢融化；冬天結束的時候山上的雪融成水（一陣子全島像下小雨）
+  if (seasonMode === 0) seasonT = (seasonT + dt / 90) % 4;
+  const sIdx = seasonMode === 0 ? Math.floor(seasonT) : seasonMode - 1;
+  if (sIdx !== lastSeason) {
+    if (lastSeason === 3 && sIdx !== 3) { meltT = 18; toast('🌸 春天來了！雪和冰融化，河水會變多——小心村莊淹水', true); }
+    else if (lastSeason >= 0) toast(['🌸 春天來了', '☀️ 夏天：水蒸發得快', '🍁 秋天：樹葉變黃變紅', '❄️ 冬天：下雪了，河和湖會結冰、水不會流'][sIdx], true);
+    lastSeason = sIdx;
+  }
+  const winter = sIdx === 3 ? 1 : 0;
+  season.snow.value += (winter - season.snow.value) * Math.min(1, dt * (winter ? 0.08 : 0.12));
+  season.ice.value += ((winter && season.snow.value > 0.35 ? 1 : 0) - season.ice.value) * Math.min(1, dt * 0.15);
+  autumnV += ((sIdx === 2 ? 1 : 0) - autumnV) * Math.min(1, dt * 0.2); season.autumn.value = autumnV;
+  if (meltT > 0) meltT -= dt;
   const want = dayMode === 1 ? 0 : dayMode === 2 ? 1 : smoothstep01(0.62, 0.72, dayT) * (1 - smoothstep01(0.93, 1.0, dayT));
   night.value += (want - night.value) * Math.min(1, dt * (dayMode ? 1.5 : 0.6));
   const nv = night.value, ang = (dayT - 0.3) * Math.PI * 2;
@@ -561,12 +579,14 @@ function updateRain(dt) {
   // 雨下在哪裡：全島下雨＝鏡頭看的地方附近；🌧️ 筆刷＝筆刷底下
   const half = (N - 1) / 2, br = brush && brush.mode === 3 ? brush : null;
   const n = br ? Math.min(DROPS, Math.round(br.r * br.r * 4)) : globalRain ? DROPS : 0;
-  rainLines.visible = n > 0; if (!n) return;
+  rainLines.visible = n > 0; rainLines.material.opacity = season.snow.value > 0.3 ? 0.9 : 0.45; if (!n) return;
   const cx = br ? br.x - half : cam.tx, cz = br ? br.y - half : cam.tz, R = br ? br.r : Math.min(cam.dist * 0.7, N * 0.6), top = 26;
   for (let k = 0; k < n; k++) {
     const a = rainSeed[k * 3] * 6.283, r = Math.sqrt(rainSeed[k * 3 + 1]) * R, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-    const g = groundH(x, z), y = g + top - ((rainT * 38 + rainSeed[k * 3 + 2] * top) % top), o = k * 6;
-    rainPos[o] = x; rainPos[o + 1] = y; rainPos[o + 2] = z; rainPos[o + 3] = x + 0.15; rainPos[o + 4] = y + 1.4; rainPos[o + 5] = z;
+    const sn = season.snow.value > 0.3, sp = sn ? 5 : 38;
+    const g = groundH(x, z), y = g + top - ((rainT * sp + rainSeed[k * 3 + 2] * top) % top), o = k * 6;
+    const dx = sn ? Math.sin(rainT * 1.3 + k) * 0.8 : 0;   // 雪花會左右飄
+    rainPos[o] = x + dx; rainPos[o + 1] = y; rainPos[o + 2] = z; rainPos[o + 3] = x + dx + (sn ? 0.12 : 0.15); rainPos[o + 4] = y + (sn ? 0.12 : 1.4); rainPos[o + 5] = z + (sn ? 0.12 : 0);
   }
   rainGeo.setDrawRange(0, n * 2); rainGeo.attributes.position.needsUpdate = true;
 }
@@ -593,12 +613,12 @@ function update(dt) {
   // 堆山、挖地、火山、整平：速度用「每一秒真實時間」算（不管顯示卡一秒跑幾步、有沒有快轉，手感都一樣）
   const b = brush && brush.mode !== 3 ? { ...brush, amt: brush.amt * dt / (n * DT) } : brush;
   if (b && b.mode !== 3) { markTouched(b); dirty = true; if (b.mode === 5) noteVolcano(b); }
-  for (let k = 0; k < n; k++) sim.step(DT, { rain: globalRain ? 0.035 : 0, brush: b });
+  for (let k = 0; k < n; k++) sim.step(DT, { rain: (globalRain ? 0.035 : 0) + (meltT > 0 ? 0.03 : 0), brush: b, freeze: season.ice.value });
   readT -= dt; treeT += dt; simT += dt * speed;
   saveT += dt; if (saveT > 15) { saveT = 0; if (villages.list.length) dirty = true; saveWorld(); }
   if (readT <= 0 && !reading) {
     readT = 0.5; reading = true;
-    sim.read().then((s) => { snap = s; reading = false; villages.update(s, simT); simT = 0; while (villages.events.length) toast(villages.events.shift(), true); checkGoals(); drawMiniBase(s); trees.update(s.H, s.W, treeT); treeT = 0; }).catch(() => { reading = false; });
+    sim.read().then((s) => { snap = s; reading = false; villages.update(s, simT); simT = 0; while (villages.events.length) toast(villages.events.shift(), true); checkGoals(); drawMiniBase(s); trees.update(s.H, s.W, treeT, autumnV, season.snow.value); treeT = 0; }).catch(() => { reading = false; });
   }
   // 泉水標記跟著地面
   for (const m of springMarks.children) { const s = m.userData.s, i = Math.round(s.y) * N + Math.round(s.x); m.position.set(s.x - (N - 1) / 2, (snap.H[i] || 0) + (snap.W[i] || 0) + 0.4, s.y - (N - 1) / 2); }
@@ -630,10 +650,10 @@ window.__ready = true;
 window.__terra = {
   get sim() { return sim; }, get snap() { return snap; }, get world() { return world; }, cam, goal, WEBGPU, N, renderer, zoomAt, grabPan, planeAt,
   rain(v) { globalRain = v; },
-  get villages() { return villages; }, night, setDay(t, m) { dayT = t; dayMode = m; }, get volcs() { return volcs; }, puffs, sparks, updateVolcanoes, noteVolcano, saveWorld() { dirty = true; saveWorld(); }, loadWorld, updateRain, updateLabels, undo, pushUndo, setTool(k) { tool = k; dock(); }, useTool,
+  get villages() { return villages; }, season, setSeason(m) { seasonMode = m; }, get meltT() { return meltT; }, night, setDay(t, m) { dayT = t; dayMode = m; }, get volcs() { return volcs; }, puffs, sparks, updateVolcanoes, noteVolcano, saveWorld() { dirty = true; saveWorld(); }, loadWorld, updateRain, updateLabels, undo, pushUndo, setTool(k) { tool = k; dock(); }, useTool,
   spring(x, y) { springs.push({ x, y, r: 2.2, rate: 2.5 }); sim.setSprings(springs); refreshSpringMarks(); },
   brush(b) { brush = b; },
-  async sim2(sec) { if (brush && brush.mode !== 3) markTouched(brush); if (brush && brush.mode === 5) noteVolcano(brush); for (let i = 0; i < sec * 20; i++) { sim.step(DT, { rain: globalRain ? 0.035 : 0, brush }); if (i % 40 === 39) await new Promise((r) => setTimeout(r, 0)); } snap = await sim.read(); villages.update(snap, sec); checkGoals(); trees.update(snap.H, snap.W, sec); return GOALS.map((g) => [g.id, +(prog[g.id] || 0).toFixed(2), !!save.done[g.id]]); },
+  async sim2(sec) { if (brush && brush.mode !== 3) markTouched(brush); if (brush && brush.mode === 5) noteVolcano(brush); for (let i = 0; i < sec * 20; i++) { sim.step(DT, { rain: globalRain ? 0.035 : 0, brush, freeze: season.ice.value }); if (i % 40 === 39) await new Promise((r) => setTimeout(r, 0)); } snap = await sim.read(); villages.update(snap, sec); checkGoals(); trees.update(snap.H, snap.W, sec, autumnV, season.snow.value); return GOALS.map((g) => [g.id, +(prog[g.id] || 0).toFixed(2), !!save.done[g.id]]); },
   async snapImg() {
     updateCamera();
     const rt = OFF || new THREE.RenderTarget(innerWidth, innerHeight);
