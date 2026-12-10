@@ -2,18 +2,22 @@
 // 沒有水會慢慢變小；被水淹或被沖進海裡，房子就會被沖走。
 // 用讀回來的高度和水深判斷（每半秒一次），房子是一個 InstancedMesh。
 import * as THREE from 'three';
+import { uv, abs, smoothstep, vec3, float } from 'three/tsl';
 
 export const VMAX = 6, HOUSES = 14;
 const NAMES = ['河畔村', '湖濱鎮', '山腳村', '綠谷村', '漁港', '泉水村', '松林鎮', '石橋村'];
 
 export class Villages {
-  constructor(scene, N) {
+  constructor(scene, N, night) {
     this.N = N; this.list = []; this.nameK = 0;
     // 房子：牆（米白）和屋頂（每間房子不同顏色，用 instanceColor）分成兩個 InstancedMesh，位置一樣
     const wall = new THREE.BoxGeometry(1, 0.8, 1.2); wall.translate(0, 0.4, 0);
     const roof = new THREE.ConeGeometry(0.95, 0.7, 4); roof.rotateY(Math.PI / 4); roof.scale(1, 1, 1.25); roof.translate(0, 1.15, 0);
     const M = VMAX * HOUSES;
-    this.walls = new THREE.InstancedMesh(wall, new THREE.MeshStandardNodeMaterial({ color: 0xece0c8, roughness: 0.85 }), M);
+    const wm = new THREE.MeshStandardNodeMaterial({ color: 0xece0c8, roughness: 0.85 });
+    // 晚上窗戶會亮（每一面牆中間一扇暖黃色的窗）
+    if (night) { const u = uv(), win = smoothstep(0.2, 0.15, abs(u.x.sub(0.5))).mul(smoothstep(0.2, 0.15, abs(u.y.sub(0.45)))); wm.emissiveNode = vec3(5, 3.2, 1.1).mul(win).mul(night).mul(float(1)); }
+    this.walls = new THREE.InstancedMesh(wall, wm, M);
     this.roofs = new THREE.InstancedMesh(roof, new THREE.MeshStandardNodeMaterial({ roughness: 0.7 }), M);
     for (const m of [this.walls, this.roofs]) { m.count = 0; m.castShadow = true; m.frustumCulled = false; scene.add(m); }
     this.roofs.setColorAt(0, new THREE.Color(1, 1, 1));
