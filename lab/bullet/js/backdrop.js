@@ -1,14 +1,15 @@
 // 每一關的大背景（在星雲和子彈中間，慢慢往下飄，比星星慢＝看起來很遠很大）
 // 第 1 關：有光環的粉紅氣體巨星＋小衛星　第 2 關：冰晶小行星群＋藍色冰行星
 // 第 3 關：黑洞（旋轉的吸積盤、光子環、正中間全黑）　第 4 關：太陽表面（米粒組織、日珥、日冕）
+// 第 5 關：發光的巨大水母群（遠遠的、一縮一放）　第 6 關：機械要塞的金屬地面（一格一格的鋼板、窗戶燈、管線，往下捲）
 import * as THREE from 'three';
-import { Fn, vec3, vec2, float, sin, smoothstep, uv, mix, max, min, pow, atan, mx_fractal_noise_float, time, normalLocal, positionLocal, length, abs, clamp } from 'three/tsl';
+import { Fn, vec3, vec2, float, sin, smoothstep, uv, mix, max, min, pow, atan, mx_fractal_noise_float, time, normalLocal, positionLocal, length, abs, clamp, step, uniform } from 'three/tsl';
 
 const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 
 export class Backdrop {
   constructor(scene) {
-    this.groups = [this.gasGiant(), this.iceField(), this.blackHole(), this.sunSurface()];
+    this.groups = [this.gasGiant(), this.iceField(), this.blackHole(), this.sunSurface(), this.jellyNebula(), this.fortressDeck()];
     for (const g of this.groups) { g.visible = false; scene.add(g); }
     this.cur = -1; this.z = 0;
   }
@@ -109,6 +110,87 @@ export class Backdrop {
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), mat); plane.rotation.x = -Math.PI / 2; plane.rotation.z = 0.12;
     g.add(plane);
     g.userData.update = (z) => { plane.position.set(0, -27, -40 + Math.min(z, 40) * 0.4); };
+    return g;
+  }
+
+  // ---------------------------------------------------------------- 第 5 關：水母星雲——遠方幾隻很大的半透明水母慢慢往上游（其實是畫面往下捲），一縮一放、邊緣發光
+  jellyNebula() {
+    const g = new THREE.Group(); g.userData.speed = 1.2;
+    const J = [];
+    const cols = [[0.25, 0.8, 1], [0.8, 0.4, 1], [0.3, 1, 0.8]];
+    for (let k = 0; k < 7; k++) {
+      const c = cols[k % 3], C = vec3(...c);
+      const bm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      // 傘：越靠邊越亮（像發光的邊），中間淡淡的
+      bm.colorNode = C.mul(0.1);
+      bm.opacityNode = Fn(() => pow(float(1).sub(abs(normalLocal.y)), 2).mul(0.5).add(0.04))();
+      const s = 5 + rnd() * 6, jelly = new THREE.Group();
+      const bell = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), bm); bell.scale.setScalar(s); jelly.add(bell);
+      // 觸手：幾條細細的光帶往後拖
+      const tm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      tm.colorNode = C.mul(0.08); tm.opacityNode = smoothstep(0, 0.3, uv().y).mul(0.5);
+      for (let t = 0; t < 5; t++) { const a = t / 5 * Math.PI * 2, pl = new THREE.Mesh(new THREE.PlaneGeometry(0.4 * s / 6, s * 2.2), tm); pl.rotation.x = -Math.PI / 2; pl.position.set(Math.cos(a) * s * 0.45, -s * 0.1, Math.sin(a) * s * 0.3 + s * 1.2); jelly.add(pl); }
+      jelly.rotation.x = -0.9;   // 傘朝上（往畫面上方游）
+      const side = k % 2 ? 1 : -1;
+      J.push({ o: jelly, x: side * (22 + rnd() * 18), y: -22 - rnd() * 6, z0: rnd() * 150, sp: 0.6 + rnd() * 0.6, ph: rnd() * 6, s });
+      g.add(jelly);
+    }
+    // 浮游生物：很多小光點
+    const pm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(0.25, 0.6, 0.6) });
+    const dots = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.12, 0), pm, 220); dots.frustumCulled = false;
+    const D = Array.from({ length: 220 }, () => [(rnd() - 0.5) * 110, -6 - rnd() * 18, rnd() * 140, 0.5 + rnd()]);
+    g.add(dots);
+    const M4 = new THREE.Matrix4();
+    g.userData.update = (z, t) => {
+      for (const j of J) {
+        const p = 1 + Math.sin(t * 1.4 + j.ph) * 0.08;
+        j.o.position.set(j.x + Math.sin(t * 0.3 + j.ph) * 3, j.y, ((j.z0 + z * j.sp * 6) % 150) - 80);
+        j.o.scale.set(p, 1 / p, p);
+      }
+      D.forEach(([x, y, z0, sp], i) => { M4.makeTranslation(x, y, ((z0 + z * sp * 8) % 140) - 70); dots.setMatrixAt(i, M4); });
+      dots.instanceMatrix.needsUpdate = true;
+    };
+    return g;
+  }
+
+  // ---------------------------------------------------------------- 第 6 關：機械要塞的甲板——一大片鋼板往下捲，格線、鉚釘、一排排的小窗戶燈、發光的管線
+  fortressDeck() {
+    const g = new THREE.Group(); g.userData.speed = 1;
+    const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.55, metalness: 0.8 });
+    const U = uniform(0);   // 甲板捲動了多少
+    const P = Fn(() => vec2(positionLocal.x, positionLocal.y.add(U)))();
+    mat.colorNode = Fn(() => {
+      const q = P.div(6), cell = q.fract(), id = q.floor();
+      const shade = mx_fractal_noise_float(vec3(id.x, id.y, 1.3), 1, 2, 0.5).mul(0.5).add(0.5);
+      const seam = max(smoothstep(0.03, 0, cell.x), smoothstep(0.03, 0, cell.y));
+      const base = mix(vec3(0.035, 0.04, 0.05), vec3(0.07, 0.075, 0.09), shade);
+      return base.mul(float(1).sub(seam.mul(0.6)));
+    })();
+    mat.emissiveNode = Fn(() => {
+      // 窗戶：每 3 格有一排小燈；管線：沿著直的方向一條發光的線，偶爾亮起一段（像能量在流）
+      const q = P.div(2), cell = q.fract(), id = q.floor();
+      const on = step(0.55, mx_fractal_noise_float(vec3(id.x.mul(0.7), id.y.mul(0.7), 2.1), 1, 2, 0.5).mul(0.5).add(0.5));
+      const win = smoothstep(0.32, 0.22, abs(cell.x.sub(0.5))).mul(smoothstep(0.2, 0.12, abs(cell.y.sub(0.5)))).mul(on).mul(step(abs(sin(id.y.mul(1.3))), 0.4));
+      const pipeX = abs(P.x.sub(18).mod(36).sub(18));
+      const pipe = smoothstep(0.35, 0.05, pipeX).mul(smoothstep(0.7, 1, sin(P.y.mul(0.25).sub(time.mul(3))).mul(0.5).add(0.5)));
+      return vec3(0.4, 0.75, 1).mul(win.mul(0.12)).add(vec3(0.3, 0.7, 1).mul(pipe.mul(0.25)));
+    })();
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(140, 160), mat); plane.rotation.x = -Math.PI / 2; plane.position.set(0, -26, -10);
+    g.add(plane);
+    // 兩邊的高塔（從甲板上冒出來，跟著甲板一起往下捲）
+    const towerM = new THREE.MeshStandardNodeMaterial({ color: 0x2a2f3a, roughness: 0.5, metalness: 0.85 });
+    const lampM = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(0.25, 0.7, 1) });
+    const T = [];
+    for (let k = 0; k < 8; k++) {
+      const tw = new THREE.Group(), h = 4 + rnd() * 7;
+      tw.add(new THREE.Mesh(new THREE.BoxGeometry(3, h, 3), towerM)); tw.children[0].position.y = h / 2;
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), lampM); lamp.position.y = h + 0.3; tw.add(lamp);
+      T.push({ o: tw, x: (k % 2 ? 1 : -1) * (20 + rnd() * 18), z0: rnd() * 160, lamp }); g.add(tw);
+    }
+    g.userData.update = (z, t) => {
+      U.value = z * 6;
+      for (const q of T) { q.o.position.set(q.x, -26, ((q.z0 + z * 6) % 160) - 90); q.lamp.visible = Math.floor(t * 1.5 + q.z0) % 2 === 0; }
+    };
     return g;
   }
 

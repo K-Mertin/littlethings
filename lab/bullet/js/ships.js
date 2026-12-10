@@ -86,7 +86,20 @@ export function enemyShip(type) {
     g.add(mesh(geo, new THREE.MeshStandardNodeMaterial({ color: 0x7c8a9e, roughness: 0.9, flatShading: true })));
     const ax = new THREE.Vector3(Math.random(), Math.random(), Math.random()).normalize();
     g.userData.anim = (t) => { g.children[0].setRotationFromAxisAngle(ax, t * 0.9); };
+  } else if (type === 'jelly') {   // 第五關的小水母：半透明的傘、發光的邊、幾條會擺的觸手
+    const bell = mesh(new THREE.SphereGeometry(0.75, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardNodeMaterial({ color: 0x6ad8ff, emissive: 0x1a6a8a, transparent: true, opacity: 0.75, roughness: 0.3 }));
+    g.add(bell);
+    const rim = mesh(new THREE.TorusGeometry(0.72, 0.05, 6, 24), glow(0x7affff, 4)); rim.rotation.x = Math.PI / 2; g.add(rim);
+    const legs = [];
+    for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2, l = mesh(new THREE.CylinderGeometry(0.04, 0.01, 1.2, 5), glow(0xc87aff, 2.5), Math.cos(a) * 0.4, -0.2, Math.sin(a) * 0.4 - 0.5); l.rotation.x = Math.PI / 2; g.add(l); legs.push(l); }
+    g.userData.anim = (t) => { const p = 1 + Math.sin(t * 4) * 0.1; bell.scale.set(p, 1, p); legs.forEach((l, k) => { l.rotation.z = Math.sin(t * 3 + k) * 0.4; }); };
+  } else if (type === 'mine') {   // 第六關的太空水雷：圓球＋一圈尖刺，紅燈會閃
+    g.add(mesh(new THREE.SphereGeometry(0.55, 14, 10), steel));
+    for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2, sp = mesh(new THREE.ConeGeometry(0.12, 0.5, 6), gold, Math.cos(a) * 0.65, 0, Math.sin(a) * 0.65); sp.rotation.z = -Math.PI / 2; sp.rotation.y = -a; g.add(sp); }
+    const led = mesh(new THREE.SphereGeometry(0.16, 8, 6), glow(0xff2020, 6), 0, 0.5, 0); g.add(led);
+    g.userData.anim = (t) => { g.rotation.y = t * 1.2; led.visible = Math.floor(t * 3) % 2 === 0; };
   }
+  void red;
   return g;
 }
 
@@ -143,6 +156,45 @@ export function bossShip(kind) {
       tail.rotation.y = Math.sin(t * 1.7) * 0.15; for (const c of tail.children) c.scale.y = 0.9 + Math.sin(t * 9 + c.position.x * 5) * 0.12;
     };
     g.userData.guns = [[0, 2.8], [-4.2, 0.4], [4.2, 0.4]];
+  } else if (kind === 'jellyking') {   // 第五關：巨無霸水母——發光的大傘一縮一放、八條長觸手慢慢擺、裡面有一顆心
+    const bellM = new THREE.MeshPhysicalNodeMaterial({ color: 0x5ad0ff, emissive: 0x124a6a, transparent: true, opacity: 0.6, roughness: 0.15, clearcoat: 1 });
+    const bell = mesh(new THREE.SphereGeometry(3, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.55), bellM); g.add(bell);
+    const inner = mesh(new THREE.SphereGeometry(1.2, 20, 14), glow(0xff6ad8, 3.5), 0, 0.6, 0); g.add(inner);
+    const rim = mesh(new THREE.TorusGeometry(2.85, 0.12, 8, 64), glow(0x7affff, 5)); rim.rotation.x = Math.PI / 2; rim.position.y = -0.45; g.add(rim);
+    for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; g.add(mesh(new THREE.SphereGeometry(0.13, 8, 6), glow(k % 2 ? 0xffe27a : 0x7affff, 6), Math.cos(a) * 2.85, -0.45, Math.sin(a) * 2.85)); }
+    const arms = [];
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2, arm = new THREE.Group(); arm.position.set(Math.cos(a) * 1.8, -0.5, Math.sin(a) * 1.8 - 0.4); g.add(arm);
+      for (let j = 0; j < 6; j++) { const seg = mesh(new THREE.SphereGeometry(0.22 - j * 0.025, 8, 6), glow(j % 2 ? 0xc87aff : 0x7aa8ff, 2.2 + j * 0.3), 0, 0, -j * 0.75); arm.add(seg); }
+      arms.push(arm);
+    }
+    g.userData.anim = (t) => {
+      const p = 1 + Math.sin(t * 2.2) * 0.08; bell.scale.set(p, 1 / p, p); rim.scale.set(p, p, 1);
+      inner.scale.setScalar(1 + Math.sin(t * 5) * 0.08);
+      arms.forEach((a, k) => { a.rotation.y = Math.sin(t * 1.3 + k) * 0.35; a.rotation.x = Math.sin(t * 1.1 + k * 2) * 0.15; });
+    };
+    g.userData.guns = [[0, 0.5], [-2.8, 0], [2.8, 0]];
+  } else if (kind === 'fortress') {   // 第六關：鋼鐵要塞——八角形的大基地、四座會轉的砲塔、正中間的紅色核心有護盾門開開關關
+    const armor = M(0x5a6273, { metalness: 0.85, roughness: 0.35 }), dark = M(0x262a33), orange = glow(0xff8a2a, 4);
+    const base = mesh(new THREE.CylinderGeometry(4.2, 4.6, 1.0, 8), armor); g.add(base);
+    g.add(mesh(new THREE.CylinderGeometry(3.0, 3.4, 0.6, 8), dark, 0, 0.7, 0));
+    for (let k = 0; k < 8; k++) { const a = (k + 0.5) / 8 * Math.PI * 2; g.add(mesh(new THREE.BoxGeometry(0.5, 0.12, 0.25), orange, Math.cos(a) * 4.0, 0.52, Math.sin(a) * 4.0)); }
+    const core = mesh(new THREE.SphereGeometry(1.0, 20, 14), glow(0xff3030, 5), 0, 1.0, 0); g.add(core);
+    const doors = [-1, 1].map((sx) => { const d = mesh(new THREE.BoxGeometry(1.2, 0.3, 2.4), armor, sx * 0.6, 1.55, 0); g.add(d); return d; });
+    const turrets = [];
+    for (const [x, z] of [[-2.8, 2.2], [2.8, 2.2], [-2.8, -2.2], [2.8, -2.2]]) {
+      const tg = new THREE.Group(); tg.position.set(x, 0.9, z); g.add(tg);
+      tg.add(mesh(new THREE.CylinderGeometry(0.6, 0.7, 0.5, 10), armor));
+      for (const s of [-0.18, 0.18]) { const b = mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.3, 8), dark, s, 0.15, 0.7); b.rotation.x = Math.PI / 2; tg.add(b); }
+      tg.add(mesh(new THREE.SphereGeometry(0.16, 8, 6), orange, 0, 0.35, 0));
+      turrets.push(tg);
+    }
+    g.userData.anim = (t) => {
+      turrets.forEach((tg, k) => { tg.rotation.y = Math.sin(t * 0.9 + k * 1.6) * 0.8; });
+      const open = Math.max(0, Math.sin(t * 0.7)); doors.forEach((d, k) => { d.position.x = (k ? 1 : -1) * (0.6 + open * 0.9); });
+      core.scale.setScalar(1 + Math.sin(t * 6) * 0.05);
+    };
+    g.userData.guns = [[0, 0.5], [-2.8, 2.2], [2.8, 2.2]];
   } else {   // 第三關：日蝕——黑色的核心外面兩圈反著轉的環，環上有砲口
     g.add(mesh(new THREE.SphereGeometry(1.6, 24, 16), new THREE.MeshStandardNodeMaterial({ color: 0x080810, roughness: 0.15, metalness: 0.9 })));
     const halo = mesh(new THREE.TorusGeometry(1.75, 0.08, 8, 48), glow(0xc56bff, 6)); halo.rotation.x = Math.PI / 2; g.add(halo);
