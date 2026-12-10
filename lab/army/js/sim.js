@@ -4,6 +4,8 @@
 // 士氣（morale，0–100）：隊友倒下、被從背後或側面打、被騎兵衝到都會掉；掉到 20 以下整隊「潰散」——
 // 轉身往自己那邊逃、不打架、被打更痛；離敵人夠遠、士氣回到 50 以上就重新集合。旁邊的隊伍潰散，附近的隊友士氣也會掉。
 // 勝負看「還在打的人」：整隊都逃了也算輸。
+// 將軍：每一邊有一位將軍跟著一隊（金色旗子）。30 公尺內的友軍士氣掉得比較慢（×0.6）、回得比較快（×1.5）、
+// 40 就能重新集合；將軍那一隊全滅或潰散＝將軍倒下／逃走，全軍士氣 −25（只會發生一次）。
 export const T = { SWORD: 0, ARCHER: 1, CAV: 2, SPEAR: 3 };
 export const STATS = [
   { name: '劍盾兵', hp: 100, dmg: 11, cd: 1.0, range: 1.15, speed: 3.2, look: 10, spacing: 1.3 },
@@ -25,14 +27,15 @@ export class Battle {
     });
     this.n = 0; this.squads = []; this.arrows = []; this.t = 0;
     this.head = new Int32Array(GW * GH); this.next = new Int32Array(max);
-    this.events = { clash: 0, volley: 0, deaths: [0, 0], routs: [], rally: [] };
+    this.events = { clash: 0, volley: 0, deaths: [0, 0], routs: [], rally: [], general: [] };
+    this.gen = [null, null]; this.genLost = [false, false];
     this.routs = 0;
     this.start = [0, 0];
   }
 
   // ---------------------------------------------------------------- 建立
-  addSquad({ team, type, n, x, z, fx = 0, fz = team === 0 ? -1 : 1, behavior = 'hold', width, morale = 100 }) {
-    const sq = { id: this.squads.length, team, type, units: [], n0: n, behavior, mode: 'hold', order: null, cx: x, cz: z, alive: n, engaged: false, sel: false, morale, rout: false };
+  addSquad({ team, type, n, x, z, fx = 0, fz = team === 0 ? -1 : 1, behavior = 'hold', width, morale = 100, general = false }) {
+    const sq = { id: this.squads.length, team, type, units: [], n0: n, behavior, mode: 'hold', order: null, cx: x, cz: z, alive: n, engaged: false, sel: false, morale, rout: false, general };
     for (let k = 0; k < n && this.n < this.MAX; k++) {
       const i = this.n++;
       this.team[i] = team; this.type[i] = type; this.squad[i] = sq.id; this.alive[i] = 1; this.hp[i] = STATS[type].hp;
@@ -108,7 +111,19 @@ export class Battle {
       for (const i of sq.units) if (this.alive[i]) { sx += this.x[i]; sz += this.z[i]; c++; }
       sq.alive = c; if (c) { sq.cx = sx / c; sq.cz = sz / c; }
     }
+    this.pickGenerals();
+    for (const sq of this.squads) {
+      const g = this.gen[sq.team];
+      sq.aura = !!(g && !g.rout && g.alive && Math.hypot(g.cx - sq.cx, g.cz - sq.cz) < 30);
+    }
     for (const sq of this.squads) if (sq.alive) this.moraleStep(sq, dt);
+    for (const team of [0, 1]) {
+      const g = this.gen[team];
+      if (g && !this.genLost[team] && (g.rout || !g.alive)) {
+        this.genLost[team] = true; this.events.general.push(team);
+        for (const o of this.squads) if (o.team === team && o.alive && !o.rout) o.morale -= 25;
+      }
+    }
     for (const sq of this.squads) {
       if (sq.order && sq.order.move && (Math.hypot(sq.cx - sq.order.x, sq.cz - sq.order.z) < 4 || this.t - sq.order.t > 40)) sq.order.move = false;
       if (sq.alive) this.think(sq, dt);
@@ -200,26 +215,40 @@ export class Battle {
     const sq = this.squads[this.squad[t]];
     if (sq.rout) dmg *= 1.3;   // 逃跑的人背對敵人
     this.hp[t] -= dmg;
-    if (this.hp[t] <= 0) { this.alive[t] = 0; this.death[t] = 0.001; this.events.deaths[this.team[t]]++; sq.morale -= 85 / sq.n0; }
+    if (this.hp[t] <= 0) { this.alive[t] = 0; this.death[t] = 0.001; this.events.deaths[this.team[t]]++; sq.morale -= 85 / sq.n0 * (sq.aura ? 0.6 : 1); }
   }
-  shaken(t, m) { this.squads[this.squad[t]].morale -= m; }
+  shaken(t, m) { const sq = this.squads[this.squad[t]]; sq.morale -= m * (sq.aura ? 0.6 : 1); }
+  // 將軍跟哪一隊：戰役有指定（general: true）就用那隊，不然選最靠近全軍中心的劍盾兵或長槍兵
+  pickGenerals() {
+    for (const team of [0, 1]) {
+      if (this.gen[team] || this.genLost[team]) continue;
+      const mine = this.squads.filter((q) => q.team === team && q.alive); if (!mine.length) continue;
+      let g = mine.find((q) => q.general);
+      if (!g) {
+        let cx = 0, cz = 0; for (const q of mine) { cx += q.cx; cz += q.cz; } cx /= mine.length; cz /= mine.length;
+        const pool = mine.filter((q) => q.type === T.SWORD || q.type === T.SPEAR); const list = pool.length ? pool : mine;
+        g = list.reduce((a, q) => (Math.hypot(q.cx - cx, q.cz - cz) < Math.hypot(a.cx - cx, a.cz - cz) ? q : a));
+      }
+      g.general = true; this.gen[team] = g;
+    }
+  }
   // ---------------------------------------------------------------- 士氣
   moraleStep(sq, dt) {
     const e = this.nearestSquad(sq, 1 - sq.team, true), d = e ? e.d : 999;
     if (sq.rout) {
-      sq.morale = Math.min(100, sq.morale + dt * (d < 22 ? 0.6 : 7));
+      sq.morale = Math.min(100, sq.morale + dt * (d < 22 ? 0.6 : 7) * (sq.aura ? 1.5 : 1));
       // 逃跑方向：離開最近的敵人，往自己的陣地（藍軍 +z、紅軍 −z）
       let rx = e ? sq.cx - e.sq.cx : 0, rz = e ? sq.cz - e.sq.cz : 0; const L = Math.hypot(rx, rz) || 1;
       rx = rx / L * 0.6; rz = rz / L * 0.6 + (sq.team === 0 ? 1 : -1) * 0.8; const L2 = Math.hypot(rx, rz) || 1;
       sq.runX = rx / L2; sq.runZ = rz / L2;
-      if (sq.morale >= 50 && d > 26) {
+      if (sq.morale >= (sq.aura ? 40 : 50) && d > 26) {
         sq.rout = false; sq.mode = 'hold'; this.events.rally.push(sq);
         const fx = e ? e.sq.cx - sq.cx : 0, fz = e ? e.sq.cz - sq.cz : (sq.team === 0 ? -1 : 1);
         this.orderSquad(sq, sq.cx, sq.cz, fx, fz);
       }
       return;
     }
-    if (d > 20) sq.morale = Math.min(100, sq.morale + dt * 2.5);   // 沒在打的時候慢慢回復
+    if (d > 20) sq.morale = Math.min(100, sq.morale + dt * 2.5 * (sq.aura ? 1.5 : 1));   // 沒在打的時候慢慢回復
     if (sq.morale < 20 && sq.alive > 0) {
       sq.rout = true; sq.mode = 'rout'; sq.morale = Math.max(sq.morale, 0); this.routs++; this.events.routs.push(sq);
       for (const o of this.squads) if (o !== sq && o.team === sq.team && o.alive && !o.rout && Math.hypot(o.cx - sq.cx, o.cz - sq.cz) < 28) o.morale -= 10;

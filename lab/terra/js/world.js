@@ -40,7 +40,9 @@ export class World {
     // 火山（最多 4 座，x, z, 半徑, 熱度 0–1）和村莊的田（最多 6 個，x, z, 田的半徑）：main 每一幀寫進來
     this.volc = Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0));
     this.farm = Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0));
-    const VU = uniformArray(this.volc, 'vec4'), FU = uniformArray(this.farm, 'vec4');
+    // 村莊之間的路（最多 5 條，ax, az, bx, bz）
+    this.roads = Array.from({ length: 5 }, () => new THREE.Vector4(0, 0, 0, 0));
+    const VU = uniformArray(this.volc, 'vec4'), FU = uniformArray(this.farm, 'vec4'), RU = uniformArray(this.roads, 'vec4');
     tm.positionNode = Fn(() => {
       const c = T(0, 0), l = T(-1, 0).x, r = T(1, 0).x, t = T(0, -1).x, b = T(0, 1).x;
       const n = normalize(vec3(l.sub(r), 2, t.sub(b)));
@@ -63,6 +65,14 @@ export class World {
         const wheat = mix(vec3(0.55, 0.42, 0.1), vec3(0.72, 0.56, 0.16), rows), veg = mix(vec3(0.12, 0.3, 0.05), vec3(0.22, 0.42, 0.08), rows), soil = mix(vec3(0.3, 0.2, 0.11), vec3(0.4, 0.27, 0.15), rows);
         const crop = mix(mix(wheat, veg, smoothstep(0.35, 0.45, patch)), soil, smoothstep(0.62, 0.7, patch));
         c = mix(c, crop, on.mul(smoothstep(0.3, 0.12, vSl)).mul(smoothstep(0.03, 0.005, vW)).mul(smoothstep(1, 2, vH)).mul(0.85));
+      }
+      // 村莊之間的泥土路：點到線段的距離 < 0.9；有水或在海裡就不畫
+      for (let k = 0; k < 5; k++) {
+        const r = RU.element(k), A = r.xy, B = r.zw, ab = B.sub(A), L2 = max(ab.dot(ab), 0.0001);
+        const t = clamp(p.xz.sub(A).dot(ab).div(L2), 0, 1), d = length(p.xz.sub(A.add(ab.mul(t))));
+        const wob = mx_noise_float(p.xz.mul(0.4)).mul(0.25);
+        const road = smoothstep(1.0, 0.55, d.add(wob)).mul(select(L2.greaterThan(1), float(1), float(0))).mul(smoothstep(0.04, 0.01, vW)).mul(smoothstep(0.2, 0.6, vH));
+        c = mix(c, mix(vec3(0.36, 0.28, 0.17), vec3(0.5, 0.4, 0.26), n2), road.mul(0.9));
       }
       // 火山：周圍是黑色的玄武岩，越靠近火山口越黑
       for (let k = 0; k < 4; k++) {

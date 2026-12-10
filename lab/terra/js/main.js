@@ -1,6 +1,6 @@
 // 造物主之島：渲染器、天空與光、工具（堆山、挖地、下雨、泉水）、鏡頭、任務、存檔
 import * as THREE from 'three';
-import { pass, vec3, mix, smoothstep, positionWorld, normalize, float, max, uniform, uv } from 'three/tsl';
+import { pass, vec3, mix, smoothstep, positionWorld, normalize, float, max, uniform, uv, mx_noise_float } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { GpuSim } from './sim.js';
 import { CpuSim } from './simcpu.js';
@@ -34,12 +34,17 @@ const scene = new THREE.Scene();
 // 天空：上深下淺的藍，地平線偏暖；也拿來當環境光（水面、反射）
 const skyMat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false });
 const gloom = uniform(0);   // 下雨時天空變灰
-skyMat.colorNode = (() => { const d = normalize(positionWorld); const c = mix(mix(vec3(0.85, 0.78, 0.68), vec3(0.45, 0.66, 0.9), smoothstep(-0.02, 0.25, d.y)), vec3(0.18, 0.36, 0.7), smoothstep(0.25, 0.9, d.y)); return mix(c, vec3(0.5, 0.55, 0.6).mul(float(1).sub(d.y.mul(0.3))), gloom.mul(0.8)); })();
+const night = uniform(0);   // 0 白天 → 1 晚上（日夜循環）
+skyMat.colorNode = (() => { const d = normalize(positionWorld); const c = mix(mix(vec3(0.85, 0.78, 0.68), vec3(0.45, 0.66, 0.9), smoothstep(-0.02, 0.25, d.y)), vec3(0.18, 0.36, 0.7), smoothstep(0.25, 0.9, d.y)); const day = mix(c, vec3(0.5, 0.55, 0.6).mul(float(1).sub(d.y.mul(0.3))), gloom.mul(0.8));
+  // 晚上：深藍漸層＋星星（雨天看不到星星）
+  const nightC = mix(vec3(0.05, 0.06, 0.14), vec3(0.01, 0.015, 0.05), smoothstep(0, 0.6, d.y));
+  const stars = smoothstep(0.82, 0.9, mx_noise_float(d.mul(260))).mul(smoothstep(0.02, 0.15, d.y)).mul(float(1).sub(gloom)).mul(1.5);
+  return mix(day, nightC.add(vec3(stars)), night); })();
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), skyMat); scene.add(sky);
 scene.fog = new THREE.Fog(0xa9c4d8, N * 1.2, N * 4);
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.6); sun.position.set(-N * 0.5, N * 0.6, N * 0.3); scene.add(sun, sun.target);
 if (HIGH) { sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); const c = sun.shadow.camera; c.left = c.bottom = -N * 0.6; c.right = c.top = N * 0.6; c.far = N * 3; sun.shadow.bias = -0.0008; }
-scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x4a5a3a, 1.1));
+const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x4a5a3a, 1.1); scene.add(hemi);
 { const pm = new THREE.PMREMGenerator(renderer); const es = new THREE.Scene(); es.add(new THREE.Mesh(sky.geometry, skyMat)); scene.environment = pm.fromScene(es, 0.02).texture; scene.environmentIntensity = 0.6; }
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 5000);
 
@@ -53,10 +58,10 @@ function build(seed) {
   if (!trees) trees = new Trees(scene, N, Math.round(N * N / 70));
   snap = { H: H.slice(), W: new Float32Array(N * N) }; H0 = H.slice();
   springs = []; sim.setSprings(springs); refreshSpringMarks();
-  if (!villages) villages = new Villages(scene, N); villages.clear(); undoStack.length = 0; touched = new Uint8Array(N * N); volcs = []; parts.length = 0;
+  if (!villages) villages = new Villages(scene, N, night); villages.clear(); undoStack.length = 0; touched = new Uint8Array(N * N); volcs = []; parts.length = 0;
 }
 let villages = null, lastTapV = null, lastTapT = 0; const undoStack = [];
-let volcs = []; const parts = [];   // 火山和煙的粒子（下面「火山」那段）
+let volcs = [], roadN = 0; const parts = [];   // 火山和煙的粒子（下面「火山」那段）
 // 被工具直接改過的格子：三角洲、山谷任務只算「水和泥沙自己做出來的」，不算用工具堆的、挖的
 let touched = new Uint8Array(N * N);
 function markTouched(b) { const r = Math.ceil(b.r); for (let y = Math.max(0, Math.floor(b.y - r)); y <= Math.min(N - 1, b.y + r); y++) for (let x = Math.max(0, Math.floor(b.x - r)); x <= Math.min(N - 1, b.x + r); x++) if (Math.hypot(x - b.x, y - b.y) < b.r) touched[y * N + x] = 1; }
@@ -156,6 +161,7 @@ function dock() {
   for (const t of TOOLS) add(`<b>${t.emoji}</b>${t.name}`, t.tip, () => { tool = t.k; dock(); toast(t.tip); }, tool === t.k);
   const sep = document.createElement('span'); sep.className = 'sep'; d.appendChild(sep);
   add(`<b>${globalRain ? '☔' : '☀️'}</b>${globalRain ? '全島下雨' : '晴天'}`, '整座島一起下雨', () => { globalRain = !globalRain; dock(); toast(globalRain ? '☔ 整座島都在下雨，看看河流會怎麼長出來' : '☀️ 雨停了，水會慢慢流走、蒸發'); }, globalRain);
+  add(`<b>${['🌗', '☀️', '🌙'][dayMode]}</b>${['日夜', '白天', '晚上'][dayMode]}`, '切換：自動日夜／一直白天／一直晚上', () => { dayMode = (dayMode + 1) % 3; save.dayMode = dayMode; persist(); dock(); toast(['🌗 太陽會慢慢下山，晚上村莊的窗戶會亮', '☀️ 一直是白天', '🌙 一直是晚上：看看岩漿和村莊的燈'][dayMode]); });
   add('<b>↩️</b>復原', '回到上一筆之前的地形', undo).disabled = !undoStack.length;
   add('<b>🔄</b>新的島', '換一座新的島（會清掉現在的地形）', () => { if (!confirm('要換一座新的島嗎？現在的地形會不見。')) return; save.seed = (save.seed * 31 + 17) % 9973; persist(); clearWorld(); build(save.seed); toast('🏝️ 新的島出現了'); });
   // 筆刷大小：只有用筆刷的工具才出現
@@ -500,6 +506,19 @@ function updateVolcanoes(dt) {
   // 村莊的田
   villages.list.forEach((v, k) => world.farm[k].set(v.x - half, v.y - half, v.pop > 2 ? 4 + v.pop * 0.55 : 0, 0));
   for (let k = villages.list.length; k < 6; k++) world.farm[k].set(0, 0, 0, 0);
+  // 路：房子 4 間以上的村莊，用最短的連法（最小生成樹）連起來，太遠（70 格以上）的不連
+  const big = villages.list.filter((v) => v.pop >= 4), segs = [];
+  if (big.length > 1) {
+    const inT = [big[0]], out = big.slice(1);
+    while (out.length) {
+      let best = null, bd = 1e9;
+      for (const a of inT) for (const b of out) { const d = Math.hypot(a.x - b.x, a.y - b.y); if (d < bd) { bd = d; best = [a, b]; } }
+      inT.push(best[1]); out.splice(out.indexOf(best[1]), 1); if (bd < 70) segs.push(best);
+    }
+  }
+  for (let k = 0; k < 5; k++) { const sgm = segs[k]; if (sgm) world.roads[k].set(sgm[0].x - half, sgm[0].y - half, sgm[1].x - half, sgm[1].y - half); else world.roads[k].set(0, 0, 0, 0); }
+  if (segs.length > (roadN || 0)) toast('🛤️ 村莊之間開了一條路', true);
+  roadN = segs.length;
   // 粒子：煙往上飄、越來越大越淡（用縮放和顏色），火星拋物線掉下來
   let np = 0, ns = 0;
   for (const q of parts) {
@@ -523,10 +542,22 @@ const DROPS = 1400, rainPos = new Float32Array(DROPS * 6), rainSeed = Float32Arr
 const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
 const rainLines = new THREE.LineSegments(rainGeo, new THREE.LineBasicNodeMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.45, depthWrite: false }));
 rainLines.frustumCulled = false; rainLines.visible = false; scene.add(rainLines);
-let rainT = 0, weather = 0;
+let rainT = 0, weather = 0, dayT = 0.3, dayMode = save.dayMode ?? 0;   // dayMode：0 自動日夜、1 一直白天、2 一直晚上
+const smoothstep01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function updateRain(dt) {
   rainT += dt; weather += ((globalRain ? 1 : 0) - weather) * (1 - Math.exp(-dt * 1.5));
-  gloom.value = weather; sun.intensity = 2.6 - weather * 1.6; renderer.toneMappingExposure = 0.95 - weather * 0.12;
+  gloom.value = weather;
+  // 日夜：自動模式一天 6 分鐘（白天比較長），太陽繞一圈；晚上太陽變成藍藍的月光
+  if (dayMode === 0) dayT = (dayT + dt / 360) % 1;
+  const want = dayMode === 1 ? 0 : dayMode === 2 ? 1 : smoothstep01(0.62, 0.72, dayT) * (1 - smoothstep01(0.93, 1.0, dayT));
+  night.value += (want - night.value) * Math.min(1, dt * (dayMode ? 1.5 : 0.6));
+  const nv = night.value, ang = (dayT - 0.3) * Math.PI * 2;
+  if (dayMode === 0) sun.position.set(Math.cos(ang) * N * 0.6, N * 0.6, Math.sin(ang) * N * 0.4);
+  sun.color.setRGB(1 - nv * 0.45, 0.95 - nv * 0.3, 0.86 + nv * 0.1);
+  sun.intensity = (2.6 - weather * 1.6) * (1 - nv * 0.9);
+  hemi.intensity = 1.1 * (1 - nv * 0.8); hemi.color.setRGB(0.75 - nv * 0.35, 0.85 - nv * 0.35, 1);
+  scene.environmentIntensity = 0.6 * (1 - nv * 0.85);
+  renderer.toneMappingExposure = 0.95 - weather * 0.12;
   // 雨下在哪裡：全島下雨＝鏡頭看的地方附近；🌧️ 筆刷＝筆刷底下
   const half = (N - 1) / 2, br = brush && brush.mode === 3 ? brush : null;
   const n = br ? Math.min(DROPS, Math.round(br.r * br.r * 4)) : globalRain ? DROPS : 0;
@@ -599,7 +630,7 @@ window.__ready = true;
 window.__terra = {
   get sim() { return sim; }, get snap() { return snap; }, get world() { return world; }, cam, goal, WEBGPU, N, renderer, zoomAt, grabPan, planeAt,
   rain(v) { globalRain = v; },
-  get villages() { return villages; }, get volcs() { return volcs; }, puffs, sparks, updateVolcanoes, noteVolcano, saveWorld() { dirty = true; saveWorld(); }, loadWorld, updateRain, updateLabels, undo, pushUndo, setTool(k) { tool = k; dock(); }, useTool,
+  get villages() { return villages; }, night, setDay(t, m) { dayT = t; dayMode = m; }, get volcs() { return volcs; }, puffs, sparks, updateVolcanoes, noteVolcano, saveWorld() { dirty = true; saveWorld(); }, loadWorld, updateRain, updateLabels, undo, pushUndo, setTool(k) { tool = k; dock(); }, useTool,
   spring(x, y) { springs.push({ x, y, r: 2.2, rate: 2.5 }); sim.setSprings(springs); refreshSpringMarks(); },
   brush(b) { brush = b; },
   async sim2(sec) { if (brush && brush.mode !== 3) markTouched(brush); if (brush && brush.mode === 5) noteVolcano(brush); for (let i = 0; i < sec * 20; i++) { sim.step(DT, { rain: globalRain ? 0.035 : 0, brush }); if (i % 40 === 39) await new Promise((r) => setTimeout(r, 0)); } snap = await sim.read(); villages.update(snap, sec); checkGoals(); trees.update(snap.H, snap.W, sec); return GOALS.map((g) => [g.id, +(prog[g.id] || 0).toFixed(2), !!save.done[g.id]]); },
