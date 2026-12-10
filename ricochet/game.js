@@ -169,7 +169,7 @@
   function onEvent(type, d) {
     if (type === 'bounce') {
       sfx.bounce(d.kind);
-      const c = d.kind === 'mirror' || d.kind === 'shield' ? '#bfe8ff' : '#ffd46b';
+      const c = d.kind === 'mirror' || d.kind === 'shield' ? '#bfe8ff' : d.kind === 'rock' ? '#d9cbb8' : '#ffd46b';
       spark(d.x, d.y, c, 9); fx.push({ t: 'ring', x: d.x, y: d.y, r: 4, color: c, life: 0.3, max: 0.3 });
     } else if (type === 'stop') {
       if (d.soft) { sfx.soft(); spark(d.x, d.y, '#c9b0ff', 12); fx.push({ t: 'word', x: d.x, y: d.y, text: '噗', color: '#c9b0ff', life: 0.7, max: 0.7 }); }
@@ -236,7 +236,7 @@
     // 敵人回合：回合數 +1（會動的東西開始走），排隊開槍
     prevTurn = state.turn;
     eq = Core.enemyTurn(world, state);
-    moveT = world.movers.length || world.spinners.length || world.enemies.some(e => e.path && !state.dead.has(e.i)) ? 0 : 1;
+    moveT = world.movers.length || world.spinners.length || world.gates.length || world.enemies.some(e => e.path && !state.dead.has(e.i)) ? 0 : 1;
     if (moveT === 0) sfx.step();
     eWait = eq.length ? 0.35 : 0;
     phase = 'enemy';
@@ -529,6 +529,9 @@
       if (aiming) Art.moverGhost(Core.moverBox(m, state.turn + 1));
       Art.mover(shownMoverBox(m), th, m.kind);
     }
+    // 隕石、能量門
+    world.rocks.forEach(r => Art.rock(r.x, r.y, r.r, r.i + lvIdx));
+    world.gates.forEach(g => Art.gate(g.box, Core.gateOn(g, state.turn), Core.gateOn(g, state.turn + 1), time + g.i));
     // 轉轉鏡（瞄準時顯示下一回合的角度）
     for (const m of world.spinners) {
       if (aiming) Art.spinnerGhost(Core.spinnerSeg(m, state.turn + 1));

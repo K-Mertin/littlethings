@@ -61,8 +61,12 @@
     const portals = (def.portals || []).map((p, i) => ({ i, a: [p[0], p[1]], b: [p[2], p[3]] }));
     // 轉轉鏡：中心 c、長 len、一開始 a 度，每回合轉 step 度
     const spinners = (def.spinners || []).map((m, i) => ({ i, c: m.c, len: m.len || 110, a: m.a || 0, step: m.step == null ? 45 : m.step }));
+    // 能量門：on 是每回合開（1）關（0）的循環，開的時候像海綿一樣吸住子彈
+    const gates = (def.gates || []).map((g, i) => ({ i, box: g.box, on: g.on && g.on.length ? g.on : [1, 0] }));
+    // 隕石：圓形，子彈照圓面反彈
+    const rocks = (def.rocks || []).map((r, i) => ({ i, x: r[0], y: r[1], r: r[2] || 34 }));
     const world = {
-      def, polys, glass, movers, portals, spinners, staticEdges: edges, edgeCache: new Map(), aimCache: new Map(),
+      def, polys, glass, movers, portals, spinners, gates, rocks, staticEdges: edges, edgeCache: new Map(), aimCache: new Map(),
       player: { x: def.player[0], y: def.player[1] },
       enemies,
       hostages: (def.hostages || []).map((h, i) => ({ i, x: h[0], y: h[1] })),
@@ -71,9 +75,10 @@
     };
     // 會動的東西多久循環一次（解題器用）
     const lens = movers.map(m => m.path.length).concat(enemies.map(e => e.path ? e.path.length : 1)).concat(enemies.map(e => e.every || 1))
+      .concat(gates.map(g => g.on.length))
       .concat(spinners.map(m => { const st = ((Math.round(m.step) % 360) + 360) % 360; return st ? 360 / gcd(st, 360) : 1; }));
     world.period = lens.reduce((a, b) => lcm(a, b), 1);
-    world.hasTurns = movers.length > 0 || spinners.length > 0 || enemies.some(e => e.path || e.every);
+    world.hasTurns = movers.length > 0 || spinners.length > 0 || gates.length > 0 || enemies.some(e => e.path || e.every);
     return world;
   }
   const gcd = (a, b) => b ? gcd(b, a % b) : a;
@@ -106,6 +111,7 @@
     const cx = x + dx * C.SHIELD_D, cy = y + dy * C.SHIELD_D, px = -dy * C.SHIELD_LEN / 2, py = dx * C.SHIELD_LEN / 2;
     return segPts([cx - px, cy - py, cx + px, cy + py], C.SHIELD_T);
   }
+  function gateOn(g, turn) { return !!g.on[turn % g.on.length]; }
   function spinnerSeg(m, turn) {
     const a = (m.a + m.step * turn) * Math.PI / 180, dx = Math.cos(a) * m.len / 2, dy = -Math.sin(a) * m.len / 2;
     return [m.c[0] - dx, m.c[1] - dy, m.c[0] + dx, m.c[1] + dy];
@@ -117,6 +123,7 @@
     es = world.staticEdges.slice();
     for (const m of world.movers) pushEdges(es, boxPts(moverBox(m, turn)), m.kind, { mover: m.i });
     for (const m of world.spinners) pushEdges(es, segPts(spinnerSeg(m, turn), C.MIRROR_T), 'mirror', { spinner: m.i });
+    for (const g of world.gates) if (gateOn(g, turn)) pushEdges(es, boxPts(g.box), 'soft', { gate: g.i });
     for (const e of world.enemies) if (e.face != null) pushEdges(es, shieldPts(world, e, turn), 'shield', { enemy: e.i });
     world.edgeCache.set(key, es);
     return es;
@@ -195,12 +202,28 @@
       const tp = rayCircle(b.x, b.y, b.vx, b.vy, pt[0], pt[1], C.PORTAL_IN, t);
       if (tp >= 0 && tp < t) { t = tp; portal = k; }
     }
+    let rock = null;
+    for (const r of world.rocks) {
+      const tr = rayCircle(b.x, b.y, b.vx, b.vy, r.x, r.y, r.r, t);
+      if (tr >= 0 && tr < t) { t = tr; rock = r; portal = null; }
+    }
     const nx = b.x + b.vx * t, ny = b.y + b.vy * t;
     touch(world, b, b.x, b.y, nx, ny, state, ev);
     if (b.dead) { b.path.push([b.x, b.y]); return t; }      // 打到人質／主角／最後一隻敵人：停在碰到的地方
     b.x = nx; b.y = ny; b.dist += t;
     // 路上剛打倒盾牌兵、或炸碎了玻璃：原本要撞的那條邊已經不在了，子彈繼續直飛
     if (hit && t === hit.t && ((hit.e.enemy != null && state.dead.has(hit.e.enemy)) || (hit.e.glass != null && state.glass.has(hit.e.glass)))) return t;
+    if (rock) {
+      b.path.push([nx, ny]);
+      if (b.bounces >= b.maxB) { b.dead = true; ev('stop', { x: nx, y: ny }); return t; }
+      let gx = nx - rock.x, gy = ny - rock.y; const gl = Math.hypot(gx, gy); gx /= gl; gy /= gl;
+      const d = b.vx * gx + b.vy * gy;
+      b.vx -= 2 * d * gx; b.vy -= 2 * d * gy;
+      const L = Math.hypot(b.vx, b.vy); b.vx /= L; b.vy /= L;
+      b.bounces++;
+      ev('bounce', { x: nx, y: ny, kind: 'rock' });
+      return t;
+    }
     if (portal != null) {
       const from = portalPt(world, portal), to = portalPt(world, portal ^ 1);
       b.path.push([nx, ny]);
@@ -210,7 +233,7 @@
       ev('portal', { from: portal, to: portal ^ 1, x: b.x, y: b.y });
       return t;
     }
-    if (hit && t === hit.t) {
+    if (hit && t === hit.t && !rock) {
       b.path.push([nx, ny]);
       const k = hit.e.kind;
       if (k === 'glass') {          // 玻璃：打破，子彈直直穿過去
@@ -457,6 +480,7 @@
   // 點在不在牆裡（關卡檢查用）
   function insideSolid(world, x, y) {
     const polys = world.polys.concat(world.glass.map(g => ({ pts: g.pts, kind: 'glass' }))).concat(world.movers.map(m => ({ pts: boxPts(moverBox(m, 0)), kind: 'mover' })));
+    for (const r of world.rocks) if (Math.hypot(x - r.x, y - r.y) < r.r) return { kind: 'rock' };
     for (const p of polys) {
       let inside = false; const P = p.pts;
       for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
@@ -467,7 +491,7 @@
     return null;
   }
 
-  const api = { C, build, newState, cloneState, makeBullet, advance, simulate, aimPath, insideSolid, enemyTurn, enemyAim, enemyPos, moverBox, shieldPts, turnsUntilFire, playTurn, judge, allDead, edgesAt, solve, spinnerSeg };
+  const api = { C, build, newState, cloneState, makeBullet, advance, simulate, aimPath, insideSolid, enemyTurn, enemyAim, enemyPos, moverBox, shieldPts, turnsUntilFire, playTurn, judge, allDead, edgesAt, solve, spinnerSeg, gateOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RicoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
