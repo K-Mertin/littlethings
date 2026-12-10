@@ -27,8 +27,8 @@ parts.append(mk('brow', loft(tube([H(p) for p in [(-.094, -.066, .848), (-.058, 
 parts.append(mk('lip', loft(tube([H(p) for p in [(-.082, -.05, .704), (-.05, -.084, .699), (0, -.097, .696), (.05, -.084, .699), (.082, -.05, .704)]], [.01, .017, .019, .017, .01], 10, up=(0, 0, 1)))))        # 往前凸的下唇
 parts.append(mk('nose', loft(tube([H(p) for p in [(0, -.094, .818), (0, -.122, .794), (0, -.146, .766), (0, -.148, .746)]], [.014, .021, .028, .021], 10, up=(0, 0, 1), squash=[(1, 1), (1, 1), (1.2, 1), (1.15, 1)]))))
 for s in (-1, 1):
-    path = [H(p) for p in [(.1 * s, .0, .8), (.165 * s, .02, .822), (.24 * s, .045, .846), (.305 * s, .065, .852), (.355 * s, .08, .838)]]
-    parts.append(mk('ear', loft(tube(path, [.032, .062, .058, .036, .007], 10, up=(0, 0, 1), squash=[(.32, 1)] * 5))))
+    path = [H(p) for p in [(.1 * s, .0, .8), (.155 * s, .02, .82), (.22 * s, .042, .842), (.275 * s, .06, .848), (.315 * s, .074, .836)]]
+    parts.append(mk('ear', loft(tube(path, [.03, .056, .052, .032, .007], 10, up=(0, 0, 1), squash=[(.32, 1)] * 5))))
 head = fuse(join(parts, 'head'), voxel=.0045, smooth=3, factor=.5)
 # 嘴：真的凹進去的一道，嘴角微微上揚
 a = co(head); q = np.stack([a[:, 0] / HS, (a[:, 1] - HY) / HS, (a[:, 2] - HZ) / HS + .668], 1)
@@ -44,20 +44,26 @@ def tor_at(z):   # 軀幹在高度 z 的截面（內插），給腰帶、腰布�
     for a, b in zip(TOR, TOR[1:]):
         if a[0] <= z <= b[0]: t = (z - a[0]) / (b[0] - a[0]); return [a[i] + (b[i] - a[i]) * t for i in range(6)]
     return list(TOR[0] if z < TOR[0][0] else TOR[-1])
-J = dict(sh=(.118, -.024, .655), el=(.205, -.012, .535), wr=(.255, -.055, .42), hd=(.272, -.08, .3), hp=(.06, 0, .43), kn=(.076, -.035, .255), an=(.072, .008, .075), to=(.08, -.13, .02))
+J = dict(sh=(.118, -.024, .655), el=(.205, -.012, .535), wr=(.255, -.055, .42), hd=(.272, -.08, .3), hp=(.06, 0, .43), kn=(.076, -.05, .255), an=(.072, .008, .075), to=(.08, -.13, .02))
+GRIP = (.262, -.078, .333)   # 右手握棒的中心
 body = [mk('torso', loft([superring((0, cy, z), rx, f, b, 16, p) for z, rx, f, b, cy, p in TOR]))]
 for s in (-1, 1):
     body.append(mk('delt', sphere(m((.116, -.024, .652), s), .05), 1))                                                   # 三角肌
     body.append(mk('arm', loft(tube([m(p, s) for p in [(.118, -.024, .662), (.165, -.018, .6), J['el'], (.226, -.03, .487), J['wr']]], [.046, .04, .03, .04, .024], 10))))
     body.append(mk('palm', loft(tube([m(p, s) for p in [(.255, -.055, .425), (.266, -.068, .378), (.271, -.076, .345)]], [.025, .041, .032], 10, squash=[(.62, 1), (.55, 1), (.5, 1)]))))
-    for i in (-1, 0, 1):                                                                                                # 三根手指，微微往內彎
-        body.append(mk('finger', loft(tube([m(p, s) for p in [(.27, -.076 + i * .024, .352), (.278, -.083 + i * .03, .308), (.27, -.09 + i * .032, .272)]], [.0155, .0135, .006], 8)), 1))
-    body.append(mk('thumb', loft(tube([m(p, s) for p in [(.256, -.085, .4), (.248, -.122, .368), (.248, -.132, .335)]], [.017, .0155, .007], 8)), 1))
-    body.append(mk('leg', loft(tube([m(p, s) for p in [(.06, 0, .445), (.068, -.022, .35), J['kn'], (.075, -.004, .19), (.073, .006, .1), (.072, .01, .04)]], [.07, .06, .04, .05, .03, .03], 10))))
+    if s > 0:                                                                                                           # 左手：三根手指張開、微微內彎
+        for i in (-1, 0, 1): body.append(mk('finger', loft(tube([m(p, s) for p in [(.27, -.076 + i * .024, .352), (.278, -.083 + i * .03, .308), (.27, -.09 + i * .032, .272)]], [.0155, .0135, .006], 8)), 1))
+        body.append(mk('thumb', loft(tube([m(p, s) for p in [(.256, -.085, .4), (.248, -.122, .368), (.248, -.132, .335)]], [.017, .0155, .007], 8)), 1))
+    else:                                                                                                               # 右手：握拳，手指繞著棒子（棒子沿前後方向穿過 GRIP）
+        arc = lambda y, angs, r=.027: [(s * (GRIP[0] + r * math.cos(math.radians(a))), y, GRIP[2] + r * math.sin(math.radians(a))) for a in angs]
+        for i in (-1, 0, 1): body.append(mk('finger', loft(tube(arc(GRIP[1] + i * .024, (75, 10, -60, -130, -185)), [.015, .0145, .014, .012, .008], 8)), 1))
+        body.append(mk('thumb', loft(tube(arc(GRIP[1] - .046, (120, 185, 250, 310), .026), [.016, .015, .013, .008], 8)), 1))
+    body.append(mk('leg', loft(tube([m(p, s) for p in [(.06, 0, .445), (.068, -.032, .35), J['kn'], (.075, .004, .188), (.073, .008, .1), (.072, .01, .04)]], [.072, .064, .04, .054, .03, .03], 10))))
+    body.append(mk('knee', sphere(m((.077, -.068, .258), s), .026), 1))                                                # 膝蓋骨
     body.append(mk('foot', loft(tube([m(p, s) for p in [(.072, .03, .042), (.076, -.05, .034), (.08, -.108, .025)]], [.036, .04, .032], 10, up=(0, 0, 1), squash=[(1.1, .85), (1.2, .66), (1.25, .55)]))))
     for i in (-1, 0, 1):                                                                                                # 三根腳趾
         body.append(mk('toe', loft(tube([m(p, s) for p in [(.08 + i * .024, -.105, .022), (.082 + i * .031, -.152, .017)]], [.015, .008], 8)), 1))
-body = fuse(join(body, 'body'), voxel=.0055, smooth=4, factor=.5)
+body = fuse(join(body, 'body'), voxel=.0055, smooth=3, factor=.5)
 
 # ---------- 衣服：貼著身體的腰帶、前後兩片腰布、手腕綁帶 ----------
 def hug(z, off): r = tor_at(z); return superring((0, r[4], z), r[1] + off, r[2] + off, r[3] + off, 16, r[5])
@@ -77,11 +83,15 @@ if not PREVIEW: decimate(body, int(TRIS * .5)); decimate(head, int(TRIS * .42))
 # ---------- 上色 ----------
 SK, SKL, SKD, WARM, DARK = hexc('#5c8f2c'), hexc('#a2c456'), hexc('#2c4c1a'), hexc('#c07a58'), hexc('#162010')
 def skin(P, N):
-    n = vnoise(P, 16); c = mixc(SK, SKD, .15 + (n - .5) * .55 - N[:, 2] * .12)
-    c = mixc(c, SKL, sstep(.2, .95, -N[:, 1]) * sstep(.7, .6, P[:, 2]) * sstep(.4, .47, P[:, 2]) * sstep(.12, .06, np.abs(P[:, 0])) * .6)   # 肚子、胸口比較淺
-    c = mixc(c, SKD, sstep(.43, .33, P[:, 2]) * sstep(.2, .25, np.abs(P[:, 0])) * .6 + sstep(.1, .02, P[:, 2]) * .55)                      # 手、腳往末端變深
-    c = mixc(c, SKD, (sstep(.012, .004, np.hypot(P[:, 0], P[:, 2] - .5)) + sstep(.006, .002, np.abs(P[:, 2] - .612 + np.abs(P[:, 0]) * .12)) * sstep(.085, .06, np.abs(P[:, 0])) * .7) * (P[:, 1] < -.05))   # 肚臍、胸線
-    c = mixc(c, DARK, (sstep(.3, .285, P[:, 2]) * (np.abs(P[:, 0]) > .2) + (P[:, 1] < -.15) * (P[:, 2] < .04)) * .7)                        # 指甲
+    n = vnoise(P, 16); ax = np.abs(P[:, 0]); c = mixc(SK, SKD, .12 + (n - .5) * .5)
+    c = mixc(c, SKD, sstep(-.2, .8, P[:, 1] * 6 + .2) * .35 + sstep(.2, 1, -N[:, 2]) * .3)                                                  # 背面、朝下的面比較深
+    c = mixc(c, SKL, sstep(.2, .95, -N[:, 1]) * sstep(.7, .6, P[:, 2]) * sstep(.4, .47, P[:, 2]) * sstep(.12, .06, ax) * .65)              # 肚子、胸口比較淺
+    c = mixc(c, SKL, sstep(.3, 1, N[:, 2]) * (P[:, 2] > .3) * .22)                                                                          # 朝上的面（肩膀、頭頂）帶一點亮
+    c = mixc(c, SKD, sstep(.43, .33, P[:, 2]) * sstep(.2, .25, ax) * .6 + sstep(.1, .02, P[:, 2]) * .55)                                    # 手、腳往末端變深
+    c = mixc(c, WARM, (sstep(.03, .0, np.hypot(ax - .205, P[:, 2] - .535)) + sstep(.035, .0, np.hypot(ax - .077, P[:, 2] - .258)) * (P[:, 1] < -.04)) * .14)   # 手肘、膝蓋帶點暖色
+    c = mixc(c, SKD, sstep(.66, .78, vnoise(P, 55, 7)) * sstep(.2, .9, N[:, 2] + P[:, 1] * 3) * .55)                                         # 肩背上的深色斑點
+    c = mixc(c, SKD, (sstep(.012, .004, np.hypot(P[:, 0], P[:, 2] - .5)) + sstep(.006, .002, np.abs(P[:, 2] - .612 + ax * .12)) * sstep(.085, .06, ax) * .7) * (P[:, 1] < -.05))   # 肚臍、胸線
+    c = mixc(c, DARK, (sstep(.3, .285, P[:, 2]) * (P[:, 0] > .2) + (P[:, 1] < -.15) * (P[:, 2] < .04)) * .7)                                # 指甲
     return c * (.94 + vnoise(P, 70, 3)[:, None] * .12)
 def face(P, N):
     q = np.stack([P[:, 0] / HS, (P[:, 1] - HY) / HS, (P[:, 2] - HZ) / HS + .668], 1); c = skin(P, N) ; ax = np.abs(q[:, 0])
@@ -94,7 +104,7 @@ def face(P, N):
 flat = lambda h, v=.25, f=40: (lambda P, N: hexc(h) * (1 - v / 2 + vnoise(P, f)[:, None] * v))
 for ob, fn in ((body, skin), (head, face), (tusk, flat('#efe4c8', .1)), (belt, flat('#3a2414')), (cloth, flat('#6a4a2e', .35, 30)), (wraps, flat('#7a5636', .3, 90))): paint(ob, fn)
 ALL = [body, head, tusk, belt, cloth, wraps]
-bake_ao(ALL)
+bake_ao(ALL, strength=.9)
 EYE = [H((.056 * s, -.08, .806)) for s in (1, -1)]; ER = .03 * HS
 
 if PREVIEW:
@@ -115,6 +125,6 @@ for k, s in (('L', 1), ('R', -1)):
 allw = lambda P: seg_w(P, SEG)
 one = lambda b: (lambda P: [(ix[b], np.ones(len(P)))])
 hipw = lambda P: seg_w(P, [g for g in SEG if g[0] in (ix['hips'], ix['legL'], ix['legR'])], .05)
-meta = dict(HOLD=[0, 0, 0], HC=[0, 0, 0], HK=1, J=dict(head=B[3][2], **{k + 'L': v for k, v in Jg.items()}), eyes=[G(e) for e in EYE], eyeR=ER)
+meta = dict(grip=[a - b for a, b in zip(G((-GRIP[0], GRIP[1], GRIP[2])), mg(Jg['wr'], -1))], HOLD=[0, 0, 0], HC=[0, 0, 0], HK=1, J=dict(head=B[3][2], **{k + 'L': v for k, v in Jg.items()}), eyes=[G(e) for e in EYE], eyeR=ER)
 n = export_sck(sys.argv[1], 'goblinB', B, [(body, 'skin', allw), (head, 'skin', one('head')), (tusk, 'bone', one('head')), (belt, 'leather', one('hips')), (cloth, 'cloth', hipw), (wraps, 'leather', allw)], meta)
 print('tris', n)
