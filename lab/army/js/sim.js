@@ -315,7 +315,7 @@ export class Battle {
     const px = this.x[t] + this.vx[t] * T0 + (Math.random() - 0.5) * (1 + d * 0.05), pz = this.z[t] + this.vz[t] * T0 + (Math.random() - 0.5) * (1 + d * 0.05);
     const py = this.y[t] + 0.9;   // 目標的高度（站在城牆上的人比較高）
     const sx = this.x[i], sy = this.y[i] + 1.5, sz = this.z[i];
-    this.arrows.push({ x: sx, y: sy, z: sz, vx: (px - sx) / T0, vy: (py - sy + 0.5 * G * T0 * T0) / T0, vz: (pz - sz) / T0, team: this.team[i], stuck: 0, life: 0 });
+    this.arrows.push({ x: sx, y: sy, z: sz, vx: (px - sx) / T0, vy: (py - sy + 0.5 * G * T0 * T0) / T0, vz: (pz - sz) / T0, team: this.team[i], stuck: 0, life: 0, k: this.squads[this.squad[i]].onWall ? 1.3 : 1 });   // k：城牆上往下射比較有力
     this.events.volley++;
   }
   stepArrows(dt) {
@@ -339,7 +339,7 @@ export class Battle {
           }
         }
         if (hit >= 0) {
-          let dmg = STATS[T.ARCHER].shoot * (0.8 + Math.random() * 0.4);
+          let dmg = STATS[T.ARCHER].shoot * (0.8 + Math.random() * 0.4) * (a.k || 1);
           if (this.type[hit] === T.SWORD) dmg *= 0.5;                 // 盾牌擋掉一部分的箭
           if (this.ter.forestAt(this.x[hit], this.z[hit])) dmg *= 0.5;   // 樹林擋箭
           if (this.y[hit] - this.ter.height(this.x[hit], this.z[hit]) > 2) dmg *= 0.35;   // 城牆上有城垛擋箭
