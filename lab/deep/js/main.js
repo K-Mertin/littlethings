@@ -2,10 +2,11 @@
 import * as THREE from 'three';
 import { pass, uniform, vec3, vec4, mix, sin, time, uv, smoothstep, float, instancedArray, instanceIndex, positionGeometry, billboarding, normalView, positionView, positionWorld, mx_noise_float } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { buildWorld, floorY, HALF } from './world.js';
+import { buildWorld, floorY as floorMain, HALF, VENT } from './world.js';
+import { buildAbyss, abyssFloor, inAbyss, makePortal, AX, AZ, AR } from './abyss.js';
 import { Fish } from './fish.js';
 import { buildCreatures } from './creatures.js';
-import { CODEX, TRASH_TOTAL } from './data.js';
+import { CODEX, TRASH_TOTAL, ABYSS_IDS, ORE_TOTAL } from './data.js';
 import { Sound } from './audio.js';
 import { buildSub } from './sub.js';
 
@@ -18,6 +19,11 @@ const SAVE_KEY = 'mwLabDeep.v1';
 const save = (() => { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch { return {}; } })();
 save.found = save.found || []; save.trash = save.trash || [];
 save.up = Object.assign({ eng: 0, lamp: 0, sonar: 0 }, save.up || {});   // 潛艇升級（舊存檔沒有，從 0 開始）
+save.ore = save.ore || [];   // 撿到的熱泉礦石編號（新欄位）
+// 任務表在第 9 個（完成整本圖鑑）前面插了三個深淵任務：舊存檔做到第 9 個以後的，退回到第一個深淵任務
+if (!save.mv) { if ((save.mission || 0) > 8) save.mission = 8; save.mv = 2; }
+// 地面高度：深淵熱泉在很遠的 x = AX，那裡用深淵自己的地形
+const floorY = (x, z) => (inAbyss(x) ? abyssFloor(x, z) : floorMain(x, z));
 const persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { } };
 
 // ---------------------------------------------------------------- 載入畫面
@@ -53,6 +59,11 @@ const FISH_N = WEBGPU ? (HIGH ? 9000 : 3500) : 1500;
 const fish = new Fish(scene, { count: FISH_N, webgpu: WEBGPU });
 step(0.55, '叫醒海底的動物…');
 const creatures = buildCreatures(scene, W, { high: HIGH });
+step(0.62, '點亮深淵熱泉…');
+const A = buildAbyss(scene, { high: HIGH });
+// 海溝裡往深淵的裂縫（在熱泉旁邊）
+const PORTAL = new THREE.Vector3(VENT.x + 9, 0, VENT.z - 10); PORTAL.y = floorMain(PORTAL.x, PORTAL.z);
+scene.add(makePortal(PORTAL));
 
 // ---------------------------------------------------------------- 潛水艇
 const sub = buildSub(HIGH);
@@ -211,7 +222,7 @@ const UPS = [
   { k: 'lamp', emoji: '🔦', name: '探照燈', desc: (l) => ['照 55 公尺', '照 72 公尺、更亮', '照 90 公尺、最亮最寬'][l], cost: [8, 14] },
   { k: 'sonar', emoji: '📡', name: '聲納', desc: (l) => ['每 4 秒一次', '每 2.5 秒一次', '每 1.5 秒一次，還會說是什麼生物'][l], cost: [6, 12] },
 ];
-const shells = () => save.found.length * 3 + save.trash.length * 2 - UPS.reduce((a, u) => a + u.cost.slice(0, save.up[u.k]).reduce((x, y) => x + y, 0), 0);
+const shells = () => save.found.length * 3 + save.trash.length * 2 + save.ore.length * 2 + (save.ore.length >= ORE_TOTAL ? 10 : 0) - UPS.reduce((a, u) => a + u.cost.slice(0, save.up[u.k]).reduce((x, y) => x + y, 0), 0);
 function applyUps() {
   const l = save.up.lamp;
   spot.distance = [55, 72, 90][l]; spot.intensity = [160, 210, 260][l]; spot.angle = [0.5, 0.55, 0.62][l];
@@ -245,7 +256,8 @@ $('codexT').textContent = CODEX.length;
 function renderCodex() {
   $('codexN').textContent = save.found.length;
   $('trashN').textContent = save.trash.length;
-  $('codexSub').textContent = `找到 ${save.found.length} / ${CODEX.length} 種 · 撿了 ${save.trash.length} / ${TRASH_TOTAL} 個垃圾` + (save.found.length === CODEX.length ? ' · 🏅 圖鑑全部完成！' : '');
+  $('oreN').textContent = save.ore.length; $('oreStat').classList.toggle('hidden', !save.abyss);
+  $('codexSub').textContent = `找到 ${save.found.length} / ${CODEX.length} 種 · 撿了 ${save.trash.length} / ${TRASH_TOTAL} 個垃圾` + (save.abyss ? ` · 熱泉礦石 ${save.ore.length} / ${ORE_TOTAL}` : '') + (save.found.length === CODEX.length ? ' · 🏅 圖鑑全部完成！' : '');
   $('cards').innerHTML = CODEX.map((c) => {
     const ok = save.found.includes(c.id);
     return `<div class="card${ok ? '' : ' lock'}"><div class="h"><span>${c.emoji}</span>${ok ? c.name : '？？？'}</div><p>${ok ? c.fact : '在「' + c.zone + '」附近找找看。'}</p></div>`;
@@ -260,7 +272,8 @@ $('codexBtn').onclick = () => toggleCodex(true);
 $('closeCodex').onclick = () => toggleCodex(false);
 $('resetBtn').onclick = () => {
   if (!confirm('要清掉圖鑑和撿垃圾的紀錄，重新開始嗎？')) return;
-  save.found = []; save.trash = []; save.up = { eng: 0, lamp: 0, sonar: 0 }; persist(); applyUps();
+  save.found = []; save.trash = []; save.ore = []; save.abyss = false; save.mission = 0; save.up = { eng: 0, lamp: 0, sonar: 0 }; persist(); applyUps();
+  for (const o of A.ores) o.obj.visible = true;
   W.trash.forEach((m) => { m.visible = true; });
   renderCodex();
 };
@@ -281,13 +294,14 @@ let msgT;
 function msg(t) { const el = $('msg'); el.textContent = t; el.classList.add('show'); clearTimeout(msgT); msgT = setTimeout(() => el.classList.remove('show'), 2200); }
 
 // 圖鑑要怎麼「找到」：每一種的位置和距離
-const DEEP_NEED_LIGHT = new Set(['jelly', 'angler', 'tubeworm', 'dumbo']);
+const DEEP_NEED_LIGHT = new Set(['jelly', 'angler', 'tubeworm', 'dumbo', ...ABYSS_IDS]);
 const targets = () => {
   const out = [];
   for (const id of ['sardine', 'tang', 'yellow', 'parrot', 'jack']) { const c = fish.center(id); if (c) out.push({ id, p: c, r: c.w + 7 }); }
   out.push({ id: 'coral', ...W.poi.coral }, { id: 'kelp', ...W.poi.kelp }, { id: 'anemone', ...W.poi.anemone }, { id: 'tubeworm', ...W.poi.vent });
   for (const s of W.poi.starfish) out.push({ id: 'starfish', ...s });
   for (const c of creatures) out.push({ id: c.id, p: c.obj.position, r: c.r });
+  for (const c of A.creatures) out.push({ id: c.id, p: c.obj.position, r: c.r, abyss: true });
   return out;
 };
 let darkHintT = 0;
@@ -325,6 +339,9 @@ const MISSIONS = [
   { t: '潛到最深的海溝（100 公尺）', p: () => [Math.min(100, save.maxDepth || 0), 100] },
   { t: '找到海溝裡的管蟲熱泉', p: () => [save.found.includes('tubeworm') ? 1 : 0, 1] },
   { t: '撿完全部 20 個垃圾', p: () => [save.trash.length, TRASH_TOTAL] },
+  { t: '找到海溝裡發藍光的裂縫，潛進「深淵熱泉」', p: () => [save.abyss ? 1 : 0, 1] },
+  { t: '收集 6 顆發光的熱泉礦石 💎', p: () => [save.ore.length, ORE_TOTAL] },
+  { t: '開燈找到 5 種深淵生物', p: () => [ABYSS_IDS.filter((x) => save.found.includes(x)).length, ABYSS_IDS.length] },
   { t: '完成整本海洋圖鑑', p: () => [save.found.length, CODEX.length] },
 ];
 let missionShown = -1;
@@ -341,7 +358,7 @@ function updateMission() {
 let zoneNow = '';
 function updateZone() {
   const d = -S.pos.y, z = S.pos.z;
-  const name = z > 95 && d > 80 ? '🌋 海溝' : d > 70 ? '🌑 深海平原' : z > -40 ? '⛰️ 大斜坡' : Math.hypot(S.pos.x - W.kelp.x, z - W.kelp.z) < 25 ? '🌿 昆布森林' : '🪸 珊瑚礁淺海';
+  const name = inAbyss(S.pos.x) ? '🔥 深淵熱泉' : z > 95 && d > 80 ? '🌋 海溝' : d > 70 ? '🌑 深海平原' : z > -40 ? '⛰️ 大斜坡' : Math.hypot(S.pos.x - W.kelp.x, z - W.kelp.z) < 25 ? '🌿 昆布森林' : '🪸 珊瑚礁淺海';
   if (name !== zoneNow) { zoneNow = name; const el = $('zone'); el.textContent = name; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2600); }
 }
 // ---------------------------------------------------------------- 聲納：指出最近還沒找到的生物
@@ -350,9 +367,15 @@ function pingSonar() {
   if (sonar.cd > 0) return;
   sonar.cd = [4, 2.5, 1.5][save.up.sonar];
   let best = null, bd = Infinity;
-  for (const t of targets()) { if (save.found.includes(t.id)) continue; const d = Math.hypot(t.p.x - S.pos.x, t.p.y - S.pos.y, t.p.z - S.pos.z); if (d < bd) { bd = d; best = t; } }   // 魚群中心是一般物件（不是 Vector3），不能用 distanceTo
+  const here = inAbyss(S.pos.x), list = targets().filter((t) => !!t.abyss === here);
+  if (here) for (const o of A.ores) if (o.obj.visible) list.push({ id: 'ore', p: o.p });
+  for (const t of list) { if (save.found.includes(t.id)) continue; const d = Math.hypot(t.p.x - S.pos.x, t.p.y - S.pos.y, t.p.z - S.pos.z); if (d < bd) { bd = d; best = t; } }   // 魚群中心是一般物件（不是 Vector3），不能用 distanceTo
+  // 這一區都找完了：指向裂縫（還沒去過深淵，或在深淵裡要回去）
+  if (!best && (here || !save.abyss || ABYSS_IDS.some((x) => !save.found.includes(x)) || save.ore.length < ORE_TOTAL)) best = { id: 'portal', p: here ? A.exit : PORTAL };
   sound.ping();
   if (!best) { msg('圖鑑都找齊了！'); return; }
+  if (best.id === 'portal') msg(here ? '📡 這裡都找完了，藍光的裂縫可以回到海溝' : '📡 海溝裡有一個發藍光的裂縫，可以潛進深淵熱泉！');
+  if (best.id === 'ore') msg('📡 附近有發光的熱泉礦石 💎');
   sonar.target = best; sonar.t = 7;
   if (save.up.sonar >= 2) { const c = CODEX.find((x) => x.id === best.id); if (c) msg(`📡 最近的是：${c.emoji} ${c.name}`); }
 }
@@ -369,6 +392,37 @@ function updateSonar(dt) {
   el.querySelector('i').style.transform = `rotate(${-ang}rad)`;
   el.querySelector('span').textContent = `${dist} m ${dy > 4 ? '⬆️' : dy < -4 ? '⬇️' : ''}`;
   if (save.found.includes(sonar.target.id)) sonar.t = 0;
+  if (sonar.target.id === 'ore' && !A.ores.some((o) => o.obj.visible && o.p === sonar.target.p)) sonar.t = 0;   // 撿走了
+}
+
+// ---------------------------------------------------------------- 深淵裂縫：靠近就傳送（畫面先變黑）
+let portalCd = 0;
+function teleport(to, yaw) {
+  portalCd = 4; const f = $('fade'); f.classList.add('on'); sound.bubble();
+  setTimeout(() => {
+    S.pos.copy(to); S.vel.set(0, 0, 0); S.camYaw = S.yaw = yaw; f.classList.remove('on');
+    if (inAbyss(to.x)) {
+      if (!save.abyss) { save.abyss = true; persist(); renderCodex(); showToast({ emoji: '🔥', title: '來到深淵熱泉！', fact: '這裡比海溝還要深，一點陽光都沒有，只有熱泉冒出來的熱水和會發光的生物。打開探照燈找找新的生物，還有 6 顆發光的熱泉礦石 💎！' }); }
+      else msg('🔥 深淵熱泉' + (S.light ? '' : '：好暗，記得開燈 💡'));
+    } else msg('回到海溝了');
+  }, 650);
+}
+function checkPortal(dt) {
+  portalCd = Math.max(0, portalCd - dt); if (portalCd > 0) return;
+  if (!inAbyss(S.pos.x) && S.pos.distanceTo(PORTAL) < 4.5) teleport(new THREE.Vector3(A.exit.x, A.exit.y + 6, A.exit.z + 9), 0);
+  else if (inAbyss(S.pos.x) && S.pos.distanceTo(A.exit) < 4.5) teleport(new THREE.Vector3(PORTAL.x - 8, PORTAL.y + 6, PORTAL.z - 6), Math.PI * 1.2);
+}
+// 熱泉礦石：靠近就撿起來（不用開燈，它自己會發光）
+for (const o of A.ores) if (save.ore.includes(o.i)) o.obj.visible = false;
+function checkOre() {
+  if (!inAbyss(S.pos.x)) return;
+  for (const o of A.ores) {
+    if (!o.obj.visible || o.p.distanceTo(S.pos) > 3.6) continue;
+    o.obj.visible = false; save.ore.push(o.i); persist(); sound.ping(); renderCodex(); upHint();
+    const left = ORE_TOTAL - save.ore.length;
+    if (left > 0) msg(`💎 撿到熱泉礦石！（🐚 +2）還有 ${left} 顆`);
+    else { showToast({ emoji: '💎', title: '6 顆熱泉礦石都找到了！', fact: '熱泉噴出來的熱水裡溶著很多礦物，冷卻後就變成這些亮晶晶的結晶。獎勵 🐚 10 個貝殼！' }); sound.fanfare(); }
+  }
 }
 
 // ---------------------------------------------------------------- 每一格
@@ -388,8 +442,13 @@ function update(dt) {
   const fy = floorY(S.pos.x, S.pos.z) + 1.4;
   if (S.pos.y < fy) { S.pos.y = fy; if (S.vel.y < 0) S.vel.y = 0; }
   if (S.pos.y > -1.0) { S.pos.y = -1.0; if (S.vel.y > 0) S.vel.y = 0; }
-  const lim = HALF - 32;
-  S.pos.x = Math.max(-lim, Math.min(lim, S.pos.x)); S.pos.z = Math.max(-lim, Math.min(lim, S.pos.z));
+  if (inAbyss(S.pos.x)) {
+    S.pos.x = Math.max(AX - AR, Math.min(AX + AR, S.pos.x)); S.pos.z = Math.max(AZ - AR, Math.min(AZ + AR, S.pos.z));
+    for (const s of A.solid) { const dx = S.pos.x - s.p.x, dz = S.pos.z - s.p.z, L = Math.hypot(dx, dz), r = s.r + 1.2; if (L < r && S.pos.y < s.p.y + s.h / 2 + 1) { S.pos.x += dx / (L || 1) * (r - L); S.pos.z += dz / (L || 1) * (r - L); } }
+  } else {
+    const lim = HALF - 32;
+    S.pos.x = Math.max(-lim, Math.min(lim, S.pos.x)); S.pos.z = Math.max(-lim, Math.min(lim, S.pos.z));
+  }
   for (const s of W.solid) { const d = S.pos.clone().sub(s.p); const L = d.length(), r = s.r + 1.2; if (L < r) S.pos.addScaledVector(d.normalize(), r - L); }
   // 潛艇外觀：船頭轉向前進方向、上下時抬頭低頭
   const hv = Math.hypot(S.vel.x, S.vel.z);
@@ -412,7 +471,7 @@ function update(dt) {
 
   // 深度 → 霧、光、顏色
   const depth = -camera.position.y;
-  camDepthU.value = Math.max(0, depth);
+  camDepthU.value = Math.min(100, Math.max(0, depth));   // 深淵（150 m）也不要吸收到全黑，燈和發光生物才看得到顏色
   const k1 = Math.min(1, depth / 38), k2 = Math.min(1, Math.max(0, (depth - 32) / 45));
   fogCol.copy(SHALLOW).lerp(MID, k1).lerp(DEEP, k2);
   W.fogU.value.copy(fogCol);   // 背景球用同一個顏色
@@ -429,6 +488,9 @@ function update(dt) {
   W.lampDir.value.set(0, -0.14, 1).normalize().transformDirection(sub.matrixWorld);
 
   W.update(camera, depth);
+  const deepNow = inAbyss(S.pos.x); A.group.visible = deepNow; fish.mesh.visible = !deepNow;
+  if (deepNow) A.update(S.t, dt, S.pos);
+  checkPortal(dt); checkOre();
   cone.visible = S.light; updateBubbles(dt); updateMission(); updateZone(); updateSonar(dt);
   save.maxDepth = Math.max(save.maxDepth || 0, Math.round(-S.pos.y));
   fish.update(renderer, S.t, dt, S.pos);
@@ -439,7 +501,7 @@ function update(dt) {
   // HUD
   const sd = Math.round(-S.pos.y);
   $('depth').textContent = sd;
-  const k = Math.min(1, sd / 115);
+  const k = Math.min(1, sd / 160);
   $('depthMark').style.top = `calc(${k * 100}% - 2px)`; $('depthLbl').style.top = (k * 100) + '%'; $('depthLbl').textContent = sd + ' m';
 }
 
@@ -474,14 +536,14 @@ else { $('startBtn').classList.remove('hidden'); $('startBtn').onclick = begin; 
 
 // 自動測試用
 window.__deep = {
-  S, W, fish, creatures, renderer, scene, camera, WEBGPU, HIGH, save, sub, bubMesh, cone,
+  S, W, A, PORTAL, fish, creatures, renderer, scene, camera, WEBGPU, HIGH, save, sub, bubMesh, cone,
   set(x, y, z, yaw = 0, pitch = 0.2) { S.pos.set(x, y, z); S.camYaw = S.yaw = yaw; S.camPitch = pitch; S.vel.set(0, 0, 0); },
   light: toggleLight,
   // 測試：鏡頭放在 (x,y,z) 看著 (tx,ty,tz)；obj 是某個物件時看著它（距離 d、方位 a）
   peek(o, d = 2, a = 0, h = 0) { if (!o) { S.peek = null; return; } const p = o.isObject3D ? o.getWorldPosition(new THREE.Vector3()) : o; S.peek = [p.clone().add(new THREE.Vector3(Math.sin(a) * d, h, Math.cos(a) * d)), p.clone()]; },
   // 測試：把潛艇放在某隻動物旁邊、面向牠
   look(id, dist = 7, side = 1.2) {
-    const c = creatures.find((x) => x.id === id); const o = c.obj.position;
+    const c = creatures.find((x) => x.id === id) || A.creatures.find((x) => x.id === id); const o = c.obj.position;
     const x = o.x + Math.sin(side) * dist, z = o.z + Math.cos(side) * dist;
     this.set(x, o.y + 0.5, z, Math.atan2(o.x - x, o.z - z), 0.05); S.camDist = 3;
   },
