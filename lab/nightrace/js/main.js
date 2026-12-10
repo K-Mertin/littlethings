@@ -8,6 +8,7 @@ import { Car, carMesh, collideCars, CAR_COLORS } from './car.js';
 import { FX } from './fx.js';
 import { Sound } from './audio.js';
 import { Skids } from './skid.js';
+import { PhonePad } from './pad.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -273,7 +274,59 @@ function readInput() {
   inp.brake = (k('ArrowDown') || k('KeyS') || touch.B) ? 1 : 0;
   inp.steer = ((k('ArrowRight') || k('KeyD') || touch.R) ? 1 : 0) - ((k('ArrowLeft') || k('KeyA') || touch.L) ? 1 : 0);
   inp.hand = (k('Space') || k('ShiftLeft') || touch.H) ? 1 : 0;
+  // 手機方向盤連著：方向用手機的（可以只轉一點點），油門／煞車／手煞車兩邊哪個按了都算；鍵盤按方向鍵時以鍵盤為主
+  if (pad.live()) {
+    const p = pad.in;
+    if (!inp.steer) inp.steer = p.steer;
+    inp.gas = Math.max(inp.gas, p.gas && !p.brake ? 1 : 0); inp.brake = Math.max(inp.brake, p.brake ? 1 : 0); inp.hand = Math.max(inp.hand, p.drift ? 1 : 0);
+  }
 }
+
+// ---------------------------------------------------------------- 手機方向盤
+const pad = new PhonePad({
+  trackName: () => TRACKS[opts.track]?.name || '',
+  onStatus(ok, text) {
+    const st = $('padStat');
+    st.textContent = text || (ok ? `✓ 手機連上了${pad.name ? '（' + pad.name + '）' : ''}，可以關掉這個視窗開始比賽` : '等手機掃 QR code…');
+    st.className = 'padstat' + (ok ? ' ok' : text ? ' bad' : '');
+    $('padOff').classList.toggle('hidden', !ok);
+    $('padBtn').textContent = ok ? '📱 手機已連上 ✓' : '📱 手機方向盤';
+  },
+  onButton(b) {
+    const menuOpen = !$('menu').classList.contains('hidden'), resultOpen = !$('result').classList.contains('hidden'), padOpen = !$('padSheet').classList.contains('hidden');
+    if (b === 'pause') { if (menuOpen) $('resume').click(); else showMenu(); }
+    else if (b === 'cam') nextCam();
+    else if (b === 'reset' && player && phase === 'race') resetCar(player);
+    else if (b === 'start') {
+      if (padOpen) $('padSheet').classList.add('hidden');
+      if (resultOpen) $('rAgain').click();
+      else if (menuOpen && (phase === 'paused')) $('resume').click();
+      else if (menuOpen || padOpen) $('go').click();
+    }
+  },
+});
+function openPad() { $('padSheet').classList.remove('hidden'); pad.open($('padQr')).then(() => { $('padUrl').textContent = pad.url; }); $('padUrl').textContent = pad.url; }
+$('padBtn').onclick = openPad;
+$('padTop').onclick = () => { if (phase === 'race' || phase === 'count') showMenu(); openPad(); };
+$('padDone').onclick = () => $('padSheet').classList.add('hidden');
+$('padOff').onclick = () => pad.disconnect();
+// 每 0.2 秒告訴手機現在的比賽狀況（名次、圈數、速度）
+setInterval(() => {
+  if (!pad.live()) return;
+  const menuOpen = !$('menu').classList.contains('hidden'), resultOpen = !$('result').classList.contains('hidden');
+  const state = resultOpen ? 'results' : phase === 'paused' ? 'paused' : menuOpen || phase === 'menu' ? 'menu' : 'race';
+  let pos = 0; if (player && cars.length) pos = 1 + cars.filter((c) => c !== player && c.progress > player.progress).length;
+  pad.send({ t: 'st', state, pos, of: cars.length, lap: player ? Math.max(1, Math.min(opts.laps, (player.lap || 0) + 1)) : 0, laps: opts.laps, kmh: player ? Math.round(player.vel.length() * 3.6) : 0, track: TRACKS[opts.track]?.name || '' });
+}, 200);
+// 手機斷線：比賽中就暫停，畫面下方的 📱 變紅
+let padWas = false;
+setInterval(() => {
+  const live = pad.live(), b = $('padBadge');
+  b.classList.toggle('hidden', !(live || padWas)); b.classList.toggle('lost', !live);
+  b.textContent = live ? '📱 手機方向盤' : '📱 手機斷線了：用鍵盤或觸控繼續';
+  if (padWas && !live) { if (phase === 'race' || phase === 'count') showMenu(); flash('📱 手機斷線了，先暫停'); pad.onStatus(false); }
+  padWas = live;
+}, 300);
 const CAM_NAMES = ['追車視角', '車頭視角', '車內視角'];
 function nextCam() { camMode = (camMode + 1) % 3; flash('🎥 ' + CAM_NAMES[camMode]); }
 $('camBtn').onclick = nextCam;

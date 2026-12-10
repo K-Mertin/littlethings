@@ -13,6 +13,8 @@ three.js **0.187.0** WebGPURenderer（沒有 WebGPU 自動退回 WebGL2）。
 | `js/car.js` | 車子外形：車身用斷面 loft（`loftBody()`：側面輪廓給頂和底、俯視時頭尾收窄、腰線以下微鼓＋葉子板外鼓＋車門下緣內收、腰線以上車窗往內收；輪子位置把車底挖成輪拱；頂點屬性 `part` 分車漆／玻璃／黑色柱子／輪拱內側），車漆 shader 有車板縫、黑色側裙、金屬漆鋁片、下半部的路面髒污、雨珠（朝上是圓水珠、側面是拉長的水痕，用螢幕空間導數做凹凸）；輪胎是轉出來的圓胎肩、10 輻輪框、煞車碟＋紅色卡鉗；透明燈殼頭燈＋投射燈＋L 形日行燈、細 LED 尾燈條、進氣口、前擾流、擴散器、排氣管、水滴形後照鏡、門把、翼片尾翼；車燈光束、車底接觸陰影；玩家的車有車內儀表板、地板和會轉的方向盤、幽靈車外觀、街機物理、電腦車手、車子互撞 |
 | `js/skid.js` | 胎痕：打滑、手煞車、急煞時後輪留下痕跡（環狀緩衝區 3000 段；濕路是比較亮的「擠開水」痕跡） |
 | `js/fx.js` | GPU compute：雨滴＋地面漣漪、車輪水花（每台車兩個噴口，強度看速度、濕度、打滑、水窪） |
+| `js/pad.js` | 手機方向盤主機端（`PhonePad`）：開房（房號 `nightrace-xxxxxx`）、QR code、PeerJS 連線、BroadcastChannel（同一個瀏覽器兩個分頁，測試用）、收手機的輸入和按鈕、送比賽狀況給手機 |
+| `pad.html` | 手機方向盤頁：從 `racing/pad.html` 複製改成中文、夜晚配色、房號前綴 `nightrace-`、手機橫拿高度不夠時設定畫面可以捲動（刻意保留的重複：兩個遊戲各自一份，改協定時兩邊一起改） |
 | `js/audio.js` | WebAudio 合成：引擎（假的換檔轉速）、雨聲、打滑、撞牆、倒數、完賽 |
 
 ## 物理
@@ -36,9 +38,15 @@ three.js **0.187.0** WebGPURenderer（沒有 WebGPU 自動退回 WebGL2）。
 - 車燈光束用 `|normalView · 視線|` 讓邊緣淡掉，才不會出現硬邊三角形。
 
 ## 操作
+- **📱 手機方向盤**：選單的「📱 手機方向盤」或右上角 📱 → 顯示 QR code，手機掃了打開 `pad.html#房號`。手機可以選傾斜手機或螢幕滑桿轉彎、自動加油或按住油門；還有煞車、手煞車（甩尾）、暫停、換視角、開始／再跑一次。
+  - 協定跟 `racing/pad.html` 一樣：手機送 `{t:'in', steer, gas, brake, drift}`（每秒 30 次）、`{t:'btn', b}`、`{t:'hello'}`；遊戲每 0.2 秒送 `{t:'st', state, pos, of, lap, laps, kmh, track}`。
+  - 連上之後：方向用手機的（類比，可以只轉一點點）；鍵盤按方向鍵時以鍵盤為主；油門、煞車、手煞車兩邊誰按都算。鍵盤、觸控照常能用。
+  - 1.5 秒沒收到手機訊息＝斷線：比賽中自動暫停，畫面下方顯示紅色的「📱 手機斷線了」。
+  - 不經過 worker：只有配對時要連 PeerJS 的公用配對服務（`peerjs@1.5.4`、`qrcode-generator@1.4.4` 從 cdn.jsdelivr.net 載）。不是 localhost 或 workers.dev 的網址（例如預覽）時，QR code 指到正式網站的 pad 頁。
 ↑／W 油門、↓／S 煞車倒車、←→／AD 轉彎、空白鍵 手煞車、R 回賽道、C 換視角（追車／車頭／車內）、Esc 暫停。觸控：左邊 ◀▶、右邊油門／煞車、↯ 手煞車。
 
 ## 測試
+- 手機方向盤：同一個瀏覽器 context 開遊戲頁和 `pad.html?local#房號`（BroadcastChannel），手機頁先設 `localStorage['nrpad.mode']='"stick"'` 再按「連線」，拖滑桿／按煞車看 `__night.player.input`、速度和方向；關掉手機分頁要自動暫停。
 - `?q=low|high`、`?gl=1`、`?offscreen=1&paused=1`。
 - `window.__night`：`start({laps, rain, mode, diff, track})`、`setCam(0–2)`、`bolt()`（馬上閃電）、`ghost`、`skids`、`go()`（跳過倒數）、`autopilot()`（玩家的車也交給電腦開）、`finish()`、`sim(秒)`、`snap(秒)`、`cars`、`player`、`fx`、`track`。
 - 注意：`fx.js` 的粒子用自己的 `dt` uniform（不用渲染器的 deltaTime），這樣 `sim()` 快轉時粒子也正確。
