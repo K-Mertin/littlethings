@@ -236,3 +236,17 @@ def ringtube(pts, r, n=8):
     for j in range(m):
         for i in range(n): a, b = j * n + i, j * n + (i + 1) % n; k = ((j + 1) % m) * n; F.append((a, b, k + (i + 1) % n, k + i))
     return V, F
+
+def normals(ob):
+    n = np.empty(len(ob.data.vertices) * 3, dtype=np.float32); ob.data.vertices.foreach_get('normal', n); return n.reshape(-1, 3).astype(float)
+
+def push(ob, fn):
+    """每個頂點沿法線推出去 fn(點座標陣列) 這麼多（繃帶的一圈圈、毛的起伏）。"""
+    a = co(ob); setco(ob, a + normals(ob) * np.asarray(fn(a))[:, None]); return ob
+
+def sheet(grid, thick=.008, name='sheet'):
+    """把一張點格（列 × 行，不封口）做成有厚度的薄片：頭巾、披風、翅膀膜。"""
+    nr, nc = len(grid), len(grid[0]); V = [p for row in grid for p in row]
+    F = [(i * nc + j, i * nc + j + 1, (i + 1) * nc + j + 1, (i + 1) * nc + j) for i in range(nr - 1) for j in range(nc - 1)]
+    ob = make(name, V, F, 0); m = ob.modifiers.new('s', 'SOLIDIFY'); m.thickness = thick; m.offset = 0; _apply(ob, m)
+    ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons)); ob.data.update(); return ob
