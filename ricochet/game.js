@@ -111,7 +111,7 @@
     knock = world.enemies.map(() => [0, 0]);
     hurtT = world.enemies.map(() => -1);
     deadPos = world.enemies.map(() => null);
-    looks = world.enemies.map(e => Art.enemyLook(e.i, i + 1, e.type));
+    looks = world.enemies.map(e => Art.enemyLook(e.i, i + 1, e.type, def.theme));
     hostAnim = world.hostages.map(() => -1);
     eq = []; moveT = 1; prevTurn = 0; eWait = 0;
     hintAngle = null; hintUsed = false; hintId++;
@@ -236,7 +236,7 @@
     // 敵人回合：回合數 +1（會動的東西開始走），排隊開槍
     prevTurn = state.turn;
     eq = Core.enemyTurn(world, state);
-    moveT = world.movers.length || world.enemies.some(e => e.path && !state.dead.has(e.i)) ? 0 : 1;
+    moveT = world.movers.length || world.spinners.length || world.enemies.some(e => e.path && !state.dead.has(e.i)) ? 0 : 1;
     if (moveT === 0) sfx.step();
     eWait = eq.length ? 0.35 : 0;
     phase = 'enemy';
@@ -529,6 +529,13 @@
       if (aiming) Art.moverGhost(Core.moverBox(m, state.turn + 1));
       Art.mover(shownMoverBox(m), th, m.kind);
     }
+    // 轉轉鏡（瞄準時顯示下一回合的角度）
+    for (const m of world.spinners) {
+      if (aiming) Art.spinnerGhost(Core.spinnerSeg(m, state.turn + 1));
+      let seg = Core.spinnerSeg(m, state.turn);
+      if (moveT < 1) { const a0 = Core.spinnerSeg(m, prevTurn); const k = ease(moveT); const ang = (m.a + m.step * (prevTurn + (state.turn - prevTurn) * k)) * Math.PI / 180, dx = Math.cos(ang) * m.len / 2, dy = -Math.sin(ang) * m.len / 2; seg = [m.c[0] - dx, m.c[1] - dy, m.c[0] + dx, m.c[1] + dy]; void a0; }
+      Art.spinner(seg, m.c, m.step, time + m.i);
+    }
     // 玻璃
     for (const g of world.glass) if (!state.glass.has(g.i)) Art.glass(g.box, time);
     for (const r of world.barrels) if (!state.boom.has(r.i)) Art.barrel(r.x, r.y, time + r.i);
@@ -553,7 +560,7 @@
       // 敵人是在「下一回合」開槍：用下一回合的位置和牆來預測
       const ns = Core.cloneState(state); ns.turn++;
       const from = Core.enemyPos(world, e, ns.turn);
-      const r = Core.aimPath(world, Core.enemyAim(world, ns, e.i), 1, 120, ns, from, e.i);
+      const r = Core.aimPath(world, Core.enemyAim(world, ns, e.i), e.smart ? 3 : 1, 120, ns, from, e.i);
       drawPath(r.segs, '#ff3b3b', 4, [8, 7], 0.8);
     }
     if (aiming && hintAngle != null) drawPath(Core.aimPath(world, hintAngle, 2, 120, state).segs, '#ffc23d', 5, [3, 9], 0.9);
