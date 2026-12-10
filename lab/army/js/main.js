@@ -62,7 +62,7 @@ function loadBattle(d, idx) {
   ter = new Terrain(d.terrain); ter.build(world, { high: HIGH });
   b = new Battle(ter, MAXU);
   for (const [team, list] of [[0, d.blue], [1, d.red]]) for (const s of list) {
-    const sq = b.addSquad({ team, type: s.type, n: Math.max(12, Math.round(s.n * SCALE)), x: s.x, z: s.z, behavior: s.behavior || 'hold', morale: s.morale ?? 100 });
+    const sq = b.addSquad({ team, type: s.type, n: Math.max(12, Math.round(s.n * SCALE)), x: s.x, z: s.z, behavior: s.behavior || 'hold', morale: s.morale ?? 100, general: !!s.general });
     sq.waitT = s.waitT;
   }
   for (let i = 0; i < b.n; i++) b.y[i] = ter.height(b.x[i], b.z[i]);
@@ -129,8 +129,30 @@ function makeFlag(sq) {
   scene.add(g);
   return { g, bar, hp, cloth, mbar, mo };
 }
+// 將軍：騎馬、披風（隊伍顏色）、金色頭盔和羽飾；地上一圈淡淡的光＝鼓舞範圍（30 公尺）
+function makeGeneral(team) {
+  const g = new THREE.Group(), M = (c, o = {}) => new THREE.MeshStandardNodeMaterial({ color: c, roughness: 0.6, ...o });
+  const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = HIGH; g.add(o); return o; };
+  const horse = M(team ? 0x3a2a22 : 0xe8e2d6), gold = M(0xf2c94c, { metalness: 0.8, roughness: 0.3 }), cape = M(team ? 0xc0392b : 0x2e5aa8, { side: THREE.DoubleSide });
+  box(0.9, 0.9, 2.2, horse, 0, 1.5, 0);                     // 馬身
+  box(0.45, 1.1, 0.5, horse, 0, 2.2, 1.1).rotation.x = -0.5; // 脖子
+  box(0.4, 0.45, 0.9, horse, 0, 2.7, 1.55);                  // 頭
+  const legs = [];
+  for (const [x, z] of [[-0.3, 0.8], [0.3, 0.8], [-0.3, -0.8], [0.3, -0.8]]) { const l = box(0.18, 1.1, 0.18, horse, x, 0.55, z); legs.push(l); }
+  box(1.0, 0.12, 1.0, cape, 0, 2.0, 0);                      // 馬鞍布
+  box(0.55, 0.9, 0.4, M(0x9aa3ad, { metalness: 0.7, roughness: 0.35 }), 0, 2.55, 0);   // 盔甲
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), M(0xe0b48a)); head.position.set(0, 3.2, 0); g.add(head);
+  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.23, 10, 8, 0, Math.PI * 2, 0, 1.6), gold); helm.position.set(0, 3.25, 0); g.add(helm);
+  box(0.06, 0.35, 0.4, M(team ? 0x2b2b2b : 0xd62828), 0, 3.55, -0.05);   // 羽飾
+  const cp = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.2, 1, 4), cape); cp.position.set(0, 2.45, -0.35); cp.rotation.x = 0.25; g.add(cp);
+  const sw = box(0.06, 0.06, 1.1, M(0xdfe6ee, { metalness: 0.9, roughness: 0.2 }), 0.45, 2.9, 0.45); sw.rotation.x = -0.9;
+  const aura = new THREE.Mesh(new THREE.RingGeometry(29.4, 30, 96), new THREE.MeshBasicNodeMaterial({ color: team ? 0xff8a6a : 0xffd86a, transparent: true, opacity: 0.16, depthTest: false, depthWrite: false }));
+  aura.rotation.x = -Math.PI / 2; aura.renderOrder = 2; scene.add(aura);
+  g.scale.setScalar(1.25); scene.add(g);
+  return { g, legs, aura, cp };
+}
 function buildMarkers() {
-  for (const m of markers) { scene.remove(m.spr, m.ring, m.flag.g); }
+  for (const m of markers) { scene.remove(m.spr, m.ring, m.flag.g); if (m.gen) scene.remove(m.gen.g, m.gen.aura); }
   markers = b.squads.map((sq) => {
     const spr = new THREE.Sprite(new THREE.SpriteNodeMaterial({ map: BADGES[sq.team][sq.type], depthTest: false, transparent: true }));
     spr.renderOrder = 10; spr.scale.setScalar(4.2); scene.add(spr);
@@ -148,6 +170,19 @@ function updMarkers(dt = 0.016) {
     const a = Math.min(1, dt * 3); m.fx += (sq.cx - m.fx) * a; m.fz += (sq.cz - m.fz) * a;
     const fs = Math.min(3, Math.max(1, k * 2)), gy = ter.height(m.fx, m.fz);
     m.flag.g.position.set(m.fx, gy, m.fz); m.flag.g.scale.setScalar(fs);
+    if (sq.general && !m.gen && !b.genLost[sq.team]) m.gen = makeGeneral(sq.team);
+    if (m.gen) {
+      const lost = b.genLost[sq.team] && !sq.rout;
+      const o = sq.order, fx = o ? o.fx : 0, fz = o ? o.fz : (sq.team ? 1 : -1), back = sq.rout ? -1 : 1;
+      const gx = m.fx - fx * 7 * back, gz = m.fz - fz * 7 * back, G = m.gen;
+      G.g.visible = !lost && sq.alive > 0; G.aura.visible = G.g.visible && !sq.rout;
+      G.g.position.x += (gx - G.g.position.x) * a; G.g.position.z += (gz - G.g.position.z) * a; G.g.position.y = ter.height(G.g.position.x, G.g.position.z);
+      G.g.rotation.y = Math.atan2(fx * back, fz * back);
+      const run = Math.hypot(sq.cx - m.fx, sq.cz - m.fz) > 0.6 || sq.rout, t = performance.now() / 1000;
+      G.legs.forEach((l, k) => { l.rotation.x = run ? Math.sin(t * 10 + k * 1.6) * 0.6 : 0; });
+      G.cp.rotation.x = 0.25 + (run ? 0.5 : Math.sin(t * 2) * 0.08);
+      G.aura.position.set(m.fx, gy + 0.4, m.fz);
+    }
     m.flag.g.rotation.y = cam.yaw + 0.45;   // 旗面大致朝鏡頭（斜一點比較立體）
     m.flag.hp.value = sq.alive / sq.n0;
     m.flag.bar.position.set(0, 7.3, 0); m.flag.bar.scale.set(2.6, 0.38, 1);
@@ -509,6 +544,7 @@ function update(dt) {
       // 士氣的消息：哪一隊潰散、哪一隊重新集合
       const NAME = ['劍盾兵', '弓箭手', '騎兵', '長槍兵'];
       while (b.events.routs.length) { const q = b.events.routs.shift(); toast(q.team === 0 ? `💨 我們的${NAME[q.type]}嚇跑了！讓他們離敵人遠一點就會回來` : `🎉 敵人的${NAME[q.type]}潰散了！`); }
+      while (b.events.general.length) { const t = b.events.general.shift(); toast(t === 1 ? '👑 敵人的將軍逃走了！全部敵人士氣大跌' : '😱 我們的將軍倒下了！大家士氣大跌'); }
       while (b.events.rally.length) { const q = b.events.rally.shift(); if (q.team === 0) toast(`🚩 我們的${NAME[q.type]}重新集合了`); }
     }
   } else if (phase === 'done' && !paused) { b.step(dt * 0.5); }

@@ -7,7 +7,7 @@ export const BATTLES = [
   {
     id: 'plain', name: '平原對決', icon: '⚔️',
     intro: '第一戰！兩邊都是劍盾兵。先點一隊（或按「全選」），再點地上讓他們走過去；按「📏 排隊形」再在地上拖一條線，可以排成一橫排。拖曳畫面只會移動鏡頭，不會亂下命令。準備好按「開戰」。',
-    tip: '把三隊排成一直線，比較不會被包圍。旗子下面金色的細線是士氣：同伴倒下、被從背後打都會掉，掉光整隊會嚇跑。',
+    tip: '把三隊排成一直線，比較不會被包圍。旗子下面金色的細線是士氣：同伴倒下、被從背後打都會掉，掉光整隊會嚇跑。騎馬的是將軍，地上那圈光裡面的隊伍比較勇敢；打倒敵人的將軍，敵人全軍都會慌。',
     terrain: {},
     blue: [S(T.SWORD, 125, -26, 30), S(T.SWORD, 125, 0, 30), S(T.SWORD, 125, 26, 30)],
     red: [S(T.SWORD, 110, -26, -30, { behavior: 'wait', waitT: 4 }), S(T.SWORD, 110, 0, -30, { behavior: 'wait', waitT: 4 }), S(T.SWORD, 110, 26, -30, { behavior: 'wait', waitT: 4 })],
@@ -18,7 +18,7 @@ export const BATTLES = [
     tip: '劍盾兵的盾牌可以擋一半的箭；站在高處的弓箭手射程多 25%。',
     terrain: { hills: [{ x: 0, z: 34, r: 34, h: 7 }] },
     blue: [S(T.ARCHER, 100, -18, 36), S(T.ARCHER, 100, 18, 36), S(T.SWORD, 110, -20, 14), S(T.SWORD, 110, 20, 14)],
-    red: [-48, -24, 0, 24, 48].map((x) => S(T.SWORD, 76, x, -40, { behavior: 'wait', waitT: 3 })),
+    red: [-48, -24, 0, 24, 48].map((x) => S(T.SWORD, 72, x, -40, { behavior: 'wait', waitT: 3 })),
   },
   {
     id: 'river', name: '過河', icon: '🌉',
@@ -86,7 +86,7 @@ export const BATTLES = [
     tip: '先用弓箭手消耗敵人，劍盾兵頂住，騎兵等敵人纏住了再從側面衝。',
     terrain: { hills: [{ x: -60, z: 40, r: 30, h: 6 }, { x: 60, z: -40, r: 30, h: 6 }], forests: [{ x: 75, z: 25, r: 16 }, { x: -78, z: -28, r: 16 }] },
     blue: [-60, -36, -12, 12, 36, 60].map((x) => S(T.SWORD, 140, x, 22)).concat([S(T.ARCHER, 120, -60, 42), S(T.ARCHER, 120, -20, 42), S(T.ARCHER, 120, 20, 42), S(T.CAV, 80, -90, 30), S(T.CAV, 80, 90, 30)]),
-    red: [-72, -48, -24, 0, 24, 48, 72].map((x) => S(T.SWORD, 140, x, -24, { behavior: 'wait', waitT: 12 })).concat([S(T.ARCHER, 110, -40, -46, { behavior: 'hold' }), S(T.ARCHER, 120, 0, -48, { behavior: 'hold' }), S(T.ARCHER, 110, 40, -46, { behavior: 'hold' }),
+    red: [-72, -48, -24, 0, 24, 48, 72].map((x) => S(T.SWORD, 122, x, -24, { behavior: 'wait', waitT: 12 })).concat([S(T.ARCHER, 110, -40, -46, { behavior: 'hold' }), S(T.ARCHER, 120, 0, -48, { behavior: 'hold' }), S(T.ARCHER, 110, 40, -46, { behavior: 'hold' }),
       S(T.CAV, 80, -95, -30, { behavior: 'flank' }), S(T.CAV, 80, 95, -30, { behavior: 'flank' })]),
   },
 ];
