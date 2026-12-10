@@ -44,7 +44,7 @@
 <script>
 'use strict';
 MG.init({ id: 'fish', title: '噗噗去釣魚', stats: ['score', 'time'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d');
+const cv = document.getElementById('cv'); let x = cv.getContext('2d');   // let: the quest card is painted once into its own canvas
 let W = 720, H = 450, land = true, cssK = 1;
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 const SANS = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif';
@@ -241,7 +241,7 @@ let L = {};
 function layout() {
   const WY = land ? 140 : 250;
   L = {
-    WY, dockX: land ? 112 : 104, puX: land ? 60 : 56, puY: WY - 31, r: land ? 20 : 21, rodL: land ? 66 : 70,
+    WY, dockX: land ? 112 : 104, puX: land ? 60 : 62, puY: WY - 15 - Math.round((land ? 26 : 35) * 0.8), r: land ? 26 : 35, rodL: land ? 72 : 84,
     castMin: land ? 175 : 150, castMax: W - 80, pullMax: land ? 210 : 190, bottom: H - 16, shallow: WY + (land ? 76 : 150),
   };
   L.holes = [lerp(L.castMin, L.castMax, 0.32), lerp(L.castMin, L.castMax, 0.74)];
@@ -283,7 +283,9 @@ let fishes = [], items = [], spots = [], rings = [], pops = [], caughtNow = [], 
 let hook = { st: 'ready' }, bob = { dip: 0, plunge: 0 }, interested = null, fight = null, aim = null;
 let quietFish = false, depthSel = 0, rodA = -1.0, rodBend = 0, castSwing = 0, idleT = 0, castsDone = 0, kbAim = 0.45, kbAimShow = 0, reelKey = false, spotT = 1, lastOutcome = '', evLog = [];
 const ptrs = new Map();
-const log = (s) => { lastOutcome = s; evLog.push(s); if (evLog.length > 200) evLog.shift(); };
+let heroFx = { k: '', until: 0 };   // a short hero reaction: 'oops' after a miss, 'yay' when a fish is hooked
+const log = (s) => { lastOutcome = s; evLog.push(s); if (evLog.length > 200) evLog.shift();
+  if (/^(late|early|snap|slip)$/.test(s)) heroFx = { k: 'oops', until: t + 1.1 }; else if (s.startsWith('hooked:') || s === 'perfect') heroFx = { k: 'yay', until: t + 0.7 }; };
 
 function mkFish(sp, x0, base, dir, xmin) {
   return { sp, x: x0, y: sp.floor ? bottomY(x0) - sp.s * 0.32 : base, base, dir, xmin, ph: R(0, 6), st: 'swim', cool: 0, q: 0, poke: 0, fade: 1, lead: null, ox: 0, oy: 0, sz: sp.boss || sp.gold ? 1 : randSz(), side: 0 };
@@ -642,7 +644,7 @@ function fightStep(dt) {
 function headPt() { return [L.puX, L.puY - L.r * 2.1]; }
 function beginShow() {
   const c = hook.catch; hook.st = 'show'; hook.showT = 1.25;
-  const [hx, hy] = headPt(), px = hx + 70, py = hy - 10;
+  const [hx, hy] = headPt(), px = L.puX + L.r * 1.9 + 120, py = hy;   // the score pops up right of the fish held up high
   if (c.item) {
     const it = c.item; hook.showE = it.k.e; hook.showS = 30;
     if (it.treasure) {
@@ -920,7 +922,7 @@ function spr(e, s, tint, glow, k = cv._mgScale || 1) {
   return c;
 }
 // species (and treasure / junk) drawn with their tint and glow
-function emoS(o, s, px, py, flip = 1, rot = 0, alpha = 1, ph = 0, wsp = 7) { if (o.a) drawSp(o, s, px, py, flip, rot, alpha, ph, wsp); else emo(o.e, s, px, py, flip, rot, alpha, 1, o.tint, o.glow); }
+function emoS(o, s, px, py, flip = 1, rot = 0, alpha = 1, ph = 0, wsp = 7, md = 0) { if (o.a) drawSp(o, s, px, py, flip, rot, alpha, ph, wsp, md); else emo(o.e, s, px, py, flip, rot, alpha, 1, o.tint, o.glow); }
 const IMG = {};
 function spHtml(o) {   // species in the menus: a little picture of the same drawn art
   if (!o.tint && !o.a) return o.e;
@@ -976,7 +978,16 @@ const ART = {
   shell: { k: 'shell', b: '#ffcab6', d: '#cc7a62', c: '#fff2ea' },
 };
 const WAG = [-1, -0.5, 0.3, 1, 0.5, -0.3];
+let PM = 0;
 function fEye(g, ex, ey, r, a, look = -0.3) {
+  if (PM === 2 || PM === 3 || PM === 4) {   // squeezed >< (hooked), happy ^^ (caught) or a blink
+    g.strokeStyle = '#1d2433'; g.lineWidth = Math.max(1, r * 0.42); g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath();
+    if (PM === 2) { g.moveTo(ex - r * 0.7, ey - r * 0.75); g.lineTo(ex + r * 0.45, ey); g.lineTo(ex - r * 0.7, ey + r * 0.75); }
+    else if (PM === 3) g.arc(ex, ey + r * 0.35, r * 0.75, Math.PI * 1.15, Math.PI * 1.85);
+    else g.arc(ex, ey - r * 0.2, r * 0.75, Math.PI * 0.15, Math.PI * 0.85);
+    g.stroke(); return;
+  }
+  if (PM === 1) { r *= 1.15; look = -0.75; }   // curious: wide eyes on the bait
   g.fillStyle = '#fff'; g.beginPath(); g.arc(ex, ey, r, 0, 7); g.fill();
   g.strokeStyle = a.d; g.lineWidth = Math.max(0.7, r * 0.2); g.stroke();
   const px = ex + look * r * 0.45, py = ey + r * 0.06;
@@ -985,7 +996,10 @@ function fEye(g, ex, ey, r, a, look = -0.3) {
   g.beginPath(); g.arc(px + r * 0.2, py + r * 0.24, r * 0.1, 0, 7); g.fill();
 }
 function fBlush(g, bx, by, r) { g.fillStyle = 'rgba(255,110,140,.42)'; g.beginPath(); g.ellipse(bx, by, r, r * 0.62, 0, 0, 7); g.fill(); }
-function fSmile(g, mx, my, r, col, lw) { g.strokeStyle = col; g.lineWidth = lw; g.lineCap = 'round'; g.beginPath(); g.arc(mx, my - r * 0.5, r, 0.45, Math.PI - 0.45); g.stroke(); }
+function fSmile(g, mx, my, r, col, lw) {
+  if (PM === 2) { g.fillStyle = '#7a2a3a'; g.beginPath(); g.ellipse(mx, my - r * 0.1, r * 0.55, r * 0.75, 0, 0, 7); g.fill(); g.strokeStyle = col; g.lineWidth = lw; g.stroke(); return; }   // "oh!"
+  if (PM === 3) { g.fillStyle = '#ff7a90'; g.beginPath(); g.arc(mx, my - r * 0.5, r * 1.1, 0.3, Math.PI - 0.3); g.closePath(); g.fill(); g.strokeStyle = col; g.lineWidth = lw; g.stroke(); return; }   // big grin
+  g.strokeStyle = col; g.lineWidth = lw; g.lineCap = 'round'; g.beginPath(); g.arc(mx, my - r * 0.5, r, 0.45, Math.PI - 0.45); g.stroke(); }
 function fCrown(g, cx, cy, s) {
   g.save(); g.translate(cx, cy); g.rotate(-0.15);
   g.beginPath(); g.moveTo(-s, s * 0.5); g.lineTo(-s, -s * 0.3); g.lineTo(-s * 0.5, s * 0.1); g.lineTo(0, -s * 0.6); g.lineTo(s * 0.5, s * 0.1); g.lineTo(s, -s * 0.3); g.lineTo(s, s * 0.5); g.closePath();
@@ -1217,27 +1231,28 @@ function paintSp(g, a, s, w) {
   }
 }
 const ASPR = new Map();
-function artSpr(o, s, fr, k = cv._mgScale || 1) {
-  const key = o.id + '|' + s + '|' + fr + '|' + k + (o.glow ? 'g' : ''); let c = ASPR.get(key);
+function artSpr(o, s, fr, k = cv._mgScale || 1, md = 0) {
+  const key = o.id + '|' + s + '|' + fr + '|' + k + (o.glow ? 'g' : '') + md; let c = ASPR.get(key);
   if (!c) {
     const n = Math.ceil(s * (o.glow ? 2.1 : 1.75) * k); c = document.createElement('canvas'); c.width = c.height = n;
     const g = c.getContext('2d');
     if (o.glow) { const gr = g.createRadialGradient(n / 2, n / 2, s * k * 0.1, n / 2, n / 2, n / 2); gr.addColorStop(0, o.glow + 'cc'); gr.addColorStop(0.45, o.glow + '44'); gr.addColorStop(1, o.glow + '00'); g.fillStyle = gr; g.fillRect(0, 0, n, n); }
-    g.translate(n / 2, n / 2); g.scale(k, k); paintSp(g, o.a, s, WAG[fr]);
+    g.translate(n / 2, n / 2); g.scale(k, k); PM = md; paintSp(g, o.a, s, WAG[fr]); PM = 0;
     if (ASPR.size > 700) ASPR.clear(); ASPR.set(key, c);
   }
   return c;
 }
 // draw a species (drawn art when it has some, else its emoji); ph shifts the tail swing, sp its speed
-function drawSp(o, s, px, py, flip = 1, rot = 0, alpha = 1, ph = 0, wsp = 7) {
+function drawSp(o, s, px, py, flip = 1, rot = 0, alpha = 1, ph = 0, wsp = 7, md = 0) {
   const sq = Math.max(8, Math.round(s)), fr = Math.floor((t * wsp + ph * 3) % WAG.length + WAG.length) % WAG.length;
-  const c = artSpr(o, sq, fr), n = c.width / (cv._mgScale || 1), k = s / sq;
+  const c = artSpr(o, sq, fr, undefined, md), n = c.width / (cv._mgScale || 1), k = s / sq;
   x.save(); x.translate(px, py); if (rot) x.rotate(rot); x.scale(flip, 1); void k; if (alpha < 1) x.globalAlpha = alpha;
   x.drawImage(c, -n / 2, -n / 2, n, n); x.restore();
 }
 for (const sp of SPECIES) { sp.a = ART[sp.id] || null; if (!sp.boss) sp.s = Math.round(sp.s * 1.22); }   // drawn fish are a bit bigger than the old emoji
 
 let bgC = null, bgK = '';
+const surfG = { k: '', g: null };
 // colours per fishing spot: sky (top / middle / horizon), water (top / middle / deep), sand (+ shade), far & near hills
 const PAL = {
   sea: { s0: '#56b4ff', s1: '#a6dcff', s2: '#fff3d8', w0: '#5cc6f2', w1: '#2f8fd0', w2: '#17558f', sand: '#f2da9e', sandD: '#d6b676', h0: '#b4d8ec', h1: '#9fd67a', surf: 'rgba(150,220,252,.85)' },
@@ -1421,6 +1436,12 @@ function scenery() {
   const dg = g.createLinearGradient(L.dockX, 0, W, 0); dg.addColorStop(0, 'rgba(255,255,255,.06)'); dg.addColorStop(1, 'rgba(10,40,90,.12)'); g.fillStyle = dg; g.fillRect(0, WY, W, H - WY);
   // dock posts under water
   for (const px of [14, L.dockX * 0.5, L.dockX - 10]) { const pg = g.createLinearGradient(px - 6, 0, px + 6, 0); pg.addColorStop(0, '#9a6236'); pg.addColorStop(1, '#5e3618'); g.fillStyle = pg; g.fillRect(px - 6, WY - 4, 12, bottomY(px) - WY + 6); g.fillStyle = 'rgba(80,140,90,.45)'; g.fillRect(px - 6, WY + 30, 12, bottomY(px) - WY - 26); g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(px - 4, WY, 2, bottomY(px) - WY); }
+  // foreground: a rock pile with sea grass under the dock and a darker sand lip frame the scene
+  { const fgc = SP === 'ice' ? '#a4b6cc' : dark ? '#3e465c' : '#8a94a4', fm = moss || (SP === 'ice' ? 'rgba(255,255,255,.8)' : 'rgba(80,160,110,.55)');
+    g.fillStyle = KELP[SP][0]; g.strokeStyle = KELP[SP][1]; g.lineWidth = 1.4; g.lineJoin = 'round';
+    for (const [gx, gh, gb] of [[26, 58, -10], [38, 44, 8], [50, 36, -4], [L.dockX - 30, 50, -12], [L.dockX - 18, 38, 9]]) { g.beginPath(); g.moveTo(gx - 4, H); g.quadraticCurveTo(gx + gb * 0.4, H - gh * 0.6, gx + gb * 1.6, H - gh); g.quadraticCurveTo(gx + gb * 0.6 + 3, H - gh * 0.5, gx + 4, H); g.closePath(); g.fill(); g.stroke(); }
+    sRock(g, 16, H + 6, 44, 34, fgc, fm); sRock(g, L.dockX - 8, H + 4, 28, 20, fgc, fm); sRock(g, 58, H + 6, 18, 12, fgc, null);
+    const lip = g.createLinearGradient(0, H - 22, 0, H); lip.addColorStop(0, rgbaHex(P.sandD, 0)); lip.addColorStop(1, rgbaHex(P.sandD, 0.5)); g.fillStyle = lip; g.fillRect(L.dockX + 30, H - 22, W, 22); }
   bgC = c;
 }
 // things on the water surface for each spot
@@ -1470,6 +1491,7 @@ function drawWeather() {
   else { x.fillStyle = 'rgba(255,255,255,.9)'; for (const d of wx) { x.beginPath(); x.arc(d.x, d.y, d.r, 0, 7); x.fill(); } }
 }
 // the quest card (top-left): what to catch and how many so far · orders list each fish · finales show step dots
+const qCard = { key: '', c: null };
 function drawQuest() {
   if (!quest || !Q || state === 'tank') return;
   const ts = MG.textScale, s = Math.round(clamp(30 * ts / cssK, 30, 46 * ts));
@@ -1491,6 +1513,7 @@ function drawQuest() {
   const cust = !!Q.order, cw = cust ? s * 1.1 : 0, h = s + 14;
   const w = 14 + cw + slots.reduce((a, sl) => a + sl.w, 0) + (slots.length - 1) * 14 + 14;
   const fl = quest.flash > 0 ? 1 + Math.sin(quest.flash * 18) * 0.05 : 1;
+  const paint = () => {
   x.save(); x.translate(bx + w / 2, by + h / 2); x.scale(fl, fl); x.translate(-bx - w / 2, -by - h / 2);
   x.fillStyle = 'rgba(30,60,90,.2)'; rr(bx, by + 4, w, h, h / 2); x.fill();
   const cg = x.createLinearGradient(0, by, 0, by + h); cg.addColorStop(0, done ? '#f2fff0' : '#fffdf6'); cg.addColorStop(1, done ? '#cdf5c4' : '#ffeec4');
@@ -1519,6 +1542,18 @@ function drawQuest() {
   if (done) emo('✅', s * 0.6, bx + w - 4, by + 4);
   if (Q.id && SPI[Q.id] && (SPI[Q.id].boss || SPI[Q.id].gold)) { x.fillStyle = SPI[Q.id].boss ? '#e0453a' : '#f0a800'; rr(bx + 8, by + h - 9, s * 1.3, 14, 7); x.fill(); txt(SPI[Q.id].boss ? 'BOSS' : 'RARE', bx + 8 + s * 0.65, by + h - 1.5, 10, '#fff', null); }
   x.restore();
+  };
+  // the card only changes when the task does: paint it once into a sprite (not while it bounces)
+  const k = cv._mgScale || 1, key = slots.map(sl => sl.lab + (sl.ok ? '+' : '')).join(',') + done + s + w + (Q.id || '') + (Q.who || '') + MG.big + k + by;
+  if (fl !== 1) paint();
+  else {
+    if (qCard.key !== key) {
+      qCard.key = key; const c = qCard.c || (qCard.c = document.createElement('canvas')); c.width = Math.ceil((w + 30) * k); c.height = Math.ceil((h + 34) * k);
+      const keep = x; x = c.getContext('2d'); x.setTransform(k, 0, 0, k, 0, 0); x.translate(-(bx - 10), -(by - 16));
+      try { paint(); } finally { x = keep; }
+    }
+    x.drawImage(qCard.c, bx - 10, by - 16, qCard.c.width / k, qCard.c.height / k);
+  }
   if (LV.steps) {   // 🌟 finale progress dots
     const n = LV.steps.length, r = 7, y0 = by + h + 13;
     for (let i = 0; i < n; i++) {
@@ -1529,28 +1564,40 @@ function drawQuest() {
     }
   }
 }
+let dockC = null, dockK = '';
+function rrg(g, px, py, w, h, r) { g.beginPath(); g.roundRect(px, py, w, h, r); }
 function drawDock() {
-  const WY = L.WY, dx = L.dockX, top = WY - 15;
-  const pg = x.createLinearGradient(0, top, 0, WY - 1); pg.addColorStop(0, SP === 'ice' ? '#ffffff' : '#e8aa70'); pg.addColorStop(0.3, '#cf8a4c'); pg.addColorStop(1, '#8a5228');
-  x.fillStyle = pg; rr(-6, top, dx + 6, 14, 3); x.fill(); x.strokeStyle = '#6a3a18'; x.lineWidth = 1.6; x.stroke();
-  x.strokeStyle = 'rgba(90,50,20,.45)'; x.lineWidth = 1.2; for (let px = 12; px < dx; px += 18) { x.beginPath(); x.moveTo(px, top + 3); x.lineTo(px, WY - 2); x.stroke(); x.fillStyle = 'rgba(70,40,20,.5)'; x.beginPath(); x.arc(px - 9, top + 9, 1.1, 0, 7); x.fill(); }
-  if (SP === 'ice') { x.fillStyle = '#fff'; rr(-6, top - 3, dx + 6, 6, 3); x.fill(); }
-  for (const px of [14, dx * 0.5, dx - 10]) { const cg = x.createLinearGradient(px - 7, 0, px + 7, 0); cg.addColorStop(0, '#b57440'); cg.addColorStop(1, '#6a3c1c'); x.fillStyle = cg; rr(px - 7, WY - 23, 14, 11, 4); x.fill(); x.strokeStyle = '#5a3014'; x.lineWidth = 1.2; x.stroke(); x.fillStyle = 'rgba(255,255,255,.3)'; rr(px - 5, WY - 22, 4, 8, 2); x.fill(); }
-  // a rope coil and, when it's dark, a little lantern on the last post
-  x.strokeStyle = '#d8b878'; x.lineWidth = 2; for (let i = 0; i < 3; i++) { x.beginPath(); x.ellipse(dx * 0.5, WY - 18 + i * 2, 8 - i, 2.5, 0, 0, 7); x.stroke(); }
+  const k = cv._mgScale || 1, key = W + 'x' + H + SP + k, WY = L.WY, dx = L.dockX;
+  if (dockK !== key) {   // planks, posts and the rope coil never change: draw them once
+    dockK = key; dockC = document.createElement('canvas'); dockC.width = Math.ceil((dx + 12) * k); dockC.height = Math.ceil(34 * k);
+    const g = dockC.getContext('2d'); g.scale(k, k); g.translate(6, -(WY - 30));
+    dockStatic(g);
+  }
+  x.drawImage(dockC, -6, WY - 30, dockC.width / k, dockC.height / k);
   if (DARK() || SP === 'sunset') {
     const lx = dx - 10, ly = WY - 50; x.strokeStyle = '#5a3014'; x.lineWidth = 3; x.beginPath(); x.moveTo(lx, WY - 23); x.lineTo(lx, ly + 10); x.stroke();
     glowAt('255,220,120', lx, ly, 34, 0.5 + Math.sin(t * 3) * 0.06);
     x.fillStyle = '#ffe9a0'; rr(lx - 6, ly - 8, 12, 16, 3); x.fill(); x.strokeStyle = '#5a3014'; x.lineWidth = 2; x.stroke(); x.fillStyle = '#3a2a1a'; rr(lx - 7, ly - 11, 14, 4, 2); x.fill();
   }
 }
+function dockStatic(g) {
+  const WY = L.WY, dx = L.dockX, top = WY - 15;
+  const pg = g.createLinearGradient(0, top, 0, WY - 1); pg.addColorStop(0, SP === 'ice' ? '#ffffff' : '#e8aa70'); pg.addColorStop(0.3, '#cf8a4c'); pg.addColorStop(1, '#8a5228');
+  g.fillStyle = pg; rrg(g, -6, top, dx + 6, 14, 3); g.fill(); g.strokeStyle = '#6a3a18'; g.lineWidth = 1.6; g.stroke();
+  g.strokeStyle = 'rgba(90,50,20,.45)'; g.lineWidth = 1.2; for (let px = 12; px < dx; px += 18) { g.beginPath(); g.moveTo(px, top + 3); g.lineTo(px, WY - 2); g.stroke(); g.fillStyle = 'rgba(70,40,20,.5)'; g.beginPath(); g.arc(px - 9, top + 9, 1.1, 0, 7); g.fill(); }
+  if (SP === 'ice') { g.fillStyle = '#fff'; rrg(g, -6, top - 3, dx + 6, 6, 3); g.fill(); }
+  for (const px of [14, dx * 0.5, dx - 10]) { const cg = g.createLinearGradient(px - 7, 0, px + 7, 0); cg.addColorStop(0, '#b57440'); cg.addColorStop(1, '#6a3c1c'); g.fillStyle = cg; rrg(g, px - 7, WY - 23, 14, 11, 4); g.fill(); g.strokeStyle = '#5a3014'; g.lineWidth = 1.2; g.stroke(); g.fillStyle = 'rgba(255,255,255,.3)'; rrg(g, px - 5, WY - 22, 4, 8, 2); g.fill(); }
+  g.strokeStyle = 'rgba(255,225,180,.35)'; g.lineWidth = 1; for (const gy of [top + 4, top + 8.5]) { g.beginPath(); for (let px = -4; px < dx; px += 18) { g.moveTo(px + 2, gy); g.quadraticCurveTo(px + 8, gy - 1.2, px + 14, gy); } g.stroke(); }   // wood grain
+  g.fillStyle = 'rgba(20,40,60,.22)'; g.fillRect(-6, WY - 1, dx + 6, 4);   // the dock's shadow on the water
+  g.strokeStyle = '#d8b878'; g.lineWidth = 2; for (let i = 0; i < 3; i++) { g.beginPath(); g.ellipse(dx * 0.5, WY - 18 + i * 2, 8 - i, 2.5, 0, 0, 7); g.stroke(); }
+}
 function drawBucket() {
-  const bx = L.puX - L.r - 22, by = L.WY - 32;
+  const bx = Math.max(13, L.puX - L.r - 22), by = L.WY - 32;
   x.fillStyle = 'rgba(40,30,20,.2)'; x.beginPath(); x.ellipse(bx, by + 18, 11, 3, 0, 0, 7); x.fill();
   const bg = x.createLinearGradient(bx - 12, 0, bx + 12, 0); bg.addColorStop(0, '#e8f2fb'); bg.addColorStop(0.45, '#a8c6e0'); bg.addColorStop(1, '#6a8eb0');
   x.fillStyle = bg; x.strokeStyle = '#3f6488'; x.lineWidth = 1.8; x.beginPath(); x.moveTo(bx - 12, by); x.lineTo(bx + 12, by); x.lineTo(bx + 9, by + 18); x.lineTo(bx - 9, by + 18); x.closePath(); x.fill(); x.stroke();
   x.strokeStyle = 'rgba(63,100,136,.6)'; x.beginPath(); x.moveTo(bx - 11, by + 7); x.lineTo(bx + 11, by + 7); x.stroke();
-  if (caughtRound.length) emoS(caughtRound[caughtRound.length - 1], 15, bx, by - 1, 1, -0.5);
+  if (caughtRound.length) emoS(caughtRound[caughtRound.length - 1], 15, bx, by - 1, 1, -0.5, 1, 0, 7, 3);
   x.fillStyle = '#5ab4ec'; x.beginPath(); x.ellipse(bx, by + 1, 11, 3, 0, 0, 7); x.fill(); x.strokeStyle = '#3f6488'; x.lineWidth = 1.6; x.beginPath(); x.ellipse(bx, by, 12, 3.4, 0, 0, 7); x.stroke();
   x.strokeStyle = '#6a7a8a'; x.lineWidth = 1.5; x.beginPath(); x.arc(bx, by, 11, Math.PI, 0); x.stroke();
   if (caughtRound.length > 1) { x.fillStyle = '#ff5a7a'; x.beginPath(); x.arc(bx + 11, by + 14, 7, 0, 7); x.fill(); txt(String(caughtRound.length), bx + 11, by + 14.5, 9, '#fff', null); }
@@ -1562,16 +1609,31 @@ function drawRope() {
   for (let i = 1; i < RN; i++) { const a = rope[i], b = rope[i + 1]; x.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2); }
   x.lineTo(rope[RN].x, rope[RN].y); x.stroke();
 }
-function drawBobber(bx, by, alpha = 1, rot = 0) {
-  x.save(); x.translate(bx, by); x.rotate(rot); x.globalAlpha = alpha;
-  x.strokeStyle = '#333'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(0, -7); x.lineTo(0, -13); x.stroke();
-  const bg = x.createRadialGradient(-2.5, -3, 0.5, 0, 0, 8); bg.addColorStop(0, '#ffffff'); bg.addColorStop(1, '#dfe6ee');
-  x.fillStyle = bg; x.beginPath(); x.arc(0, 0, 7.5, 0, 7); x.fill();
-  const rg = x.createRadialGradient(-2.5, -4, 0.5, 0, -1, 8); rg.addColorStop(0, '#ff8a7a'); rg.addColorStop(1, '#e0302a');
-  x.fillStyle = rg; x.beginPath(); x.arc(0, 0, 7.5, Math.PI, 0); x.fill();
-  x.strokeStyle = '#a4282a'; x.lineWidth = 1.2; x.beginPath(); x.arc(0, 0, 7.5, 0, 7); x.stroke();
-  x.fillStyle = 'rgba(255,255,255,.75)'; x.beginPath(); x.arc(-2.5, -3.5, 2, 0, 7); x.fill();
-  x.restore();
+let bobC = null, bobK = 0;
+function bobSpr() {   // drawn once: red-and-white float with a stem, a band and a shine
+  const k = cv._mgScale || 1; if (bobC && bobK === k) return bobC; bobK = k;
+  const c = document.createElement('canvas'); c.width = Math.ceil(28 * k); c.height = Math.ceil(44 * k); const g = c.getContext('2d'); g.scale(k, k); g.translate(14, 28); const R = 9.5;
+  g.lineCap = 'round'; g.strokeStyle = '#2a3346'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(0, -R + 1); g.lineTo(0, -R - 9); g.stroke();
+  g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(0, -R - 10, 2.6, 0, 7); g.fill(); g.strokeStyle = '#b07a00'; g.lineWidth = 1; g.stroke();
+  const bg = g.createRadialGradient(-3, -3, 0.5, 0, 0, R + 1); bg.addColorStop(0, '#ffffff'); bg.addColorStop(0.7, '#eef2f6'); bg.addColorStop(1, '#b8c4d2');
+  g.fillStyle = bg; g.beginPath(); g.arc(0, 0, R, 0, 7); g.fill();
+  const rg = g.createRadialGradient(-3, -5, 0.5, 0, -1, R + 1); rg.addColorStop(0, '#ffa294'); rg.addColorStop(0.55, '#f0443a'); rg.addColorStop(1, '#b8221e');
+  g.fillStyle = rg; g.beginPath(); g.arc(0, 0, R, Math.PI, 0); g.closePath(); g.fill();
+  g.fillStyle = '#2a3346'; g.fillRect(-R, -1.2, R * 2, 2.4);
+  g.strokeStyle = '#8a1e22'; g.lineWidth = 1.4; g.beginPath(); g.arc(0, 0, R, 0, 7); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.ellipse(-3.2, -4.6, 2.8, 1.8, -0.5, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.arc(3.5, 5, 1.3, 0, 7); g.fill();
+  bobC = c; return c;
+}
+function drawBobber(bx, by, alpha = 1, rot = 0, inWater = false) {
+  const c = bobSpr(), k = cv._mgScale || 1;
+  if (inWater) {   // slow ripples spread from the float
+    x.strokeStyle = '#ffffff'; x.lineWidth = 1.4;
+    for (let i = 0; i < 2; i++) { const ph = (t * 0.55 + i * 0.5) % 1; x.globalAlpha = (1 - ph) * 0.55 * alpha; x.beginPath(); x.ellipse(bx, by + 6, 10 + ph * 26, (10 + ph * 26) * 0.26, 0, 0, 7); x.stroke(); }
+  }
+  x.save(); x.translate(bx, by); x.rotate(rot); x.globalAlpha = alpha; x.drawImage(c, -14, -28, c.width / k, c.height / k); x.restore();
+  if (inWater) { x.globalAlpha = 0.75 * alpha; x.strokeStyle = '#ffffff'; x.lineWidth = 1.8; x.beginPath(); x.ellipse(bx, by + 6, 11, 3, 0, 0, Math.PI); x.stroke(); }
+  x.globalAlpha = 1;
 }
 function drawHook(hx, hy, withBait = true) {
   x.strokeStyle = '#d5dae6'; x.lineWidth = 2.2; x.lineCap = 'round';
@@ -1584,10 +1646,12 @@ function drawPuPu() {
   const st = hook.st;
   if (st === 'aim') { mood = 'wink'; sq = -0.05 - aimFrac() * 0.08; look = -0.5; }
   else if (castSwing > 0) { mood = 'wow'; sq = 0.08; }
-  else if (st === 'wait') { if (interested && (interested.st === 'nibble' || interested.st === 'bite')) { mood = 'wow'; look = 1; } else if (hook.snag) mood = 'wow'; }
+  else if (st === 'wait') { if (interested && (interested.st === 'nibble' || interested.st === 'bite')) { mood = 'wow'; look = 1; hop = interested.st === 'bite' ? Math.abs(Math.sin(t * 14)) * 3 : 0; } else if (hook.snag) mood = 'wow'; else if (hook.wt > 9 && !hook.sinking && !hook.paused) mood = 'sleep'; else { look = 0.9; sq = Math.sin(t * 2.2) * 0.025; } }
   else if (st === 'fight') { if (fight.ph === 'thrash') { mood = 'ouch'; sq = Math.sin(t * 30) * 0.06; } else { mood = 'tongue'; sq = isReeling() ? 0.06 + Math.sin(t * 18) * 0.03 : 0; } }
   else if (st === 'reel') { mood = 'tongue'; }
-  else if (st === 'show') { mood = 'love'; arms = 'up'; hop = Math.abs(Math.sin(hook.showT * 9)) * 7; }
+  else if (st === 'show') { if (showJunk()) { mood = 'ouch'; sq = 0.05; } else { mood = 'love'; arms = 'up'; hop = Math.abs(Math.sin(hook.showT * 9)) * 7; } }
+  else if (st === 'ready') sq = Math.sin(t * 2.2) * 0.025;   // breathing
+  if (t < heroFx.until && st !== 'show') { if (heroFx.k === 'oops') { mood = 'ouch'; sq = 0.05; } else if (st !== 'fight') { mood = 'yay'; hop = Math.abs(Math.sin(t * 12)) * 5; } }
   if (state === 'party') { mood = 'love'; arms = 'up'; hop = Math.abs(Math.sin(t * 8)) * 9; }
   const py = py0 - hop;
   MG.puPu(x, px, py, L.r, mood, sq, { arms, noLeaf: true, hideHorns: true, look });
@@ -1596,7 +1660,33 @@ function drawPuPu() {
   x.fillStyle = '#ffd23f'; x.strokeStyle = '#c99a00'; x.lineWidth = 1.5;
   x.beginPath(); x.ellipse(px, py - L.r * 0.8, L.r * 1.12, L.r * 0.26, 0, 0, 7); x.fill(); x.stroke();
   x.beginPath(); x.arc(px, py - L.r * 0.8, L.r * 0.62, Math.PI, 0); x.fill(); x.stroke(); }
-  if (st === 'show') { const [hx, hy] = headPt(); emoS(hook.showO || { e: hook.showE }, hook.showS, hx + (hook.showS > 50 ? 20 : 0), hy - hop - 8 - (hook.showS > 50 ? 14 : 0), -1, Math.sin(t * 8) * 0.2 - 0.3, 1, 0, 14); }
+  if (mood === 'ouch' && MG.hero !== 'niu') sweat(px + L.r * 0.95, py - L.r * 0.75);   // 牛牛 draws its own sweat drop and z
+  if (mood === 'sleep' && MG.hero !== 'niu') { const zk = (t * 0.6) % 1; x.globalAlpha = 1 - zk; txt('z', px + L.r * 0.9 + zk * 10, py - L.r * 1.3 - zk * 22, 12 + zk * 8, '#5a7bd5', '#fff', 900, 3); x.globalAlpha = 1; }
+}
+const showJunk = () => hook.st === 'show' && hook.catch && hook.catch.item && !hook.catch.item.treasure && !(Q && Q.junk);
+function sweat(dx, dy) { x.fillStyle = '#bfe8ff'; x.strokeStyle = '#3a7bd5'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(dx, dy - 9); x.quadraticCurveTo(dx + 6, dy, dx, dy + 4); x.quadraticCurveTo(dx - 6, dy, dx, dy - 9); x.fill(); x.stroke(); }
+// the catch reveal: held up high in a burst of light (drawn over the HUD so nothing covers it)
+const RAYS = new Map();
+function raySpr(gold) {
+  const k = cv._mgScale || 1, key = gold + '@' + k; if (RAYS.has(key)) return RAYS.get(key);
+  const n = Math.ceil(140 * k), c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'); g.scale(k, k); g.translate(70, 70);
+  const col = gold ? '255,214,80' : '255,255,255', rg = g.createRadialGradient(0, 0, 4, 0, 0, 70); rg.addColorStop(0, `rgba(${col},.95)`); rg.addColorStop(0.35, `rgba(${col},.45)`); rg.addColorStop(1, `rgba(${col},0)`);
+  g.fillStyle = rg; g.beginPath(); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; g.moveTo(0, 0); g.arc(0, 0, 70, a - 0.13, a + 0.13); g.closePath(); } g.fill();
+  const cg = g.createRadialGradient(0, 0, 0, 0, 0, 34); cg.addColorStop(0, `rgba(${col},.9)`); cg.addColorStop(1, `rgba(${col},0)`); g.fillStyle = cg; g.beginPath(); g.arc(0, 0, 34, 0, 7); g.fill();
+  RAYS.set(key, c); return c;
+}
+function drawReveal() {
+  if (hook.st !== 'show') return;
+  const o = hook.showO || { e: hook.showE }, junk = showJunk(), k = clamp(1 - hook.showT / 1.25, 0, 1);
+  const hop = junk ? 0 : Math.abs(Math.sin(hook.showT * 9)) * 7, big = hook.showS > 50;
+  const S = Math.max(hook.showS * (junk ? 1.25 : 1.6), 44), cx = L.puX + L.r * 1.9 + S * 0.32, cy = L.puY - L.r * 1.05 - hop - S * 0.18;   // held up beside the hero, over the water
+  const pin = k < 0.18 ? 0.4 + (k / 0.18) * 0.75 : k < 0.3 ? 1.15 - (k - 0.18) / 0.12 * 0.15 : 1;   // pop in with a little overshoot
+  if (!junk) {
+    const special = !!(o.gold || o.boss || TRE[o.id] || o.pts >= 80), rs = raySpr(special), R0 = S * (special ? 1.6 : 1.25) * pin;
+    x.save(); x.translate(cx, cy); x.rotate(t * 0.9); x.globalAlpha = 0.85; x.drawImage(rs, -R0, -R0, R0 * 2, R0 * 2); x.restore(); x.globalAlpha = 1;
+    for (let i = 0; i < 4; i++) { const a = t * 2.2 + i * Math.PI / 2, tw = 0.5 + 0.5 * Math.sin(t * 9 + i * 2); fStar(x, cx + Math.cos(a) * S * 0.75, cy + Math.sin(a) * S * 0.5, (3 + tw * 4) * pin, special ? '#fff3a0' : '#ffffff'); }
+  }
+  emoS(o, S * pin, cx, cy, -1, junk ? 0.5 + Math.sin(t * 5) * 0.1 : Math.sin(t * 8) * 0.18 - 0.25, 1, 0, 14, 3);
 }
 function drawRod() {
   const [hx, hy] = handPt(), a = rodA, [tx, ty] = rodTip();
@@ -1657,14 +1747,15 @@ function drawBang(bx, by, ch, col) {
   x.fillStyle = col; x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.arc(0, 0, 16, 0, 7); x.fill(); x.stroke();
   txt(ch, 0, 1, 22, '#fff', null); x.restore();
 }
+const trackG = { k: '', g: null };
 function drawDepthBar() {
   const g = barGeo(), st = hook.st, rx = depthRefX(), fl = Math.min(floorAt(rx), g.bot - 4);
   const active = state === 'play' && (st === 'ready' || st === 'fly' || st === 'wait');
   const tw = 10, tx = g.cx;
   x.save();
   x.fillStyle = 'rgba(255,255,255,.16)'; rr(g.x0, g.top, g.s, g.bot - g.top, 16); x.fill();
-  const wg = x.createLinearGradient(0, g.top, 0, g.bot); wg.addColorStop(0, 'rgba(220,245,255,.95)'); wg.addColorStop(1, 'rgba(60,120,200,.9)');
-  x.fillStyle = wg; rr(tx - tw / 2, g.top, tw, fl - g.top, 7); x.fill();
+  if (trackG.k !== g.top + ':' + g.bot) { trackG.k = g.top + ':' + g.bot; trackG.g = x.createLinearGradient(0, g.top, 0, g.bot); trackG.g.addColorStop(0, 'rgba(220,245,255,.95)'); trackG.g.addColorStop(1, 'rgba(60,120,200,.9)'); }
+  x.fillStyle = trackG.g; rr(tx - tw / 2, g.top, tw, fl - g.top, 7); x.fill();
   if (fl < g.bot - 2) { x.fillStyle = '#e8cf92'; rr(tx - tw / 2, fl, tw, g.bot - fl, 7); x.fill(); x.strokeStyle = 'rgba(160,120,60,.6)'; x.lineWidth = 1.5; x.stroke(); }
   x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 2; rr(tx - tw / 2, g.top, tw, g.bot - g.top, 7); x.stroke();
   // which fish live at each depth (dim when the lake is too shallow there)
@@ -1698,20 +1789,26 @@ function drawDepthBar() {
   }
   x.restore();
 }
+const BAITC = new Map();
+function baitSpr(i, sel, w, h) {
+  const k = cv._mgScale || 1, key = i + (sel ? 's' : '') + w + 'x' + h + '@' + k + (MG.big ? 'B' : ''); let c = BAITC.get(key); if (c) return c;
+  if (BAITC.size > 24) BAITC.clear();
+  c = document.createElement('canvas'); c.width = Math.ceil((w + 20) * k); c.height = Math.ceil((h + 24) * k); const g = c.getContext('2d'); g.scale(k, k); g.translate(10, 12);
+  g.fillStyle = 'rgba(30,60,90,.2)'; rrg(g, 0, 4, w, h, 16); g.fill();
+  const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, sel ? '#f4ffe8' : '#ffffff'); bg.addColorStop(1, sel ? '#c4f0b0' : '#e2eef8');
+  g.fillStyle = bg; rrg(g, 0, 0, w, h, 16); g.fill(); g.strokeStyle = sel ? '#2e9a4c' : '#a9c2d8'; g.lineWidth = sel ? 4 : 2.5; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.7)'; rrg(g, 8, 4, w - 16, h * 0.22, h * 0.11); g.fill();
+  const e = spr(BAITS[i].e, Math.round(w * 0.52)), en = e.width / k; g.drawImage(e, w / 2 - en / 2, h / 2 - en / 2, en, en);
+  if (sel) { g.fillStyle = '#2e9a4c'; g.beginPath(); g.arc(w - 6, 6, 9, 0, 7); g.fill(); g.font = `900 ${Math.round(12 * MG.textScale)}px ${SANS}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText('✓', w - 6, 6.5); }
+  BAITC.set(key, c); return c;
+}
 function drawBaitBar() {
-  const rs = baitRects(), on = hook.st === 'ready' || hook.st === 'aim';
+  const rs = baitRects(), on = hook.st === 'ready' || hook.st === 'aim', k = cv._mgScale || 1;
   rs.forEach((r, i) => {
-    const sel = i === baitI, b = BAITS[i], bounce = sel ? Math.sin(t * 4) * 2 : 0;
-    x.save(); x.globalAlpha = on ? 1 : sel ? 0.8 : 0.4;
-    x.fillStyle = 'rgba(30,60,90,.2)'; rr(r.x, r.y + 4, r.w, r.h, 16); x.fill();
-    const bg = x.createLinearGradient(0, r.y - bounce, 0, r.y + r.h - bounce); bg.addColorStop(0, sel ? '#f4ffe8' : '#ffffff'); bg.addColorStop(1, sel ? '#c4f0b0' : '#e2eef8');
-    x.fillStyle = bg; rr(r.x, r.y - bounce, r.w, r.h, 16); x.fill();
-    x.strokeStyle = sel ? '#2e9a4c' : '#a9c2d8'; x.lineWidth = sel ? 4 : 2.5; x.stroke();
-    x.fillStyle = 'rgba(255,255,255,.7)'; rr(r.x + 8, r.y + 4 - bounce, r.w - 16, r.h * 0.22, r.h * 0.11); x.fill();
-    emo(b.e, r.w * 0.52, r.x + r.w / 2, r.y + r.h / 2 - bounce);
-    if (sel) { x.fillStyle = '#2e9a4c'; x.beginPath(); x.arc(r.x + r.w - 6, r.y + 6 - bounce, 9, 0, 7); x.fill(); txt('✓', r.x + r.w - 6, r.y + 6.5 - bounce, 12, '#fff', null); }
-    x.restore();
+    const sel = i === baitI, bounce = sel ? Math.sin(t * 4) * 2 : 0, c = baitSpr(i, sel, r.w, r.h);
+    x.globalAlpha = on ? 1 : sel ? 0.8 : 0.4; x.drawImage(c, r.x - 10, r.y - 12 - bounce, c.width / k, c.height / k);
   });
+  x.globalAlpha = 1;
 }
 function drawFightHud() {
   const F = fight, s = btnS(), rs = baitRects(), x0 = rs[0].x, y0 = 10, th = F.ph === 'thrash';
@@ -1767,6 +1864,45 @@ function ambStep(dt) {
   if (bubs.length > 60) bubs.splice(0, bubs.length - 60);
   if (SP === 'cherry') { if (petals.length < 26 && M() < dt * 6) petals.push({ x: M() * (W + 100) - 50, y: -10, vx: 14 + M() * 16, vy: 22 + M() * 18, r: M() * 6, s: 3 + M() * 2.5, fl: 0 }); for (const p of petals) { if (p.fl) { p.fl += dt; p.x += 6 * dt; p.y = surf(p.x) - 1; } else { p.x += (p.vx + Math.sin(t * 2 + p.r) * 14) * dt; p.y += p.vy * dt; p.r += dt * 2; if (p.y >= surf(p.x) - 1 && p.x > L.dockX) p.fl = 0.01; } } petals = petals.filter(p => p.y < H + 10 && p.x < W + 60 && (!p.fl || p.fl < 6)); }
   if (SP === 'abyss') { if (petals.length < 40 && M() < dt * 8) petals.push({ x: L.dockX + M() * (W - L.dockX), y: L.WY + 10, vy: 8 + M() * 10, r: 0.8 + M() * 1.4, ph: M() * 6, fl: 0 }); for (const p of petals) { p.y += p.vy * dt; p.x += Math.sin(t + p.ph) * 4 * dt; } petals = petals.filter(p => p.y < bottomY(p.x)); }
+}
+const CAUS = (() => {   // a 240-wide strip of little light lines (same every time), drawn as a few thin batched strokes
+  let sd = 11; const rn = () => (sd = (sd * 16807) % 2147483647) / 2147483647, out = [];
+  for (let i = 0; i < 14; i++) out.push([rn() * 240, rn(), 16 + rn() * 18]);
+  return out;
+})();
+function drawCaustics() {
+  const ch = Math.min(110, (L.bottom - L.WY) * 0.36), y0 = L.WY + 8, dk = DARK(), base = dk ? '150,230,255' : SP === 'sunset' ? '255,232,190' : '255,255,255', a = dk ? 0.22 : SP === 'reef' ? 0.5 : 0.36;
+  x.lineWidth = 1.6; x.lineCap = 'round';
+  for (let band = 0; band < 2; band++) {   // fainter deeper down
+    x.strokeStyle = `rgba(${base},${(a * (1 - band * 0.45)).toFixed(3)})`; x.beginPath();
+    for (const [sp, dy] of [[9, 0], [-6, 0.5]]) {
+      const off = ((t * sp) % 240 + 240) % 240;
+      for (const [cx0, fy, l] of CAUS) {
+        const f = (fy + dy) % 1; if ((f < 0.45 ? 0 : 1) !== band) continue;
+        const cy0 = y0 + f * ch + Math.sin(t * 1.3 + cx0) * 2;
+        for (let xx = L.dockX - 240 + off + cx0; xx < W; xx += 240) { if (xx < L.dockX - 20) continue; x.moveTo(xx, cy0); x.bezierCurveTo(xx + l * 0.3, cy0 - 5, xx + l * 0.6, cy0 + 5, xx + l, cy0 - 1); }
+      }
+    }
+    x.stroke();
+  }
+}
+let schC = null, schK = '';
+function schoolSpr() {   // a far-away school of fish: soft silhouettes in the water's own deep colour
+  const k = cv._mgScale || 1, key = k + SP; if (schK === key) return schC; schK = key;
+  const c = document.createElement('canvas'); c.width = Math.ceil(90 * k); c.height = Math.ceil(40 * k); const g = c.getContext('2d'); g.scale(k, k);
+  g.fillStyle = DARK() ? 'rgba(120,200,230,.9)' : PAL[SP].w2;
+  for (const [fx, fy, fs] of [[14, 12, 1], [34, 8, 0.8], [30, 24, 1.1], [52, 16, 0.9], [70, 26, 0.75], [58, 32, 0.85], [76, 10, 0.7]]) {
+    g.beginPath(); g.ellipse(fx, fy, 7 * fs, 3 * fs, 0, 0, 7); g.moveTo(fx - 6 * fs, fy); g.lineTo(fx - 11 * fs, fy - 3.5 * fs); g.lineTo(fx - 11 * fs, fy + 3.5 * fs); g.closePath(); g.fill(); }
+  schC = c; return c;
+}
+function drawSchools() {
+  const c = schoolSpr(), k = cv._mgScale || 1;
+  for (let i = 0; i < 2; i++) {   // only out over open water, never in front of the sand slope
+    const sc = 1 - i * 0.2, cw = c.width / k * sc, chh = c.height / k * sc, py = L.WY + (L.bottom - L.WY) * (0.3 + i * 0.2) + Math.sin(t * 0.5 + i * 2) * 8;
+    const x0 = xMinFor(py + chh, 4), span = W - x0 + cw, px = x0 - cw + ((t * (7 + i * 4) + i * span * 0.55) % span);
+    x.globalAlpha = (DARK() ? 0.16 : 0.22) * clamp((px + cw - x0) / 40, 0, 1); x.drawImage(c, px, py, cw, chh);
+  }
+  x.globalAlpha = 1;
 }
 const GLOWS = new Map();
 function glowSpr(rgb) {   // a soft round glow, drawn once per colour
@@ -1854,6 +1990,8 @@ function draw() {
   x.save(); x.globalAlpha = dark ? 0.04 : SP === 'reef' ? 0.16 : 0.1; x.fillStyle = SP === 'sunset' ? '#ffe0b0' : '#ffffff';
   x.beginPath(); for (let i = 0; i < 4; i++) { const rx = L.dockX + (i + 0.3) * (W - L.dockX) / 4 + Math.sin(t * 0.3 + i) * 30; x.moveTo(rx, WY); x.lineTo(rx + 30, WY); x.lineTo(rx - 40, H); x.lineTo(rx - 90, H); x.closePath(); } x.fill();
   x.restore();
+  if (!SKIP.water) drawSchools();
+  if (!SKIP.caus) drawCaustics();
   if (!SKIP.kelp) drawKelpAll();
   for (const j of items) if (!j.float) drawItem(j);
   // 🧹 murky water until it's cleaned up
@@ -1870,7 +2008,8 @@ function draw() {
     const s = f.sp.s * f.sz, wig = f.st === 'bite' ? Math.sin(t * 30) * 0.15 : 0;
     if (szl && f.sz >= BIG && !f.sp.floor) { x.strokeStyle = `rgba(255,236,140,${(0.55 + Math.sin(t * 4 + f.ph) * 0.25) * f.fade})`; x.lineWidth = 3; x.beginPath(); x.ellipse(f.x, f.y, s * 0.66, s * 0.44, 0, 0, 7); x.stroke(); }
     if (f.sp.boss) { x.fillStyle = 'rgba(10,20,40,.18)'; x.beginPath(); x.ellipse(f.x, bottomY(f.x) - 2, s * 0.5, 6, 0, 0, 7); x.fill(); }
-    emoS(f.sp, s, f.x, f.y, -f.dir, wig, f.fade * (dark && !f.sp.glow ? 0.8 : 1), f.ph, f.st === 'bite' ? 20 : f.st === 'flee' ? 16 : f.st === 'approach' ? 10 : f.sp.boss ? 4 : 6);
+    const md = f.st === 'approach' || f.st === 'nibble' || f.st === 'bite' ? 1 : f.st === 'flee' ? 2 : ((t + f.ph * 1.7) % 4.3) < 0.14 ? 4 : 0;   // curious on the bait · startled · a blink now and then
+    emoS(f.sp, s, f.x, f.y, -f.dir, wig, f.fade * (dark && !f.sp.glow ? 0.8 : 1), f.ph, f.st === 'bite' ? 20 : f.st === 'flee' ? 16 : f.st === 'approach' ? 10 : f.sp.boss ? 4 : 6, md);
     if (f.q > 0) { const qa = Math.min(1, f.q * 3), qx = f.x, qy = f.y - s * 0.7 - 10; x.globalAlpha = qa; x.fillStyle = '#fff'; x.beginPath(); x.arc(qx, qy, 11, 0, 7); x.fill(); x.beginPath(); x.arc(qx - 6, qy + 11, 3, 0, 7); x.fill(); txt('?', qx, qy + 1, 15, '#7a5cff', null); x.globalAlpha = 1; }
   }
   // the line under water: bobber → hook
@@ -1882,19 +2021,23 @@ function draw() {
   // fish on the line
   if (hook.st === 'fight') {
     const f = fight.f, th = fight.ph === 'thrash', lp = fight.leap > 0;
-    emoS(f.sp, f.sp.s * (f.sz || 1), f.x, f.y, th && Math.sin(t * 9) > 0.6 ? -1 : 1, lp ? (0.5 - fight.leap) * 1.6 : th ? Math.sin(t * 26) * 0.35 : Math.sin(t * 3) * 0.08, 1, f.ph, th ? 22 : 9);
+    emoS(f.sp, f.sp.s * (f.sz || 1), f.x, f.y, th && Math.sin(t * 9) > 0.6 ? -1 : 1, lp ? (0.5 - fight.leap) * 1.6 : th ? Math.sin(t * 26) * 0.35 : Math.sin(t * 3) * 0.08, 1, f.ph, th ? 22 : 9, th ? 2 : 1);
+    if (th) { const s0 = f.sp.s * (f.sz || 1), dx = f.x + s0 * 0.42, dy = f.y - s0 * 0.42 - Math.abs(Math.sin(t * 6)) * 4; x.fillStyle = '#bfe8ff'; x.strokeStyle = '#3a7bd5'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(dx, dy - 7); x.quadraticCurveTo(dx + 5, dy, dx, dy + 3); x.quadraticCurveTo(dx - 5, dy, dx, dy - 7); x.fill(); x.stroke(); }   // a sweat drop while it struggles
     if (th) { x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 2; for (const sd of [-1, 1]) { x.beginPath(); x.arc(f.x, f.y, f.sp.s * 0.75, sd > 0 ? -0.5 : Math.PI - 0.5, sd > 0 ? 0.5 : Math.PI + 0.5); x.stroke(); } }
   }
   if ((hook.st === 'reel') && hook.catch) {
     const c = hook.catch, o = c.item ? c.item.k : c.sp, s = c.item ? 26 : Math.min(c.sp.s, c.sp.boss ? 60 : 46) * (c.sz || 1);
-    emoS(o, s, hook.x, hook.y + s * 0.45, 1, Math.sin(t * 18) * 0.35 - Math.PI / 2, 1, 0, 20);
+    emoS(o, s, hook.x, hook.y + s * 0.45, 1, Math.sin(t * 18) * 0.35 - Math.PI / 2, 1, 0, 20, 2);
   }
   MG.fx.draw(x);
   // water surface band
-  const sbg = x.createLinearGradient(0, WY - 4, 0, WY + 8); sbg.addColorStop(0, 'rgba(255,255,255,.55)'); sbg.addColorStop(1, PAL[SP].surf);
-  x.fillStyle = sbg; x.beginPath(); x.moveTo(0, WY + 8);
+  if (surfG.k !== WY + SP) { surfG.k = WY + SP; surfG.g = x.createLinearGradient(0, WY - 4, 0, WY + 8); surfG.g.addColorStop(0, 'rgba(255,255,255,.55)'); surfG.g.addColorStop(1, PAL[SP].surf); }
+  x.fillStyle = surfG.g; x.beginPath(); x.moveTo(0, WY + 8);
   for (let xx = 0; xx <= W; xx += 10) x.lineTo(xx, surf(xx)); x.lineTo(W, WY + 8); x.closePath(); x.fill();
   x.strokeStyle = 'rgba(255,255,255,.8)'; x.lineWidth = 2; x.beginPath(); for (let xx = 0; xx <= W; xx += 10) x.lineTo(xx, surf(xx)); x.stroke();
+  x.strokeStyle = dark ? 'rgba(200,230,255,.45)' : 'rgba(255,255,255,.85)'; x.lineWidth = 1.6; x.beginPath();   // glints gliding along the waves
+  for (let i = 0; i < 9; i++) { const sp = L.dockX + 10 + ((i * 0.29 + 0.07) % 1) * (W - L.dockX - 20) + Math.sin(t * 0.4 + i) * 24, ln = 8 + (i % 3) * 5, sy = surf(sp) + 5 + (i % 4) * 3; x.moveTo(sp, sy); x.lineTo(sp + ln, sy); }
+  x.stroke();
   if (!dark) for (let i = 0; i < 7; i++) { const gx = L.dockX + ((i * 0.37 + 0.11) % 1) * (W - L.dockX), a = Math.sin(t * 2 + i * 1.7); if (a > 0.4) fStar(x, gx, surf(gx) + 3, 3 + a * 2, 'rgba(255,255,255,.9)'); }
   for (const r of rings) { x.globalAlpha = Math.max(0, r.life / r.max); x.strokeStyle = '#fff'; x.lineWidth = r.w; x.beginPath(); x.ellipse(r.x, surf(r.x), r.r, r.r * 0.3, 0, 0, 7); x.stroke(); }
   x.globalAlpha = 1;
@@ -1911,7 +2054,7 @@ function draw() {
   }
   drawDock();
   // bobber
-  if (hook.st === 'wait') { const by = bobY(); drawBobber(hook.bx, by, bob.plunge > 0.5 ? 0.65 : 1, Math.sin(t * 2.2) * 0.12 + bob.dip * 0.2); }
+  if (hook.st === 'wait') { const by = bobY(); drawBobber(hook.bx, by + Math.sin(t * 2.4) * 1.2, bob.plunge > 0.5 ? 0.65 : 1, Math.sin(t * 2.2) * 0.12 + bob.dip * 0.2, true); }
   else if (hook.st === 'fly') { drawBobber(hook.x, hook.y - 8, 1, hook.fu * 6); drawHook(hook.x, hook.y + 6, true); }
   else if (hook.st === 'fight' || hook.st === 'reel' || hook.st === 'retrieve') {
     let bx = rope[RN - 3].x, by = rope[RN - 3].y;
@@ -1923,7 +2066,7 @@ function draw() {
   drawPuPu(); drawRod(); drawRope();
   drawCrits(true);
   // caught items fly into the bucket
-  for (const c of caughtNow) { const k = Math.min(1, c.t / 0.6), [hx, hy] = headPt(), bx = L.puX - L.r - 22; x.globalAlpha = 1 - Math.max(0, c.t - 0.8) * 3; emoS(c.o, 28 - k * 14, lerp(hx, bx, k), lerp(hy - 8, L.WY - 30, k) - Math.sin(k * Math.PI) * 30); }
+  for (const c of caughtNow) { const k = Math.min(1, c.t / 0.6), [hx, hy] = headPt(), bx = Math.max(13, L.puX - L.r - 22); x.globalAlpha = 1 - Math.max(0, c.t - 0.8) * 3; emoS(c.o, 28 - k * 14, lerp(hx, bx, k), lerp(hy - 8, L.WY - 30, k) - Math.sin(k * Math.PI) * 30); }
   x.globalAlpha = 1;
   // cues that need no reading
   if (state === 'play') {
@@ -1942,6 +2085,7 @@ function draw() {
     if (state === 'play' && hook.st === 'fight') drawFightHud(); else drawBaitBar();
     drawQuest();
   }
+  if (state === 'play') drawReveal();
   for (const p of pops) {
     x.globalAlpha = clamp(p.life * 2.5, 0, 1); const sc = 1 + Math.max(0, p.life - p.max + 0.15) * 3;
     txt(p.t, clamp(p.x, 90, W - 90), p.y, p.sz * sc, p.c, '#fff', 900, 5);
