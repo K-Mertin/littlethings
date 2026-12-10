@@ -369,6 +369,7 @@ function spike(p) {
   clearNet(toward);
   const d = Math.hypot(ball.x - p.x, ball.y - p.y) || 1;
   if (d < R + BR) { ball.x = p.x + (ball.x - p.x) / d * (R + BR + 1); ball.y = p.y + (ball.y - p.y) / d * (R + BR + 1); }
+  impact(ball.x, ball.y, 1);
   ball.spiked = 0.6; ball.bounced = false; ball.wob = false; p.spikeT = 0; p.hitCd = 0.25; shake = 0.25; MG.sfx('hit'); snd('whoosh');
   banner = { t: 'Spike! ⚡', life: 0.7, x: Math.max(90, Math.min(W - 90, ball.x)), y: Math.max(40, ball.y - 30) };
   MG.fx.burst(ball.x, ball.y, { n: 18, colors: ['#ffd23f', '#ff7a1c', '#fff'], speed: 260, up: 0, size: 5, shape: 'star', life: 0.5, grav: 0 });
@@ -379,7 +380,7 @@ function bump(p) {
   const d = Math.hypot(ball.x - p.x, ball.y - p.y) || 1;
   ball.x = p.x + (ball.x - p.x) / d * (R + BR + 0.5); ball.y = Math.min(ball.y, p.y - (R + BR) * 0.6);
   ball.vx = clamp((165 - ball.x) * 0.9 + MG.rand(-50, 50), -170, 170) * (isMoon() ? 0.75 : 1); ball.vy = -(540 + MG.rand(0, 60)) * VM();
-  p.hitCd = 0.2; p.spikeT = 0; ball.last = 0;
+  p.hitCd = 0.2; p.spikeT = 0; ball.last = 0; impact(ball.x, ball.y + BR * 0.6, 0);
   chal.n++; hud(); snd('pop'); snd('boing', null, 150); MG.sfx('match', Math.min(8, 1 + chal.n % 8));
   MG.fx.burst(ball.x, ball.y, { n: 8, colors: ['#fff', '#ffe36b'], speed: 120, up: 20, size: 3, life: 0.35 });
   if (chal.n % 5 === 0) { banner = { t: MG.praise(Math.min(5, chal.n / 5)), life: 0.9, x: W / 2, y: 86 }; snd('sparkle'); cheer = 1; }
@@ -406,6 +407,7 @@ function hitBall(p) {
   clearNet(toward);
   p.hitCd = 0.18; ball.bounced = false; ball.wob = false;
   snd('pop'); snd('boing', null, 150); MG.fx.burst(ball.x, ball.y, { n: 6, colors: ['#fff', '#ffe36b'], speed: 120, up: 20, size: 3, life: 0.35 });
+  impact(ball.x - nx * BR * 0.6, ball.y - ny * BR * 0.6, 0);
   ball.last = p.side; p.mood = 'wow'; p.moodT = 0.4; hits++; rallyUp();
 }
 function netCollide() {
@@ -416,16 +418,16 @@ function netCollide() {
   }
   // top cap
   const dx = ball.x - NETX, dy = ball.y - NETTOP, d = Math.hypot(dx, dy);
-  if (d < BR + 4 && ball.y < NETTOP) { const nx = dx / d, ny = dy / d, dot = ball.vx * nx + ball.vy * ny; if (dot < 0) { ball.vx -= 1.6 * dot * nx; ball.vy -= 1.6 * dot * ny; } ball.x = NETX + nx * (BR + 4); ball.y = NETTOP + ny * (BR + 4); snd('boing', null, 150); return; }
+  if (d < BR + 4 && ball.y < NETTOP) { const nx = dx / d, ny = dy / d, dot = ball.vx * nx + ball.vy * ny; if (dot < 0) { ball.vx -= 1.6 * dot * nx; ball.vy -= 1.6 * dot * ny; } ball.x = NETX + nx * (BR + 4); ball.y = NETTOP + ny * (BR + 4); snd('boing', null, 150); netHit(Math.abs(ball.vx) + Math.abs(ball.vy)); return; }
   if (ball.y + BR > NETTOP && ball.x + BR > left && ball.x - BR < right) {
     if (ball.x < NETX) { ball.x = left - BR; ball.vx = -Math.abs(ball.vx) * 0.7; } else { ball.x = right + BR; ball.vx = Math.abs(ball.vx) * 0.7; }
-    snd('step', null, 120);
+    snd('step', null, 120); netHit(Math.abs(ball.vx) * 1.6, ball.x < NETX ? -1 : 1);
   }
 }
 function update(dt) {
   t += dt; shake = Math.max(0, shake - dt); cheer = Math.max(0, cheer - dt);
   if (banner) { banner.life -= dt; if (banner.life <= 0) banner = null; }
-  MG.fx.step(dt); stepWeather(dt);
+  MG.fx.step(dt); stepWeather(dt); stepLooks(dt);
   for (const p of players) if (p.emo) { p.emo.life -= dt; if (p.emo.life <= 0) p.emo = null; }
   if (state === 'over') { for (const p of players) { if (p.ground && p.mood === 'love' && Math.random() < dt * 2.5) { p.vy = -JUMP * 0.55; p.ground = false; } stepPlayer(p, dt, true); } return; }
   if (state === 'point') {
@@ -506,7 +508,8 @@ function stepPlayer(p, dt, frozen) {
   inp.jp = false;
   p.spikeT = Math.max(0, p.spikeT - dt); p.hitCd = Math.max(0, (p.hitCd || 0) - dt); p.swing = Math.max(0, (p.swing || 0) - dt);
   p.vy += GRAV_P * (moon ? 0.45 : 1) * dt; p.x += p.vx * dt; p.y += p.vy * dt;
-  if (p.y >= GROUND - R) { if (!p.ground) { p.squash = 0.22; MG.fx.burst(p.x, GROUND, { n: 6, colors: COURTS[ST.court].dust, speed: 80, up: 40, size: 3, life: 0.4 }); } p.y = GROUND - R; p.vy = 0; p.ground = true; }
+  if (p.ground && Math.abs(p.vx) > 70 && !frozen) { p.stepD = (p.stepD || 0) + Math.abs(p.vx) * dt; if (p.stepD > 30) { p.stepD = 0; footprint(p.x - Math.sign(p.vx) * R * 0.5, 0); } }
+  if (p.y >= GROUND - R) { if (!p.ground) { p.squash = 0.22; footprint(p.x, 1); MG.fx.burst(p.x, GROUND, { n: 6, colors: COURTS[ST.court].dust, speed: 80, up: 40, size: 3, life: 0.4 }); } p.y = GROUND - R; p.vy = 0; p.ground = true; }
   const lo = p.side ? NETX + NETW / 2 + R : R, hi = p.side ? W - R : NETX - NETW / 2 - R;
   if (p.x < lo) { p.x = lo; p.vx = 0; } if (p.x > hi) { p.x = hi; p.vx = 0; }
   p.squash *= Math.pow(0.003, dt);
@@ -527,7 +530,7 @@ function lean(p) {
 }
 const EMO_WIN = ['✨', '🎵', '😆', '💪'], EMO_LOSE = ['💦', '😵', '🙈'];
 function point(winner) {
-  score[winner]++; server = winner; state = 'point'; pauseT = 1.4; hud(); cheer = 1.3;
+  score[winner]++; server = winner; state = 'point'; pauseT = 1.4; hud(); cheer = 1.3; scorePop[winner] = 1; footprint(ball.x, 2); impact(ball.x, GROUND - 4, 2);
   for (const p of players) { const w = p.side === winner; p.mood = w ? 'love' : 'ouch'; p.moodT = 1.4; if (p.kind !== 'hero' && p.kind !== 'hero2') p.emo = { t: w ? (Math.random() < 0.5 ? (ANIMALS[p.kind] || {}).e || '✨' : MG.pick(EMO_WIN)) : MG.pick(EMO_LOSE), life: 1.3 }; }
   if (mode === 'cpu' && winner === 1) MG.sfx('miss'); else { MG.sfx('coin'); MG.sfx('match', Math.min(8, 1 + score[winner])); if (score[winner] >= WIN) MG.sfx('yay'); else snd('sparkle'); } shake = 0.2;
   MG.fx.burst(ball.x, GROUND, { n: 20, colors: [...COURTS[ST.court].dust, '#fff'], speed: 200, up: 160, size: 4, life: 0.7 });
@@ -690,6 +693,216 @@ function stepWeather(dt) {
   if (ST.wind) { while (leaves.length < 10) leaves.push({ x: MG.rand(X0, X1), y: MG.rand(20, 260), ph: MG.rand(0, 6), c: MG.pick(ST.court === 'snow' ? ['#ffffff', '#dfeeff'] : ST.court === 'moon' ? ['#c3a2ff', '#8fd0ff'] : ['#7ac74f', '#e8a43a', '#d9643a']) }); for (const l of leaves) { l.x += (wind * 0.9 + Math.sign(wind || 1) * 10) * dt; l.y += Math.sin(t * 2 + l.ph) * 14 * dt; if (l.x > X1 + 20) l.x = X0 - 20; if (l.x < X0 - 20) l.x = X1 + 20; } }
 }
 
+// ---------- looks only: hit flashes, net wobble, footprints, score pops (nothing here changes how the game plays) ----------
+let netWob = 0, netDir = 1, flashes = [], prints = [], puffs = [];
+const scorePop = [0, 0];
+// big: 0 = bump, 1 = spike, 2 = the ball lands (a point)
+function impact(px, py, big) { flashes.push({ x: px, y: py, big, life: big === 2 ? 0.4 : big ? 0.3 : 0.2, max: big === 2 ? 0.4 : big ? 0.3 : 0.2, a: Math.random() * 3 }); if (flashes.length > 8) flashes.shift(); }
+function netHit(v, dir = 0) { netWob = Math.min(1, Math.max(netWob, 0.35 + v / 900)); netDir = dir || (ball.vx >= 0 ? 1 : -1); }
+// soft ground keeps footprints (sand, snow, moon dust); hard floors only get the puff
+const SOFT = { beach: 1, night: 1, snow: 1, moon: 1 };
+function footprint(px, kind) {   // kind: 0 a running step, 1 a landing, 2 the ball's dent
+  if (kind) puffs.push({ x: px, life: kind === 2 ? 0.55 : 0.4, max: kind === 2 ? 0.55 : 0.4, big: kind === 2 });
+  if (!SOFT[ST.court]) return;
+  prints.push({ x: px + (Math.random() - 0.5) * 6, y: GROUND + 5 + Math.random() * 7, kind, life: kind === 2 ? 6 : 4, a: (Math.random() - 0.5) * 0.3 });
+  if (prints.length > 40) prints.shift();
+}
+function stepLooks(dt) {
+  netWob = Math.max(0, netWob - dt * 1.5);
+  for (const i of [0, 1]) scorePop[i] = Math.max(0, scorePop[i] - dt * 1.4);
+  for (const q of flashes) q.life -= dt; for (const q of puffs) q.life -= dt; for (const q of prints) q.life -= dt;
+  if (flashes.length && flashes[0].life <= 0) flashes = flashes.filter(q => q.life > 0);
+  if (puffs.length && puffs.some(q => q.life <= 0)) puffs = puffs.filter(q => q.life > 0);
+  if (prints.length && prints[0].life <= 0) prints = prints.filter(q => q.life > 0);
+}
+function drawPrints() {
+  if (!prints.length && !puffs.length) return;
+  const dot = PAL[ST.court].dot, mul = SOFT[ST.court] || 0;
+  for (const q of prints) {
+    const a = Math.min(1, q.life / 1.5) * mul;
+    if (q.kind === 2) {   // a round dent where the ball hit the sand
+      x.fillStyle = `rgba(${dot},${0.26 * a})`; x.beginPath(); x.ellipse(q.x, q.y, 15, 4.5, 0, 0, 7); x.fill();
+      x.strokeStyle = `rgba(255,255,255,${0.5 * a})`; x.lineWidth = 1.6; x.beginPath(); x.ellipse(q.x, q.y + 1.2, 15, 4.5, 0, 0.15, Math.PI - 0.15); x.stroke();
+    } else {              // a jelly print: a soft blob with a light rim on its near edge
+      const w = q.kind ? 15 : 9;
+      x.fillStyle = `rgba(${dot},${0.2 * a})`; x.beginPath(); x.ellipse(q.x, q.y, w, w * 0.26, q.a * 0.2, 0, 7); x.fill();
+      x.strokeStyle = `rgba(255,255,255,${0.35 * a})`; x.lineWidth = 1.2; x.beginPath(); x.ellipse(q.x, q.y + 0.8, w, w * 0.26, q.a * 0.2, 0.2, Math.PI - 0.2); x.stroke();
+    }
+  }
+  const dust = COURTS[ST.court].dust;
+  for (const q of puffs) {   // sand puffs: little round clouds rolling out to both sides
+    const k = 1 - q.life / q.max, a = (1 - k) * 0.8, s = q.big ? 1.4 : 1;
+    x.globalAlpha = a; x.fillStyle = dust[0];
+    for (const sd of [-1, 1]) for (const j of [0, 1]) { const r = (5 + j * 3 + k * 6) * s; x.beginPath(); x.arc(q.x + sd * (10 + k * 26 + j * 9) * s, GROUND - r * 0.6 - k * 6 * (1 - j * 0.5), r, 0, 7); x.fill(); }
+    x.fillStyle = dust[1]; x.beginPath(); x.ellipse(q.x, GROUND + 1, (14 + k * 30) * s, 3.5 * s, 0, 0, 7); x.fill();
+  }
+  x.globalAlpha = 1;
+}
+function drawFlashes() {
+  for (const q of flashes) {
+    const k = 1 - q.life / q.max, a = 1 - k;
+    if (q.big === 2) {   // ground hit: a flat ring + dust spikes
+      x.strokeStyle = `rgba(255,255,255,${0.9 * a})`; x.lineWidth = 3 * a + 1; x.beginPath(); x.ellipse(q.x, GROUND + 2, 10 + k * 46, 3 + k * 10, 0, 0, 7); x.stroke();
+      continue;
+    }
+    const R0 = q.big ? 16 + k * 30 : 10 + k * 18, n = q.big ? 10 : 7;
+    x.save(); x.translate(q.x, q.y); x.rotate(q.a);
+    x.fillStyle = q.big ? `rgba(255,236,120,${0.85 * a})` : `rgba(255,255,255,${0.9 * a})`;
+    starShape(x, 0, 0, R0, n, 0.38); x.fill();
+    x.fillStyle = `rgba(255,255,255,${a})`; x.beginPath(); x.arc(0, 0, R0 * 0.38, 0, 7); x.fill();
+    x.strokeStyle = q.big ? `rgba(255,140,40,${0.9 * a})` : `rgba(255,214,90,${0.8 * a})`; x.lineWidth = 2.2;
+    for (let i = 0; i < n; i++) { const an = i / n * Math.PI * 2 + 0.3; x.beginPath(); x.moveTo(Math.cos(an) * R0 * 1.05, Math.sin(an) * R0 * 1.05); x.lineTo(Math.cos(an) * R0 * 1.45, Math.sin(an) * R0 * 1.45); x.stroke(); }
+    x.restore();
+  }
+}
+// ---------- the ball: drawn once per kind into little pictures (spinning panels + fixed shading on top) ----------
+const BSP = new Map();
+const ballKind = () => ST.court === 'night' ? 'lantern' : ST.float ? 'beach' : isMoon() ? 'moon' : ST.bouncy ? 'bouncy' : 'vb';
+function ballSprites() {
+  const k = Math.min(3, Math.max(1, cv._mgScale || 1)), kind = ballKind(), key = kind + '|' + BR + '|' + k;
+  let sp = BSP.get(key); if (sp) return sp;
+  const S = Math.ceil(BR * 2 + 6), mk = (sz = S) => { const c = document.createElement('canvas'); c.width = c.height = Math.ceil(sz * k); const g = c.getContext('2d'); g.scale(k, k); g.translate(sz / 2, sz / 2); g.lineJoin = g.lineCap = 'round'; return [c, g]; };
+  const [body, g] = mk(), [over, o] = mk(), r = BR;
+  const circ = (gg, rr = r) => { gg.beginPath(); gg.arc(0, 0, rr, 0, 7); };
+  if (kind === 'vb' || kind === 'bouncy') {
+    // a real volleyball: three curved panels, each with three strips
+    const cols = kind === 'vb' ? ['#ffd23f', '#ffffff', '#3d7bff'] : ['#ff6fa8', '#ffffff', '#9a72f0'];
+    g.save(); circ(g); g.clip();
+    const seam = (a) => { const c = Math.cos(a), s = Math.sin(a), cx0 = r * 0.62, cy0 = -r * 0.42; return [cx0 * c - cy0 * s, cx0 * s + cy0 * c, r * 1.08 * c, r * 1.08 * s]; };
+    for (let i = 0; i < 3; i++) {
+      const a0 = i * Math.PI * 2 / 3, a1 = a0 + Math.PI * 2 / 3, [c0x, c0y, p0x, p0y] = seam(a0), [c1x, c1y] = seam(a1);
+      g.fillStyle = cols[i]; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(c0x, c0y, p0x, p0y); g.arc(0, 0, r * 1.08, a0, a1); g.quadraticCurveTo(c1x, c1y, 0, 0); g.fill();
+      g.strokeStyle = 'rgba(70,80,130,.28)'; g.lineWidth = 0.9;   // the strips inside the panel
+      for (const f of [1 / 3, 2 / 3]) { const [cx1, cy1, px1, py1] = seam(a0 + f * Math.PI * 2 / 3); g.beginPath(); g.moveTo(px1 * 0.18, py1 * 0.18); g.quadraticCurveTo(cx1, cy1, px1, py1); g.stroke(); }
+    }
+    g.strokeStyle = '#5a6a9a'; g.lineWidth = 1.5;
+    for (let i = 0; i < 3; i++) { const [cx1, cy1, px1, py1] = seam(i * Math.PI * 2 / 3); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(cx1, cy1, px1, py1); g.stroke(); }
+    g.restore();
+  } else if (kind === 'beach') {
+    const cols = ['#ff5a5a', '#ffffff', '#ffd23f', '#ffffff', '#3d8bff', '#ffffff'];
+    for (let i = 0; i < 6; i++) { g.fillStyle = cols[i]; g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, r, i * Math.PI / 3, (i + 1) * Math.PI / 3); g.closePath(); g.fill(); }
+    g.fillStyle = '#fff'; circ(g, r * 0.22); g.fill(); g.strokeStyle = 'rgba(60,60,120,.3)'; g.lineWidth = 1; g.stroke();
+  } else if (kind === 'lantern') {
+    const lg = g.createRadialGradient(-4, -5, 2, 0, 0, r); lg.addColorStop(0, '#fff6c0'); lg.addColorStop(0.5, '#ffb347'); lg.addColorStop(1, '#e8602a'); g.fillStyle = lg; g.beginPath(); g.ellipse(0, 0, r, r * 0.92, 0, 0, 7); g.fill();
+    g.strokeStyle = 'rgba(160,50,20,.55)'; g.lineWidth = 1.3; for (const q of [-0.55, 0, 0.55]) { g.beginPath(); g.ellipse(0, 0, r * Math.abs(Math.cos(q * 2)) * 0.9 + 1, r * 0.92, 0, 0, 7); g.stroke(); }
+    g.fillStyle = '#c0392b'; g.beginPath(); g.roundRect(-r * 0.45, -r - 2, r * 0.9, 4, 1.5); g.roundRect(-r * 0.45, r - 2, r * 0.9, 4, 1.5); g.fill();
+    g.fillStyle = '#ffd23f'; g.fillRect(-0.8, r + 2, 1.6, 2.5);
+  } else {   // moon: a little lilac planet ball with stars
+    const mg = g.createRadialGradient(-5, -6, 2, 0, 0, r); mg.addColorStop(0, '#ffffff'); mg.addColorStop(0.5, '#d6c6ff'); mg.addColorStop(1, '#8a6ae0'); g.fillStyle = mg; circ(g); g.fill();
+    g.fillStyle = '#ffe36b'; for (const [a, b2] of [[-5, 4], [6, -4], [3, 8]]) { starShape(g, a, b2, 3.2); g.fill(); }
+    g.fillStyle = 'rgba(120,90,200,.35)'; g.beginPath(); g.ellipse(-6, -4, 2.5, 1.8, 0, 0, 7); g.ellipse(7, 6, 2, 1.5, 0, 0, 7); g.fill();
+  }
+  // fixed shading on top: round shade away from the light, rim light, gloss, coloured outline
+  if (kind !== 'lantern') {
+    const sh = o.createRadialGradient(-r * 0.38, -r * 0.42, r * 0.1, 0, 0, r * 1.02); sh.addColorStop(0, 'rgba(255,255,255,.18)'); sh.addColorStop(0.55, 'rgba(255,255,255,0)'); sh.addColorStop(1, kind === 'moon' ? 'rgba(40,20,90,.35)' : 'rgba(30,40,100,.34)');
+    o.fillStyle = sh; circ(o); o.fill();
+    o.strokeStyle = 'rgba(255,255,255,.55)'; o.lineWidth = Math.max(1, r * 0.1); o.beginPath(); o.arc(0, 0, r * 0.82, 0.25, 1.35); o.stroke();
+    o.strokeStyle = kind === 'moon' ? '#6a4ac0' : kind === 'bouncy' ? '#8a4a8a' : '#56648a'; o.lineWidth = 1.6; circ(o); o.stroke();
+  }
+  o.fillStyle = 'rgba(255,255,255,.85)'; o.beginPath(); o.ellipse(-r * 0.36, -r * 0.42, r * 0.28, r * 0.15, -0.65, 0, 7); o.fill();
+  o.fillStyle = '#fff'; o.beginPath(); o.arc(-r * 0.12, -r * 0.64, r * 0.075, 0, 7); o.fill();
+  let glow = null, gS = 0;
+  if (kind === 'lantern' || kind === 'moon') {
+    gS = Math.ceil(r * (kind === 'lantern' ? 6.4 : 5)); const [gc, gg] = mk(gS), gr = gg.createRadialGradient(0, 0, 2, 0, 0, gS / 2);
+    gr.addColorStop(0, kind === 'lantern' ? 'rgba(255,220,120,.6)' : 'rgba(200,180,255,.5)'); gr.addColorStop(1, 'rgba(255,220,140,0)'); gg.fillStyle = gr; gg.fillRect(-gS / 2, -gS / 2, gS, gS); glow = gc;
+  }
+  sp = { body, over, glow, S, gS }; if (BSP.size > 12) BSP.clear(); BSP.set(key, sp); return sp;
+}
+function ballTrail(b) {
+  const h = b.hist || (b.hist = []);
+  if (b.hold > 0) { h.length = 0; return; }
+  h.push(b.x, b.y); if (h.length > 16) h.splice(0, 2);
+  const v = Math.hypot(b.vx, b.vy); if (v < 330 * VM() && !(b.spiked > 0) || h.length < 6) return;
+  const n = h.length / 2, col = b.spiked > 0 ? '255,170,60' : ST.court === 'night' ? '255,190,90' : isMoon() ? '214,198,255' : '255,255,255', k0 = Math.min(1, (v - 250) / 500) + (b.spiked > 0 ? 0.4 : 0);
+  // one tapered ribbon: thin and faint at the tail, as wide as the ball at the front
+  const L = [], Rt = [];
+  for (let i = 0; i < n; i++) {
+    const j = Math.min(n - 1, i + 1), k = Math.max(0, i - 1), dx = h[j * 2] - h[k * 2], dy = h[j * 2 + 1] - h[k * 2 + 1], d = Math.hypot(dx, dy) || 1, w = BR * 0.92 * (i / (n - 1));
+    L.push(h[i * 2] - dy / d * w, h[i * 2 + 1] + dx / d * w); Rt.push(h[i * 2] + dy / d * w, h[i * 2 + 1] - dx / d * w);
+  }
+  x.fillStyle = `rgba(${col},${Math.min(0.45, 0.3 * k0)})`; x.beginPath(); x.moveTo(L[0], L[1]);
+  for (let i = 1; i < n; i++) x.lineTo(L[i * 2], L[i * 2 + 1]);
+  for (let i = n - 1; i >= 0; i--) x.lineTo(Rt[i * 2], Rt[i * 2 + 1]);
+  x.closePath(); x.fill();
+}
+// ---------- the net: post and mesh drawn once; the mesh sways when the ball hits it ----------
+let netC = null, netK = '';
+function netSprites() {
+  const k = Math.min(3, Math.max(1, cv._mgScale || 1)), key = k + ST.court;
+  if (netK === key) return netC; netK = key;
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); const g = c.getContext('2d'); g.scale(k, k); g.lineJoin = g.lineCap = 'round'; return [c, g]; };
+  const dark = ST.court === 'night' || ST.court === 'moon';
+  // post: x from NETX-44, y from NETTOP-14 (local coordinates)
+  const PW = 88, PH = GROUND - NETTOP + 26, [pc, p] = mk(PW, PH), cx = PW / 2, top = 14, gy = GROUND - NETTOP + 14;
+  p.fillStyle = 'rgba(60,50,40,.22)'; p.beginPath(); p.ellipse(cx + 4, gy + 3, 22, 5, 0, 0, 7); p.fill();
+  p.strokeStyle = dark ? 'rgba(200,210,230,.55)' : 'rgba(120,110,100,.7)'; p.lineWidth = 1.2;   // guy ropes to little pegs
+  for (const sd of [-1, 1]) { p.beginPath(); p.moveTo(cx, top + 6); p.quadraticCurveTo(cx + sd * 20, top + (gy - top) * 0.55, cx + sd * 40, gy + 2); p.stroke(); p.fillStyle = '#8a6a4a'; p.beginPath(); p.roundRect(cx + sd * 40 - 2, gy - 3, 4, 7, 1.5); p.fill(); }
+  const pg = p.createLinearGradient(cx - 4.5, 0, cx + 4.5, 0); pg.addColorStop(0, '#f4f6fa'); pg.addColorStop(0.45, '#c9d0dc'); pg.addColorStop(1, '#7c8596');
+  p.fillStyle = pg; p.beginPath(); p.roundRect(cx - 4.5, top + 2, 9, gy - top - 2, 3); p.fill(); p.strokeStyle = '#6a7384'; p.lineWidth = 1; p.stroke();
+  const pad = p.createLinearGradient(cx - 7, 0, cx + 7, 0); pad.addColorStop(0, '#6fb0ff'); pad.addColorStop(0.5, '#3d7bff'); pad.addColorStop(1, '#2a56c0');   // the soft padding at the bottom
+  p.fillStyle = pad; p.beginPath(); p.roundRect(cx - 7, gy - 58, 14, 52, 5); p.fill(); p.strokeStyle = '#1f3f8f'; p.lineWidth = 1.2; p.stroke();
+  p.fillStyle = 'rgba(255,255,255,.4)'; p.fillRect(cx - 5, gy - 54, 2.5, 44); p.fillStyle = '#ffd23f'; p.fillRect(cx - 7, gy - 34, 14, 4);
+  p.fillStyle = '#5a6272'; p.beginPath(); p.roundRect(cx - 11, gy - 5, 22, 9, 3); p.fill(); p.fillStyle = 'rgba(255,255,255,.35)'; p.fillRect(cx - 9, gy - 4, 18, 2);
+  const kg = p.createRadialGradient(cx - 2, top - 2, 1, cx, top, 6.5); kg.addColorStop(0, '#ffc0b8'); kg.addColorStop(1, '#e0402e'); p.fillStyle = kg; p.beginPath(); p.arc(cx, top, 6, 0, 7); p.fill(); p.strokeStyle = '#a02a1e'; p.lineWidth = 1; p.stroke();
+  // mesh: x from NETX-32, y from NETTOP (local)
+  const MW = 64, MH = 86, [mc, m] = mk(MW, MH), mx0 = 4, my0 = 6, mw = 56, mh = 72;
+  m.fillStyle = dark ? 'rgba(10,15,40,.35)' : 'rgba(30,40,60,.22)'; m.fillRect(mx0, my0, mw, mh);
+  m.save(); m.beginPath(); m.rect(mx0, my0, mw, mh); m.clip();
+  m.strokeStyle = 'rgba(40,50,70,.35)'; m.lineWidth = 2.2; for (let i = -mh; i < mw + mh; i += 7) { m.beginPath(); m.moveTo(mx0 + i, my0); m.lineTo(mx0 + i - mh, my0 + mh); m.moveTo(mx0 + i - mh, my0); m.lineTo(mx0 + i, my0 + mh); m.stroke(); }   // cord shadow
+  m.strokeStyle = 'rgba(255,255,255,.85)'; m.lineWidth = 1.1; for (let i = -mh; i < mw + mh; i += 7) { m.beginPath(); m.moveTo(mx0 + i, my0); m.lineTo(mx0 + i - mh, my0 + mh); m.moveTo(mx0 + i - mh, my0); m.lineTo(mx0 + i, my0 + mh); m.stroke(); }
+  m.fillStyle = 'rgba(255,255,255,.9)'; for (let yy = my0 + 3.5; yy < my0 + mh; yy += 7) for (let xx = mx0 + ((yy - my0 - 3.5) / 7 % 2 ? 3.5 : 0); xx < mx0 + mw; xx += 7) m.fillRect(xx - 0.9, yy - 0.9, 1.8, 1.8);   // knots
+  m.restore();
+  m.strokeStyle = 'rgba(255,255,255,.8)'; m.lineWidth = 1.5; m.beginPath(); m.moveTo(mx0, my0); m.lineTo(mx0, my0 + mh); m.moveTo(mx0 + mw, my0); m.lineTo(mx0 + mw, my0 + mh); m.stroke();
+  const tg = m.createLinearGradient(0, 0, 0, 9); tg.addColorStop(0, '#ffffff'); tg.addColorStop(0.7, '#eef2f8'); tg.addColorStop(1, '#b8c4d6');   // top tape
+  m.fillStyle = tg; m.strokeStyle = '#8a9ab8'; m.lineWidth = 1; m.beginPath(); m.roundRect(2, 1, MW - 4, 8, 3); m.fill(); m.stroke();
+  m.fillStyle = '#3d7bff'; m.fillRect(4, 7, MW - 8, 1.5);
+  m.fillStyle = '#f4f6fa'; m.beginPath(); m.roundRect(2, my0 + mh - 1, MW - 4, 4, 2); m.fill(); m.strokeStyle = '#a8b4c8'; m.stroke();
+  return netC = { pc, PW, PH, mc, MW, MH };
+}
+// ---------- night: the dark around the lantern ball, drawn once ----------
+let vigC = null, vigK = 0;
+function vignette() {
+  const k = 0.4; if (vigK === k) return vigC; vigK = k;   // a soft gradient: a small picture stretched up looks the same and draws faster
+  const S = 600, c = document.createElement('canvas'); c.width = c.height = Math.ceil(S * k); const g = c.getContext('2d'); g.scale(k, k);
+  const gr = g.createRadialGradient(S / 2, S / 2, 30, S / 2, S / 2, S / 2); gr.addColorStop(0, 'rgba(10,14,40,0)'); gr.addColorStop(1, 'rgba(10,14,40,.5)'); g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  return vigC = c;
+}
+// ---------- poses (looks only): run lean, ready crouch, jump stretch, spike whip, dive, cheer, sulk ----------
+function pose(p) {
+  const toward = p.side ? -1 : 1, air = !p.ground;
+  let rot = clamp(p.vx / SPEED, -1, 1) * (air ? 0.12 : 0.1), sq = p.squash, dy = 0, arms = air ? 'up' : false, act = '';
+  if (air) {
+    const k = clamp(-p.vy / JUMP, -1, 1);
+    sq += k > 0 ? -0.15 * k : 0.05 * -k;      // stretch tall going up, round out coming down
+    if (p.swing > 0) { act = 'spike'; const f = 1 - p.swing / 0.22; rot = toward * (-0.18 + Math.sin(f * Math.PI * 0.9) * 0.55); }
+    else if (p.spikeT > 0) { act = 'cock'; rot = -toward * 0.16; }
+  } else if (state === 'play') {
+    let b = null, bd = 1e9; for (const q of balls) { if (q.hold > 0) continue; const d = Math.abs(q.x - p.x); if (d < bd) { bd = d; b = q; } }
+    if (b && (p.side ? b.x > NETX : b.x < NETX)) {
+      const low = GROUND - b.y;
+      if (Math.abs(p.vx) > SPEED * 0.7 && low < 120 && b.vy > 0 && bd < 150 && Math.sign(b.x - p.x) === Math.sign(p.vx)) { act = 'dive'; rot = Math.sign(p.vx) * 0.4; sq += 0.1; dy = 3; }
+      else if (b.vy > 0 && bd < 150 && low < 210) { act = 'ready'; sq += 0.09 * Math.min(1, (210 - low) / 90); }
+    }
+  }
+  if (state !== 'play') {
+    if (p.mood === 'love') { act = 'cheer'; arms = 'up'; if (p.ground) { dy -= Math.abs(Math.sin(t * 9 + p.x * 0.1)) * 9; sq -= Math.abs(Math.sin(t * 9 + p.x * 0.1)) * 0.08; } rot = Math.sin(t * 9 + p.x * 0.1) * 0.06; }
+    else if (p.mood === 'ouch') { act = 'sulk'; sq += 0.1; rot = -toward * 0.1; }
+  }
+  return { rot, sq, dy, arms, act };
+}
+// a stubby hand that whips over the top in a spike (in the character's colours)
+function drawHand(p, ps, col) {
+  const toward = p.side ? -1 : 1, f = ps.act === 'spike' ? 1 - p.swing / 0.22 : 0, a = ps.act === 'spike' ? -Math.PI / 2 - toward * (0.9 - f * 2.0) : -Math.PI / 2 - toward * 1.05;
+  const hx = p.x + Math.cos(a) * R * 1.08, hy = p.y + Math.sin(a) * R * 1.08;
+  if (ps.act === 'spike') {   // motion smear behind the hand
+    x.strokeStyle = `rgba(255,230,140,${0.55 * (1 - f * 0.5)})`; x.lineWidth = R * 0.34; x.lineCap = 'round';
+    x.beginPath(); x.arc(p.x, p.y, R * 1.02, toward > 0 ? Math.min(a, -Math.PI / 2 - 0.9) : a, toward > 0 ? a : Math.max(a, -Math.PI / 2 + 0.9)); x.stroke();
+  }
+  x.fillStyle = col[2]; x.strokeStyle = col[4]; x.lineWidth = Math.max(1.2, R * 0.07);
+  x.beginPath(); x.ellipse(hx, hy, R * 0.3, R * 0.22, a, 0, 7); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.5)'; x.beginPath(); x.ellipse(hx - R * 0.06, hy - R * 0.05, R * 0.07, R * 0.04, a, 0, 7); x.fill();
+}
+const NIU_COL = ['#ffffff', '#fffaf2', '#f6ecdf', '#e2d2bc', '#7a5434'];
 // ---------- characters ----------
 function blob(g, r) {
   g.beginPath(); g.moveTo(-r * 0.98, r * 0.62);
@@ -897,6 +1110,33 @@ function courtBG() {
   for (let i = 0, n = Math.round(WW * (Y1 - 262) / 350); i < n; i++) { g.fillStyle = `rgba(${P.dot},${0.08 + rnd() * 0.14})`; g.fillRect(X0 + rnd() * WW, 262 + rnd() * (Y1 - 262), 1.6, 1.6); }
   if (C === 'park') for (let i = 0, n = Math.round(WW * (Y1 - 262) / 1400); i < n; i++) { const gx = X0 + rnd() * WW, gy = 266 + rnd() * (Y1 - 266); g.strokeStyle = rnd() < 0.5 ? '#5aa83a' : '#4c9a30'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(gx - 3, gy); g.lineTo(gx - 5, gy - 6); g.moveTo(gx, gy); g.lineTo(gx, gy - 8); g.moveTo(gx + 3, gy); g.lineTo(gx + 5, gy - 6); g.stroke(); }
   if (C === 'snow') for (let i = 0, n = Math.round(WW * (Y1 - 262) / 1600); i < n; i++) { g.fillStyle = 'rgba(255,255,255,.95)'; starShape(g, X0 + rnd() * WW, 266 + rnd() * (Y1 - 266), 2 + rnd() * 2, 4, 0.3); g.fill(); }
+  // sand / snow / dust texture: little ripples lit from the top-left, shells and pebbles in front
+  if (C === 'beach' || C === 'night' || C === 'snow' || C === 'moon') {
+    for (let i = 0, n = Math.round(WW * (Y1 - 266) / 900); i < n; i++) {
+      const rx = X0 + rnd() * WW, ry = 268 + rnd() * (Y1 - 270), rw = 8 + rnd() * 16;
+      g.lineWidth = 1.3; g.strokeStyle = `rgba(${P.dot},${0.14 + rnd() * 0.1})`; g.beginPath(); g.moveTo(rx - rw, ry); g.quadraticCurveTo(rx, ry - 3, rx + rw, ry); g.stroke();
+      g.strokeStyle = C === 'night' ? 'rgba(255,240,210,.14)' : 'rgba(255,255,255,.5)'; g.beginPath(); g.moveTo(rx - rw * 0.8, ry - 1.5); g.quadraticCurveTo(rx, ry - 4.5, rx + rw * 0.8, ry - 1.5); g.stroke();
+    }
+    // a darker damp band where the sea meets the sand
+    if (C === 'beach' || C === 'night') { const wb = g.createLinearGradient(0, 258, 0, 276); wb.addColorStop(0, C === 'night' ? 'rgba(40,40,60,.25)' : 'rgba(170,130,70,.22)'); wb.addColorStop(1, 'rgba(170,130,70,0)'); g.fillStyle = wb; g.fillRect(X0, 258, WW, 18); }
+  }
+  if ((C === 'beach' || C === 'night') && Y1 > GROUND + 24) {   // shells and starfish in the front sand (below the court line)
+    for (let i = 0, n = Math.round(WW / 120); i < n; i++) {
+      const sx = X0 + 20 + rnd() * (WW - 40), sy = GROUND + 14 + rnd() * Math.min(60, Y1 - GROUND - 22), kind = rnd();
+      if (Math.abs(sx - NETX) < 40) continue;
+      if (kind < 0.4) { g.save(); g.translate(sx, sy); g.rotate(rnd() * 6); g.fillStyle = C === 'night' ? '#c08a6a' : '#ff9a6a'; starShape(g, 0, 0, 6, 5, 0.45); g.fill(); g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.arc(-1, -1, 1.5, 0, 7); g.fill(); g.restore(); }
+      else if (kind < 0.75) { g.fillStyle = C === 'night' ? '#d8c8d8' : '#fff4f0'; g.strokeStyle = C === 'night' ? '#9a8090' : '#f0a0a8'; g.lineWidth = 1; g.beginPath(); g.moveTo(sx - 5, sy + 2); g.quadraticCurveTo(sx, sy - 8, sx + 5, sy + 2); g.closePath(); g.fill(); g.stroke(); for (const dx of [-2, 0, 2]) { g.beginPath(); g.moveTo(sx, sy + 2); g.lineTo(sx + dx * 1.6, sy - 3); g.stroke(); } }
+      else { g.fillStyle = `rgba(${P.dot},.35)`; g.beginPath(); g.ellipse(sx, sy, 3.5, 2.2, 0, 0, 7); g.ellipse(sx + 6, sy + 1, 2.2, 1.5, 0, 0, 7); g.fill(); }
+    }
+  }
+  if (C === 'beach') {   // little umbrellas far down the beach (behind the crowd)
+    for (const [ux, uc] of [[X0 + WW * 0.12, '#ffd23f'], [X0 + WW * 0.36, '#3d9bff'], [X0 + WW * 0.62, '#ff8ac2'], [X0 + WW * 0.86, '#3fd2b0']]) {
+      if (Math.abs(ux - NETX) < 50) continue;
+      g.strokeStyle = '#ffffff'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(ux, 244); g.lineTo(ux + 2, 262); g.stroke();
+      for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#ffffff' : uc; g.beginPath(); g.moveTo(ux, 236); g.arc(ux, 246, 15, Math.PI + i * Math.PI / 4, Math.PI + (i + 1) * Math.PI / 4); g.closePath(); g.fill(); }
+      g.fillStyle = 'rgba(120,90,50,.18)'; g.beginPath(); g.ellipse(ux + 4, 263, 14, 2.5, 0, 0, 7); g.fill();
+    }
+  }
   // court line
   g.strokeStyle = P.line; g.lineWidth = 3; g.beginPath(); g.moveTo(16, GROUND + 3); g.lineTo(W - 16, GROUND + 3); g.stroke();
   // --- tall props at the ends of the court (and beyond, on wide screens)
@@ -1056,86 +1296,67 @@ function drawAmbient() {
   }
 }
 function drawBall(b) {
-  // shadow on the ground
+  // shadow straight under the ball (smaller and fainter the higher it flies)
   const hgt = Math.max(0, GROUND - b.y), s = Math.max(0.3, 1 - hgt / 320);
-  x.fillStyle = `rgba(80,60,40,${0.28 * s})`; x.beginPath(); x.ellipse(b.x, GROUND + 2, BR * 1.2 * s, 4 * s, 0, 0, 7); x.fill();
-  x.save(); x.translate(b.x, b.y); x.rotate(b.rot);
-  if (ST.court === 'night') {   // 🏮 glowing paper lantern ball
-    const gl = x.createRadialGradient(0, 0, 2, 0, 0, BR * 3); gl.addColorStop(0, 'rgba(255,220,120,.55)'); gl.addColorStop(1, 'rgba(255,200,80,0)'); x.fillStyle = gl; x.beginPath(); x.arc(0, 0, BR * 3, 0, 7); x.fill();
-    const g = x.createRadialGradient(-4, -5, 2, 0, 0, BR); g.addColorStop(0, '#fff6c0'); g.addColorStop(0.5, '#ffb347'); g.addColorStop(1, '#e8602a'); x.fillStyle = g; x.beginPath(); x.ellipse(0, 0, BR, BR * 0.92, 0, 0, 7); x.fill();
-    x.strokeStyle = 'rgba(160,50,20,.55)'; x.lineWidth = 1.3; for (const k of [-0.55, 0, 0.55]) { x.beginPath(); x.ellipse(0, 0, BR * Math.abs(Math.cos(k * 2)) * 0.9 + 1, BR * 0.92, 0, 0, 7); x.stroke(); }
-    x.fillStyle = '#c0392b'; x.fillRect(-BR * 0.45, -BR - 2, BR * 0.9, 4); x.fillRect(-BR * 0.45, BR - 2, BR * 0.9, 4);
-    x.restore(); return;
-  }
-  if (ST.float) {   // 🫧 big striped beach ball
-    const cols = ['#ff5a5a', '#ffffff', '#ffd23f', '#ffffff', '#3d8bff', '#ffffff'];
-    for (let i = 0; i < 6; i++) { x.fillStyle = cols[i]; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, BR, i * Math.PI / 3, (i + 1) * Math.PI / 3); x.closePath(); x.fill(); }
-    x.fillStyle = '#fff'; x.beginPath(); x.arc(0, 0, BR * 0.22, 0, 7); x.fill();
-    x.strokeStyle = 'rgba(60,60,120,.35)'; x.lineWidth = 1.5; x.beginPath(); x.arc(0, 0, BR, 0, 7); x.stroke();
-    x.restore(); x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.ellipse(b.x - BR * 0.35, b.y - BR * 0.4, BR * 0.28, BR * 0.16, -0.6, 0, 7); x.fill(); return;
-  }
-  if (isMoon()) {   // 🌕 a little glowing planet ball with stars
-    const gl = x.createRadialGradient(0, 0, 2, 0, 0, BR * 2.4); gl.addColorStop(0, 'rgba(200,180,255,.45)'); gl.addColorStop(1, 'rgba(200,180,255,0)'); x.fillStyle = gl; x.beginPath(); x.arc(0, 0, BR * 2.4, 0, 7); x.fill();
-    const g = x.createRadialGradient(-5, -6, 2, 0, 0, BR); g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, '#d6c6ff'); g.addColorStop(1, '#8a6ae0'); x.fillStyle = g; x.beginPath(); x.arc(0, 0, BR, 0, 7); x.fill();
-    x.fillStyle = '#ffe36b'; for (const [a, b2] of [[-5, 4], [6, -4], [3, 8]]) { starShape(x, a, b2, 3.2); x.fill(); }
-    x.strokeStyle = '#6a4ac0'; x.lineWidth = 1.4; x.beginPath(); x.arc(0, 0, BR, 0, 7); x.stroke();
-    x.restore(); x.fillStyle = 'rgba(255,255,255,.75)'; x.beginPath(); x.ellipse(b.x - 5, b.y - 6, 4, 2.5, -0.6, 0, 7); x.fill(); return;
-  }
-  const g = x.createRadialGradient(-5, -6, 2, 0, 0, BR); g.addColorStop(0, '#ffffff'); g.addColorStop(1, ST.bouncy ? '#ffe0ec' : '#e8eef6'); x.fillStyle = g; x.beginPath(); x.arc(0, 0, BR, 0, 7); x.fill();
-  x.save(); x.beginPath(); x.arc(0, 0, BR, 0, 7); x.clip();
-  x.fillStyle = ST.bouncy ? '#ff6fa8' : '#ffd23f'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, BR, -0.4, 0.9); x.fill();
-  x.fillStyle = ST.bouncy ? '#9a72f0' : '#3d7bff'; x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, BR, 2.0, 3.3); x.fill();
-  x.fillStyle = 'rgba(40,60,120,.12)'; x.beginPath(); x.arc(BR * 0.3, BR * 0.35, BR * 0.9, 0, 7); x.fill();
+  x.fillStyle = `rgba(80,60,40,${0.24 * s})`; x.beginPath(); x.ellipse(b.x, GROUND + 2, BR * 1.2 * s, 4 * s, 0, 0, 7); x.fill();
+  ballTrail(b);
+  const sp = ballSprites(), S = sp.S;
+  if (sp.glow) x.drawImage(sp.glow, b.x - sp.gS / 2, b.y - sp.gS / 2, sp.gS, sp.gS);
+  x.save(); x.translate(b.x, b.y);
+  const v = b.hold > 0 ? 0 : Math.hypot(b.vx, b.vy), st = Math.min(0.1, Math.max(0, v - 420) / 4000);   // a touch of stretch along fast flight
+  if (st > 0.01) { const a = Math.atan2(b.vy, b.vx); x.rotate(a); x.scale(1 + st, 1 - st); x.rotate(-a); }
+  x.save(); x.rotate(b.rot); x.drawImage(sp.body, -S / 2, -S / 2, S, S); x.restore();
+  x.drawImage(sp.over, -S / 2, -S / 2, S, S);
   x.restore();
-  x.strokeStyle = '#7a88a8'; x.lineWidth = 1.4; for (const a of [-0.4, 0.9, 2.0, 3.3, 4.6]) { x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(Math.cos(a + 0.4) * BR * 0.6, Math.sin(a + 0.4) * BR * 0.6, Math.cos(a) * BR, Math.sin(a) * BR); x.stroke(); }
-  x.beginPath(); x.arc(0, 0, BR, 0, 7); x.stroke();
-  x.restore();
-  x.fillStyle = 'rgba(255,255,255,.75)'; x.beginPath(); x.ellipse(b.x - 5, b.y - 6, 4, 2.5, -0.6, 0, 7); x.fill();
 }
 function drawNet() {
   if (ST.chal === 'keep') {   // keep-ups: a tall soft wall instead of the net
     x.fillStyle = 'rgba(255,255,255,.5)'; x.strokeStyle = 'rgba(120,140,170,.6)'; x.lineWidth = 2; x.beginPath(); x.roundRect(NETX - 6, -OY - 10, 12, GROUND + OY + 14, 6); x.fill(); x.stroke();
     return;
   }
-  const pg = x.createLinearGradient(NETX - 4, 0, NETX + 4, 0); pg.addColorStop(0, '#e8ecf2'); pg.addColorStop(1, '#8a92a0');
-  x.fillStyle = 'rgba(60,50,40,.22)'; x.beginPath(); x.ellipse(NETX + 4, GROUND + 3, 16, 4, 0, 0, 7); x.fill();
-  x.fillStyle = pg; x.fillRect(NETX - 4, NETTOP - 6, 8, GROUND - NETTOP + 8);
-  x.fillStyle = '#6a7282'; x.beginPath(); x.roundRect(NETX - 9, GROUND - 4, 18, 8, 3); x.fill();
-  x.save(); x.beginPath(); x.rect(NETX - 28, NETTOP + 4, 56, 74); x.clip();
-  x.fillStyle = 'rgba(30,40,60,.3)'; x.fillRect(NETX - 28, NETTOP + 4, 56, 74);
-  x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1;
-  for (let i = -80; i < 80; i += 7) { x.beginPath(); x.moveTo(NETX + i, NETTOP); x.lineTo(NETX + i + 80, NETTOP + 80); x.moveTo(NETX + i, NETTOP); x.lineTo(NETX + i - 80, NETTOP + 80); x.stroke(); }
-  x.restore();
-  x.fillStyle = '#fff'; x.strokeStyle = '#b8c4d6'; x.lineWidth = 1; x.beginPath(); x.roundRect(NETX - 30, NETTOP + 1, 60, 6, 3); x.fill(); x.stroke(); x.fillRect(NETX - 30, NETTOP + 76, 60, 3);
+  const n = netSprites();
+  x.drawImage(n.pc, NETX - n.PW / 2, NETTOP - 14, n.PW, n.PH);
+  // the mesh hangs from its top tape: a hit makes the bottom swing and settle
+  const w = netWob * netWob, sk = Math.sin(t * 34) * w * 0.2 * netDir, sy = 1 - Math.abs(Math.sin(t * 34)) * w * 0.05;
+  x.save(); x.translate(NETX, NETTOP); if (w > 0.001) x.transform(1, 0, sk, sy, 0, 0);
+  x.drawImage(n.mc, -n.MW / 2, 0, n.MW, n.MH); x.restore();
   if (ST.wind) {   // a little flag on the pole shows the wind
     const len = 14 + Math.min(1, Math.abs(wind) / 130) * 26, dir = wind >= 0 ? 1 : -1, fl = Math.sin(t * 14) * 3;
-    x.fillStyle = '#c0c6d0'; x.fillRect(NETX - 1.5, NETTOP - 40, 3, 36);
+    x.fillStyle = '#c0c6d0'; x.fillRect(NETX - 1.5, NETTOP - 40, 3, 34);
     x.fillStyle = '#ff5a4e'; x.beginPath(); x.moveTo(NETX, NETTOP - 40); x.quadraticCurveTo(NETX + dir * len * 0.5, NETTOP - 40 + fl, NETX + dir * len, NETTOP - 33); x.quadraticCurveTo(NETX + dir * len * 0.5, NETTOP - 26 - fl, NETX, NETTOP - 26); x.fill();
   }
-  const kg = x.createRadialGradient(NETX - 2, NETTOP - 8, 1, NETX, NETTOP - 6, 6); kg.addColorStop(0, '#ffb0a8'); kg.addColorStop(1, '#e8402e'); x.fillStyle = kg; x.beginPath(); x.arc(NETX, NETTOP - 6, 5.5, 0, 7); x.fill();
 }
 function drawPlayer(p) {
-  const hgt = GROUND - (p.y + R), s = Math.max(0.4, 1 - hgt / 200);
-  x.fillStyle = `rgba(70,50,30,${0.26 * s})`; x.beginPath(); x.ellipse(p.x, GROUND + 2, R * s, 5 * s, 0, 0, 7); x.fill();
-  const look = Math.max(-1, Math.min(1, (ball.x - p.x) / 120)), idle = p.ground && Math.abs(p.vx) < 30 ? Math.sin(t * 3.2 + p.x * 0.05) * 0.03 : 0;
-  if (p.kind === 'hero' || p.kind === 'hero2') {
-    const pal = p.kind === 'hero2' ? MG.JELLY.pink : MG.JELLY.green;
-    MG.puPu(x, p.x, p.y + 2, R * 0.92, p.mood, p.squash + idle, { pal, look, arms: p.ground ? false : 'up', noLeaf: true });
+  const ps = pose(p), hgt = GROUND - (p.y + R), s = Math.max(0.4, 1 - hgt / 200);
+  x.fillStyle = `rgba(70,50,30,${0.26 * s})`; x.beginPath(); x.ellipse(p.x, GROUND + 2, R * s * (1 + Math.max(0, ps.sq) * 0.5), 5 * s, 0, 0, 7); x.fill();
+  const look = Math.max(-1, Math.min(1, (ball.x - p.x) / 120)), idle = p.ground && Math.abs(p.vx) < 30 && !ps.act ? Math.sin(t * 3.2 + p.x * 0.05) * 0.03 : 0;
+  const hero = p.kind === 'hero' || p.kind === 'hero2', pal = p.kind === 'hero2' ? MG.JELLY.pink : MG.JELLY.green;
+  const col = hero ? (MG.hero === 'niu' && p.kind === 'hero' ? NIU_COL : pal) : (ANIMALS[p.kind] || ANIMALS.bunny).c;
+  // lean / tilt around the feet, hop for joy (looks only: the body still sits where the game thinks it is)
+  x.save(); x.translate(p.x, p.y + R + ps.dy); x.rotate(ps.rot); x.translate(-p.x, -(p.y + R));
+  if (ps.act === 'spike' || ps.act === 'cock') drawHand(p, ps, col);
+  if (hero) {
+    const sq = ps.sq + idle;
+    MG.puPu(x, p.x, p.y + 2, R * 0.92, p.mood, sq, { pal, look, arms: ps.arms, noLeaf: true });
     // sweatband
-    x.save(); x.translate(p.x, p.y + 2); x.translate(0, R * 0.83); x.scale(1 + p.squash + idle, 1 - p.squash - idle); x.translate(0, -R * 0.83 + R * MG.hatDrop * (pal === MG.JELLY.green ? 1 : 0));
+    x.save(); x.translate(p.x, p.y + 2); x.translate(0, R * 0.83); x.scale(1 + sq, 1 - sq); x.translate(0, -R * 0.83 + R * MG.hatDrop * (pal === MG.JELLY.green ? 1 : 0));
     x.fillStyle = p.kind === 'hero2' ? '#3d9bff' : '#ff5a4e'; x.beginPath(); x.ellipse(0, -R * 0.62, R * 0.72, R * 0.12, 0, Math.PI, 0); x.lineTo(R * 0.72, -R * 0.55); x.ellipse(0, -R * 0.55, R * 0.72, R * 0.12, 0, 0, Math.PI, true); x.fill();
     x.fillStyle = '#fff'; x.fillRect(-R * 0.1, -R * 0.74, R * 0.2, R * 0.12);
+    if (p.ground && Math.abs(p.vx) > 60 || !p.ground) { const fl = Math.sin(t * 18) * 0.15, sd = p.vx > 0 ? -1 : 1; x.beginPath(); x.moveTo(sd * R * 0.66, -R * 0.6); x.quadraticCurveTo(sd * R * 0.95, -R * (0.62 + fl), sd * R * 1.08, -R * (0.48 + fl)); x.quadraticCurveTo(sd * R * 0.9, -R * (0.5 - fl), sd * R * 0.7, -R * 0.52); x.fillStyle = p.kind === 'hero2' ? '#3d9bff' : '#ff5a4e'; x.fill(); }   // headband tails flutter
     x.restore();
   } else {
-    const r = R * 0.88, blink = p.mood === 'happy' && ((t + p.x * 0.013) % 3.4) < 0.12, sq = p.squash + idle;
-    const img = animalImg(p.kind, p.mood, p.ground ? false : 'up', p.band || (ANIMALS[p.kind] || {}).band, Math.round(look * 2) / 2, blink, r);
+    const r = R * 0.88, blink = p.mood === 'happy' && ((t + p.x * 0.013) % 3.4) < 0.12, sq = ps.sq + idle;
+    const img = animalImg(p.kind, p.mood, ps.arms, p.band || (ANIMALS[p.kind] || {}).band, Math.round(look * 2) / 2, blink, r);
     x.save(); x.translate(p.x, p.y + 2 + r * 0.9); x.scale(1 + sq, 1 - sq); x.drawImage(img, -1.6 * r, -2.4 * r - r * 0.9, 3.2 * r, 4 * r); x.restore();
   }
-  if (p.swing > 0) {   // swing arc
-    const k = 1 - p.swing / 0.22, sd = p.side ? -1 : 1, a0 = sd > 0 ? -2.2 : -0.9;
-    x.strokeStyle = `rgba(255,200,80,${0.9 - k * 0.6})`; x.lineWidth = 6; x.lineCap = 'round';
-    x.beginPath(); x.arc(p.x, p.y, R + 14, sd > 0 ? a0 : a0 - k * 1.4, sd > 0 ? a0 + k * 1.4 : a0); x.stroke();
-  } else if (p.spikeT > 0 && !p.ground) { x.strokeStyle = 'rgba(255,200,80,.7)'; x.lineWidth = 3; x.beginPath(); x.arc(p.x, p.y, R + 6, 0, 7); x.stroke(); }
+  x.restore();
+  if (hero && ps.act === 'sulk') {   // a tiny grey cloud over a sad jelly
+    const cy = p.y - R - 18 + Math.sin(t * 3) * 2; cloud(x, p.x - 12, cy, 0.42, 'rgba(150,160,180,.95)');
+    x.strokeStyle = 'rgba(120,170,230,.85)'; x.lineWidth = 1.6; for (const dx of [-6, 2, 10]) { const dd = (t * 40 + dx * 3) % 12; x.beginPath(); x.moveTo(p.x + dx, cy + 8 + dd); x.lineTo(p.x + dx - 1, cy + 12 + dd); x.stroke(); }
+  } else if (hero && ps.act === 'cheer') {   // little hearts float up
+    x.fillStyle = 'rgba(255,90,140,.9)'; for (let i = 0; i < 3; i++) { const k = (t * 0.8 + i / 3) % 1; x.globalAlpha = 1 - k; heart(x, p.x + (i - 1) * 16 + Math.sin(t * 4 + i) * 4, p.y - R - 10 - k * 34, 5); } x.globalAlpha = 1;
+  }
+  if (p.spikeT > 0 && !p.ground && !(p.swing > 0)) { x.strokeStyle = 'rgba(255,200,80,.7)'; x.lineWidth = 3; x.beginPath(); x.arc(p.x, p.y, R + 6, 0, 7); x.stroke(); }
   if (p.emo) {   // a little speech bubble with an emoji
     const k = Math.min(1, p.emo.life * 3), by = p.y - R - 30 - (1 - k) * 8;
     x.globalAlpha = k; x.fillStyle = 'rgba(255,255,255,.95)'; x.strokeStyle = 'rgba(120,140,170,.7)'; x.lineWidth = 2; x.beginPath(); x.roundRect(p.x - 17, by - 15, 34, 28, 12); x.moveTo(p.x - 4, by + 13); x.lineTo(p.x, by + 20); x.lineTo(p.x + 4, by + 13); x.fill(); x.stroke();
@@ -1205,25 +1426,30 @@ function draw() {
   drawCrowd();
   drawNet();
   drawChal();
-  if (state === 'play') for (const b of balls) if (b.hold <= 0) {   // where the ball will land
-    const lx = predictX(b, GROUND - BR), mine = lx < NETX ? 0 : 1;
-    x.strokeStyle = mine ? 'rgba(207,74,128,.7)' : 'rgba(46,154,76,.7)'; x.lineWidth = 2.5; x.setLineDash([5, 4]);
-    x.beginPath(); x.ellipse(lx, GROUND + 3, 16, 5, 0, 0, 7); x.stroke(); x.setLineDash([]);
+  drawPrints();
+  if (state === 'play') for (const b of balls) if (b.hold <= 0) {   // where the ball will land: a shadow that darkens as it comes down + a dashed ring
+    const lx = predictX(b, GROUND - BR), mine = lx < NETX ? 0 : 1, near = clamp(1 - (GROUND - b.y) / 280, 0.1, 1);
+    x.fillStyle = `rgba(40,30,60,${0.08 + near * 0.2})`; x.beginPath(); x.ellipse(lx, GROUND + 3, 8 + near * 9, 2.5 + near * 2.5, 0, 0, 7); x.fill();
+    x.strokeStyle = mine ? 'rgba(207,74,128,.75)' : 'rgba(46,154,76,.75)'; x.lineWidth = 2.5; x.setLineDash([5, 4]); x.lineDashOffset = -t * 18;
+    x.beginPath(); x.ellipse(lx, GROUND + 3, 16, 5, 0, 0, 7); x.stroke(); x.setLineDash([]); x.lineDashOffset = 0;
   }
   for (const p of [0, 1]) if (tTarget[p] != null && isTouch) {
     x.strokeStyle = p ? 'rgba(207,74,128,.8)' : 'rgba(46,154,76,.8)'; x.lineWidth = 3;
     x.beginPath(); x.ellipse(tTarget[p], GROUND + 6, 12, 4, 0, 0, 7); x.stroke();
   }
   for (const p of players) drawPlayer(p);
-  for (const q of trail) { x.globalAlpha = q.life * 2; x.fillStyle = ST.court === 'night' ? '#ffb347' : isMoon() ? '#d6c6ff' : '#ffffff'; x.beginPath(); x.arc(q.x, q.y, BR * q.life * 3, 0, 7); x.fill(); } x.globalAlpha = 1;
   for (const b of balls) drawBall(b);
+  drawFlashes();
   drawWeather();
   x.restore();
   if (ST.court === 'night') {   // dark night: the lantern ball lights up the court around it
     const lb = balls.find(b => b.hold <= 0) || balls[0];
-    const bx = OX + lb.x, by = OY + lb.y, g = x.createRadialGradient(bx, by, 30, bx, by, 300);
-    g.addColorStop(0, 'rgba(10,14,40,0)'); g.addColorStop(1, 'rgba(10,14,40,.5)');
-    x.fillStyle = g; x.fillRect(0, 0, CW, OY + H);
+    const bx = OX + lb.x, by = OY + lb.y, hb = OY + H, x0 = bx - 300, x1 = bx + 300, y0 = by - 300, y1 = by + 300;
+    x.save(); x.beginPath(); x.rect(0, 0, CW, hb); x.clip();
+    x.drawImage(vignette(), x0, y0, 600, 600); x.fillStyle = 'rgba(10,14,40,.5)';
+    if (y0 > 0) x.fillRect(0, 0, CW, y0); if (y1 < hb) x.fillRect(0, y1, CW, hb - y1);
+    if (x0 > 0) x.fillRect(0, Math.max(0, y0), x0, Math.min(hb, y1) - Math.max(0, y0)); if (x1 < CW) x.fillRect(x1, Math.max(0, y0), CW - x1, Math.min(hb, y1) - Math.max(0, y0));
+    x.restore();
     if (balls[1]) { const b2 = balls.find(b => b !== lb); if (b2) { x.fillStyle = 'rgba(255,200,90,.12)'; x.beginPath(); x.arc(OX + b2.x, OY + b2.y, 70, 0, 7); x.fill(); } }
   }
   drawWeather(true);
@@ -1284,6 +1510,20 @@ function portraitDraw(side, px, py, pr, team) {
   if (team.length > 1) { draw1(team[1], pr * 0.32, 0.8); draw1(team[0], -pr * 0.22, 0.85); } else draw1(main, 0, 1);
   x.restore();
 }
+// a score token: a tiny shiny ball in the team colour (drawn once)
+const TOK = [null, null]; let tokK = 0;
+function tokenImg(side) {
+  const k = Math.min(3, Math.max(1, cv._mgScale || 1)) * 2; if (tokK !== k) { TOK[0] = TOK[1] = null; tokK = k; }
+  if (TOK[side]) return TOK[side];
+  const S = 24, c = document.createElement('canvas'); c.width = c.height = Math.ceil(S * k / 2); const g = c.getContext('2d'); g.scale(c.width / S, c.width / S); g.translate(12, 12);
+  const cols = side ? ['#ff8ab8', '#ffffff', '#cf4a80'] : ['#8fe08a', '#ffffff', '#2e9a4c'];
+  const gr = g.createRadialGradient(-4, -4, 1, 0, 0, 11); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.5, cols[0]); gr.addColorStop(1, cols[2]);
+  g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 10.5, 0, 7); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(-9, -3); g.quadraticCurveTo(0, 2, 9, -3); g.moveTo(-3, -10); g.quadraticCurveTo(2, 0, -3, 10); g.stroke();
+  g.strokeStyle = cols[2]; g.lineWidth = 1.6; g.beginPath(); g.arc(0, 0, 10.5, 0, 7); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.ellipse(-4, -5, 3.2, 1.8, -0.6, 0, 7); g.fill();
+  return TOK[side] = c;
+}
 function drawScore() {
   const nm = names(), sc = score || [0, 0], big = MG.big, ink = big ? '#10233a' : '#2a3a5a';
   const card = (bx, by, bw, bh) => {
@@ -1292,6 +1532,17 @@ function drawScore() {
     x.fillStyle = big ? '#fff' : cg; x.globalAlpha *= big ? 1 : 0.94; x.strokeStyle = big ? '#1d4f9e' : '#9cc4ea'; x.lineWidth = big ? 3.5 : 2.5; x.beginPath(); x.roundRect(bx, by, bw, bh, Math.min(18, bh * 0.3)); x.fill(); x.stroke(); x.globalAlpha = Math.min(1, x.globalAlpha / (big ? 1 : 0.94));
   };
   const T = (s, px, py, f, c, w = 900) => { x.font = `${w} ${f}px ${FONT}`; x.fillStyle = c; x.fillText(s, px, py); };
+  // the score number pops when it goes up
+  const TS = (side, px, py, f) => { const k = scorePop[side], sc1 = 1 + Math.sin(k * Math.PI) * 0.45; x.save(); x.translate(px, py); x.scale(sc1, sc1); if (k > 0) { x.lineWidth = f * 0.16; x.strokeStyle = side ? '#ffd6e6' : '#d2f5da'; x.font = `900 ${f}px ${FONT}`; x.strokeText(sc[side], 0, 0); } T(sc[side], 0, 0, f, ink); x.restore(); };
+  // a row of little balls: one per point needed to win, filled as points come in
+  const pips = (side, cx, cy, rr) => {
+    const n = WIN, gap = rr * 2.5, sp = tokenImg(side);
+    for (let i = 0; i < n; i++) {
+      const px = cx + (i - (n - 1) / 2) * gap;
+      if (i < sc[side]) { const pop = i === sc[side] - 1 ? 1 + Math.sin(scorePop[side] * Math.PI) * 0.6 : 1; x.drawImage(sp, px - rr * pop, cy - rr * pop, rr * 2 * pop, rr * 2 * pop); }
+      else { x.fillStyle = 'rgba(120,140,180,.14)'; x.strokeStyle = 'rgba(120,140,180,.45)'; x.lineWidth = Math.max(1, rr * 0.18); x.beginPath(); x.arc(px, cy, rr * 0.8, 0, 7); x.fill(); x.stroke(); }
+    }
+  };
   const fcol = mode === 'cpu' ? (foeA().c[4]) : '#cf4a80';
   const stageChip = `${COURTS[ST.court].e} ${stage}. ${BASE().name}` + (BASE().tour ? `（第 ${tourI + 1}/${BASE().tour.length} 場）` : '');
   const foeLine = mode === 'cpu' && !chal ? (ST.duo ? `${foeA().e} ${foeA().name} ＆ ${(ANIMALS[ST.foe2] || foeA()).e} ${(ANIMALS[ST.foe2] || foeA()).name}・夥伴 ${ANIMALS[ST.duo].e} ${ANIMALS[ST.duo].name}` : `${foeA().e} ${foeA().name}：${foeA().per}・${SERVES[foeA().serve][0]} ${SERVES[foeA().serve][1]}`) : '';
@@ -1315,25 +1566,27 @@ function drawScore() {
     x.restore(); return;
   }
   if (wide) {            // wide: one card per side
-    const bw = Math.min(OX - 24, 200), f1 = Math.min(bw * 0.13, TXT(15)), f2 = Math.min(bw * 0.36, TXT(40)), pr = Math.min(bw * 0.2, f2 * 0.75), bh = pr * 2 + f1 * 2.6 + f2 * 1.1;
+    const bw = Math.min(OX - 24, 200), f1 = Math.min(bw * 0.13, TXT(15)), f2 = Math.min(bw * 0.36, TXT(40)), pr = Math.min(bw * 0.2, f2 * 0.75), pipR = Math.min(f1 * 0.45, bw * 0.85 / (WIN * 2.5)), bh = pr * 2 + f1 * 2.6 + f2 * 1.1 + pipR * 3;
     for (const p of [0, 1]) {
       const cx = p ? OX + W + OX / 2 : OX / 2, by = 14;
       card(cx - bw / 2, by, bw, bh);
       portrait(p, cx, by + pr + f1 * 0.6, pr);
-      T(nm[p], cx, by + pr * 2 + f1 * 1.4, f1, p ? fcol : '#2e9a4c'); T(sc[p], cx, by + pr * 2 + f1 * 2.4 + f2 * 0.5, f2, ink);
+      T(nm[p], cx, by + pr * 2 + f1 * 1.4, f1, p ? fcol : '#2e9a4c'); TS(p, cx, by + pr * 2 + f1 * 2.4 + f2 * 0.5, f2);
+      pips(p, cx, by + bh - pipR * 1.9, pipR);
     }
     const wt = pace === 'relax' && mode === 'cpu' ? `你先拿 ${WIN} 分` : `先拿 ${WIN} 分`;
     pill(wt, OX / 2, 14 + bh + f1 * 1.5, f1 * 0.9);
     if (foeLine) { x.font = `800 ${f1 * 0.8}px ${FONT}`; const lines = foeLine.split('・'); lines.forEach((ln, i) => pill(ln, OX + W + OX / 2, 14 + bh + f1 * 1.5 + i * f1 * 1.9, f1 * 0.8)); }
   } else {
     const f1 = roomy ? Math.min(30, TXT(15)) : 12 * Math.max(1, Math.min(1.5, TXT(11) / 12)), f2 = roomy ? Math.min(64, TXT(34)) : 24 * Math.max(1, Math.min(1.4, TXT(18) / 24));
-    const pr = roomy ? f2 * 0.62 : f2 * 0.55, bw = Math.max(roomy ? 330 : 280, f1 * 18), bh = f1 * 1.5 + f2 * 1.3, by = roomy ? Math.max(8, (OY - 105 - bh - (foeLine ? f1 * 2 : 0)) / 2) : 8, cx = CW / 2;
+    const pr = roomy ? f2 * 0.62 : f2 * 0.55, bw = Math.max(roomy ? 330 : 280, f1 * 18), pipR = Math.min(f1 * 0.45, bw * 0.36 / (WIN * 2.3)), bh = f1 * 1.5 + f2 * 1.3 + pipR * 2.6, by = roomy ? Math.max(8, (OY - 105 - bh - (foeLine ? f1 * 2 : 0)) / 2) : 8, cx = CW / 2;
     fade(by, bw, bh, cx);
     card(cx - bw / 2, by, bw, bh);
     const dx = bw * 0.27;
     portrait(0, cx - bw / 2 + pr + 8, by + bh / 2, pr); portrait(1, cx + bw / 2 - pr - 8, by + bh / 2, pr);
     T(nm[0], cx - dx + pr * 0.35, by + f1 * 0.95, f1, '#2e9a4c', 800); T(nm[1], cx + dx - pr * 0.35, by + f1 * 0.95, f1, fcol, 800);
-    T(sc[0], cx - dx + pr * 0.35, by + f1 * 1.5 + f2 * 0.62, f2, ink); T(sc[1], cx + dx - pr * 0.35, by + f1 * 1.5 + f2 * 0.62, f2, ink);
+    TS(0, cx - dx + pr * 0.35, by + f1 * 1.5 + f2 * 0.62, f2); TS(1, cx + dx - pr * 0.35, by + f1 * 1.5 + f2 * 0.62, f2);
+    pips(0, cx - dx + pr * 0.35, by + bh - pipR * 1.7, pipR); pips(1, cx + dx - pr * 0.35, by + bh - pipR * 1.7, pipR);
     T(`先拿 ${WIN} 分`, cx, by + f1 * 0.95, f1 * 0.8, big ? '#10233a' : '#7a8aa8', 700); T(':', cx, by + f1 * 1.5 + f2 * 0.62, f2 * 0.7, ink);
     x.globalAlpha = 1;
     if (roomy && foeLine) pill(foeLine, cx, by + bh + f1 * 1.3, Math.min(f1 * 0.78, (CW - 40) / (foeLine.length * 1.05)));
