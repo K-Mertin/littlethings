@@ -12,7 +12,8 @@ if (!Array.isArray(save.stars)) save.stars = [];
 if (!save.st || typeof save.st !== 'object') save.st = {}; save.st = Object.assign({ kill: {}, crate: 0, item: 0, wins: 0 }, save.st); if (!save.st.kill || typeof save.st.kill !== 'object') save.st.kill = {};
 if (!save.daily || typeof save.daily !== 'object') save.daily = { date: '', best: 0, streak: 0, last: '' };
 for (const k of ['look', 'look2']) if (!save[k] || typeof save[k] !== 'object') save[k] = { c: k === 'look' ? 0 : 1, hat: 0 };
-function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
+let achReady = false;   // 成就通知：等圖鑑和成就清單載好之後才開始比對（見 checkAchs）
+function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} if (achReady) checkAchs(); }
 
 // ───────── 狀態 ─────────
 const S = { scene: 'menu', G: null, paused: false, intro: 0, match: null, stage: 0, shownOver: false, fast: false };
@@ -818,6 +819,24 @@ function renderBook() {
   drawBook();
 }
 setInterval(() => { if (!$('sBook').hidden && bookTab === 'mon') drawBook(); }, 80);
+// 剛完成的成就跳通知。save.achSeen 記已經通知過的成就名字；舊存檔第一次開時把已完成的全部記下來，不會一次跳一大串
+function doneAchs() { return achievements().filter(a => a[2] >= a[3]).map(a => a[0]); }
+if (!Array.isArray(save.achSeen)) { save.achSeen = doneAchs(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
+const achQ = []; let achBusy = false;
+function checkAchs() {
+  const fresh = doneAchs().filter(n => !save.achSeen.includes(n)); if (!fresh.length) return;
+  save.achSeen.push(...fresh); try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
+  achQ.push(...fresh); if (!achBusy) nextAch();
+}
+function nextAch() {
+  const name = achQ.shift(); if (!name) { achBusy = false; return; }
+  achBusy = true; const a = achievements().find(x => x[0] === name);
+  let el = $('achToast'); if (!el) { el = document.createElement('div'); el.id = 'achToast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.innerHTML = `<span>🏅</span><div><small>成就達成！</small><b>${name}</b><i>${a ? a[1] : ''}</i></div>`;
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); sfx.item();
+  setTimeout(() => { el.classList.remove('on'); setTimeout(nextAch, 350); }, 2600);
+}
+achReady = true;
 $('mBook').onclick = () => { sfx.ui(); show('sBook'); renderBook(); };
 $('mLook').onclick = () => { sfx.ui(); show('sLook'); renderLook(); };
 $('mBat').onclick = () => { sfx.ui(); show('sBattle'); };
