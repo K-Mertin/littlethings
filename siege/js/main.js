@@ -111,6 +111,52 @@ function startStage(n) {
   el.hidden = false; el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
   UI.ruleT = 2.8;
 }
+// ---------- 無盡守城 ----------
+function startEndless() {
+  AU.init();
+  setCam('defense');
+  UI.lastMode = 'def';
+  newDefense(0, { up: Save.d.up, endless: true });
+  UI.mode = 'play'; UI.banner = 0; UI.resultShown = false;
+  show(null);
+  AU.music(G.L.theme.bgm, false);
+  segBanner('無盡守城 · 第 1 段', '打爆基地就換下一段，看你能撐到第幾段！' + (G.L.tip || ''));
+}
+function segBanner(title, desc) {
+  const el = $('#ruleBanner');
+  el.querySelector('.rt').textContent = title;
+  el.querySelector('.rn').textContent = G.L.name;
+  el.querySelector('.rd').textContent = desc;
+  el.hidden = false; el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
+  UI.ruleT = 2.8;
+}
+function fmtTime(t) { t = Math.floor(t); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+function finishEndless() {
+  UI.mode = 'result';
+  const d = Save.d, seg = G.endless.seg, done = seg - 1;
+  const prev = d.ebest;
+  const rec = !prev || seg > prev.seg || (seg === prev.seg && G.t > prev.t);
+  if (rec) d.ebest = { seg, t: Math.floor(G.t), kills: G.kills };
+  const coins = Math.round((8 + done * 25 + Math.floor(G.kills / 10)) * coinK());
+  d.coins += coins; d.plays++; Save.save();
+  AU.sfx(done > 0 ? 'win' : 'lose');
+  $('#resultBody').innerHTML = `<p class="eyebrow">無盡守城 · 停在第 ${seg} 段 ${G.L.name}</p>
+      <h2 class="big ${done > 0 ? 'ok' : 'bad'}">${done > 0 ? `打下 ${done} 座基地！` : '城被攻破了'}</h2>
+      ${rec && prev ? '<p class="hint" style="color:#ffe066;font-weight:900">新紀錄！</p>' : ''}
+      <div class="stats">
+        <div><b>${seg}</b><span>撐到第幾段</span></div>
+        <div><b>${fmtTime(G.t)}</b><span>守了多久</span></div>
+        <div><b>${G.kills}</b><span>打倒怪物</span></div>
+        <div><b class="gold">+${coins}</b><span>金幣</span></div>
+      </div>
+      <p class="hint">${d.ebest ? `最遠紀錄：第 ${d.ebest.seg} 段（${fmtTime(d.ebest.t)}）。` : ''}每打下一座基地，城會修好一點，每兩段多一張強化卡。</p>
+      <div class="row">
+        <button class="btn primary" data-act="retry">再挑戰一次</button>
+        <button class="btn" data-act="shop">強化砲台</button>
+        <button class="btn ghost" data-act="title">回主選單</button>
+      </div>`;
+  show('result'); refreshCoins();
+}
 function featText(D) {
   return `${D.rows} 排門${D.slide ? '・會動' : ''}${D.roul ? '・轉盤' : ''}${D.red ? '・✕ 門' : ''}${D.wall ? '・牆' : ''}${D.bomb ? '・砲擊' : ''}${D.pow ? '・強化門' : ''}${D.gey ? '・火口' : ''}${D.gap ? '・斷橋' : ''}${D.wind ? '・強風' : ''}${D.bolt ? '・雷擊' : ''}`;
 }
@@ -156,6 +202,7 @@ function finish(win) {
   if (UI.resultShown) return;
   UI.resultShown = true;
   if (G.mode === 'clash') return finishClash(win);
+  if (G.endless) return finishEndless();
   UI.mode = 'result';
   const d = Save.d, n = G.s;
   const kc = G.castle / G.castleMax;
@@ -214,6 +261,7 @@ function handleEvents() {
       case 'mult': AU.sfx('bump', 20); break;
       case 'castlehit': AU.sfx('hit'); vibrate(25); break;
       case 'basehit': if (a.giant) { AU.sfx('boom'); G.shake = Math.max(G.shake, 0.6); } else AU.sfx('kill'); break;
+      case 'dseg': AU.sfx('win'); AU.music(G.L.theme.bgm, false); vibrate(40); segBanner(`無盡守城 · 第 ${a} 段`, `基地攻破！城修好一點${a % 2 ? '，再選一張強化卡' : ''}。` + (G.L.tip || '')); break;
       case 'baserage': AU.sfx('rage'); toast('敵方基地生氣了！怪物變多了', 2.2); break;
       case 'giant': AU.sfx('gateWpn'); toast('金色大兵出動！', 1.4); break;
       case 'dboss': AU.sfx('boss'); toast('巨魔兵出現了！集中火力擋住它', 2.2); break;
@@ -305,7 +353,11 @@ function goTitle() {
   const next = nextStage();
   $('#startBtn').textContent = next === 1 && !Save.d.dstars[1] ? '開始' : `繼續 第 ${next} 關`;
   const ds = Object.values(Save.d.dstars).reduce((a, b) => a + b, 0);
-  $('#defInfo').textContent = `${DSTAGES.length} 關 · ★ ${ds} / ${DSTAGES.length * 3}`;
+  const eb = Save.d.ebest;
+  $('#defInfo').textContent = `${DSTAGES.length} 關 · ★ ${ds} / ${DSTAGES.length * 3}` + (eb ? ` · 無盡最遠第 ${eb.seg} 段` : '');
+  const ebtn = $('#endlessBtn'), eun = Save.eUnlocked();
+  ebtn.textContent = eun ? '♾️ 無盡' : '🔒 無盡';
+  ebtn.classList.toggle('lock', !eun);
   const cs = Object.values(Save.d.cstars).reduce((a, b) => a + b, 0), nc = nextClash();
   $('#clashBtn').textContent = nc === 1 && !Save.d.cstars[1] ? '開始' : `繼續 第 ${nc} 關`;
   $('#clashInfo').textContent = `${CSTAGES.length} 關 · ★ ${cs} / ${CSTAGES.length * 3}`;
@@ -352,6 +404,7 @@ function onAct(act, el) {
   switch (act) {
     case 'start': startStage(nextStage()); break;
     case 'clash': startClash(nextClash()); break;
+    case 'endless': if (Save.eUnlocked()) startEndless(); else toast('過了守城戰第 5 關，就能玩無盡守城', 2.2); break;
     case 'levels':
       UI.lvMode = (el && el.dataset.mode) || (G && !G.demo && G.mode === 'clash' ? 'clash' : G && !G.demo ? 'def' : UI.lastMode || 'def');
       toMenu('levels', buildLevels); break;
@@ -361,7 +414,7 @@ function onAct(act, el) {
     case 'help': show('help'); break;
     case 'title': case 'quit': goTitle(); if (AU.ctx) AU.ctx.resume(); break;
     case 'resume': resume(); break;
-    case 'restart': case 'retry': if (G && G.mode === 'clash') startClash(G.s); else startStage(G && !G.demo ? G.s : (Save.d.dlast || 1)); break;
+    case 'restart': case 'retry': if (G && G.endless) startEndless(); else if (G && G.mode === 'clash') startClash(G.s); else startStage(G && !G.demo ? G.s : (Save.d.dlast || 1)); break;
     case 'next': if (G && G.mode === 'clash') startClash(Math.min(CSTAGES.length, G.s + 1)); else startStage(Math.min(DSTAGES.length, G.s + 1)); break;
   }
 }

@@ -83,7 +83,7 @@ const ARMORY = { rifle: 0, smg: 300, shotgun: 450, laser: 700, rocket: 900 };
 const SAVE_KEY = 'siege:v1';
 const Save = {
   d: null,
-  def() { return { coins: 0, up: { rate: 0, wall: 0, power: 0, giant: 0, card: 0, coin: 0 }, music: true, sfx: true, tips: {}, plays: 0, dstars: {}, cstars: {}, speed: 1, dlast: 0 }; },
+  def() { return { coins: 0, up: { rate: 0, wall: 0, power: 0, giant: 0, card: 0, coin: 0 }, music: true, sfx: true, tips: {}, plays: 0, dstars: {}, cstars: {}, speed: 1, dlast: 0, ebest: null }; },
   load() {
     let d = null;
     try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { d = null; }
@@ -94,6 +94,7 @@ const Save = {
     for (const k in def.up) if (typeof d.up[k] !== 'number') d.up[k] = 0;
     if (!d.dstars || typeof d.dstars !== 'object') d.dstars = {};
     if (!d.cstars || typeof d.cstars !== 'object') d.cstars = {};   // 大軍對決的星星（2026-10-31 新增）
+    if (d.ebest && (typeof d.ebest !== 'object' || typeof d.ebest.seg !== 'number')) d.ebest = null;   // 無盡守城最遠的紀錄（2026-12-13 新增）
     this.d = d;
     this.save();
     return d;
@@ -114,6 +115,7 @@ const Save = {
   save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.d)); } catch (e) { } },
   unlocked() { return true; },
   dUnlocked(n) { return n === 1 || (this.d.dstars[n - 1] || 0) > 0; },
+  eUnlocked() { return (this.d.dstars[5] || 0) > 0; },   // 無盡守城：過了第 5 關才開
   cUnlocked(n) { return n === 1 || (this.d.cstars[n - 1] || 0) > 0; },
 };
 
