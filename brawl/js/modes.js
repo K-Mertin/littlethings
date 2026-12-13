@@ -61,8 +61,8 @@ const TOWER_MUSIC = { street: 'street', market: 'night', tea: 'mountain', harbor
 const TOWER_BOSSES = ['dragon', 'raccoon', 'blackbear', 'bigocto', 'owl', 'bigfish', 'queen', 'leopard'];
 const TOWER_POOLS = [['boar', 'bat', 'monkey'], ['cat', 'civet'], ['magpie', 'crab', 'egret'], ['octopus', 'squirrel', 'hornet'], ['bear', 'beetle']];
 const FLOOR_W = 1400;
-function towerFloor(n) { // n counts from 1
-  const tier = Math.floor((n - 1) / 5), theme = TOWER_THEMES[tier % TOWER_THEMES.length], to = n * FLOOR_W;
+function towerFloor(n, base = 1) { // n counts from 1; base = the floor this climb started on (the first floor sits at x 0)
+  const tier = Math.floor((n - 1) / 5), theme = TOWER_THEMES[tier % TOWER_THEMES.length], to = (n - base + 1) * FLOOR_W;
   const pool = TOWER_POOLS.slice(0, Math.min(TOWER_POOLS.length, 2 + tier)).flat();
   const food = n % 2 ? pick(['milk', 'juice', 'chicken', 'mango']) : pick(['milk', 'chicken']);
   const items = [[food, to - FLOOR_W + 500, rnd(40, 130) | 0], [pick(['stick', 'slipper', 'stone', 'cracker', 'umbrella', 'bbat', 'rocket']), to - FLOOR_W + 760, rnd(30, 140) | 0]];
@@ -74,8 +74,11 @@ function towerFloor(n) { // n counts from 1
   for (let w = 0; w < nw; w++) { const list = []; for (let k = 0; k < size - (w === 0 && n > 1 ? 1 : 0); k++) list.push(pick(pool) + (k % 3 === 2 ? ':L' : '')); waves.push(list); }
   return { to, floor: n, theme, waves, items, hazard: n > 5 ? { lake: 'wake', forest: 'logs', city: 'fireworks' }[theme] : undefined };
 }
-function challengeStage(kind) {
-  if (kind === 'tower') return { name: '挑戰塔', title: '第 1 層', theme: 'street', music: 'street', bossMusic: 'boss2', bossLine: '守關的魔王出現了！', areas: [towerFloor(1), towerFloor(2)] };
+/* the tower can start on floor 6 or 11 once the floor before it has been cleared on that difficulty */
+const TOWER_STARTS = [1, 6, 11];
+function towerStartOk(start, diff) { return start === 1 || store.get('tower.' + diff, 0) >= start - 1 || store.get('unlockAll', false); }
+function challengeStage(kind, start = 1) {
+  if (kind === 'tower') { const t = TOWER_THEMES[Math.floor((start - 1) / 5) % TOWER_THEMES.length]; return { name: '挑戰塔', title: `第 ${start} 層`, theme: t, music: TOWER_MUSIC[t] || 'street', bossMusic: 'boss2', bossLine: '守關的魔王出現了！', base: start, areas: [towerFloor(start, start), towerFloor(start + 1, start)] }; }
   // boss rush: the boss of every cleared story stage (at least the first four)
   const cleared = store.get('cleared', []), list = STAGES.map((s, i) => i).filter(i => i < 4 || cleared.includes(i) || store.get('unlockAll', false));
   const areas = list.map((si, k) => {
@@ -95,11 +98,12 @@ function rushUnlocked() { return store.get('cleared', []).includes(3) || store.g
   newMatch = function (o) {
     if (o.mode !== 'challenge') return _nm(o);
     _nm(Object.assign({}, o, { mode: 'stage', stage: 0 }));
-    const S = challengeStage(o.chal === 'rush' ? 'rush' : 'tower');
-    W.challenge = o.chal === 'rush' ? 'rush' : 'tower'; W.stage = S; W.stageN = W.challenge; W.theme = S.theme; W.maxX = S.areas[0].to; W.floor = 1; W.baseHp = W.hpScale; W.baseD = W.D;
+    const tower = o.chal !== 'rush', want = +(o.towerStart || 1), start = tower && TOWER_STARTS.includes(want) && towerStartOk(want, o.diff) ? want : 1;
+    const S = challengeStage(tower ? 'tower' : 'rush', start);
+    W.challenge = tower ? 'tower' : 'rush'; W.stage = S; W.stageN = W.challenge; W.theme = S.theme; W.maxX = S.areas[0].to; W.floor = start; W.towerStart = start; W.baseHp = W.hpScale; W.baseD = W.D;
     W.items = []; for (const a of S.areas) for (const [k, x, z] of a.items) spawnItem(k, x, z, false);
-    message(S.name, W.challenge === 'tower' ? '第 1 層' : `一共 ${S.areas.length} 個魔王`, 120);
-    Sound.startMusic(W.challenge === 'tower' ? 'street' : 'boss2');
+    message(S.name, tower ? `第 ${start} 層` : `一共 ${S.areas.length} 個魔王`, 120);
+    Sound.startMusic(tower ? S.music : 'boss2');
     W.camX = 0;
   };
   /* the next floor / boss: new background and music, tougher monsters, a short rest */
@@ -109,8 +113,8 @@ function rushUnlocked() { return store.get('cleared', []).includes(3) || store.g
       W.floor = A.floor; S.title = `第 ${A.floor} 層`;
       const n = A.floor; W.hpScale = W.baseHp * (1 + 0.06 * (n - 1)); W.D = Object.assign({}, W.baseD, { eDmg: W.baseD.eDmg * Math.min(1.9, 1 + 0.035 * (n - 1)), atkCd: Math.max(W.baseD.atkCd * 0.65, W.baseD.atkCd * (1 - 0.012 * (n - 1))) });
       S.bossMusic = 'boss2'; S.bossLine = `第 ${n} 層的守關魔王！`;
-      if (S.areas.length - W.areaIdx < 3) { const m = S.areas[S.areas.length - 1].floor + 1; const F = towerFloor(m); S.areas.push(F); for (const [k, x, z] of F.items) spawnItem(k, x, z, false); }
-      if (n > 1) message(`第 ${n} 層`, A.boss ? '守關魔王在這一層！' : '', 80);
+      if (S.areas.length - W.areaIdx < 3) { const m = S.areas[S.areas.length - 1].floor + 1; const F = towerFloor(m, S.base || 1); S.areas.push(F); for (const [k, x, z] of F.items) spawnItem(k, x, z, false); }
+      if (W.areaIdx > 0) message(`第 ${n} 層`, A.boss ? '守關魔王在這一層！' : '', 80);
     } else {
       S.bossMusic = A.bossMusic; S.bossLine = A.bossLine;
       if (W.areaIdx > 0) message(`第 ${W.areaIdx + 1} 個魔王`, `還剩 ${S.areas.length - W.areaIdx} 個`, 80);
@@ -137,9 +141,10 @@ Object.assign(BUDDY, { shi: 'ling', ling: 'shi', slugger: 'rex' });   // who tal
   const b = document.createElement('button'); b.className = 'opt'; b.dataset.mode = 'challenge'; b.setAttribute('aria-pressed', 'false'); b.textContent = '挑戰模式';
   modeRow.insertBefore(b, stageBtn);
   const box = document.createElement('div'); box.id = 'challengeOpts'; box.hidden = true;
-  box.innerHTML = `<h3>挑戰</h3><div class="row" id="chalRow"><button class="opt" data-c="tower">無盡挑戰塔</button><button class="opt" data-c="rush">魔王連戰</button></div><p class="note" id="chalNote"></p>`;
+  box.innerHTML = `<h3>挑戰</h3><div class="row" id="chalRow"><button class="opt" data-c="tower">無盡挑戰塔</button><button class="opt" data-c="rush">魔王連戰</button></div><p class="note" id="chalNote"></p><div id="towerStartBox"><h3>從第幾層開始</h3><div class="row" id="towerStartRow">${TOWER_STARTS.map(n => `<button class="opt" data-s="${n}">第 ${n} 層</button>`).join('')}</div></div>`;
   $('stageOpts').after(box);
-  menuState.chal = store.get('chal', 'tower');
+  menuState.chal = store.get('chal', 'tower'); menuState.towerStart = store.get('towerStart', 1);
+  document.querySelectorAll('#towerStartRow .opt').forEach(o => o.onclick = () => { if (o.disabled) return; menuState.towerStart = +o.dataset.s; store.set('towerStart', menuState.towerStart); syncMenu(); });
   document.querySelectorAll('#chalRow .opt').forEach(o => o.onclick = () => { if (o.disabled) return; menuState.chal = o.dataset.c; store.set('chal', menuState.chal); syncMenu(); });
   modeRow.querySelectorAll('.opt').forEach(o => o.onclick = () => { menuState.mode = o.dataset.mode; syncMenu(); });
   const _sync = syncMenu;
@@ -148,6 +153,9 @@ Object.assign(BUDDY, { shi: 'ling', ling: 'shi', slugger: 'rex' });   // who tal
     if (M.chal === 'rush' && !rushUnlocked()) M.chal = 'tower';
     _sync();
     $('challengeOpts').hidden = M.mode !== 'challenge';
+    if (!TOWER_STARTS.includes(M.towerStart) || !towerStartOk(M.towerStart, M.diff)) M.towerStart = 1;
+    $('towerStartBox').hidden = M.chal !== 'tower';
+    document.querySelectorAll('#towerStartRow .opt').forEach(o => { const n = +o.dataset.s, ok = towerStartOk(n, M.diff); o.disabled = !ok; o.setAttribute('aria-pressed', n === M.towerStart); o.title = ok ? '' : `這個難度先爬過第 ${n - 1} 層`; o.textContent = ok ? `第 ${n} 層` : `🔒 第 ${n} 層`; });
     document.querySelectorAll('#chalRow .opt').forEach(o => { o.setAttribute('aria-pressed', o.dataset.c === M.chal); if (o.dataset.c === 'rush') { o.disabled = !rushUnlocked(); o.title = o.disabled ? '先打通第四關' : ''; } });
     const fmt = s => `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`;
     const best = M.chal === 'tower' ? store.get('tower.' + M.diff, 0) : store.get('rush.' + M.diff, null);
