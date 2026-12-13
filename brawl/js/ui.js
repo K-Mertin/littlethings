@@ -376,7 +376,7 @@ function startGame(quick, phone) {
   if (M.players !== 'phone' && Lobby.net) Lobby.close();
   $('menu').hidden = true; $('result').hidden = true; $('pause').hidden = true; $('hallLink').hidden = true; $('topBtns').hidden = false;
   resize();
-  newMatch({ mode: M.mode, players: M.players, heroes: M.heroes, ...(phone || {}), foes: M.foes, diff: M.diff, team: M.team, lives: M.lives, time: M.time, arena: M.arena, stage: M.stage, chal: M.chal });
+  newMatch({ mode: M.mode, players: M.players, heroes: M.heroes, ...(phone || {}), foes: M.foes, diff: M.diff, team: M.team, lives: M.lives, time: M.time, arena: M.arena, stage: M.stage, chal: M.chal, towerStart: M.towerStart });
   $('touch').hidden = !isTouch || !!phone;
   $('twoRotate').hidden = !(isTouch && portrait && W.players.length > 1) || !!phone;
   running = true; paused = false; acc = 0; last = performance.now();
@@ -403,7 +403,8 @@ function showResult() {
   if (W.challenge === 'tower') {
     const fl = W.towerCleared || 0, key = 'tower.' + W.diffN, best = store.get(key, 0), before = HEROES.filter(heroUnlocked);
     if (fl > best) store.set(key, fl); if (fl > store.get('towerBest', 0)) store.set('towerBest', fl);
-    rows = [['爬到', `第 ${fl} 層` + (fl > best ? ' 新紀錄！' : '')], ['最高紀錄', `第 ${Math.max(fl, best)} 層`], ['時間', ts], ['擊倒', W.kos]];
+    rows = [['爬到', fl ? `第 ${fl} 層` + (fl > best ? ' 新紀錄！' : '') : '還沒過層'], ['最高紀錄', `第 ${Math.max(fl, best)} 層`], ['時間', ts], ['擊倒', W.kos]];
+    if (W.towerStart > 1) rows.splice(1, 0, ['開始', `第 ${W.towerStart} 層`]);
     if (two) W.players.forEach(p => rows.push([`${p.slot + 1}P ${p.def.name}`, `擊倒 ${p.kos}`]));
     HEROES.filter(h => heroUnlocked(h) && !before.includes(h)).forEach(h => rows.push(['新角色解鎖！', CHARS[h].name]));
     W.label = fl ? `爬到第 ${fl} 層！` : '挑戰結束';
