@@ -25,6 +25,8 @@
     PORTAL_IN: 14,      // 子彈碰到這個半徑就傳送
     BUBBLE_R: 24, BUBBLE_IN: 16,   // 方向泡泡：畫的大小、碰到就轉向的半徑
     SHIELD_LEN: 52, SHIELD_T: 9, SHIELD_D: 28,   // 盾牌：長、厚、離身體中心多遠
+    VENT_R: 26,         // 火山口的石頭邊（子彈像撞隕石一樣彈開）
+    ERUPT_R: 120,       // 火山口噴發範圍
     HP: 3,
   };
   const EPS = 1e-7;
@@ -35,11 +37,12 @@
     const add = (pts, kind, extra) => { const p = Object.assign({ pts, kind }, extra || {}); polys.push(p); return p; };
     for (const b of def.walls || []) add(boxPts(b), 'wall');
     for (const b of def.soft || []) add(boxPts(b), 'soft');
+    for (const b of def.lava || []) add(boxPts(b), 'soft', { lava: true });   // 岩漿：子彈飛進去就融化（物理上跟海綿一樣）
     for (const m of def.mirrors || []) add(segPts(m, C.MIRROR_T), 'mirror');
     const glass = (def.glass || []).map((b, i) => ({ i, box: b, pts: boxPts(b) }));
     const movers = (def.movers || []).map((m, i) => ({ i, box: m.box, path: m.path && m.path.length ? m.path : [[0, 0]], kind: m.soft ? 'soft' : 'wall' }));
     const edges = [];
-    for (const p of polys) pushEdges(edges, p.pts, p.kind);
+    for (const p of polys) pushEdges(edges, p.pts, p.kind, p.lava ? { lava: true } : null);
     const sb = def.softBorder || {};
     edges.push({ ax: 0, ay: 0, bx: W, by: 0, nx: 0, ny: 1, kind: sb.top ? 'soft' : 'wall', border: 1 });
     edges.push({ ax: 0, ay: H, bx: W, by: H, nx: 0, ny: -1, kind: sb.bottom ? 'soft' : 'wall', border: 1 });
@@ -76,8 +79,10 @@
     const rocks = (def.rocks || []).map((r, i) => ({ i, x: r[0], y: r[1], r: r[2] || 34 }));
     // 方向泡泡：子彈碰到就從中心往 a 度飛出去；step 不是 0 的話每回合轉 step 度
     const bubbles = (def.bubbles || []).map((m, i) => ({ i, c: m.c, a: m.a || 0, step: m.step || 0 }));
+    // 火山口：圓形石頭邊（子彈會彈開）；erupt 是每回合「1 = 這一回合開始時噴發」的循環
+    const vents = (def.vents || []).map((v, i) => ({ i, x: v.c[0], y: v.c[1], erupt: v.erupt && v.erupt.length ? v.erupt : [0, 0, 1] }));
     const world = {
-      def, polys, glass, vines, movers, portals, spinners, gates, rocks, bubbles, staticEdges: edges, edgeCache: new Map(), aimCache: new Map(),
+      def, polys, glass, vines, movers, portals, spinners, gates, rocks, bubbles, vents, staticEdges: edges, edgeCache: new Map(), aimCache: new Map(),
       player: { x: def.player[0], y: def.player[1] },
       enemies,
       hostages: (def.hostages || []).map((h, i) => ({ i, x: h[0], y: h[1] })),
@@ -86,11 +91,11 @@
     };
     // 會動的東西多久循環一次（解題器用）
     const lens = movers.map(m => m.path.length).concat(enemies.map(e => e.path ? e.path.length : 1)).concat(enemies.map(e => e.every || 1))
-      .concat(gates.map(g => g.on.length)).concat(enemies.map(e => e.heal || 1)).concat(enemies.map(e => e.hide ? e.hide.length : 1))
+      .concat(gates.map(g => g.on.length)).concat(vents.map(v => v.erupt.length)).concat(enemies.map(e => e.heal || 1)).concat(enemies.map(e => e.hide ? e.hide.length : 1))
       .concat(bubbles.map(m => { const st = ((Math.round(m.step) % 360) + 360) % 360; return st ? 360 / gcd(st, 360) : 1; }))
       .concat(spinners.map(m => { const st = ((Math.round(m.step) % 360) + 360) % 360; return st ? 360 / gcd(st, 360) : 1; }));
     world.period = lens.reduce((a, b) => lcm(a, b), 1);
-    world.hasTurns = enemies.some(e => e.heal || e.hide) || bubbles.some(m => m.step) || movers.length > 0 || spinners.length > 0 || gates.length > 0 || enemies.some(e => e.path || e.every);
+    world.hasTurns = enemies.some(e => e.heal || e.hide) || bubbles.some(m => m.step) || movers.length > 0 || spinners.length > 0 || gates.length > 0 || vents.length > 0 || enemies.some(e => e.path || e.every);
     return world;
   }
   const gcd = (a, b) => b ? gcd(b, a % b) : a;
@@ -126,6 +131,7 @@
   function crabHidden(e, turn) { return !!(e.hide && e.hide[turn % e.hide.length]); }
   function bubbleDir(m, turn) { return m.a + m.step * turn; }
   function gateOn(g, turn) { return !!g.on[turn % g.on.length]; }
+  function ventErupts(v, turn) { return !!v.erupt[turn % v.erupt.length]; }
   function spinnerSeg(m, turn) {
     const a = (m.a + m.step * turn) * Math.PI / 180, dx = Math.cos(a) * m.len / 2, dy = -Math.sin(a) * m.len / 2;
     return [m.c[0] - dx, m.c[1] - dy, m.c[0] + dx, m.c[1] + dy];
@@ -221,6 +227,10 @@
       const tr = rayCircle(b.x, b.y, b.vx, b.vy, r.x, r.y, r.r, t);
       if (tr >= 0 && tr < t) { t = tr; rock = r; portal = null; }
     }
+    for (const v of world.vents) {              // 火山口的石頭邊
+      const tr = rayCircle(b.x, b.y, b.vx, b.vy, v.x, v.y, C.VENT_R, t);
+      if (tr >= 0 && tr < t) { t = tr; rock = { x: v.x, y: v.y, r: C.VENT_R, vent: v.i }; portal = null; }
+    }
     for (const e of world.enemies) {            // 躲在殼裡的寄居蟹：像隕石一樣彈開
       if (state.dead.has(e.i) || !crabHidden(e, state.turn)) continue;
       const [cx, cy] = enemyPos(world, e, state.turn);
@@ -256,7 +266,7 @@
       b.vx -= 2 * d * gx; b.vy -= 2 * d * gy;
       const L = Math.hypot(b.vx, b.vy); b.vx /= L; b.vy /= L;
       b.bounces++;
-      ev('bounce', { x: nx, y: ny, kind: 'rock' });
+      ev('bounce', { x: nx, y: ny, kind: rock.vent != null ? 'vent' : 'rock' });
       return t;
     }
     if (portal != null) {
@@ -277,7 +287,7 @@
         b.x += b.vx * 0.05; b.y += b.vy * 0.05;
         return t;
       }
-      if (k === 'soft' || b.bounces >= b.maxB) { b.dead = true; ev('stop', { x: nx, y: ny, soft: k === 'soft' }); return t; }
+      if (k === 'soft' || b.bounces >= b.maxB) { b.dead = true; ev('stop', { x: nx, y: ny, soft: k === 'soft', lava: !!hit.e.lava }); return t; }
       const d = b.vx * hit.e.nx + b.vy * hit.e.ny;     // 反射：v' = v − 2(v·n)n
       b.vx -= 2 * d * hit.e.nx; b.vy -= 2 * d * hit.e.ny;
       const L = Math.hypot(b.vx, b.vy); b.vx /= L; b.vy /= L;
@@ -366,13 +376,26 @@
       if (!state.boom.has(o.i) && Math.hypot(o.x - r.x, o.y - r.y) <= C.BLAST_R + C.BARREL_R * 0.5) explode(world, o, state, ev);
     }
   }
+  // 火山口噴發：範圍內的敵人倒下（大王少一顆心）、炸藥桶爆炸、玻璃碎掉；人質和主角也會被燙到
+  function erupt(world, v, state, ev) {
+    ev('erupt', { i: v.i, x: v.x, y: v.y });
+    for (const e of world.enemies) {
+      if (state.dead.has(e.i)) continue;
+      const [x, y] = enemyPos(world, e, state.turn);
+      if (Math.hypot(x - v.x, y - v.y) <= C.ERUPT_R + e.r * 0.5) damage(world, e, state, ev, 'lava', { vx: x - v.x, vy: y - v.y });
+    }
+    for (const h of world.hostages) if (Math.hypot(h.x - v.x, h.y - v.y) <= C.ERUPT_R + C.HOSTAGE_R * 0.5) { state.hostage = true; ev('hostage', h); }
+    if (Math.hypot(world.player.x - v.x, world.player.y - v.y) <= C.ERUPT_R + C.PLAYER_HIT_R * 0.5) { state.hp = Math.max(0, state.hp - 1); ev('ouch', { x: world.player.x, y: world.player.y, by: 'lava' }); }
+    for (const g of world.glass) if (!state.glass.has(g.i) && boxNear(g.box, v.x, v.y, C.ERUPT_R)) { state.glass.add(g.i); ev('glass', { i: g.i, x: g.box[0] + g.box[2] / 2, y: g.box[1] + g.box[3] / 2 }); }
+    for (const o of world.barrels) if (!state.boom.has(o.i) && Math.hypot(o.x - v.x, o.y - v.y) <= C.ERUPT_R + C.BARREL_R * 0.5) explode(world, o, state, ev);
+  }
   function boxNear(b, x, y, r) { const cx = Math.max(b[0], Math.min(x, b[0] + b[2])), cy = Math.max(b[1], Math.min(y, b[1] + b[3])); return Math.hypot(cx - x, cy - y) <= r; }
 
   // ── 回合 ──
   const allDead = (world, state) => state.dead.size >= world.enemies.length;
   // 敵人回合開始：回合數 +1，回傳這回合要開槍的敵人（照順序；開槍前要再確認牠還活著）
   const HEAL_R = 230;
-  function enemyTurn(world, state) {
+  function enemyTurn(world, state, ev) {
     state.turn++;
     // 巫醫：救起範圍內最早倒下的那一隻（照編號，不救大王、不救其他巫醫）
     world.lastRevives = [];
@@ -382,6 +405,8 @@
       const t = world.enemies.find(o => state.dead.has(o.i) && o.type !== 'boss' && !o.heal && Math.hypot(enemyPos(world, o, state.turn)[0] - x, enemyPos(world, o, state.turn)[1] - y) <= HEAL_R);
       if (t) { state.dead.delete(t.i); state.bossHp[t.i] = t.hp; world.lastRevives.push([e.i, t.i]); }
     }
+    // 火山口：輪到噴發的那一回合一開始就噴（在射手開槍之前）
+    for (const v of world.vents) if (ventErupts(v, state.turn)) erupt(world, v, state, ev || noop);
     return world.enemies.filter(e => e.every && !state.dead.has(e.i) && state.turn % e.every === 0).map(e => e.i);
   }
   // 敵人瞄準主角的角度
@@ -407,6 +432,12 @@
   }
   // 巫醫再過幾回合會救人（0 = 不是巫醫）
   function turnsUntilHeal(world, state, i) { const e = world.enemies[i]; return e.heal ? e.heal - (state.turn % e.heal) : 0; }
+  // 火山口再過幾回合噴發（1 = 下一回合）
+  function turnsUntilErupt(world, state, i) {
+    const v = world.vents[i];
+    for (let k = 1; k <= v.erupt.length; k++) if (ventErupts(v, state.turn + k)) return k;
+    return 0;
+  }
   // 再過幾回合會開槍（0 = 不會）
   function turnsUntilFire(world, state, i) {
     const e = world.enemies[i]; if (!e.every) return 0;
@@ -426,7 +457,9 @@
     simulate(world, deg, state);
     const r = judge(world, state, shotsLeft);
     if (r !== 'next') return r;
-    for (const i of enemyTurn(world, state)) {
+    const shooters = enemyTurn(world, state);
+    if (state.hp <= 0 || state.hostage) return 'lose';
+    for (const i of shooters) {
       if (state.dead.has(i)) continue;
       const e = world.enemies[i];
       simulate(world, enemyAim(world, state, i), state, enemyPos(world, e, state.turn), i);
@@ -528,6 +561,7 @@
   function insideSolid(world, x, y) {
     const polys = world.polys.concat(world.glass.map(g => ({ pts: g.pts, kind: 'glass' }))).concat(world.movers.map(m => ({ pts: boxPts(moverBox(m, 0)), kind: 'mover' })));
     for (const r of world.rocks) if (Math.hypot(x - r.x, y - r.y) < r.r) return { kind: 'rock' };
+    for (const v of world.vents) if (Math.hypot(x - v.x, y - v.y) < C.VENT_R) return { kind: 'vent' };
     for (const m of world.bubbles) if (Math.hypot(x - m.c[0], y - m.c[1]) < C.BUBBLE_IN) return { kind: 'bubble' };
     for (const p of polys) {
       let inside = false; const P = p.pts;
@@ -539,7 +573,7 @@
     return null;
   }
 
-  const api = { C, build, newState, cloneState, makeBullet, advance, simulate, aimPath, insideSolid, enemyTurn, enemyAim, enemyPos, moverBox, shieldPts, turnsUntilFire, playTurn, judge, allDead, edgesAt, solve, spinnerSeg, gateOn, turnsUntilHeal, HEAL_R, crabHidden, bubbleDir };
+  const api = { C, build, newState, cloneState, makeBullet, advance, simulate, aimPath, insideSolid, enemyTurn, enemyAim, enemyPos, moverBox, shieldPts, turnsUntilFire, playTurn, judge, allDead, edgesAt, solve, spinnerSeg, gateOn, turnsUntilHeal, HEAL_R, crabHidden, bubbleDir, ventErupts, turnsUntilErupt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RicoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
