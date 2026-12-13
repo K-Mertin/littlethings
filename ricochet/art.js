@@ -44,6 +44,7 @@
     jungle: { name: '叢林', bg: '#2f7d3a', bg2: '#1f5e2a', floor: 'grass', wall: '#8b8f74', wallDark: '#3d4a2c', frame: '#c9a54a', soft: '#9b6bff' },
     space: { name: '太空站', bg: '#0e0b2a', bg2: '#1a1240', floor: 'panel', wall: '#d8dde6', wallDark: '#5a6478', frame: '#c9d0da', soft: '#9b6bff' },
     castle: { name: '魔王城堡', bg: '#2d2340', bg2: '#251c36', floor: 'stone', wall: '#5d5674', wallDark: '#211b30', frame: '#4a4260', soft: '#9b6bff' },
+    volcano: { name: '火山', bg: '#4a1d14', bg2: '#1f0c08', floor: 'basalt', wall: '#5b4b49', wallDark: '#1e1412', frame: '#2b211f', soft: '#9b6bff' },
   };
   Art.THEMES = THEMES;
 
@@ -120,6 +121,17 @@
       c.fillStyle = ng; c.fillRect(0, 0, w, h);
     } else if (key === 'castle') {
       for (let i = 0; i < n / 3; i++) { const x = R() * w, y = R() * h; c.fillStyle = `rgba(255,240,200,${0.15 + R() * 0.5})`; c.beginPath(); c.arc(x, y, R() * 1.4 + 0.3, 0, TAU); c.fill(); }
+    } else if (key === 'volcano') {
+      const lg = c.createLinearGradient(0, h * 0.55, 0, h); lg.addColorStop(0, 'rgba(255,90,30,0)'); lg.addColorStop(1, 'rgba(255,90,30,.35)');   // 底下岩漿的紅光
+      c.fillStyle = lg; c.fillRect(0, 0, w, h);
+      for (let k = 0; k < 5; k++) {            // 遠方的火山
+        const x = R() * w, bw = 140 + R() * 160, bh = 70 + R() * 90, y = h * (0.25 + R() * 0.6);
+        c.fillStyle = 'rgba(25,10,8,.45)'; c.beginPath(); c.moveTo(x - bw, y + bh * 0.3); c.lineTo(x - bw * 0.15, y - bh); c.lineTo(x + bw * 0.15, y - bh); c.lineTo(x + bw, y + bh * 0.3); c.closePath(); c.fill();
+        c.fillStyle = 'rgba(255,120,40,.5)'; c.beginPath(); c.ellipse(x, y - bh, bw * 0.15, 4, 0, 0, TAU); c.fill();
+      }
+      for (let i = 0; i < n / 2; i++) {        // 火星
+        const x = R() * w, y = R() * h, r = 0.6 + R() * 1.8; c.fillStyle = `rgba(255,${120 + Math.floor(R() * 110)},60,${0.35 + R() * 0.55})`; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
+      }
     }
     return cv;
   };
@@ -152,7 +164,7 @@
     for (const v of world.vines || []) vine(c, v);
     for (const p of world.polys) {
       if (p.kind === 'wall') WALLS[key](c, box(p.pts), T, R);
-      else if (p.kind === 'soft') sponge(c, box(p.pts), R);
+      else if (p.kind === 'soft') (p.lava ? lavaPool : sponge)(c, box(p.pts), R);
       else if (p.kind === 'mirror') mirror(c, p.pts);
     }
     return cv;
@@ -279,6 +291,29 @@
       // 黃黑警示線
       c.save(); c.globalAlpha = 0.5; hazard(c, 0, C.H - 14, C.W, 14); hazard(c, 0, 0, C.W, 10); c.restore();
     },
+    basalt(c, R) {
+      c.fillStyle = '#2a1d1b'; c.fillRect(0, 0, C.W, C.H);
+      const s = 58, rh = s * 0.87;
+      for (let row = -1, y = -rh / 2; y < C.H + rh; y += rh, row++) for (let x = (row % 2 ? s / 2 : 0) - s; x < C.W + s; x += s) {
+        const b = ['#4a3a37', '#433432', '#52413d', '#3d2f2d'][Math.floor(R() * 4)];
+        const g = c.createLinearGradient(x, y - s / 2, x, y + s / 2); g.addColorStop(0, shade(b, 0.12)); g.addColorStop(1, shade(b, -0.12));
+        c.fillStyle = g; c.beginPath();
+        for (let k = 0; k < 6; k++) { const a = k / 6 * TAU + Math.PI / 6, r = s * 0.5 - 3; k ? c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : c.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+        c.closePath(); c.fill();
+      }
+      // 發亮的岩漿裂縫
+      for (let k = 0; k < 9; k++) {
+        let x = R() * C.W, y = R() * C.H; const pts = [[x, y]];
+        for (let q = 0; q < 6; q++) { x += (R() - 0.5) * 70; y += (R() - 0.5) * 70; pts.push([x, y]); }
+        for (const [lw, col] of [[9, 'rgba(255,90,30,.18)'], [3.5, 'rgba(255,120,40,.75)'], [1.4, 'rgba(255,230,140,.9)']]) {
+          c.strokeStyle = col; c.lineWidth = lw; c.lineCap = 'round'; c.lineJoin = 'round';
+          c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
+        }
+      }
+      for (let i = 0; i < 60; i++) { const x = R() * C.W, y = R() * C.H; c.fillStyle = 'rgba(20,10,8,.35)'; c.beginPath(); c.arc(x, y, 2 + R() * 5, 0, TAU); c.fill(); }
+      const cg = c.createRadialGradient(C.W / 2, C.H / 2, 80, C.W / 2, C.H / 2, 480); cg.addColorStop(0, 'rgba(255,120,50,.06)'); cg.addColorStop(1, 'rgba(255,80,30,.16)');
+      c.fillStyle = cg; c.fillRect(0, 0, C.W, C.H);
+    },
     stone(c, R) {
       const s = 70;
       c.fillStyle = '#3c3550'; c.fillRect(0, 0, C.W, C.H);
@@ -346,6 +381,15 @@
       } else if (key === 'ice') {
         c.fillStyle = '#f4fbff'; c.fillRect(x, y, w, h);
         c.fillStyle = '#d6ecf8'; for (let k = 0; k < (w + h) / 18; k++) { const px = x + R() * w, py = y + R() * h; c.beginPath(); c.arc(px, py, 4 + R() * 8, 0, TAU); c.fill(); }
+      } else if (key === 'volcano') {
+        c.fillStyle = '#2b211f'; c.fillRect(x, y, w, h);
+        for (let k = 0; k < (w + h) / 16; k++) {    // 粗粗的火山石
+          const px = x + R() * w, py = y + R() * h, r = 6 + R() * 9;
+          c.fillStyle = ['#3d302d', '#4a3a37', '#352927'][k % 3]; c.beginPath(); c.arc(px, py, r, 0, TAU); c.fill();
+        }
+        c.strokeStyle = 'rgba(255,110,40,.7)'; c.lineWidth = 2.5;   // 石縫的岩漿
+        if (w > h) { c.beginPath(); for (let k = x; k <= x + w; k += 20) c.lineTo(k, y + h / 2 + Math.sin(k / 23) * 5); c.stroke(); }
+        else { c.beginPath(); for (let k = y; k <= y + h; k += 20) c.lineTo(x + w / 2 + Math.sin(k / 23) * 5, k); c.stroke(); }
       } else if (key === 'factory') {
         c.fillStyle = '#39414b'; c.fillRect(x, y, w, h); hazard(c, x + (w > h ? 0 : 8), y + (w > h ? 8 : 0), w > h ? w : 14, w > h ? 14 : h);
       } else {
@@ -437,6 +481,19 @@
       c.fillStyle = '#5ac8ff'; if (w >= h) c.fillRect(x + 6, y + h / 2 - 1.5, w - 12, 3); else c.fillRect(x + w / 2 - 1.5, y + 6, 3, h - 12);
       c.restore();
     },
+    volcano(c, b, T, R) {
+      bricks(c, b, R, ['#5b4b49', '#524341', '#625250', '#4a3c3a'], '#1e1412', false);
+      const [x, y, w, h] = b;                   // 磚縫裡透出岩漿的光
+      c.save(); rr(c, x, y, w, h, 4); c.clip();
+      c.strokeStyle = 'rgba(255,110,40,.8)'; c.lineWidth = 2; c.lineCap = 'round';
+      for (let k = 0; k < Math.max(1, (w + h) / 60); k++) {
+        let px = x + R() * w, py = y + R() * h; c.beginPath(); c.moveTo(px, py);
+        for (let q = 0; q < 3; q++) { px += (R() - 0.5) * 24; py += 6 + R() * 10; c.lineTo(px, py); } c.stroke();
+      }
+      const g = c.createLinearGradient(0, y + h - 10, 0, y + h); g.addColorStop(0, 'rgba(255,90,30,0)'); g.addColorStop(1, 'rgba(255,90,30,.45)');
+      c.fillStyle = g; c.fillRect(x, y + h - 10, w, 10);
+      c.restore();
+    },
     castle(c, b, T, R) { bricks(c, b, R, ['#2f2a42', '#28233a', '#35304a', '#2b2640'], '#0f0b18', false); c.strokeStyle = '#c9a24a'; c.lineWidth = 2; rr(c, b[0] + 3, b[1] + 3, b[2] - 6, b[3] - 6, 3); c.stroke(); },
   };
   function bricks(c, b, R, cols, dark, moss) {
@@ -459,6 +516,22 @@
       c.fillStyle = 'rgba(95,170,70,.85)';
       for (let k = 0; k < w / 16; k++) if (R() < 0.6) { const mx = x + 4 + R() * (w - 8); c.beginPath(); c.arc(mx, y + 1, 3 + R() * 4, Math.PI, 0); c.fill(); }
     }
+  }
+  // 岩漿池：烤進場景裡的底圖（會冒泡的部分在 Art.lava 每一格畫）
+  function lavaPool(c, b, R) {
+    const [x, y, w, h] = b;
+    c.fillStyle = '#2b1a16'; rr(c, x - 4, y - 4, w + 8, h + 8, 12); c.fill();     // 黑色的岩石邊
+    const g = c.createLinearGradient(x, y, x + w * 0.3, y + h); g.addColorStop(0, '#ffcf4a'); g.addColorStop(0.45, '#ff7a1f'); g.addColorStop(1, '#d9361b');
+    c.fillStyle = g; rr(c, x, y, w, h, 9); c.fill();
+    c.save(); rr(c, x, y, w, h, 9); c.clip();
+    for (let k = 0; k < Math.max(2, w * h / 900); k++) {     // 冷掉的黑殼
+      const px = x + R() * w, py = y + R() * h, r = 4 + R() * 10;
+      c.fillStyle = 'rgba(70,25,15,.55)'; c.beginPath(); c.ellipse(px, py, r * 1.4, r, R() * 3, 0, TAU); c.fill();
+    }
+    c.strokeStyle = 'rgba(255,240,170,.55)'; c.lineWidth = 2;
+    for (let k = 0; k < Math.max(2, (w + h) / 40); k++) { const px = x + R() * w, py = y + R() * h; c.beginPath(); c.moveTo(px - 10, py); c.quadraticCurveTo(px, py - 6, px + 10, py); c.stroke(); }
+    c.restore();
+    c.lineWidth = 3; c.strokeStyle = '#1a0e0b'; rr(c, x - 4, y - 4, w + 8, h + 8, 12); c.stroke();
   }
   function sponge(c, b, R, flat) {
     const [x, y, w, h] = b;
@@ -690,6 +763,7 @@
     let gears = TYPE_GEAR[type] || GEAR;
     if (theme === 'sea' && !['shield', 'crab', 'shaman', 'sniper'].includes(type)) gears = type === 'boss' ? ['crown'] : ['goggles', 'goggles', 'none'];
     if (theme === 'jungle' && type !== 'shield' && type !== 'shaman' && type !== 'sniper') gears = type === 'boss' ? ['crown'] : ['leaf', 'leaf', 'bandana'];
+    if (theme === 'volcano' && !['shield', 'crab', 'shaman', 'sniper'].includes(type)) gears = type === 'boss' ? ['crown'] : ['horns', 'helmet', 'horns'];
     if (theme === 'space' && type !== 'shield') gears = type === 'boss' ? ['crown'] : ['bubble'];
     if (theme === 'pirate' && type !== 'shield' && type !== 'sniper') gears = type === 'boss' ? ['pirhat'] : ['pirhat', 'eyepatch', 'bandana'];
     return { skin: skins[Math.floor(R() * skins.length)], gear: gears[Math.floor(R() * gears.length)], ph: R() * TAU, size: type === 'boss' ? C.BOSS_R / C.ENEMY_R : 0.95 + R() * 0.12, type: type || 'grunt' };
@@ -1089,6 +1163,49 @@
     for (const e of horiz ? [[x - 6, y + h / 2], [x + w + 6, y + h / 2]] : [[x + w / 2, y - 6], [x + w / 2, y + h + 6]]) {
       ctx.fillStyle = '#5a6478'; ctx.beginPath(); ctx.arc(e[0], e[1], 9, 0, TAU); ctx.fill();
       ctx.fillStyle = next ? '#ff5ad0' : '#6bffb0'; ctx.beginPath(); ctx.arc(e[0], e[1], 4.5, 0, TAU); ctx.fill();
+    }
+  };
+  // 岩漿池上冒泡（每一格畫，b = [x, y, w, h]）
+  Art.lava = function (b, t, seed) {
+    const [x, y, w, h] = b, n = Math.max(2, Math.round(w * h / 2500));
+    ctx.save(); rr(ctx, x, y, w, h, 9); ctx.clip();
+    for (let k = 0; k < n; k++) {
+      const ph = (t * 0.6 + k * 0.618 + seed * 0.37) % 1, px = x + ((k * 97 + seed * 31) % 100) / 100 * w, py = y + ((k * 53 + seed * 17) % 100) / 100 * h;
+      const r = 2 + ph * 7;
+      ctx.globalAlpha = 1 - ph; ctx.strokeStyle = '#fff1a8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, r, 0, TAU); ctx.stroke();
+    }
+    ctx.globalAlpha = 0.12 + Math.sin(t * 2 + seed) * 0.06; ctx.fillStyle = '#fff3b0'; ctx.fillRect(x, y, w, h);
+    ctx.restore(); ctx.globalAlpha = 1;
+  };
+  // 火山口：石頭圈＋裡面的岩漿；n = 再打幾發就噴發（1 = 下一發之後），r = 噴發範圍
+  Art.vent = function (x, y, n, t, range) {
+    const R = C.VENT_R, warn = n === 1, pulse = 0.5 + Math.sin(t * (warn ? 9 : 3)) * 0.5;
+    if (warn) {                                     // 快噴發了：畫出會燙到的範圍
+      ctx.save(); ctx.globalAlpha = 0.12 + pulse * 0.12; ctx.fillStyle = '#ff5a1f'; ctx.beginPath(); ctx.arc(x, y, range, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 0.7; ctx.strokeStyle = '#ff5a1f'; ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.beginPath(); ctx.arc(x, y, range, 0, TAU); ctx.stroke(); ctx.restore();
+    }
+    const hg = ctx.createRadialGradient(x, y, R * 0.6, x, y, R * 2.2); hg.addColorStop(0, `rgba(255,110,40,${0.35 + pulse * 0.15})`); hg.addColorStop(1, 'rgba(255,110,40,0)');
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(x, y, R * 2.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.arc(x + 5, y + 7, R + 4, 0, TAU); ctx.fill();
+    for (let k = 0; k < 9; k++) {                   // 石頭圈
+      const a = k / 9 * TAU, rx = x + Math.cos(a) * R * 0.86, ry = y + Math.sin(a) * R * 0.86;
+      ctx.fillStyle = k % 2 ? '#8a7468' : '#a08a7c'; ctx.beginPath(); ctx.arc(rx, ry, R * 0.36, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.arc(rx - 2, ry - 2, R * 0.14, 0, TAU); ctx.fill();
+    }
+    ctx.lineWidth = 2.5; ctx.strokeStyle = '#1e1412'; ctx.beginPath(); ctx.arc(x, y, R + 2, 0, TAU); ctx.stroke();
+    const g = ctx.createRadialGradient(x, y, 2, x, y, R * 0.62);
+    g.addColorStop(0, '#fff1a8'); g.addColorStop(0.5, warn ? '#ff7a1f' : '#ff9a2f'); g.addColorStop(1, '#c2301a');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R * 0.62, 0, TAU); ctx.fill();
+    for (let k = 0; k < 3; k++) {                   // 冒煙
+      const ph = (t * 0.5 + k / 3) % 1;
+      ctx.fillStyle = `rgba(80,70,70,${0.35 * (1 - ph)})`; ctx.beginPath(); ctx.arc(x + Math.sin(t + k * 2) * 6, y - R * 0.4 - ph * 40, 6 + ph * 10, 0, TAU); ctx.fill();
+    }
+    if (n > 0) {                                     // 倒數數字
+      upright(x + R * 0.9, y - R * 0.9, () => {
+        ctx.fillStyle = warn ? '#e8473c' : '#2b2340'; ctx.beginPath(); ctx.arc(0, 0, 12 + (warn ? pulse * 2 : 0), 0, TAU); ctx.fill();
+        ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.font = '900 15px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(n), 0, 1);
+      });
     }
   };
   Art.rock = function (x, y, r, seed) {

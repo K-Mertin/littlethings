@@ -47,6 +47,7 @@
     eshoot() { noise(0.1, 0.25, 1400); tone(300, 0.12, 'sawtooth', 0.06, 120); },
     bounce(kind) { kind === 'mirror' || kind === 'shield' ? tone(1400, 0.12, 'sine', 0.12, 1900) : tone(880, 0.07, 'triangle', 0.12, 660); },
     soft() { tone(200, 0.15, 'sine', 0.15, 90); },
+    sizzle() { noise(0.35, 0.25, 4000); },
     glass() { for (let k = 0; k < 4; k++) setTimeout(() => tone(2000 + Math.random() * 1500, 0.08, 'triangle', 0.06), k * 30); noise(0.15, 0.15, 6000); },
     portal() { tone(500, 0.18, 'sine', 0.1, 1500); },
     hit() { tone(300, 0.18, 'square', 0.1, 80); noise(0.1, 0.2, 1200); },
@@ -171,10 +172,11 @@
   function onEvent(type, d) {
     if (type === 'bounce') {
       sfx.bounce(d.kind);
-      const c = d.kind === 'mirror' || d.kind === 'shield' ? '#bfe8ff' : d.kind === 'rock' ? '#d9cbb8' : '#ffd46b';
+      const c = d.kind === 'mirror' || d.kind === 'shield' ? '#bfe8ff' : d.kind === 'rock' ? '#d9cbb8' : d.kind === 'vent' ? '#ff9a4a' : '#ffd46b';
       spark(d.x, d.y, c, 9); fx.push({ t: 'ring', x: d.x, y: d.y, r: 4, color: c, life: 0.3, max: 0.3 });
     } else if (type === 'stop') {
-      if (d.soft) { sfx.soft(); spark(d.x, d.y, '#c9b0ff', 12); fx.push({ t: 'word', x: d.x, y: d.y, text: '噗', color: '#c9b0ff', life: 0.7, max: 0.7 }); }
+      if (d.lava) { sfx.sizzle(); spark(d.x, d.y, '#ffb347', 14); for (let k = 0; k < 3; k++) fx.push({ t: 'smoke', x: d.x, y: d.y - k * 8, r: 5 + k * 2, life: 0.6, max: 0.6 }); fx.push({ t: 'word', x: d.x, y: d.y, text: '滋～', color: '#ff9a4a', life: 0.8, max: 0.8 }); }
+      else if (d.soft) { sfx.soft(); spark(d.x, d.y, '#c9b0ff', 12); fx.push({ t: 'word', x: d.x, y: d.y, text: '噗', color: '#c9b0ff', life: 0.7, max: 0.7 }); }
       else if (!d.fizzle) spark(d.x, d.y, '#bbb', 8);
     } else if (type === 'glass') {
       sfx.glass();
@@ -202,7 +204,7 @@
       spark(d.x, d.y, '#7fdc7a', 14); spark(d.x, d.y, '#fff', 6);
       fx.push({ t: 'ring', x: d.x, y: d.y, r: 18, life: 0.45, max: 0.45 });
       const friendly = bullet && bullet.owner !== 'player';
-      fx.push({ t: 'word', x: d.x, y: d.y - 24, text: friendly ? '打到自己人！' : world.enemies[d.i].type === 'boss' ? 'KO！' : HIT_WORDS[(d.i + shotsUsed) % HIT_WORDS.length], life: 1, max: 1 });
+      fx.push({ t: 'word', x: d.x, y: d.y - 24, text: d.how === 'lava' ? '好燙！' : friendly ? '打到自己人！' : world.enemies[d.i].type === 'boss' ? 'KO！' : HIT_WORDS[(d.i + shotsUsed) % HIT_WORDS.length], life: 1, max: 1 });
     } else if (type === 'hurt') {
       sfx.hurt(); hurtT[d.i] = 0; shake = Math.max(shake, 6);
       spark(d.x, d.y, '#fff', 10);
@@ -216,13 +218,19 @@
       for (const e of world.enemies) if (enemyAnim[e.i] >= 0 && enemyAnim[e.i] < 0.05) {
         const [x, y] = Core.enemyPos(world, e, state.turn), L = Math.hypot(x - d.x, y - d.y) || 1; knock[e.i] = [(x - d.x) / L, (y - d.y) / L];
       }
+    } else if (type === 'erupt') {
+      sfx.boom(); shake = Math.max(shake, 14);
+      fx.push({ t: 'boom', x: d.x, y: d.y, r: C.ERUPT_R, life: 0.9, max: 0.9 });
+      fx.push({ t: 'word', x: d.x, y: d.y - 34, text: '噴發！', color: '#ff7a3d', life: 1.1, max: 1.1 });
+      spark(d.x, d.y, '#ffb347', 30, 380); spark(d.x, d.y, '#ff5a1f', 20, 300);
+      for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283; fx.push({ t: 'smoke', x: d.x + Math.cos(a) * 24, y: d.y + Math.sin(a) * 24 - 10, r: 12, life: 1, max: 1 }); }
     } else if (type === 'hostage') {
       hostAnim[d.i] = 0; sfx.ouch();
       fx.push({ t: 'word', x: d.x, y: d.y - 26, text: '哎呀！', color: '#ff9ec4', life: 1.2, max: 1.2 });
     } else if (type === 'ouch') {
       sfx.ouch(); hero.mood = 'ouch'; hero.moodT = 0.7; shake = Math.max(shake, 10);
       spark(d.x, d.y, '#ff6b6b', 16);
-      fx.push({ t: 'word', x: d.x, y: d.y - 40, text: d.by === 'player' ? '打到自己了！' : '好痛！', color: '#ff7a7a', life: 1.1, max: 1.1 });
+      fx.push({ t: 'word', x: d.x, y: d.y - 40, text: d.by === 'player' ? '打到自己了！' : d.by === 'lava' ? '好燙！' : '好痛！', color: '#ff7a7a', life: 1.1, max: 1.1 });
       refresh();
     }
   }
@@ -241,7 +249,7 @@
     if (r !== 'next') return end(r === 'win');
     // 敵人回合：回合數 +1（會動的東西開始走），排隊開槍
     prevTurn = state.turn;
-    eq = Core.enemyTurn(world, state);
+    eq = Core.enemyTurn(world, state, onEvent);
     for (const [h, j] of world.lastRevives || []) revived(h, j);
     moveT = world.movers.length || world.spinners.length || world.gates.length || world.bubbles.some(m => m.step) || world.enemies.some(e => e.path && !state.dead.has(e.i)) ? 0 : 1;
     if (moveT === 0) sfx.step();
@@ -448,6 +456,7 @@
       for (const m of w.movers) { const b2 = Core.moverBox(m, 0); g.fillStyle = '#5aa846'; g.fillRect(b2[0], b2[1], b2[2], b2[3]); }
       for (const gl of w.glass) { g.fillStyle = 'rgba(200,240,255,.8)'; g.fillRect(gl.box[0], gl.box[1], gl.box[2], gl.box[3]); }
       for (const r of w.rocks) dot(r.x, r.y, r.r, '#8a7d6e');
+      for (const v of w.vents) dot(v.x, v.y, C.VENT_R, '#ff7a1f');
       for (const r of w.barrels) dot(r.x, r.y, 16, '#e8473c');
       for (const h of w.hostages) dot(h.x, h.y, 16, '#fff');
       for (const e of w.enemies) dot(e.x, e.y, e.r, e.type === 'boss' ? '#2c6a2a' : '#5bc36a');
@@ -703,6 +712,7 @@
     const P = Core.shieldPts(world, e, state.turn), [px, py] = Core.enemyPos(world, e, state.turn);
     return P.map(q => [q[0] + x - px, q[1] + y - py]);
   }
+  function polyBox(P) { const xs = P.map(q => q[0]), ys = P.map(q => q[1]); const x = Math.min(...xs), y = Math.min(...ys); return [x, y, Math.max(...xs) - x, Math.max(...ys) - y]; }
   function draw() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (!world) { ctx.fillStyle = '#e9dfc8'; ctx.fillRect(0, 0, vw, vh); return; }
@@ -726,6 +736,9 @@
     world.bubbles.forEach(m => Art.bubble(m.c[0], m.c[1], Core.bubbleDir(m, state.turn), m.step && aiming ? Core.bubbleDir(m, state.turn + 1) : null, time + m.i));
     // 隕石、能量門
     world.rocks.forEach(r => Art.rock(r.x, r.y, r.r, r.i + lvIdx));
+    // 岩漿池冒泡、火山口（上面的數字是再打幾發就噴發）
+    world.polys.forEach((p, k) => { if (p.lava) Art.lava(polyBox(p.pts), time, k); });
+    world.vents.forEach(v => Art.vent(v.x, v.y, phase === 'over' ? 0 : Core.turnsUntilErupt(world, state, v.i), time + v.i, C.ERUPT_R));
     world.gates.forEach(g => Art.gate(g.box, Core.gateOn(g, state.turn), Core.gateOn(g, state.turn + 1), time + g.i));
     // 轉轉鏡（瞄準時顯示下一回合的角度）
     for (const m of world.spinners) {
@@ -857,11 +870,11 @@
       }
       else if (f.t === 'smoke') { ctx.globalAlpha = k * 0.5; ctx.fillStyle = '#6b6478'; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (1.6 - k * 0.6), 0, 7); ctx.fill(); }
       else if (f.t === 'boom') {
-        const q = 1 - k;
-        ctx.globalAlpha = k; const g = ctx.createRadialGradient(f.x, f.y, 4, f.x, f.y, C.BLAST_R * (0.5 + q * 0.6));
+        const q = 1 - k, BR = f.r || C.BLAST_R;
+        ctx.globalAlpha = k; const g = ctx.createRadialGradient(f.x, f.y, 4, f.x, f.y, BR * (0.5 + q * 0.6));
         g.addColorStop(0, '#fff6c0'); g.addColorStop(0.4, '#ffb347'); g.addColorStop(0.8, 'rgba(239,75,63,.7)'); g.addColorStop(1, 'rgba(239,75,63,0)');
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, C.BLAST_R * (0.5 + q * 0.6), 0, 7); ctx.fill();
-        ctx.globalAlpha = k * 0.9; ctx.strokeStyle = '#fff'; ctx.lineWidth = 5 * k + 1; ctx.beginPath(); ctx.arc(f.x, f.y, C.BLAST_R * (0.3 + q * 0.8), 0, 7); ctx.stroke();
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, BR * (0.5 + q * 0.6), 0, 7); ctx.fill();
+        ctx.globalAlpha = k * 0.9; ctx.strokeStyle = '#fff'; ctx.lineWidth = 5 * k + 1; ctx.beginPath(); ctx.arc(f.x, f.y, BR * (0.3 + q * 0.8), 0, 7); ctx.stroke();
       } else if (f.t === 'ring') {
         ctx.globalAlpha = k; ctx.strokeStyle = f.color || '#fff'; ctx.lineWidth = 4 * k + 1; ctx.beginPath(); ctx.arc(f.x, f.y, (f.r || 20) + (1 - k) * 26, 0, 7); ctx.stroke();
       } else if (f.t === 'flash') {
