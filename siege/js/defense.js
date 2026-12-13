@@ -120,6 +120,34 @@ function genDefense1(n, seed) {
   };
 }
 
+// ---------- 無盡守城：打爆一座基地就換下一段，怪物越來越強，城破了才結束 ----------
+// 段數照守城關卡的順序換地形和花樣，18 段之後在第 10–18 關之間輪流，難度一直往上加
+function endlessStage(seg) { return seg <= DSTAGES.length ? seg : 10 + (seg - DSTAGES.length - 1) % (DSTAGES.length - 9); }
+function endlessK(seg) { return 0.85 * Math.pow(1.15, seg - 1); }   // 強化卡是乘上去的，怪物也要用乘的才追得上
+function defEndlessLevel(seg) {
+  const L = genDefense(endlessStage(seg));
+  const k = endlessK(seg);
+  L.flow *= k;
+  L.baseHp = Math.round(L.baseHp * k);
+  return L;
+}
+function defNextSeg() {
+  const E = G.endless;
+  E.seg++; E.t0 = G.t;
+  if (fxOn()) FX.bossdie({ x: 0, z: DEF_Z_BASE, r: 3, h: 4, k: 'base' });
+  const L = defEndlessLevel(E.seg);
+  G.L = L;
+  // 舊的門、牆、砲擊換成新的一段；還在路上的怪物留著（不會因為換段就喘一口氣），小兵衝進基地算勝利
+  G.objs = L.gates.concat(G.objs.filter(o => o.t === 'en' && !o.dead));
+  G.units.length = 0;
+  G.base = { t: 'base', hp: L.baseHp, max: L.baseHp, hit: 0, rage: false, x: 0, z: DEF_Z_BASE };
+  G.castle = Math.min(G.castleMax, G.castle + 4);   // 打下一座基地，城修好一點
+  G.spawnAcc = 0; G.waveN = 0; G.bombT = 9; G.gust = null; G.windT = 5; G.boltT = 4;
+  if (E.seg % 2 === 1) G.cardT = Math.min(G.cardT, 2);   // 每兩段馬上給一張強化卡當獎勵
+  G.shake = 1;
+  emit('dseg', E.seg);
+}
+
 // 從 x 直直往前，一隊會變成原本的幾倍（看當下門的位置）
 function defPathGain(gates, x, t) {
   let S = DEF_SQUAD;
@@ -134,7 +162,7 @@ function defPathGain(gates, x, t) {
 
 function newDefense(n, opts) {
   opts = opts || {};
-  const L = genDefense(n, opts.seed);
+  const L = opts.endless ? defEndlessLevel(1) : genDefense(n, opts.seed);
   const up = Object.assign({ rate: 0, wall: 0, power: 0, giant: 0, card: 0 }, opts.up || {});
   G = {
     mode: 'defense', s: n, L, st: 'play', t: 0, dist: 0, spd: 0, scroll: false,
@@ -146,6 +174,7 @@ function newDefense(n, opts) {
     spawnAcc: 0, waveT: 2.5, waveN: 0, giant: 0, giantMax: Math.round(90 * (1 - 0.06 * up.giant)), sqId: 0,
     shake: 0, flash: 0, kills: 0, sent: 0, peak: 0, endT: 0, sim: !!opts.sim,
     rule: 'none', N: 0, lost: 0,
+    endless: opts.endless ? { seg: 1, t0: 0 } : null,
     squadN: DEF_SQUAD, card: null, cardT: 18 - up.card * 3, cards: 0, picked: [], bombT: 9, gust: null, windT: 5, boltT: 4, freeze: 0, twin: 0,
   };
   return G;
@@ -160,7 +189,7 @@ function defEnemy(k, x, z, hp) {
 function defWave() {
   const L = G.L, lv = L.lv;
   G.waveN++;
-  const ramp = 1 + Math.min(DEF_K.ramp, G.t / 120) + (G.base.rage ? 0.25 : 0);
+  const ramp = 1 + Math.min(DEF_K.ramp, (G.t - (G.endless ? G.endless.t0 : 0)) / 120) + (G.base.rage ? 0.25 : 0);
   const hpBudget = L.flow * G.waveT * ramp;
   const kinds = [];
   let w = 0;
@@ -244,7 +273,7 @@ function defStep(dt, input) {
   // 強化卡：選的時候遊戲停住
   if (G.card) return;
   G.cardT -= dt;
-  if (G.cardT <= 0 && G.cards < 4) { G.cardT = 24; defCardOffer(); return; }
+  if (G.cardT <= 0 && G.cards < (G.endless ? 4 + Math.floor((G.endless.seg - 1) / 2) : 4)) { G.cardT = 24; defCardOffer(); return; }
   // 轉盤門
   for (const o of G.objs) if (o.t === 'gate' && o.roul) {
     const r = o.roul; r.t += dt;
@@ -489,6 +518,7 @@ function defUnitsMove(dt, endOnly) {
       if (fxOn() && Math.random() < (u.giant ? 1 : 0.2)) FX.add({ k: 'spark', x: u.x, z: DEF_Z_BASE - 1.4, h: 0.5 + Math.random() * 2.5, life: 0.12, size: u.giant ? 2 : 0.8, fl: 'y', rot: Math.random() * 3 });
       if (u.giant && fxOn()) FX.boom(u.x, DEF_Z_BASE - 1.4, 1.2);
       if (!b.rage && b.hp < b.max * 0.5) { b.rage = true; emit('baserage'); defBoss(); }
+      if (b.hp <= 0 && G.st === 'play' && G.endless) { defNextSeg(); return; }
       if (b.hp <= 0 && G.st === 'play') {
         b.hp = 0; G.st = 'winning'; G.endT = 2.6; G.shake = 1.2;
         for (const e of G.objs) if (e.t === 'en' && !e.dead) { e.dead = 1; if (fxOn()) FX.kill(e); }
