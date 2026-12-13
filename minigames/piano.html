@@ -333,6 +333,9 @@ let floats = [], hopT = 9, hopAmp = 1, leanDir = 1, lookX = 0, mood = 'happy', m
 let notes = [], nIdx = 0, sPos = 0, wrong = 0, perfect = 0, good = 0, missed = 0, finT = -1, idleT = 0, streak = 0, oopsT = -9;
 // extra shared MG sounds layered on top of the piano voice, throttled (≥60 ms apart per name)
 const juiceT = {};
+// 噗噗的表情反應：按錯會「哎唷」冒汗、連對會驚喜、示範時眨眼；自由彈太久沒彈會打瞌睡，彈一下就嚇醒
+const DOZE = 14;
+function react(m, s) { mood = m; moodT = s; }
 function juice(name, n) { const q = performance.now(); if (q - (juiceT[name] || 0) < 60) return; juiceT[name] = q; MG.sfx(name, n); }
 let demo = null, pb = null, pbLog = [], noteLog = [];
 const rec = { on: false, first: -1, notes: (MG.store.get('piano.rec', []) || []).filter(r => Array.isArray(r) && r[1] >= 48 && r[1] <= 79) };
@@ -462,17 +465,40 @@ function labels(m) {
 function drawWhite(g, k, s) {
   const c = colOf(k.m), dn = s.down ? 4 : 0, r = Math.min(12, k.w * 0.18);
   const x0 = k.x + 2, w = k.w - 4, h = k.h - 6, y0 = k.y + dn;
-  g.fillStyle = c[2]; rr(g, x0, k.y + 6, w, h, [0, 0, r, r]); g.fill();
+  // 鍵的前緣（看得到的厚度）：琴鍵的顏色，越往下越深
+  const fg = g.createLinearGradient(0, k.y + h - 8, 0, k.y + h + 6); fg.addColorStop(0, c[1]); fg.addColorStop(1, c[2]);
+  g.fillStyle = fg; rr(g, x0, k.y + 6, w, h, [0, 0, r, r]); g.fill();
+  // 象牙色的鍵面（按下去變成那個音的顏色）
   const gr = g.createLinearGradient(0, y0, 0, y0 + h);
   if (s.down) { gr.addColorStop(0, c[0]); gr.addColorStop(1, c[1]); }
-  else { gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.5, '#fffdf8'); gr.addColorStop(1, c[0]); }
+  else { gr.addColorStop(0, '#fffdf7'); gr.addColorStop(0.55, '#fbf5e8'); gr.addColorStop(1, c[0]); }
   g.fillStyle = gr; rr(g, x0, y0, w, h - dn, [0, 0, r, r]); g.fill();
-  g.strokeStyle = 'rgba(90,60,80,.35)'; g.lineWidth = 1.5; g.stroke();
-  if (!s.down) { g.fillStyle = 'rgba(255,255,255,.7)'; g.fillRect(x0 + 3, y0 + 2, 3, h * 0.55); }
+  g.save(); g.clip();
+  if (!s.down) {   // 象牙的細紋（每個鍵不一樣）
+    g.strokeStyle = 'rgba(170,135,90,.08)'; g.lineWidth = 1;
+    for (let i = 0; i < 3; i++) { const gx = x0 + w * (0.25 + 0.25 * i) + (((k.m * 7 + i * 13) % 5) - 2); g.beginPath(); g.moveTo(gx, y0); g.bezierCurveTo(gx + 2, y0 + h * 0.3, gx - 2, y0 + h * 0.6, gx + 1, y0 + h); g.stroke(); }
+  }
+  // 琴蓋下面的陰影：按下去的鍵沉得比較深，陰影也比較長
+  const sl = s.down ? 30 : 16, sh = g.createLinearGradient(0, y0, 0, y0 + sl);
+  sh.addColorStop(0, `rgba(70,25,40,${s.down ? 0.4 : 0.22})`); sh.addColorStop(1, 'rgba(70,25,40,0)');
+  g.fillStyle = sh; g.fillRect(x0, y0, w, sl);
+  // 兩邊的小斜角：左邊亮、右邊暗；按下去時旁邊的鍵會把影子投進來
+  g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(x0, y0, 1.5, h);
+  g.fillStyle = 'rgba(120,80,70,.13)'; g.fillRect(x0 + w - 2, y0, 2, h);
+  if (s.down) for (const sd of [0, 1]) { const ix = sd ? x0 + w - 6 : x0, ig = g.createLinearGradient(ix + (sd ? 6 : 0), 0, ix + (sd ? 0 : 6), 0); ig.addColorStop(0, 'rgba(60,20,40,.22)'); ig.addColorStop(1, 'rgba(60,20,40,0)'); g.fillStyle = ig; g.fillRect(ix, y0, 6, h); }
+  g.restore();
+  g.strokeStyle = 'rgba(90,60,80,.35)'; g.lineWidth = 1.5; rr(g, x0, y0, w, h - dn, [0, 0, r, r]); g.stroke();
+  if (!s.down) {   // 長長的亮光＋前緣的一條反光
+    const hl = g.createLinearGradient(0, y0, 0, y0 + h * 0.6); hl.addColorStop(0, 'rgba(255,255,255,0)'); hl.addColorStop(0.3, 'rgba(255,255,255,.75)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = hl; g.fillRect(x0 + 3.5, y0 + 4, 3, h * 0.6);
+  }
+  g.fillStyle = s.down ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.8)'; g.fillRect(x0 + r * 0.7, y0 + h - dn - 2, w - r * 1.4, 1.3);
   // label: a coloured circle with the main name, the second name above it
   const [main, sub] = labels(k.m), cr = Math.min(w * 0.38, 25), cx = x0 + w / 2, cy = y0 + h - dn - cr - Math.max(7, h * 0.05);
+  g.fillStyle = 'rgba(80,40,60,.13)'; dot(g, cx, cy + 1.6, cr + 0.5);   // 嵌進去的琺瑯圓牌：底下一點點影子
   g.fillStyle = s.down ? '#fff' : c[1]; dot(g, cx, cy, cr);
   g.strokeStyle = s.down ? c[1] : '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(cx, cy, cr, 0, 7); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.28)'; g.beginPath(); g.ellipse(cx - cr * 0.28, cy - cr * 0.42, cr * 0.42, cr * 0.2, -0.35, 0, 7); g.fill();
   const fs = cr * (main.length >= 3 ? 0.66 : main.length === 2 ? 0.8 : 1.05);
   txt(main, cx, cy + 1, fs, s.down ? c[2] : '#fff', 'center', 900, null, 4, g);
   const sy = cy - cr - Math.min(15, cr * 0.62), ss = Math.min(17, cr * 0.72);
@@ -496,14 +522,28 @@ function drawWhite(g, k, s) {
   if (s.flash) { g.fillStyle = `rgba(120,110,130,${0.25 * s.flash})`; rr(g, x0, y0, w, h - dn, [0, 0, r, r]); g.fill(); }
 }
 function drawBlack(g, k, s) {
-  const dn = s.down ? 3 : 0, r = Math.min(8, k.w * 0.2);
-  g.fillStyle = 'rgba(30,20,40,.32)'; rr(g, k.x + 3, k.y + 3, k.w, k.h, [0, 0, r, r]); g.fill();
-  const gr = g.createLinearGradient(0, k.y, 0, k.y + k.h);
-  if (s.down) { gr.addColorStop(0, '#b3a6ff'); gr.addColorStop(1, '#6d58e0'); } else { gr.addColorStop(0, '#5f597e'); gr.addColorStop(1, '#2b2641'); }
-  g.fillStyle = gr; rr(g, k.x, k.y + dn, k.w, k.h - 2, [0, 0, r, r]); g.fill();
-  g.strokeStyle = '#1d1930'; g.lineWidth = 1.5; g.stroke();
-  g.fillStyle = 'rgba(255,255,255,.16)'; rr(g, k.x + k.w * 0.2, k.y + dn + 3, k.w * 0.6, k.h * 0.5, r); g.fill();
-  g.fillStyle = 'rgba(255,255,255,.2)'; rr(g, k.x + 3, k.y + dn + k.h - 15, k.w - 6, 9, 4); g.fill();
+  const dn = s.down ? 3 : 0, r = Math.min(8, k.w * 0.2), y0 = k.y + dn, hh = k.h - 2;
+  // 落在白鍵上的影子（近的深、遠的淡）
+  g.fillStyle = 'rgba(30,20,40,.3)'; rr(g, k.x + 3, k.y + 3, k.w, k.h, [0, 0, r, r]); g.fill();
+  g.fillStyle = 'rgba(30,20,40,.1)'; rr(g, k.x + 5, k.y + 6, k.w + 2, k.h + 3, [0, 0, r, r]); g.fill();
+  // 黑檀木的側面
+  const sd = g.createLinearGradient(k.x, 0, k.x + k.w, 0);
+  if (s.down) { sd.addColorStop(0, '#4a3aa8'); sd.addColorStop(0.5, '#6d58e0'); sd.addColorStop(1, '#3f3196'); }
+  else { sd.addColorStop(0, '#120f1e'); sd.addColorStop(0.5, '#2b2641'); sd.addColorStop(1, '#0f0c19'); }
+  g.fillStyle = sd; rr(g, k.x, y0, k.w, hh, [0, 0, r, r]); g.fill();
+  g.strokeStyle = '#100d1c'; g.lineWidth = 1.5; g.stroke();
+  // 上面的平台＋前面的斜坡（按下去時斜坡變短）
+  const tx = k.x + k.w * 0.1, tw = k.w * 0.8, bev = Math.max(6, Math.min(16, k.h * 0.1)) * (s.down ? 0.55 : 1), th = hh - bev - 3;
+  const tg = g.createLinearGradient(0, y0, 0, y0 + th);
+  if (s.down) { tg.addColorStop(0, '#c4b8ff'); tg.addColorStop(1, '#8f7cf7'); } else { tg.addColorStop(0, '#5a5374'); tg.addColorStop(0.4, '#3a3452'); tg.addColorStop(1, '#2a2540'); }
+  g.fillStyle = tg; rr(g, tx, y0, tw, th, [0, 0, 2, 2]); g.fill();
+  const bg = g.createLinearGradient(0, y0 + th, 0, y0 + hh);
+  if (s.down) { bg.addColorStop(0, '#9a88f5'); bg.addColorStop(1, '#6d58e0'); } else { bg.addColorStop(0, '#4c4666'); bg.addColorStop(1, '#221d35'); }
+  g.fillStyle = bg; g.beginPath(); g.moveTo(tx, y0 + th); g.lineTo(tx + tw, y0 + th); g.lineTo(k.x + k.w - 2, y0 + hh - 2); g.lineTo(k.x + 2, y0 + hh - 2); g.closePath(); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(tx + 1, y0 + th - 0.5, tw - 2, 1.2);
+  // 烤漆的反光：一條細亮線＋一片淡淡的寬反光
+  g.fillStyle = 'rgba(255,255,255,.3)'; rr(g, tx + Math.max(1.5, tw * 0.12), y0 + 4, Math.max(1.5, tw * 0.09), th * 0.72, 1); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.07)'; rr(g, tx + tw * 0.45, y0 + 3, tw * 0.4, th * 0.55, 3); g.fill();
   if (s.glow) { g.save(); g.globalAlpha = s.glow; g.strokeStyle = '#ffc61a'; g.lineWidth = 4; rr(g, k.x + 2, k.y + dn + 2, k.w - 4, k.h - 6, [0, 0, r, r]); g.stroke(); g.restore(); }
   if (s.flash) { g.fillStyle = `rgba(200,190,210,${0.3 * s.flash})`; rr(g, k.x, k.y + dn, k.w, k.h - 2, [0, 0, r, r]); g.fill(); }
 }
@@ -564,37 +604,183 @@ function drawKeyCaps() {
 }
 
 // ---------- static layer: background, piano body and the keys at rest ----------
+// 畫面分層（都先畫進離屏的 layer，一幀只貼一次）：牆（壁紙、窗戶、掛畫、窗光）→ 木頭地板 → 小地毯 → 烤漆鋼琴 → 靜止的琴鍵
+// 牆和地板的交界：自由彈、上下兩排的跟著彈才有地板；直條跑道會蓋住整面牆，就不畫
+function floorLine() {
+  if (lane || !pupu || pupu.small) return 0;
+  const fy = Math.round(pupu.y + pupu.r * 0.4);
+  return fy < bodyR.y - 14 ? fy : 0;
+}
+// 牆上可以放東西的空位（按鈕下面、噗噗旁邊）：side = -1 左、1 右
+function wallSlot(side, fy) {
+  if (!pupu || pupu.small) return null;
+  let top = 8; for (const b of btns) top = Math.max(top, b.y + b.h + 26);   // 留位置給窗簾桿
+  const bot = (fy || bodyR.y - 8) - 16, gap = pupu.r * 1.75;
+  const x0 = side < 0 ? 16 : pupu.x + gap, x1 = side < 0 ? pupu.x - gap : W - 16;
+  return x1 - x0 > 50 && bot - top > 50 ? { x0, x1, top, bot } : null;
+}
 function paintBg(g) {
+  const top1 = bodyR.y - 8, fy = floorLine(), wallB = fy || top1;
   const gr = g.createLinearGradient(0, 0, 0, H);
   gr.addColorStop(0, '#fff0fa'); gr.addColorStop(0.5, '#eef4ff'); gr.addColorStop(1, '#e3efff');
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
-  const rnd = mulberry(11), top1 = bodyR.y - 8;
+  const rnd = mulberry(11);
+  // 壁紙：淡淡的直條紋＋菱形小點點
+  for (let xx = 0; xx < W; xx += 36) { g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(xx, 0, 16, wallB); }
+  g.fillStyle = 'rgba(190,150,215,.14)';
+  for (let yy = 14, row = 0; yy < wallB - 6; yy += 22, row++) for (let xx = (row % 2) * 18 + 8; xx < W; xx += 36) { g.beginPath(); g.moveTo(xx, yy - 3); g.lineTo(xx + 3, yy); g.lineTo(xx, yy + 3); g.lineTo(xx - 3, yy); g.fill(); }
   // faint wavy staff lines
   g.strokeStyle = 'rgba(160,130,200,.13)'; g.lineWidth = 2;
   const sy0 = top1 * (mode === 'learn' ? 0.2 : 0.5);
-  for (let i = 0; i < 5; i++) { g.beginPath(); for (let xx = 0; xx <= W; xx += 12) g.lineTo(xx, sy0 + i * 11 + Math.sin(xx * 0.012) * 14); g.stroke(); }
+  if (sy0 + 60 < wallB) for (let i = 0; i < 5; i++) { g.beginPath(); for (let xx = 0; xx <= W; xx += 12) g.lineTo(xx, sy0 + i * 11 + Math.sin(xx * 0.012) * 14); g.stroke(); }
+  // 窗戶（左）和掛畫（右）
+  const win = wallSlot(-1, fy), pic = wallSlot(1, fy);
+  let wr = null;
+  if (win) {
+    const ww = Math.min(150, (win.x1 - win.x0) * 0.62), wh = Math.min(win.bot - win.top, ww * 1.15);
+    if (ww >= 46 && wh >= 50) wr = { x: win.x0 + (win.x1 - win.x0 - ww) * 0.45, y: win.top + (win.bot - win.top - wh) * 0.35, w: ww, h: wh };
+  }
+  if (wr) paintWindow(g, wr, fy);
+  if (pic) {
+    const pw = Math.min(110, (pic.x1 - pic.x0) * 0.55), ph = Math.min(pic.bot - pic.top - 10, pw * 0.85);
+    if (pw >= 44 && ph >= 40) paintPicture(g, pic.x0 + (pic.x1 - pic.x0 - pw) * 0.55, pic.top + (pic.bot - pic.top - ph) * 0.4, pw, ph);
+  }
   const cols = ['#ff9cc2', '#ffc94d', '#8fd0ff', '#9be38a', '#c3a2ff'];
-  const n = Math.round(W * top1 / 9000);
+  const n = Math.round(W * wallB / 15000);
   for (let i = 0; i < n; i++) {
-    const px = rnd() * W, py = rnd() * top1, s = 10 + rnd() * 14;
-    g.globalAlpha = 0.22; g.save(); g.translate(px, py); g.rotate((rnd() - 0.5) * 0.6);
+    const px = rnd() * W, py = rnd() * wallB, s = 10 + rnd() * 14;
+    if (wr && px > wr.x - 20 && px < wr.x + wr.w + 20 && py > wr.y - 20 && py < wr.y + wr.h + 20) continue;
+    g.globalAlpha = 0.2; g.save(); g.translate(px, py); g.rotate((rnd() - 0.5) * 0.6);
     if (rnd() < 0.55) txt(rnd() < 0.5 ? '♪' : '♫', 0, 0, s, cols[(rnd() * 5) | 0], 'center', 900, null, 4, g);
     else { g.fillStyle = cols[(rnd() * 5) | 0]; star5(g, 0, 0, s * 0.35, s * 0.15); g.fill(); }
     g.restore(); g.globalAlpha = 1;
   }
+  if (fy) paintFloor(g, fy, wr);
+  // 窗戶照進來的柔光（暖暖的一大片）＋四角暗一點
+  const lx = wr ? wr.x + wr.w / 2 : W * 0.2, ly = wr ? wr.y + wr.h * 0.4 : wallB * 0.3, LR = Math.max(W, H) * 0.55;
+  const lg = g.createRadialGradient(lx, ly, 4, lx, ly, LR); lg.addColorStop(0, 'rgba(255,248,225,.38)'); lg.addColorStop(1, 'rgba(255,248,225,0)');
+  g.fillStyle = lg; g.fillRect(0, 0, W, top1 + 8);
+  const vg = g.createRadialGradient(W / 2, H * 0.42, Math.min(W, H) * 0.45, W / 2, H * 0.42, Math.max(W, H) * 0.8);
+  vg.addColorStop(0, 'rgba(90,50,110,0)'); vg.addColorStop(1, 'rgba(90,50,110,.12)');
+  g.fillStyle = vg; g.fillRect(0, 0, W, H);
+}
+function paintWindow(g, r, fy) {
+  // 窗外：天空、遠山、雲
+  g.save(); rr(g, r.x, r.y, r.w, r.h, 8); g.clip();
+  const sk = g.createLinearGradient(0, r.y, 0, r.y + r.h); sk.addColorStop(0, '#8fd2ff'); sk.addColorStop(0.7, '#d8f1ff'); sk.addColorStop(1, '#f2fbff');
+  g.fillStyle = sk; g.fillRect(r.x, r.y, r.w, r.h);
+  g.fillStyle = '#ffe680'; dot(g, r.x + r.w * 0.72, r.y + r.h * 0.22, r.w * 0.1);
+  g.fillStyle = 'rgba(255,240,150,.35)'; dot(g, r.x + r.w * 0.72, r.y + r.h * 0.22, r.w * 0.17);
+  g.fillStyle = '#b6e3a4'; g.beginPath(); g.moveTo(r.x, r.y + r.h); g.quadraticCurveTo(r.x + r.w * 0.3, r.y + r.h * 0.62, r.x + r.w * 0.6, r.y + r.h * 0.8); g.quadraticCurveTo(r.x + r.w * 0.85, r.y + r.h * 0.66, r.x + r.w, r.y + r.h * 0.76); g.lineTo(r.x + r.w, r.y + r.h); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.95)'; for (const [dx, dy, rr0] of [[0.22, 0.34, 0.1], [0.32, 0.3, 0.12], [0.42, 0.35, 0.09]]) dot(g, r.x + r.w * dx, r.y + r.h * dy, r.w * rr0);
+  // 玻璃的斜反光
+  g.fillStyle = 'rgba(255,255,255,.28)'; g.beginPath(); g.moveTo(r.x + r.w * 0.1, r.y + r.h); g.lineTo(r.x + r.w * 0.38, r.y); g.lineTo(r.x + r.w * 0.5, r.y); g.lineTo(r.x + r.w * 0.22, r.y + r.h); g.fill();
+  g.restore();
+  // 白色木窗框＋十字窗格＋窗台
+  g.strokeStyle = '#fffaf2'; g.lineWidth = 7; rr(g, r.x, r.y, r.w, r.h, 8); g.stroke();
+  g.strokeStyle = 'rgba(160,120,150,.35)'; g.lineWidth = 1.2; rr(g, r.x - 3.5, r.y - 3.5, r.w + 7, r.h + 7, 10); g.stroke();
+  g.fillStyle = '#fffaf2'; g.fillRect(r.x + r.w / 2 - 2.5, r.y, 5, r.h); g.fillRect(r.x, r.y + r.h * 0.45 - 2.5, r.w, 5);
+  const sill = g.createLinearGradient(0, r.y + r.h + 2, 0, r.y + r.h + 12); sill.addColorStop(0, '#fffaf2'); sill.addColorStop(1, '#e6d6dc');
+  g.fillStyle = 'rgba(120,70,100,.15)'; rr(g, r.x - 10, r.y + r.h + 6, r.w + 20, 9, 3); g.fill();
+  g.fillStyle = sill; rr(g, r.x - 10, r.y + r.h + 2, r.w + 20, 9, 3); g.fill();
+  // 窗簾：有皺褶、用繩子綁在兩邊
+  for (const sd of [-1, 1]) {
+    const cw = r.w * 0.26, cx0 = sd < 0 ? r.x - cw * 0.55 : r.x + r.w + cw * 0.55, tie = r.y + r.h * 0.62;
+    const cg = g.createLinearGradient(cx0 - cw / 2, 0, cx0 + cw / 2, 0); cg.addColorStop(0, '#ff9fb4'); cg.addColorStop(0.35, '#ffc6d3'); cg.addColorStop(0.65, '#ff9fb4'); cg.addColorStop(1, '#f2849c');
+    g.fillStyle = cg; g.beginPath(); g.moveTo(cx0 - cw / 2, r.y - 10); g.lineTo(cx0 + cw / 2, r.y - 10);
+    g.quadraticCurveTo(cx0 + cw * 0.1, tie, cx0 + cw * 0.12, tie); g.quadraticCurveTo(cx0 + cw * 0.55, r.y + r.h + 6, cx0 + cw * 0.5, r.y + r.h + 14);
+    g.lineTo(cx0 - cw * 0.5, r.y + r.h + 14); g.quadraticCurveTo(cx0 - cw * 0.55, r.y + r.h + 6, cx0 - cw * 0.12, tie); g.quadraticCurveTo(cx0 - cw * 0.1, tie, cx0 - cw / 2, r.y - 10); g.fill();
+    g.strokeStyle = 'rgba(200,80,110,.35)'; g.lineWidth = 1.2; for (const f of [-0.2, 0.15]) { g.beginPath(); g.moveTo(cx0 + cw * f, r.y - 8); g.quadraticCurveTo(cx0 + cw * f * 0.3, tie - 6, cx0 + cw * f * 0.4, tie); g.stroke(); }
+    g.fillStyle = '#ffd23f'; rr(g, cx0 - cw * 0.2, tie - 3, cw * 0.4, 6, 3); g.fill();
+  }
+  // 窗簾桿（黃銅）
+  const rod = g.createLinearGradient(0, r.y - 16, 0, r.y - 9); rod.addColorStop(0, '#fff1a8'); rod.addColorStop(1, '#c99a10');
+  g.fillStyle = rod; rr(g, r.x - r.w * 0.45, r.y - 15, r.w * 1.9, 5, 2.5); g.fill();
+  g.fillStyle = '#e8b820'; for (const sd of [-1, 1]) dot(g, r.x + r.w / 2 + sd * r.w * 0.95, r.y - 12.5, 4.5);
+  // 照到地板上的一片窗光
+  if (fy) {
+    g.fillStyle = 'rgba(255,250,220,.16)'; g.beginPath(); g.moveTo(r.x, r.y + r.h + 10); g.lineTo(r.x + r.w, r.y + r.h + 10);
+    g.lineTo(r.x + r.w * 1.9, bodyR.y); g.lineTo(r.x + r.w * 0.5, bodyR.y); g.closePath(); g.fill();
+  }
+}
+function paintPicture(g, px, py, pw, ph) {
+  // 金框掛畫：畫著彩虹和音符；掛繩＋牆上的影子
+  g.strokeStyle = 'rgba(120,80,60,.5)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(px + pw * 0.25, py + 2); g.lineTo(px + pw / 2, py - ph * 0.18); g.lineTo(px + pw * 0.75, py + 2); g.stroke();
+  g.fillStyle = '#b07a00'; dot(g, px + pw / 2, py - ph * 0.18, 2.4);
+  g.fillStyle = 'rgba(90,50,80,.16)'; rr(g, px + 3, py + 5, pw, ph, 4); g.fill();
+  const fr = g.createLinearGradient(px, py, px + pw, py + ph); fr.addColorStop(0, '#fff1a8'); fr.addColorStop(0.45, '#e8b820'); fr.addColorStop(1, '#a87400');
+  g.fillStyle = fr; rr(g, px, py, pw, ph, 4); g.fill();
+  const m = Math.max(5, pw * 0.09);
+  g.fillStyle = '#fffaf0'; g.fillRect(px + m, py + m, pw - m * 2, ph - m * 2);
+  g.save(); g.beginPath(); g.rect(px + m, py + m, pw - m * 2, ph - m * 2); g.clip();
+  const cx = px + pw / 2, cy = py + ph - m, R0 = (pw - m * 2) * 0.42;
+  ['#ff7b84', '#ffcc1f', '#5ccf63', '#4cb2f5', '#8f7cf7'].forEach((col, i) => { g.strokeStyle = col; g.lineWidth = R0 * 0.13; g.beginPath(); g.arc(cx, cy, R0 - i * R0 * 0.13, Math.PI, 0); g.stroke(); });
+  txt('♪', px + pw * 0.3, py + ph * 0.34, ph * 0.26, '#7a3a5a', 'center', 900, null, 4, g);
+  txt('♫', px + pw * 0.72, py + ph * 0.3, ph * 0.22, '#7a3a5a', 'center', 900, null, 4, g);
+  g.restore();
+  g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 1.2; rr(g, px + 1.5, py + 1.5, pw - 3, ph - 3, 3); g.stroke();
+}
+function paintFloor(g, fy, wr) {
+  const fb = bodyR.y + 12;
+  // 木頭地板：前面（靠近我們）比較深，木板往遠處收
+  const fg = g.createLinearGradient(0, fy, 0, fb); fg.addColorStop(0, '#f6dcb6'); fg.addColorStop(1, '#dfae78');
+  g.fillStyle = fg; g.fillRect(0, fy, W, fb - fy);
+  g.save(); g.beginPath(); g.rect(0, fy, W, fb - fy); g.clip();
+  const vx = W / 2, vy = fy - (fb - fy) * 2.2;
+  g.strokeStyle = 'rgba(150,95,45,.22)'; g.lineWidth = 1.2;
+  for (let i = -16; i <= 16; i++) { const bx = W / 2 + i * W / 13; g.beginPath(); g.moveTo(vx + (bx - vx) * 0.31, fy); g.lineTo(bx, fb); g.stroke(); }
+  for (let i = 1; i < 6; i++) { const yy = fy + (fb - fy) * Math.pow(i / 6, 1.4); g.globalAlpha = 0.6; g.beginPath(); g.moveTo(0, yy); g.lineTo(W, yy); g.stroke(); g.globalAlpha = 1; }
+  // 木紋小節點
+  const rnd = mulberry(5); g.fillStyle = 'rgba(150,95,45,.1)';
+  for (let i = 0; i < W / 40; i++) { const kx = rnd() * W, ky = fy + 4 + rnd() * (fb - fy - 8); g.beginPath(); g.ellipse(kx, ky, 6 + rnd() * 8, 1.5, 0, 0, 7); g.fill(); }
+  // 地板反射窗光＋牆角的陰影
+  const sh = g.createLinearGradient(0, fy, 0, fy + 16); sh.addColorStop(0, 'rgba(90,50,30,.22)'); sh.addColorStop(1, 'rgba(90,50,30,0)'); g.fillStyle = sh; g.fillRect(0, fy, W, 16);
+  g.restore();
+  // 踢腳板
+  const bb = g.createLinearGradient(0, fy - 9, 0, fy); bb.addColorStop(0, '#fffaf4'); bb.addColorStop(1, '#ead8dc');
+  g.fillStyle = bb; g.fillRect(0, fy - 9, W, 9);
+  g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(0, fy - 9, W, 1.5);
+  g.fillStyle = 'rgba(120,70,90,.18)'; g.fillRect(0, fy - 1, W, 1.5);
+  void wr;
 }
 function paintBody(g) {
   const b = bodyR;
-  g.fillStyle = 'rgba(80,30,60,.18)'; rr(g, b.x, b.y + 7, b.w, b.h, 22); g.fill();
-  const gr = g.createLinearGradient(0, b.y, 0, b.y + b.h); gr.addColorStop(0, '#ff7d8c'); gr.addColorStop(1, '#de4760');
-  g.fillStyle = gr; rr(g, b.x, b.y, b.w, b.h, 22); g.fill(); g.strokeStyle = '#b02f48'; g.lineWidth = 3; g.stroke();
-  g.fillStyle = 'rgba(255,255,255,.35)'; rr(g, b.x + 14, b.y + 4, b.w - 28, 4, 2); g.fill();
-  if (mode !== 'learn' || tiers) txt('♪ 噗噗小鋼琴 ♪', W / 2, b.y + 10, Math.min(15, 12 * U), '#ffe7a3', 'center', 900, null, 4, g);
-  // key beds
+  // 鋼琴底下柔柔的影子（只畫一次，在靜態層裡）
+  g.save(); g.shadowColor = 'rgba(80,30,60,.38)'; g.shadowBlur = 16; g.shadowOffsetY = 6;
+  g.fillStyle = '#d04a64'; rr(g, b.x, b.y, b.w, b.h, 22); g.fill(); g.restore();
+  // 粉紅烤漆：上亮下深，再加兩條窗戶的斜反光
+  const gr = g.createLinearGradient(0, b.y, 0, b.y + b.h); gr.addColorStop(0, '#ff97a5'); gr.addColorStop(0.22, '#ff7388'); gr.addColorStop(0.7, '#e04862'); gr.addColorStop(1, '#bf3550');
+  g.fillStyle = gr; rr(g, b.x, b.y, b.w, b.h, 22); g.fill();
+  g.save(); rr(g, b.x, b.y, b.w, b.h, 22); g.clip();
+  for (const [fx, fw, al] of [[0.06, 0.05, 0.22], [0.13, 0.012, 0.14], [0.7, 0.03, 0.12]]) {   // 斜斜的窗戶反光（只在琴鍵上面那條看得到）
+    g.fillStyle = `rgba(255,255,255,${al})`; g.beginPath(); g.moveTo(b.x + b.w * fx, b.y + 22); g.lineTo(b.x + b.w * fx + 16, b.y); g.lineTo(b.x + b.w * (fx + fw) + 16, b.y); g.lineTo(b.x + b.w * (fx + fw), b.y + 22); g.fill();
+  }
+  g.fillStyle = 'rgba(110,20,50,.18)'; g.fillRect(b.x, b.y + b.h - 10, b.w, 10);
+  g.restore();
+  g.strokeStyle = '#a82a46'; g.lineWidth = 3; rr(g, b.x, b.y, b.w, b.h, 22); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(b.x + 20, b.y + 3); g.lineTo(b.x + b.w - 20, b.y + 3); g.stroke();
+  // key beds：深色的琴床、頂上一條紅色毛氈、上面一條黃銅飾條
   const rows = tiers ? [0, 1] : [0];
   for (const tr of rows) {
-    const ws = keys.filter(k => k.white && k.tier === tr), x0 = ws[0].x, x1 = ws[ws.length - 1].x + ws[ws.length - 1].w;
-    g.fillStyle = '#7a2238'; rr(g, x0 - 3, ws[0].y - 3, x1 - x0 + 6, ws[0].h + 2, [4, 4, 12, 12]); g.fill();
+    const ws = keys.filter(k => k.white && k.tier === tr), x0 = ws[0].x, x1 = ws[ws.length - 1].x + ws[ws.length - 1].w, ky = ws[0].y;
+    g.fillStyle = 'rgba(255,255,255,.25)'; rr(g, x0 - 4, ky - 4, x1 - x0 + 8, ws[0].h + 4, [5, 5, 13, 13]); g.fill();
+    g.fillStyle = '#5c1529'; rr(g, x0 - 3, ky - 3, x1 - x0 + 6, ws[0].h + 2, [4, 4, 12, 12]); g.fill();
+    g.fillStyle = '#b5203e'; g.fillRect(x0 - 1, ky - 3, x1 - x0 + 2, 3);
+    g.fillStyle = 'rgba(255,170,190,.35)'; for (let xx = x0; xx < x1; xx += 5) g.fillRect(xx, ky - 2.5 + (xx % 3) * 0.4, 1.2, 1);
+    const br = g.createLinearGradient(0, ky - 9, 0, ky - 5); br.addColorStop(0, '#fff1a8'); br.addColorStop(0.5, '#e8b820'); br.addColorStop(1, '#a87400');
+    g.fillStyle = br; rr(g, x0 - 3, ky - 9, x1 - x0 + 6, 3.5, 1.75); g.fill();
+    // 兩側的黃銅小螺絲
+    for (const sx of [b.x + 6, b.x + b.w - 6]) { g.fillStyle = '#a87400'; dot(g, sx, ky + 8, 2.8); g.fillStyle = '#ffe680'; dot(g, sx - 0.6, ky + 7.4, 1.5); }
+  }
+  if (mode !== 'learn' || tiers) {   // 黃銅名牌
+    const fs = Math.min(15, 12 * U), label = '♪ 噗噗小鋼琴 ♪';
+    g.font = `900 ${fs}px ${FONT}`;
+    const tw = g.measureText(label).width + 22, ph = fs + 2, py = b.y + 10 - ph / 2 - 1.5;
+    const pg = g.createLinearGradient(0, py, 0, py + ph); pg.addColorStop(0, '#fff1a8'); pg.addColorStop(0.5, '#f2c230'); pg.addColorStop(1, '#c99a10');
+    g.fillStyle = 'rgba(110,20,50,.3)'; rr(g, W / 2 - tw / 2, py + 1.5, tw, ph, ph / 2); g.fill();
+    g.fillStyle = pg; rr(g, W / 2 - tw / 2, py, tw, ph, ph / 2); g.fill();
+    g.strokeStyle = '#9a7400'; g.lineWidth = 1; g.stroke();
+    txt(label, W / 2, b.y + 10 - 1, fs * 0.82, '#7a3a10', 'center', 900, null, 4, g);
   }
   if (tiers) {
     // the empty end of the upper row: a little sign
@@ -606,7 +792,8 @@ function paintBody(g) {
       txt('高音', sx + sw / 2, sy + sh * 0.38, Math.min(26, sw * 0.3), '#fff', 'center', 900, 'rgba(150,30,60,.5)', 4, g);
       txt('↑', sx + sw / 2, sy + sh * 0.62, Math.min(30, sw * 0.32), '#ffe7a3', 'center', 900, null, 4, g);
     }
-    g.fillStyle = 'rgba(255,255,255,.3)'; rr(g, b.x + 14, tierCut - 2, b.w - 28, 4, 2); g.fill();
+    const br = g.createLinearGradient(0, tierCut - 2, 0, tierCut + 2); br.addColorStop(0, '#fff1a8'); br.addColorStop(1, '#c99a10');
+    g.fillStyle = br; rr(g, b.x + 14, tierCut - 2, b.w - 28, 4, 2); g.fill();
   }
   for (const k of keys) if (k.white) drawWhite(g, k, REST);
   for (const k of keys) if (!k.white) drawBlack(g, k, REST);
@@ -624,8 +811,16 @@ function paintLaneBg(g) {
 function paintStatic(g) {
   // small rug under 噗噗 in free play
   if (pupu && !pupu.small) {
-    g.fillStyle = 'rgba(255,190,220,.55)'; g.beginPath(); g.ellipse(pupu.x, pupu.y + pupu.r * 0.98, pupu.r * 1.55, pupu.r * 0.32, 0, 0, 7); g.fill();
-    g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 2; g.setLineDash([5, 5]); g.beginPath(); g.ellipse(pupu.x, pupu.y + pupu.r * 0.98, pupu.r * 1.38, pupu.r * 0.25, 0, 0, 7); g.stroke(); g.setLineDash([]);
+    // 圓圓的編織地毯：兩頭有流蘇，一圈一圈的顏色，邊上一點點影子
+    const cx = pupu.x, cy = pupu.y + pupu.r * 0.98, rx = pupu.r * 1.55, ry = pupu.r * 0.32;
+    g.strokeStyle = '#f7b3cb'; g.lineWidth = 2; g.lineCap = 'round';
+    g.lineWidth = 1.4;
+    for (const sd of [-1, 1]) for (let i = -2; i <= 2; i++) { const dy = i * ry * 0.3, ex = cx + sd * rx * Math.sqrt(1 - (dy / ry) ** 2); g.beginPath(); g.moveTo(ex - sd * 2, cy + dy); g.lineTo(ex + sd * 5, cy + dy + 0.5); g.stroke(); }
+    g.fillStyle = 'rgba(120,50,80,.16)'; g.beginPath(); g.ellipse(cx, cy + 3, rx, ry, 0, 0, 7); g.fill();
+    for (const [k, col] of [[1, '#ffb3cf'], [0.84, '#fff2f7'], [0.7, '#c9b6ff'], [0.56, '#fff2f7'], [0.42, '#ffd27a']]) { g.fillStyle = col; g.beginPath(); g.ellipse(cx, cy, rx * k, ry * k, 0, 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2; g.setLineDash([5, 5]); g.beginPath(); g.ellipse(cx, cy, rx * 0.92, ry * 0.9, 0, 0, 7); g.stroke(); g.setLineDash([]);
+    const sh = g.createLinearGradient(0, cy - ry, 0, cy + ry); sh.addColorStop(0, 'rgba(255,255,255,.25)'); sh.addColorStop(1, 'rgba(150,60,100,.14)');
+    g.fillStyle = sh; g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, 0, 7); g.fill();
   }
   if (strip) {
     g.fillStyle = 'rgba(255,255,255,.75)'; rr(g, strip.x, strip.y, strip.w, strip.h, 22); g.fill();
@@ -710,6 +905,7 @@ function noteOn(m, src = 'user') {
   if (verdict === 'bad') flash.set(m, 0.35);
   const k = keyBy.get(m);
   if (k) spawnFloat(k, verdict === 'bad');
+  if (src === 'user' && mode === 'free' && state === 'play' && hopT > DOZE) react('wow', 0.7);   // 打瞌睡被吵醒
   if (verdict !== 'bad') { hopT = 0; hopAmp = 0.8 + Math.random() * 0.4; leanDir = -leanDir; }
   if (k && pupu) lookX = clamp((k.x + k.w / 2 - pupu.x) / (W * 0.35), -1, 1);
 }
@@ -754,7 +950,7 @@ function learnPress(m) {
 }
 // wrong key while learning: a soft boop + a tiny “Oops” over the key (throttled so mashing stays quiet)
 function learnOops(m) {
-  streak = 0;
+  streak = 0; react('ouch', 0.6);
   if (clock - oopsT < 0.45) return;
   oopsT = clock; MG.sfx('miss');
   const k = keyBy.get(m); if (k) floatText(MG.WORDS.oops, k.x + k.w / 2, (tiers ? bodyR.y : k.y) - 30, '#9a8fa8');
@@ -771,6 +967,7 @@ function hitNote(j, st) {
   streak++;
   if (pace === 'beat') { floatText(st === 1 ? MG.WORDS.perfect : MG.WORDS.good, p.x, p.y - 24, st === 1 ? '#ff5aa0' : '#3a9be0'); if (st === 1) juice('sparkle'); }
   if (streak > 0 && streak % 8 === 0) {                 // every 8 right notes in a row: a little cheer
+    react('wow', 0.9);
     juice('combo', Math.min(10, 2 + streak / 8)); if (pace === 'wait') juice('sparkle');
     floatText(streak >= 24 ? MG.praise(4) : streak >= 16 ? MG.praise(3) : MG.praise(2), W / 2, (lane ? lane.y + lane.h * 0.3 : H * 0.3), '#ff7a2a');
   }
@@ -799,7 +996,7 @@ function toggleDemo() {
   if (demo) { endDemo(true); return; }
   if (state !== 'play' || mode !== 'learn') return;
   resetProgress(); demo = { i: 0, t0: clock + 0.5 }; sPos = -0.5 * bps();
-  say = { text: 'Listen 👂🎵', life: 2 }; if (pupu.small) MG.toast('Listen 👂🎵', 1500);
+  say = { text: 'Listen 👂🎵', life: 2 }; react('wink', 1.4); if (pupu.small) MG.toast('Listen 👂🎵', 1500);
   hud(true);
 }
 function updateDemo() {
@@ -880,7 +1077,7 @@ function stopEverything() {
 }
 function startFree() {
   stopEverything(); runId++;
-  mode = 'free'; state = 'play'; mood = 'happy'; moodT = 0; relayout(); MG.hide();
+  mode = 'free'; state = 'play'; mood = 'happy'; moodT = 0; hopT = 1; relayout(); MG.hide();
   say = { text: "Let's play! 🎹", life: 3 };
   hud(true);
 }
@@ -1060,7 +1257,7 @@ function keyState(k) {
 }
 function drawKeys() {
   let any = false;
-  for (const k of keys) if (k.white) { const s = keyState(k); if (s) { drawWhite(x, k, s); any = true; } }
+  for (const k of keys) if (k.white) { const s = keyState(k); if (s) { drawWhite(x, k, s); any = true; if (s.down) keyGlow(k); } }
   for (const k of keys) if (!k.white) { const s = keyState(k); if (s || any) drawBlack(x, k, s || REST); }
   if (showKeyCaps) drawKeyCaps();
   if (FINGERS[kbMode]) drawFingers();
@@ -1069,6 +1266,12 @@ function drawKeys() {
     const k = keyBy.get(notes[nIdx].m);
     if (k) emo('👆', k.x + k.w / 2, k.y + k.h * (k.white ? 0.42 : 0.55) + Math.abs(Math.sin(t * 5)) * 10, Math.min(44, k.w * 0.7));
   }
+}
+// 按下去的白鍵：上面的黃銅飾條映出那個音的顏色
+function keyGlow(k) {
+  const c = colOf(k.m), cx = k.x + k.w / 2, cy = k.y - 7;
+  x.fillStyle = c[1]; x.globalAlpha = 0.45; x.beginPath(); x.ellipse(cx, cy, k.w * 0.42, 4.5, 0, 0, 7); x.fill();
+  x.globalAlpha = 0.9; x.fillStyle = '#fff'; x.beginPath(); x.ellipse(cx, cy, k.w * 0.16, 1.4, 0, 0, 7); x.fill(); x.globalAlpha = 1;
 }
 function drawBtn(b, label, o = {}) {
   const press = pressedBtn === b && pressT > 0, on = o.on !== false, dy = press ? 4 : 0;
@@ -1114,10 +1317,18 @@ function drawPupu() {
   let sq = Math.sin(t * 2.2) * 0.02;
   if (hopT < 0.36) sq = -0.08 * hp; else if (hopT < 0.56) sq = Math.sin((hopT - 0.36) * 30) * 0.1 * (0.56 - hopT) / 0.2;
   const lean = leanDir * 0.13 * Math.max(0, 1 - hopT * 2.2);
-  const m = won ? 'love' : moodT > 0 ? mood : (mode === 'free' && hopT > 8 ? 'happy' : 'happy');
+  const doze = !won && moodT <= 0 && state === 'play' && mode === 'free' && !pb && !rec.on && hopT > DOZE;
+  const m = won ? 'love' : moodT > 0 ? mood : doze ? 'sleep' : 'happy';
+  if (doze) sq = Math.sin(t * 1.3) * 0.045;   // 睡著了：慢慢地呼吸
   x.save(); x.translate(P.x, P.y + P.r * 0.9); x.rotate(lean);
-  MG.puPu(x, 0, -P.r * 0.9 + yOff, P.r, m, sq, { arms: hp > 0.15 || won ? 'up' : false, look: lookX * 0.9 });
+  MG.puPu(x, 0, -P.r * 0.9 + yOff, P.r, m, sq, { arms: hp > 0.15 || won ? 'up' : false, look: doze ? 0 : lookX * 0.9 });
   x.restore();
+  if (doze) for (let i = 0; i < 2; i++) {   // 飄起來的 z z
+    const u = (t * 0.45 + i * 0.5) % 1;
+    x.globalAlpha = Math.sin(u * Math.PI) * 0.85;
+    txt(i ? 'Z' : 'z', P.x + P.r * (0.75 + u * 0.5), P.y - P.r * (0.55 + u * 0.9), P.r * (0.26 + u * 0.16) * (i ? 1.2 : 1), '#8a8fd8', 'center', 900, '#fff', 3);
+    x.globalAlpha = 1;
+  }
   if (say && say.life > 0 && !P.small) {
     const a = clamp(say.life * 3, 0, 1), fs = clamp(P.r * 0.3, 15, 20) * U;
     x.font = `900 ${fs}px ${FONT}`;
@@ -1216,7 +1427,7 @@ function drawTitle() {
   if (f > 0) { const gr = x.createLinearGradient(bx, 0, bx + bw, 0); gr.addColorStop(0, '#ff9cc2'); gr.addColorStop(0.5, '#ffd23f'); gr.addColorStop(1, '#4cc96a'); x.fillStyle = gr; rr(x, bx, by, Math.max(bh, bw * f), bh, 5); x.fill(); }
 }
 function draw() {
-  const px = cv._mgScale || 1, key = `${W}x${H}:${px}:${mode}:${tiers}:${lab}`;
+  const px = cv._mgScale || 1, key = `${W}x${H}:${px}:${mode}:${tiers}:${lab}:${kbMode}`;   // 跟 buildLayer 的 key 一樣，靜態層才不會每一幀重畫
   if (key !== layerKey) buildLayer();
   x.drawImage(layer, 0, 0, W, H);
   if (mode === 'learn' && notes.length) { if (lane) drawLane(); if (strip) drawStrip(); }
