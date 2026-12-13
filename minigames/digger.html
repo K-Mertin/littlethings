@@ -1201,37 +1201,116 @@ function fs(fill, stroke, lw) { if (fill) { x.fillStyle = fill; x.fill(); } if (
 function grad(y0, y1, a, b) { const g = x.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; }
 function wheel(cx, cy, r, rot, tyre = '#3a3f4b') {
   x.beginPath(); x.arc(cx, cy, r, 0, 7); fs(tyre, '#23262e', 2.5);
+  if (r > 12) {
+    // 輪胎紋路（跟著轉）＋側面一點反光
+    x.strokeStyle = '#23262e'; x.lineWidth = Math.max(1.5, r * 0.11); x.lineCap = 'butt'; x.beginPath();
+    for (let i = 0; i < 9; i++) { const a = rot + i * Math.PI * 2 / 9; x.moveTo(cx + Math.cos(a) * r * 0.8, cy + Math.sin(a) * r * 0.8); x.lineTo(cx + Math.cos(a) * r * 0.99, cy + Math.sin(a) * r * 0.99); }
+    x.stroke(); x.lineCap = 'round';
+  }
   x.beginPath(); x.arc(cx, cy, r * 0.55, 0, 7); fs(grad(cy - r, cy + r, '#e9edf3', '#aab3c2'), '#6d7686', 2);
   x.fillStyle = '#6d7686'; for (let i = 0; i < 4; i++) { const a = rot + i * Math.PI / 2; x.beginPath(); x.arc(cx + Math.cos(a) * r * 0.32, cy + Math.sin(a) * r * 0.32, r * 0.08, 0, 7); x.fill(); }
   x.fillStyle = 'rgba(255,255,255,.25)'; x.beginPath(); x.arc(cx - r * 0.3, cy - r * 0.35, r * 0.18, 0, 7); x.fill();
+  if (r > 12) { x.fillStyle = 'rgba(120,78,40,.42)'; x.beginPath(); x.arc(cx, cy, r + 0.5, 0.45, Math.PI - 0.45); x.arc(cx, cy, r * 0.74, Math.PI - 0.6, 0.6, true); x.closePath(); x.fill(); }
 }
+// 一點一點的泥巴（固定位置，看起來像車子真的在工地跑過）
+function mud(X, Yb, w, k = 1) {
+  // 下緣一條波浪狀的泥巴＋幾滴濺上去的小泥點
+  const ph = Math.abs(X) * 0.07;
+  x.fillStyle = 'rgba(115,72,35,.34)'; x.beginPath(); x.moveTo(X, Yb + 2);
+  for (let u = 0; u <= w; u += 6) x.lineTo(X + u, Yb - (3 + 2.2 * Math.sin(u * 0.21 + ph) + 1.6 * Math.sin(u * 0.53 + ph * 2)) * k);
+  x.lineTo(X + w, Yb + 2); x.closePath(); x.fill();
+  const n = Math.max(1, Math.round(w / 34));
+  for (let i = 0; i < n; i++) { const f = (i * 0.618 + ph * 0.1) % 1, mx = X + 6 + f * (w - 12); x.beginPath(); x.arc(mx, Yb - (8 + (i % 3) * 3) * k, (1.3 + (i % 2)) * k, 0, 7); x.fill(); }
+}
+// 烤漆質感：用在剛畫好的外框路徑上（先描邊，再在裡面加下緣陰影＋斜斜的亮光＋泥巴）
+function sheen(X, Y, w, h, line, dirt = true) {
+  x.strokeStyle = line; x.lineWidth = 3; x.stroke();
+  x.save(); x.clip();
+  x.fillStyle = grad(Y + h * 0.5, Y + h, 'rgba(60,30,0,0)', 'rgba(60,30,0,.2)'); x.fillRect(X, Y + h * 0.5, w, h * 0.5 + 1);
+  x.fillStyle = 'rgba(255,255,255,.24)'; x.beginPath(); x.moveTo(X + w * 0.2, Y); x.lineTo(X + w * 0.2 + 10, Y); x.lineTo(X + w * 0.2 + 10 - h * 0.45, Y + h); x.lineTo(X + w * 0.2 - h * 0.45, Y + h); x.closePath(); x.fill();
+  if (dirt) mud(X, Y + h, w);
+  x.restore();
+}
+function paint(fill, line, X, Y, w, h, dirt) { x.fillStyle = fill; x.fill(); sheen(X, Y, w, h, line, dirt); }
+// 一排螺絲一次畫（少一點繪圖指令）
+function bolts(ps, r) {
+  x.beginPath(); for (const [bx, by] of ps) { x.moveTo(bx + r, by); x.arc(bx, by, r, 0, 7); } x.fillStyle = '#c7ccd4'; x.fill(); x.strokeStyle = '#5d6676'; x.lineWidth = 1; x.stroke();
+  x.beginPath(); for (const [bx, by] of ps) { x.moveTo(bx, by); x.arc(bx - r * 0.3, by - r * 0.3, r * 0.35, 0, 7); } x.fillStyle = 'rgba(255,255,255,.8)'; x.fill();
+}
+function bolt(bx, by, r = 2.2) { x.beginPath(); x.arc(bx, by, r, 0, 7); x.fillStyle = '#c7ccd4'; x.fill(); x.strokeStyle = '#5d6676'; x.lineWidth = 1; x.stroke(); x.fillStyle = 'rgba(255,255,255,.8)'; x.beginPath(); x.arc(bx - r * 0.3, by - r * 0.3, r * 0.35, 0, 7); x.fill(); }
+// 履帶：外圈的齒片會跟著跑，中間是底盤框（螺絲）、前後是驅動輪，下面一排小滾輪
 function track(x0, x1, yb, h, rot) {
-  rr(x0, yb - h, x1 - x0, h, h / 2); fs('#4a4f5c', '#2c3038', 3);
+  const L = x1 - x0, off = ((rot * 12) % 10 + 10) % 10;
+  x.fillStyle = '#2c3038'; x.beginPath();
+  for (let u = x0 + h / 2 - 10 + off; u < x1 - h / 2; u += 10) { if (u < x0 + h / 2 - 3) continue; x.rect(u - 3, yb - 2.5, 6, 4); x.rect(x0 + x1 - u - 3, yb - h - 1.5, 6, 4); }
+  x.fill();
+  rr(x0, yb - h, L, h, h / 2); fs(grad(yb - h, yb, '#5f6575', '#383c46'), '#2c3038', 3);
   x.strokeStyle = 'rgba(255,255,255,.18)'; x.lineWidth = 2; x.setLineDash([5, 5]); x.lineDashOffset = -rot * 12;
-  rr(x0 + 3, yb - h + 3, x1 - x0 - 6, h - 6, (h - 6) / 2); x.stroke(); x.setLineDash([]);
-  const n = Math.max(3, Math.round((x1 - x0) / 26));
-  for (let i = 0; i < n; i++) wheel(x0 + h / 2 + (x1 - x0 - h) * i / (n - 1), yb - h / 2, h * 0.34, rot, '#5b6170');
+  rr(x0 + 3, yb - h + 3, L - 6, h - 6, (h - 6) / 2); x.stroke(); x.setLineDash([]);
+  const n = Math.max(3, Math.round((L - h) / 18));
+  // 下面一排小滾輪（一起畫）
+  const rr2 = h * 0.17, ry = yb - h * 0.3;
+  x.beginPath(); for (let i = 1; i < n; i++) { const cx = x0 + h / 2 + (L - h) * i / n; x.moveTo(cx + rr2, ry); x.arc(cx, ry, rr2, 0, 7); } fs('#4a4f5c', '#23262e', 2);
+  x.beginPath(); for (let i = 1; i < n; i++) { const cx = x0 + h / 2 + (L - h) * i / n; x.moveTo(cx + rr2 * 0.5, ry); x.arc(cx, ry, rr2 * 0.5, 0, 7); } fs('#c7ccd4', '#6d7686', 1.2);
+  for (const cx of [x0 + h / 2, x1 - h / 2]) {
+    wheel(cx, yb - h / 2, h * 0.36, rot, '#5b6170');
+    x.fillStyle = '#3f4654'; x.beginPath(); for (let i = 0; i < 8; i++) { const a = rot + i * Math.PI / 4, px = cx + Math.cos(a) * h * 0.38, py = yb - h / 2 + Math.sin(a) * h * 0.38; x.moveTo(px, py); x.arc(px, py, h * 0.05, 0, 7); } x.fill();
+  }
+  rr(x0 + h * 0.85, yb - h * 0.8, L - h * 1.7, h * 0.36, 4); fs(grad(yb - h * 0.8, yb - h * 0.44, '#7a8190', '#525866'), '#2c3038', 1.5);
+  const bp = []; for (let bx = x0 + h * 1.1; bx < x1 - h * 0.9; bx += 22) bp.push([bx, yb - h * 0.62]); bolts(bp, 1.8);
+  mud(x0 + h * 0.3, yb - 1, L - h * 0.6, 0.9);
+}
+// 司機的表情：每一台車畫之前先算好（drvM），駕駛室裡的噗噗照著做表情、動一動
+let drvM = { mood: 'happy', bob: 0, arms: false, look: 0.6 };
+function react(v, mood, dur = 0.9) { if (!v._rx || v._rx.until < t || v._rx.mood !== mood) v._rx = { mood, until: t + dur }; else v._rx.until = Math.max(v._rx.until, t + dur * 0.5); }
+function driverMood(v, here) {
+  const m = { mood: 'happy', bob: 0, arms: false, look: 0.6 };
+  if (state === 'cheer' || state === 'ribbon' || state === 'done') { m.mood = state === 'cheer' ? 'love' : 'wink'; m.arms = 'up'; m.bob = Math.abs(Math.sin(t * 7)) * -3; return m; }
+  if (v.fake) return m;
+  // 從畫面上看得到的變化來判斷：載多了、倒出去、被擋住、在顛簸的路上……
+  const dl = v.load - (v._pl ?? v.load); v._pl = v.load;
+  if (v.blocked) react(v, 'ouch', 1);
+  else if (v.type === 'exc') { if (v.load >= v.cap - 1) react(v, 'wow', 0.6); else if (dl > 0) react(v, 'tongue', 0.35); else if (dl < 0) react(v, 'wink', 0.5); }
+  else if (v.type === 'truck') { if (v.tip > 0.05) react(v, 'wink', 0.5); else if (dl > 0) react(v, v.npc ? 'wow' : 'tongue', 0.5); }
+  else if (v.type === 'dozer' && v.carry > 400) react(v, 'tongue', 0.3);
+  else if (v.type === 'roller' && bumpH(v.x) > 2) react(v, 'wow', 0.3);
+  else if ((v.type === 'drill' && v.spin !== v._ps) || (v.type === 'tbm' && v.spinning) || (v.type === 'paint' && v.spray > 0.2) || (v.type === 'mixer' && v.pour > 0)) react(v, 'tongue', 0.3);
+  else if (v.type === 'tow' && Wd.stuck && Wd.stuck.hooked && !Wd.stuck.out && Math.abs(v.vx) > 10) react(v, 'ouch', 0.3);
+  else if (v.type === 'crane' && v.hold) react(v, 'tongue', 0.3);
+  v._ps = v.spin;
+  if (here && spect.some(s => s.hop > 0.3)) react(v, 'wink', 0.4);        // 按喇叭
+  if (v._rx && v._rx.until > t) m.mood = v._rx.mood;
+  if (Math.abs(v.vx || 0) > 20) m.bob = Math.sin(t * 22) * 1.2;
+  if (v.type === 'exc' && v.B) m.look = clamp((v.B.x - v.x) * v.dir / 120, -1, 1);
+  return m;
 }
 // a cab window with the hero inside (wearing a hard hat)
 function cabWin(X, Y, w, h, look, here) {
-  rr(X, Y, w, h, 7); x.fillStyle = '#d8f1ff'; x.fill();
+  rr(X, Y, w, h, 7); x.fillStyle = grad(Y, Y + h, '#e6f6ff', '#b9dcf2'); x.fill();
   if (here) {
     x.save(); rr(X, Y, w, h, 7); x.clip();
-    const r = Math.min(w, h) * 0.36, cx = X + w * 0.5, cy = Y + h - r * (MG.hero === 'niu' ? 0.85 : 0.62);
-    MG.puPu(x, cx, cy, r, state === 'cheer' || state === 'done' || state === 'ribbon' ? 'proud' : 'happy', 0, { look, noLeaf: true, hideHorns: true });
+    // 椅背和方向盤：讓駕駛坐在「裡面」
+    rr(X + w * 0.08, Y + h * 0.42, w * 0.2, h * 0.7, 4); x.fillStyle = '#5b6170'; x.fill();
+    const r = Math.min(w, h) * 0.36, cx = X + w * 0.5, cy = Y + h - r * (MG.hero === 'niu' ? 0.85 : 0.62) + drvM.bob;
+    MG.puPu(x, cx, cy, r, drvM.mood, drvM.mood === 'ouch' ? 0.08 : 0, { look: drvM.look ?? look, noLeaf: true, hideHorns: true, arms: drvM.arms });
     hardHat(cx, cy + r * MG.hatDrop, r);
+    x.strokeStyle = '#2c3038'; x.lineWidth = 3; x.lineCap = 'round'; x.beginPath(); x.moveTo(X + w * 0.98, Y + h * 0.95); x.lineTo(X + w * 0.84, Y + h * 0.74); x.stroke();
+    x.beginPath(); x.ellipse(X + w * 0.84, Y + h * 0.74, w * 0.04, h * 0.12, 0.5, 0, 7); x.stroke();
     x.restore();
   }
   x.fillStyle = 'rgba(255,255,255,.45)'; x.beginPath(); x.moveTo(X + w * 0.62, Y + 3); x.lineTo(X + w - 3, Y + 3); x.lineTo(X + w - 3, Y + h * 0.4); x.closePath(); x.fill();
-  rr(X, Y, w, h, 7); x.strokeStyle = 'rgba(40,60,80,.55)'; x.lineWidth = 3; x.stroke();
+  x.strokeStyle = 'rgba(255,255,255,.3)'; x.lineWidth = 2; x.beginPath(); x.moveTo(X + w * 0.3, Y + h - 3); x.lineTo(X + w * 0.5, Y + h * 0.55); x.stroke();
+  rr(X, Y, w, h, 7); x.strokeStyle = 'rgba(40,60,80,.6)'; x.lineWidth = 3; x.stroke();
 }
+// 車架（鋼樑＋螺絲）和輪子上的擋泥板
+function chassis(X, Y, w, h) { rr(X, Y, w, h, 6); fs(grad(Y, Y + h, '#5f6575', '#3b404b'), '#2c3038', 2); x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(X + 6, Y + 3, w - 12, 2); const bp = []; for (let bx = X + 12; bx < X + w - 8; bx += 28) bp.push([bx, Y + h * 0.62]); bolts(bp, 1.7); }
 function hardHat(cx, cy, r) {
   x.beginPath(); x.ellipse(cx, cy - r * 0.62, r * 0.8, r * 0.62, 0, Math.PI, 0); x.closePath(); fs(grad(cy - r * 1.25, cy - r * 0.6, '#fff3a0', '#ffc61a'), '#a87400', Math.max(1, r * 0.08));
   rr(cx - r * 0.98, cy - r * 0.72, r * 1.96, r * 0.18, r * 0.09); fs('#ffb800', '#a87400', Math.max(1, r * 0.06));
   x.strokeStyle = 'rgba(168,116,0,.7)'; x.lineWidth = Math.max(1, r * 0.08); x.beginPath(); x.moveTo(cx, cy - r * 1.22); x.lineTo(cx, cy - r * 0.74); x.stroke();
   x.fillStyle = 'rgba(255,255,255,.6)'; x.beginPath(); x.ellipse(cx - r * 0.36, cy - r * 0.98, r * 0.17, r * 0.08, -0.5, 0, 7); x.fill();
 }
-function bodyPanel(X, Y, w, h, r, c1, c2, line) { rr(X, Y, w, h, r); fs(grad(Y, Y + h, c1, c2), line, 3); x.fillStyle = 'rgba(255,255,255,.35)'; rr(X + 5, Y + 4, w - 10, Math.min(6, h * 0.2), 3); x.fill(); }
+function bodyPanel(X, Y, w, h, r, c1, c2, line, dirt = Y + h > -60) { rr(X, Y, w, h, r); paint(grad(Y, Y + h, c1, c2), line, X, Y, w, h, dirt); x.fillStyle = 'rgba(255,255,255,.4)'; rr(X + 5, Y + 4, w - 10, Math.min(6, h * 0.2), 3); x.fill(); }
 const YEL = ['#ffd84a', '#f5a800', '#a87400'];
 
 // ---------- vehicle drawing (facing right, origin = ground under the middle) ----------
@@ -1256,6 +1335,7 @@ function drawVeh(v, here) {
   if (!v.fake) vehShadow(v);
   x.save(); x.translate(v.x, v.y + (v.sinkD || 0)); x.rotate(v.ang); x.scale(v.dir, 1);
   const look = 0.6, busy = !v.fake && !v.npc && (here || Math.abs(v.vx) > 5);
+  drvM = driverMood(v, here);
   for (const p of v.smoke) { x.globalAlpha = p.life * 0.5; x.fillStyle = '#e8ecf2'; x.beginPath(); x.arc(p.x + exhaustX(v), exhaustY(v) + p.y, p.s, 0, 7); x.fill(); }
   x.globalAlpha = 1;
   const T = v.type;
@@ -1271,14 +1351,14 @@ function drawVeh(v, here) {
     beacon(-16, -134, busy);
   } else if (T === 'truck') {
     const npc = v.npc, c = npc ? ['#7fd0ff', '#3f9be0', '#1f5f9e'] : ['#ff8a5a', '#e5552a', '#9a3014'];
-    x.fillStyle = '#4a4f5c'; rr(-92, -42, 182, 18, 6); x.fill();
+    chassis(-92, -42, 182, 18);
     wheel(-52, -21, 21, v.wheel); wheel(52, -21, 21, v.wheel);
     // cab
     x.beginPath(); x.moveTo(30, -38); x.lineTo(30, -98); x.quadraticCurveTo(30, -106, 38, -106); x.lineTo(70, -106); x.quadraticCurveTo(80, -106, 84, -96); x.lineTo(94, -64); x.lineTo(94, -38); x.closePath();
-    fs(grad(-106, -38, c[0], c[1]), c[2], 3);
+    paint(grad(-106, -38, c[0], c[1]), c[2], 30, -106, 64, 68);
     cabWin(40, -98, 40, 34, look, here && !npc);
     if (!npc) beacon(56, -106, busy);
-    if (npc) { x.save(); rr(40, -98, 40, 34, 7); x.clip(); MG.puPu(x, 60, -72, 13, 'happy', 0, { pal: MG.JELLY.pink, jelly: true, look: 0.5, noLeaf: true }); hardHat(60, -72, 13); x.restore(); }
+    if (npc) { x.save(); rr(40, -98, 40, 34, 7); x.clip(); MG.puPu(x, 60, -72 + drvM.bob, 13, drvM.mood, 0, { pal: MG.JELLY.pink, jelly: true, look: -0.6, noLeaf: true, arms: drvM.arms }); hardHat(60, -72 + drvM.bob, 13); x.restore(); }
     x.fillStyle = '#ffe9a0'; rr(88, -56, 8, 8, 3); x.fill();
     // bed (tips around the back corner)
     x.save(); x.translate(-90, -40); x.rotate(-v.tip * 0.85);
@@ -1290,7 +1370,7 @@ function drawVeh(v, here) {
       x.fillStyle = 'rgba(0,0,0,.12)'; for (let i = 0; i < 6; i++) { x.beginPath(); x.arc(20 + i * 16, -44 - fillH * 12 + (i % 2) * 5, 2.4, 0, 7); x.fill(); }
     }
     x.beginPath(); x.moveTo(0, 0); x.lineTo(0, -44); x.lineTo(118, -44); x.lineTo(118, 0); x.closePath();
-    fs(grad(-44, 0, c[0], c[1]), c[2], 3);
+    paint(grad(-44, 0, c[0], c[1]), c[2], 0, -44, 118, 44);
     x.strokeStyle = 'rgba(0,0,0,.15)'; x.lineWidth = 3; for (const bx of [30, 60, 90]) { x.beginPath(); x.moveTo(bx, -38); x.lineTo(bx, -4); x.stroke(); }
     x.fillStyle = 'rgba(255,255,255,.35)'; rr(6, -40, 106, 5, 2); x.fill();
     x.restore();
@@ -1320,7 +1400,7 @@ function drawVeh(v, here) {
     beacon(-20, -128, busy);
     x.fillStyle = '#5b6170'; rr(-40, -94, 6, 22, 2); x.fill();
   } else if (T === 'mixer') {
-    x.fillStyle = '#4a4f5c'; rr(-96, -42, 188, 18, 6); x.fill();
+    chassis(-96, -42, 188, 18);
     wheel(-62, -21, 21, v.wheel); wheel(-18, -21, 21, v.wheel); wheel(56, -21, 21, v.wheel);
     // chute
     x.strokeStyle = '#8a919c'; x.lineWidth = 9; x.lineCap = 'round'; x.beginPath(); x.moveTo(-84, -58); x.lineTo(-112, -32); x.stroke();
@@ -1337,11 +1417,11 @@ function drawVeh(v, here) {
     x.fillStyle = '#8a919c'; rr(-90, -66, 14, 26, 4); x.fill();
     // cab
     x.beginPath(); x.moveTo(44, -38); x.lineTo(44, -98); x.quadraticCurveTo(44, -106, 52, -106); x.lineTo(78, -106); x.quadraticCurveTo(88, -106, 90, -96); x.lineTo(98, -64); x.lineTo(98, -38); x.closePath();
-    fs(grad(-106, -38, '#7fd0ff', '#2f78cf'), '#1d4f9e', 3);
+    paint(grad(-106, -38, '#7fd0ff', '#2f78cf'), '#1d4f9e', 44, -106, 54, 68);
     cabWin(52, -98, 36, 34, look, here);
     beacon(68, -106, busy);
   } else if (T === 'roller') {
-    x.fillStyle = '#4a4f5c'; rr(-68, -46, 112, 20, 6); x.fill();
+    chassis(-68, -46, 112, 20);
     wheel(-50, -22, 22, v.wheel);
     bodyPanel(-74, -70, 104, 34, 10, '#9be38a', '#4cb85a', '#2a7a3a');
     // drum
@@ -1356,11 +1436,11 @@ function drawVeh(v, here) {
     x.beginPath(); x.moveTo(-64, -122); x.quadraticCurveTo(-24, -140, 18, -122); x.lineTo(18, -118); x.lineTo(-64, -118); x.closePath(); fs('#ffc93a', '#a87400', 2.5);
     beacon(-23, -131, busy);
   } else if (T === 'drill') {
-    x.fillStyle = '#4a4f5c'; rr(-86, -42, 170, 18, 6); x.fill();
+    chassis(-86, -42, 170, 18);
     wheel(-50, -21, 21, v.wheel); wheel(42, -21, 21, v.wheel);
     bodyPanel(-86, -76, 88, 36, 8, '#c3a2ff', '#8a63e0', '#55309e');
     x.beginPath(); x.moveTo(6, -38); x.lineTo(6, -98); x.quadraticCurveTo(6, -106, 14, -106); x.lineTo(46, -106); x.quadraticCurveTo(56, -106, 60, -96); x.lineTo(70, -64); x.lineTo(70, -38); x.closePath();
-    fs(grad(-106, -38, '#c3a2ff', '#8a63e0'), '#55309e', 3);
+    paint(grad(-106, -38, '#c3a2ff', '#8a63e0'), '#55309e', 6, -106, 64, 68);
     cabWin(14, -98, 40, 34, look, here);
     beacon(30, -106, busy);
     // mast
@@ -1376,7 +1456,7 @@ function drawVeh(v, here) {
     x.strokeStyle = '#6d7686'; x.lineWidth = 2.5; for (let yy = topY - 20; yy < tipY; yy += 8) { const o = ((v.spin * 6) % 8); x.beginPath(); x.moveTo(89, yy + o); x.lineTo(99, yy + o + 5); x.stroke(); }
     x.restore();
   } else if (T === 'paint') {
-    x.fillStyle = '#4a4f5c'; rr(-98, -40, 190, 16, 6); x.fill();
+    chassis(-98, -40, 190, 16);
     wheel(-54, -20, 20, v.wheel); wheel(56, -20, 20, v.wheel);
     // 白色車廂＋橘藍條紋＋油漆桶圖案
     bodyPanel(-96, -100, 120, 62, 10, '#ffffff', '#dfe6ef', '#6d7f99');
@@ -1390,14 +1470,14 @@ function drawVeh(v, here) {
     rr(-105, -18, 14, 10, 3); fs('#ff5d5d', '#8e2018', 2);
     if (v.spray > 0) { x.fillStyle = `rgba(255,255,255,${0.85 * v.spray})`; x.beginPath(); x.moveTo(-101, -8); x.lineTo(-110, 2); x.lineTo(-90, 2); x.lineTo(-95, -8); x.closePath(); x.fill(); }
     x.beginPath(); x.moveTo(30, -38); x.lineTo(30, -98); x.quadraticCurveTo(30, -106, 38, -106); x.lineTo(70, -106); x.quadraticCurveTo(80, -106, 84, -96); x.lineTo(94, -64); x.lineTo(94, -38); x.closePath();
-    fs(grad(-106, -38, '#a6ec92', '#45b356'), '#2a7a3a', 3);
+    paint(grad(-106, -38, '#a6ec92', '#45b356'), '#2a7a3a', 30, -106, 64, 68);
     cabWin(40, -98, 40, 34, look, here);
     beacon(56, -106, busy);
     x.fillStyle = '#ffe9a0'; rr(88, -56, 8, 8, 3); x.fill();
   } else if (T === 'tow') {
-    x.fillStyle = '#4a4f5c'; rr(-112, -42, 208, 18, 6); x.fill();
+    chassis(-112, -42, 208, 18);
     wheel(-74, -21, 20, v.wheel); wheel(-30, -21, 20, v.wheel); wheel(60, -21, 21, v.wheel);
-    rr(-110, -60, 134, 20, 5); fs(grad(-60, -40, '#ff9a8a', '#e04a3a'), '#8e2018', 3);
+    rr(-110, -60, 134, 20, 5); paint(grad(-60, -40, '#ff9a8a', '#e04a3a'), '#8e2018', -110, -60, 134, 20);
     x.fillStyle = 'rgba(255,255,255,.35)'; rr(-104, -57, 120, 4, 2); x.fill();
     rr(-40, -86, 46, 26, 5); fs(grad(-86, -60, '#e9edf3', '#aab3c2'), '#5d6676', 2.5);
     x.fillStyle = '#5d6676'; for (let i = 0; i < 3; i++) x.fillRect(-34 + i * 13, -78, 8, 3);
@@ -1408,14 +1488,14 @@ function drawVeh(v, here) {
     x.strokeStyle = '#3f4654'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(-94, -120); x.lineTo(-106, -38); x.stroke();
     x.strokeStyle = '#e04a3a'; x.lineWidth = 4.5; x.beginPath(); x.moveTo(-106, -40); x.lineTo(-106, -32); x.arc(-101, -32, 5, Math.PI, Math.PI * 0.15, true); x.stroke();
     x.beginPath(); x.moveTo(30, -38); x.lineTo(30, -98); x.quadraticCurveTo(30, -106, 38, -106); x.lineTo(72, -106); x.quadraticCurveTo(82, -106, 86, -96); x.lineTo(96, -64); x.lineTo(96, -38); x.closePath();
-    fs(grad(-106, -38, '#ff9a8a', '#e04a3a'), '#8e2018', 3);
+    paint(grad(-106, -38, '#ff9a8a', '#e04a3a'), '#8e2018', 30, -106, 66, 68);
     cabWin(40, -98, 40, 34, look, here);
     beacon(48, -106, busy); beacon(66, -106, busy);
     x.fillStyle = '#ffe9a0'; rr(90, -56, 8, 8, 3); x.fill();
   } else if (T === 'tbm') {
     track(-92, 66, 0, 26, v.wheel);
     // 圓筒形的機身
-    rr(-98, -100, 172, 74, 30); fs(grad(-100, -26, '#8fe8d8', '#2aa892'), '#1c7a6c', 3);
+    rr(-98, -100, 172, 74, 30); paint(grad(-100, -26, '#8fe8d8', '#2aa892'), '#1c7a6c', -98, -100, 172, 74);
     x.strokeStyle = 'rgba(28,122,108,.45)'; x.lineWidth = 3; for (const rx of [-40, -4, 32]) { x.beginPath(); x.moveTo(rx, -98); x.lineTo(rx, -28); x.stroke(); }
     x.fillStyle = 'rgba(255,255,255,.4)'; rr(-80, -94, 140, 8, 4); x.fill();
     rr(-122, -58, 30, 10, 4); fs('#8a919c', '#5d6676', 2);
@@ -1436,26 +1516,53 @@ function drawVeh(v, here) {
 }
 const exhaustX = v => v.type === 'exc' ? -62 : v.type === 'dozer' ? -37 : -80;
 const exhaustY = v => v.type === 'exc' ? -92 : v.type === 'dozer' ? -96 : -40;
+// 鋼板做的手臂：一頭粗一頭細、有一點弧度，上面亮下面暗，外框一樣粗
+function armPlate(a, b, wa, wb, bend) {
+  const dx = b.x - a.x, dy = b.y - a.y, n = Math.hypot(dx, dy) || 1;
+  let nx = -dy / n, ny = dx / n; if (ny > 0) { nx = -nx; ny = -ny; }          // n 指向「上面」
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, wm = (wa + wb) / 2;
+  x.beginPath();
+  x.moveTo(a.x + nx * wa, a.y + ny * wa); x.quadraticCurveTo(mx + nx * (wm + bend), my + ny * (wm + bend), b.x + nx * wb, b.y + ny * wb);
+  x.lineTo(b.x - nx * wb, b.y - ny * wb); x.quadraticCurveTo(mx - nx * (wm - bend * 0.8), my - ny * (wm - bend * 0.8), a.x - nx * wa, a.y - ny * wa); x.closePath();
+  const g = x.createLinearGradient(mx + nx * wm, my + ny * wm, mx - nx * wm, my - ny * wm);
+  g.addColorStop(0, '#ffe680'); g.addColorStop(0.45, YEL[0]); g.addColorStop(1, YEL[1]); x.fillStyle = g; x.fill();
+  x.strokeStyle = YEL[2]; x.lineWidth = 3; x.stroke();
+  x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(a.x + nx * (wa - 3), a.y + ny * (wa - 3)); x.quadraticCurveTo(mx + nx * (wm + bend - 3), my + ny * (wm + bend - 3), b.x + nx * (wb - 3), b.y + ny * (wb - 3)); x.stroke();
+  x.fillStyle = 'rgba(120,78,40,.35)'; x.beginPath(); for (let i = 0; i < 3; i++) { const u = 0.62 + i * 0.13, px = lerp(a.x, b.x, u) - nx * wm * 0.45, py = lerp(a.y, b.y, u) - ny * wm * 0.45; x.moveTo(px, py); x.arc(px, py, 1.5 + i, 0, 7); } x.fill();
+}
+// 油壓缸：深色缸筒＋亮亮的活塞桿，兩端有銷
+function ram(p, q, k = 0.55, w = 8) {
+  const m = { x: lerp(p.x, q.x, k), y: lerp(p.y, q.y, k) };
+  x.lineCap = 'round';
+  x.strokeStyle = '#2c3038'; x.lineWidth = w * 0.55 + 3; x.beginPath(); x.moveTo(m.x, m.y); x.lineTo(q.x, q.y); x.stroke();
+  x.strokeStyle = '#eef2f6'; x.lineWidth = w * 0.55; x.stroke();
+  x.strokeStyle = '#2c3038'; x.lineWidth = w + 3; x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(m.x, m.y); x.stroke();
+  x.strokeStyle = '#6d7686'; x.lineWidth = w; x.stroke();
+  x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = w * 0.25; x.stroke();
+  x.beginPath(); for (const e of [p, q]) { x.moveTo(e.x + w * 0.45, e.y); x.arc(e.x, e.y, w * 0.45, 0, 7); } fs('#c7ccd4', '#3f4654', 1.5);
+}
 function drawArm(v) {
   const sh = shoulder(v), E = v.E || ik(sh, v.B), B = v.B;
-  const seg = (a, b, w, c1, c2) => {
-    x.lineCap = 'round'; x.strokeStyle = c2; x.lineWidth = w + 6; x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke();
-    x.strokeStyle = c1; x.lineWidth = w; x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke();
-    const n = Math.hypot(b.x - a.x, b.y - a.y) || 1, ox = -(b.y - a.y) / n * w * 0.22, oy = (b.x - a.x) / n * w * 0.22;
-    x.strokeStyle = 'rgba(255,255,255,.4)'; x.lineWidth = w * 0.22; x.beginPath(); x.moveTo(a.x - ox * 1.2, a.y - Math.abs(oy) - 2); x.lineTo(b.x - ox * 1.2, b.y - Math.abs(oy) - 2); x.stroke();
-  };
-  // hydraulic rams
-  const mid = { x: lerp(sh.x, E.x, 0.5), y: lerp(sh.y, E.y, 0.5) - 8 }, base = { x: sh.x + v.dir * 16, y: sh.y + 22 };
-  x.strokeStyle = '#6d7686'; x.lineWidth = 7; x.lineCap = 'round'; x.beginPath(); x.moveTo(base.x, base.y); x.lineTo(mid.x, mid.y); x.stroke();
-  x.strokeStyle = '#e9edf3'; x.lineWidth = 3; x.beginPath(); x.moveTo(lerp(base.x, mid.x, 0.45), lerp(base.y, mid.y, 0.45)); x.lineTo(mid.x, mid.y); x.stroke();
-  seg(sh, E, 18, YEL[0], YEL[2]);
-  seg(E, B, 13, YEL[0], YEL[2]);
-  for (const p of [sh, E]) { x.beginPath(); x.arc(p.x, p.y, 6.5, 0, 7); fs('#e9edf3', '#6d7686', 2.5); }
+  // 動臂下面的大油壓缸（在手臂後面）
+  const L1 = Math.hypot(E.x - sh.x, E.y - sh.y) || 1, ux = (E.x - sh.x) / L1, uy = (E.y - sh.y) / L1;
+  let nx = -uy, ny = ux; if (ny > 0) { nx = -nx; ny = -ny; }
+  const base = { x: sh.x + v.dir * 16, y: sh.y + 22 }, mid = { x: lerp(sh.x, E.x, 0.5) - nx * 8, y: lerp(sh.y, E.y, 0.5) - ny * 8 };
+  ram(base, mid, 0.55, 9);
+  armPlate(sh, E, 12, 9, 7);
+  // 斗桿＋斗桿油壓缸（在上面）
+  const L2 = Math.hypot(B.x - E.x, B.y - E.y) || 1, vx2 = (B.x - E.x) / L2, vy2 = (B.y - E.y) / L2;
+  armPlate({ x: E.x - vx2 * 18, y: E.y - vy2 * 18 }, B, 8, 6.5, 3);
+  ram({ x: lerp(sh.x, E.x, 0.4) + nx * 15, y: lerp(sh.y, E.y, 0.4) + ny * 15 }, { x: E.x - vx2 * 14, y: E.y - vy2 * 14 }, 0.5, 7);
+  let n2x = -vy2, n2y = vx2; if (n2y > 0) { n2x = -n2x; n2y = -n2y; }
+  ram({ x: E.x + vx2 * 12 + n2x * 10, y: E.y + vy2 * 12 + n2y * 10 }, { x: B.x - vx2 * 4 + n2x * 8, y: B.y - vy2 * 4 + n2y * 8 }, 0.5, 6);
+  // 關節的銷：大圓蓋＋螺絲
+  for (const [p, r] of [[sh, 9], [E, 8]]) { x.beginPath(); x.arc(p.x, p.y, r, 0, 7); fs(grad(p.y - r, p.y + r, '#f3f5f8', '#9aa3b2'), '#5d6676', 2.5); bolt(p.x, p.y, r * 0.35); }
   // bucket
   x.save(); x.translate(B.x, B.y); x.scale(v.dir, 1); x.rotate(v.bang);
   const fillK = Math.min(1, v.load / v.cap);
   x.beginPath(); x.moveTo(-10, -6); x.quadraticCurveTo(-22, 22, 6, 34); x.lineTo(30, 30); x.lineTo(22, 0); x.quadraticCurveTo(10, -10, -10, -6); x.closePath();
-  fs(grad(-8, 34, '#ffe07a', '#e09a00'), '#9a6a00', 3);
+  paint(grad(-8, 34, '#ffe07a', '#e09a00'), '#9a6a00', -22, -10, 52, 44);
+  x.strokeStyle = 'rgba(154,106,0,.55)'; x.lineWidth = 2; x.beginPath(); x.moveTo(-14, 10); x.quadraticCurveTo(0, 22, 24, 16); x.stroke();
   if (fillK > 0) {
     const g = THEMES[Wd.theme].grain;
     x.beginPath(); x.moveTo(22, 0); x.quadraticCurveTo(30, -10 - fillK * 14, 12, -8 - fillK * 10); x.quadraticCurveTo(0, -8 - fillK * 6, -10, -6); x.quadraticCurveTo(6, 2, 22, 0); x.closePath();
@@ -1485,11 +1592,12 @@ function drawCrane(v, here) {
   // counterweight
   for (let i = 0; i < 2; i++) { rr(j0 + 4 + i * 26, jy + 18, 24, 30, 3); fs(grad(jy + 18, jy + 48, '#c7ccd4', '#8a919c'), '#5d6676', 2); }
   // machine house on the tower top
-  bodyPanel(TX + 6, jy + 18, 34, 26, 6, '#ffd84a', '#f5a800', '#a87400');
+  bodyPanel(TX + 6, jy + 18, 34, 26, 6, '#ffd84a', '#f5a800', '#a87400', false);
   // trolley + the little cab that rides along with it (so the driver is always next to the hook)
   const hx = v.hx ?? v.tro, hy = v.hy;
   x.strokeStyle = '#5b6170'; x.lineWidth = 5; x.beginPath(); x.moveTo(v.tro - 10, jy + 22); x.lineTo(v.tro - 40, jy + 30); x.stroke();
-  bodyPanel(v.tro - 74, jy + 24, 56, 54, 10, '#ffd84a', '#f5a800', '#a87400');
+  bodyPanel(v.tro - 74, jy + 24, 56, 54, 10, '#ffd84a', '#f5a800', '#a87400', false);
+  drvM = driverMood(v, here); drvM.look = 0.8;
   cabWin(v.tro - 69, jy + 30, 46, 42, 0.8, here);
   rr(v.tro - 16, jy + 16, 32, 12, 4); fs('#5b6170', '#2c3038', 2);
   x.strokeStyle = '#3f4654'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(v.tro - 4, jy + 28); x.lineTo(hx - 4, hy - 10); x.moveTo(v.tro + 4, jy + 28); x.lineTo(hx + 4, hy - 10); x.stroke();
@@ -1564,6 +1672,54 @@ function soilPattern() {
   for (let i = 0; i < 14; i++) { const px = rnd() * 256, py = rnd() * 256, r = 6 + rnd() * 8; g.fillStyle = 'rgba(160,150,140,.35)'; g.beginPath(); g.ellipse(px, py, r, r * 0.7, rnd() * 3, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.ellipse(px - r * 0.3, py - r * 0.25, r * 0.35, r * 0.2, 0, 0, 7); g.fill(); }
   soilPat = x.createPattern(c, 'repeat'); try { soilPat.setTransform(new DOMMatrix().scale(0.5)); } catch {}
   return soilPat;
+}
+// 土壤剖面（離屏畫一次做成花紋，換工地主題才重畫）：表土下面是一般土、偏紅的黏土層、碎石層、最下面的大石頭層
+const STW = 512, STY0 = GY - 260, STY1 = GY + 340, STK = 1.5;
+let strataC = null, strataPat = null, strataKey = '';
+function strata() {
+  if (strataKey === Wd.theme && strataPat) return strataPat;
+  strataKey = Wd.theme; strataC = document.createElement('canvas');
+  strataC.width = STW * STK; strataC.height = (STY1 - STY0) * STK;
+  const g = strataC.getContext('2d'); g.scale(STK, STK); g.translate(0, -STY0);
+  let sd = 11 + Wd.theme.length * 5; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const th = THEMES[Wd.theme], sandy = Wd.theme === 'beach';
+  // 波浪狀的層界線（左右接得起來：用整數週期的 sin）
+  const wave = (y0, a, ph) => xx => y0 + Math.sin(xx / STW * Math.PI * 4 + ph) * a + Math.sin(xx / STW * Math.PI * 10 + ph * 2) * a * 0.4;
+  const band = (top, bot, fill) => { g.beginPath(); g.moveTo(0, top(0)); for (let xx = 0; xx <= STW; xx += 8) g.lineTo(xx, top(xx)); for (let xx = STW; xx >= 0; xx -= 8) g.lineTo(xx, bot(xx)); g.closePath(); g.fillStyle = fill; g.fill(); };
+  const sg = g.createLinearGradient(0, GY - 120, 0, STY1); sg.addColorStop(0, th.dirt[0]); sg.addColorStop(1, th.dirt[1]); g.fillStyle = sg; g.fillRect(0, STY0, STW, STY1 - STY0);
+  const L1 = wave(GY + 74, 5, 0.6), L2 = wave(GY + 136, 6, 2.1), L3 = wave(GY + 214, 7, 4.0), deep = () => STY1;
+  band(L1, L2, sandy ? 'rgba(255,240,200,.16)' : 'rgba(190,80,30,.16)');      // 黏土（海邊是比較淡的細沙）
+  band(L2, L3, 'rgba(60,35,15,.12)');                                           // 碎石層
+  band(L3, deep, 'rgba(40,22,8,.24)');                                          // 底層
+  // 層界線：上面亮一條、下面暗一條，看起來像一層一層疊起來
+  for (const L of [L1, L2, L3]) {
+    for (const [dy, col] of [[-1.5, 'rgba(255,235,200,.22)'], [1.5, 'rgba(50,25,8,.25)']]) { g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); for (let xx = 0; xx <= STW; xx += 8) g.lineTo(xx, L(xx) + dy); g.stroke(); }
+  }
+  // 細細的土粒和黏土裡的橫紋
+  for (let i = 0; i < 520; i++) { const px = rnd() * STW, py = STY0 + rnd() * (STY1 - STY0), r = 0.8 + rnd() * 1.8; g.fillStyle = rnd() < 0.55 ? 'rgba(70,40,15,.22)' : 'rgba(255,235,200,.2)'; g.beginPath(); g.ellipse(px, py, r * 1.4, r, 0, 0, 7); g.fill(); }
+  g.strokeStyle = sandy ? 'rgba(255,255,255,.12)' : 'rgba(150,60,20,.16)'; g.lineWidth = 1.5; for (let i = 0; i < 26; i++) { const px = rnd() * STW, py = L1(px) + 10 + rnd() * 44, l = 20 + rnd() * 40; g.beginPath(); g.moveTo(px, py); g.quadraticCurveTo(px + l / 2, py + 2, px + l, py); g.stroke(); }
+  // 石頭：越深越大顆，有描邊和亮點
+  const stone = (px, py, r, a) => {
+    for (const ox of [0, -STW, STW]) {
+      if (px + ox < -r * 2 || px + ox > STW + r * 2) continue;
+      g.save(); g.translate(px + ox, py); g.rotate(a);
+      g.beginPath(); g.ellipse(0, 0, r * 1.3, r, 0, 0, 7);
+      const sc = ['#b3a48f', '#a8a196', '#9c8f7c', '#a39a8c'][(r * 7 | 0) % 4];
+      const gr = g.createLinearGradient(0, -r, 0, r); gr.addColorStop(0, '#e6e1d8'); gr.addColorStop(0.45, sc); gr.addColorStop(1, shade(sc, 0.7)); g.fillStyle = gr; g.fill();
+      g.strokeStyle = 'rgba(60,40,20,.4)'; g.lineWidth = Math.max(1, r * 0.14); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.ellipse(-r * 0.4, -r * 0.4, r * 0.4, r * 0.2, -0.3, 0, 7); g.fill();
+      g.fillStyle = 'rgba(50,30,10,.18)'; g.beginPath(); g.ellipse(r * 0.2, r * 1.05, r * 1.1, r * 0.25, 0, 0, 7); g.fill();
+      g.restore();
+    }
+  };
+  for (let i = 0; i < 12; i++) { const px = rnd() * STW, py = GY + 24 + rnd() * 46; stone(px, py, 1.8 + rnd() * 2.2, rnd() * 3); }
+  for (let i = 0; i < 12; i++) { const px = rnd() * STW, py = L1(px) + 8 + rnd() * 52; stone(px, py, 1.6 + rnd() * 2, rnd() * 3); }
+  for (let i = 0; i < 30; i++) { const px = rnd() * STW, py = L2(px) + 8 + rnd() * 66; stone(px, py, 2.5 + rnd() * 4, rnd() * 3); }
+  for (let i = 0; i < 16; i++) { const px = rnd() * STW, py = L3(px) + 16 + rnd() * 100; stone(px, py, 6 + rnd() * 7, rnd() * 3); }
+  // 地面以上（土堆、山坡）：鬆鬆的土塊
+  for (let i = 0; i < 90; i++) { const px = rnd() * STW, py = STY0 + rnd() * 260, r = 1.5 + rnd() * 2.5; g.fillStyle = 'rgba(255,235,200,.22)'; g.beginPath(); g.arc(px, py, r, 0, 7); g.fill(); g.fillStyle = 'rgba(70,40,15,.2)'; g.beginPath(); g.arc(px + r * 0.4, py + r * 0.5, r * 0.8, 0, 7); g.fill(); }
+  strataPat = x.createPattern(strataC, 'repeat');       // 畫布本身也留著（花紋會用到它）
+  return strataPat;
 }
 // 背景（天空、遠景、近山）畫在離屏畫布裡，換關或換尺寸才重畫
 let bgMill = null;
@@ -1642,9 +1798,14 @@ function drawBg() {
       let bx = -20;
       while (bx < LW) { const bw = (30 + rnd() * 40) * s, bh = (40 + rnd() * 70) * s; g.beginPath(); g.roundRect(bx, gy - 60 * s - bh, bw, bh + 80 * s, 4); g.fill(); bx += bw + 6; }
     }
+    // 遠景和近山中間一層淡淡的空氣（遠的東西比較淡、比較遠）
+    if (T !== 'beach') { const hz = g.createLinearGradient(0, gy - 170 * s, 0, gy - 10 * s); hz.addColorStop(0, 'rgba(255,255,255,0)'); hz.addColorStop(1, T === 'dusk' ? 'rgba(255,226,200,.5)' : 'rgba(240,250,255,.5)'); g.fillStyle = hz; g.fillRect(0, gy - 170 * s, LW, 160 * s + 1); }
     if (T !== 'beach') {
       const layers = T === 'farm' ? [[18, th.hill[1], 2.1, 14, 140]] : [[34, th.hill[0], 0.4, 50, 160], [26, th.hill[1], 2.1, 22, 160]];
-      for (const [amp, col, off, yo, wl] of layers) { g.fillStyle = col; hillPath(amp, off, yo, wl); g.fill(); }
+      for (const [amp, col, off, yo, wl] of layers) {
+        g.fillStyle = col; hillPath(amp, off, yo, wl); g.fill();
+        g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 2; g.beginPath(); for (let px = 0; px <= LW + 20; px += 16) g.lineTo(px, hillY(px, amp, off, yo, wl) + 1.5); g.stroke();
+      }
       // 近山上的一排小樹
       const tc = T === 'snow' ? ['#3d8a5a', '#2a6a44'] : T === 'dusk' ? ['#8a6aa8', '#6a4f88'] : ['#5fb35a', '#3d8a3a'];
       for (let px = rnd() * 40; px < LW; px += (26 + rnd() * 50) * s) {
@@ -1686,13 +1847,19 @@ function drawTerrain() {
   x.beginPath(); x.moveTo(xa, YB + 20); x.lineTo(xa, w.top[0]);
   for (let c = c0; c <= c1; c++) x.lineTo(c * CW + CW / 2, w.top[c]);
   x.lineTo(xb, w.top[w.n - 1]); x.lineTo(xb, YB + 20); x.closePath();
-  x.fillStyle = grad(GY - 120, YB, th.dirt[0], th.dirt[1]); x.fill();
-  x.save(); x.clip(); x.fillStyle = soilPattern(); x.fillRect(xa, GY - 200, xb - xa, YB - GY + 240);
-  // 地層：越往下顏色越深
-  const sg = grad(GY + 60, GY + 70, 'rgba(60,30,10,0)', 'rgba(60,30,10,.10)'); x.fillStyle = sg; x.fillRect(xa, GY + 60, xb - xa, 60);
-  x.fillStyle = 'rgba(60,30,10,.10)'; x.fillRect(xa, GY + 120, xb - xa, YB - GY);
-  x.fillStyle = 'rgba(40,20,5,.12)'; x.fillRect(xa, GY + 210, xb - xa, YB - GY);
-  x.strokeStyle = 'rgba(255,230,190,.12)'; x.lineWidth = 3; x.beginPath(); for (const yy of [GY + 118, GY + 208]) { x.moveTo(xa, yy); for (let xx = Math.floor(camX / 60) * 60 - 60; xx < camX + visW() + 60; xx += 60) x.quadraticCurveTo(xx + 30, yy + (xx % 120 ? 5 : -5), xx + 60, yy); } x.stroke();
+  // 土壤剖面用花紋填滿（花紋跟著世界座標走：填之前移到 STY0、縮回世界單位）
+  x.save(); x.translate(0, STY0); x.scale(1 / STK, 1 / STK); x.fillStyle = strata(); x.fill(); x.restore();
+  x.save(); x.clip();
+  if (YB > STY1) { x.fillStyle = shade(th.dirt[1], 0.75); x.fillRect(xa, STY1 - 1, xb - xa, YB - STY1 + 30); }
+  // 表土：原本的地面下面一條深色的土（挖掉就看不到，土堆蓋上去也還在裡面）
+  x.beginPath(); for (let c = c0; c <= c1; c++) x.lineTo(c * CW + CW / 2, w.top0[c] + 3); for (let c = c1; c >= c0; c--) x.lineTo(c * CW + CW / 2, w.top0[c] + 22); x.closePath();
+  x.fillStyle = Wd.theme === 'beach' ? 'rgba(160,110,50,.16)' : 'rgba(60,30,10,.24)'; x.fill();
+  if (xa < c0 * CW) x.fillRect(xa, GY + 3, c0 * CW - xa + 2, 19);
+  if (xb > c1 * CW + CW) x.fillRect(c1 * CW + CW - 2, GY + 3, xb - c1 * CW, 19);
+  // 堆起來的鬆土：顏色亮一點
+  x.beginPath(); let open = false;
+  for (let c = c0; c <= c1; c++) { const up = w.top[c] < w.top0[c] - 2; if (up && !open) { x.moveTo(c * CW, w.top0[c]); open = true; } if (up) x.lineTo(c * CW + CW / 2, w.top[c]); if (open && (!up || c === c1)) { x.lineTo(c * CW, w.top0[c]); x.closePath(); open = false; } }
+  x.fillStyle = 'rgba(255,225,180,.16)'; x.fill();
   // dug walls look darker and damp
   x.fillStyle = 'rgba(70,40,15,.18)';
   for (let c = c0; c <= c1; c++) if (w.top[c] > w.top0[c] + 2) x.fillRect(c * CW, w.top[c], CW + 0.5, 14);
@@ -1896,36 +2063,81 @@ function drawHopper(hp) {
   rr(X - 12, top + 100, 24, 10, 3); fs(hp.pour > 0 ? '#5ccf6e' : '#ff7a6e', '#2c3038', 2);
 }
 function drawSpect() {
+  const v = cur(), fx = v ? (v.type === 'exc' && v.B ? v.B.x : v.type === 'crane' ? (v.hx ?? v.tro) : v.x) : null;
   for (const s of spect) {
-    const gy = topAt(s.x);
-    // little fence in front of the watcher
-    drawAnimal(s.kind, s.x, gy - Math.sin(Math.min(1, s.hop / 0.6) * Math.PI) * 16, 15, s.dir, s.hop > 0 || state === 'cheer');
+    const gy = topAt(s.x), dx = fx == null ? 0 : fx - s.x;
+    // 觀眾看著噗噗工作；車子開得很快、倒土、翻斗靠近的時候嚇一跳（眼睛睜大、嘴巴圓圓）
+    const busy = v && (v.dump > 0 || v.tip > 0.05 || Math.abs(v.vx || 0) > 70 || (v.type === 'tbm' && v.spinning));
+    const wow = s.hop <= 0 && state === 'play' && busy && Math.abs(dx) < 260;
+    drawAnimal(s.kind, s.x, gy - Math.sin(Math.min(1, s.hop / 0.6) * Math.PI) * 16, 15, s.dir, s.hop > 0 || state === 'cheer', { look: clamp(dx / 180, -1, 1), wow, seed: s.x });
   }
 }
-function drawAnimal(kind, ax, ay, r, dir, happy) {
+// 動物朋友：腳、肚子、手、尾巴、臉（會看人、眨眼、嚇一跳、開心舉手）
+function drawAnimal(kind, ax, ay, r, dir, happy, o = {}) {
   const C = { bunny: ['#fff', '#e0d6e8', '#9a8aa8'], bear: ['#d9a06c', '#b07a45', '#6b4a2c'], duck: ['#ffe36b', '#ffc93a', '#a87400'], cat: ['#ffb877', '#ff8c3a', '#a04510'], pig: ['#ffc2d6', '#ff9cc2', '#b05a7a'], frog: ['#9be38a', '#5ccf6e', '#2a7a3a'] }[kind];
+  const lw = 2.5, look = clamp((o.look || 0) * dir, -1, 1), seed = o.seed ?? ax, wp = o.walk;
   x.save(); x.translate(ax, ay); x.scale(dir, 1);
   x.fillStyle = 'rgba(40,30,20,.16)'; x.beginPath(); x.ellipse(0, 0, r * 1.1, r * 0.25, 0, 0, 7); x.fill();
-  const head = () => { x.beginPath(); x.arc(0, -r * 1.7, r, 0, 7); };
+  // tail (behind the body)
+  x.lineCap = 'round'; x.lineJoin = 'round';
+  if (kind === 'bunny') { x.beginPath(); x.arc(-r * 0.78, -r * 0.5, r * 0.26, 0, 7); fs('#fff', C[2], 2); }
+  else if (kind === 'cat') { const sw = Math.sin(t * 3 + seed) * 0.25; x.strokeStyle = C[2]; x.lineWidth = r * 0.26 + 3; x.beginPath(); x.moveTo(-r * 0.6, -r * 0.4); x.quadraticCurveTo(-r * 1.3, -r * (0.6 + sw), -r * 1.05, -r * (1.35 + sw)); x.stroke(); x.strokeStyle = C[1]; x.lineWidth = r * 0.26; x.stroke(); }
+  else if (kind === 'pig') { x.strokeStyle = C[2]; x.lineWidth = 2; x.beginPath(); x.arc(-r * 0.9, -r * 0.55, r * 0.15, 0, 5); x.stroke(); }
+  else if (kind === 'duck') { x.beginPath(); x.moveTo(-r * 0.6, -r * 0.75); x.lineTo(-r * 1.05, -r * 0.95); x.lineTo(-r * 0.7, -r * 0.45); x.closePath(); fs(C[1], C[2], 2); }
+  else if (kind === 'bear') { x.beginPath(); x.arc(-r * 0.78, -r * 0.45, r * 0.18, 0, 7); fs(C[1], C[2], 2); }
+  // feet (step while walking)
+  for (const sd of [-1, 1]) {
+    const lift = wp != null ? Math.max(0, Math.sin(wp + (sd > 0 ? 0 : Math.PI))) * r * 0.22 : 0;
+    x.beginPath(); x.ellipse(sd * r * 0.4 + r * 0.06, -r * 0.1 - lift, r * (kind === 'duck' || kind === 'frog' ? 0.36 : 0.28), r * 0.15, 0, 0, 7);
+    fs(kind === 'duck' ? '#ff9f3a' : C[1], kind === 'duck' ? '#c06a10' : C[2], 2);
+  }
   // ears
-  x.lineWidth = 2.5; x.strokeStyle = C[2];
-  if (kind === 'bunny') for (const sd of [-1, 1]) { x.beginPath(); x.ellipse(sd * r * 0.4, -r * 2.8, r * 0.28, r * 0.75, sd * 0.15, 0, 7); fs(C[0], C[2], 2.5); x.fillStyle = '#ffc2cf'; x.beginPath(); x.ellipse(sd * r * 0.4, -r * 2.75, r * 0.13, r * 0.5, sd * 0.15, 0, 7); x.fill(); }
-  if (kind === 'bear') for (const sd of [-1, 1]) { x.beginPath(); x.arc(sd * r * 0.7, -r * 2.45, r * 0.34, 0, 7); fs(C[1], C[2], 2.5); }
-  if (kind === 'cat') for (const sd of [-1, 1]) { x.beginPath(); x.moveTo(sd * r * 0.85, -r * 2.05); x.lineTo(sd * r * 0.6, -r * 2.85); x.lineTo(sd * r * 0.15, -r * 2.5); x.closePath(); fs(C[1], C[2], 2.5); }
-  if (kind === 'pig') for (const sd of [-1, 1]) { x.beginPath(); x.moveTo(sd * r * 0.8, -r * 2.2); x.lineTo(sd * r * 0.75, -r * 2.7); x.lineTo(sd * r * 0.3, -r * 2.5); x.closePath(); fs(C[1], C[2], 2.5); }
-  // body
-  x.beginPath(); x.ellipse(0, -r * 0.62, r * 0.85, r * 0.7, 0, 0, 7); fs(C[1], C[2], 2.5);
-  if (happy) for (const sd of [-1, 1]) { x.beginPath(); x.ellipse(sd * r * 0.9, -r * 1.1, r * 0.22, r * 0.4, sd * -0.6, 0, 7); fs(C[1], C[2], 2); }
-  head(); const g = x.createRadialGradient(-r * 0.35, -r * 2.05, r * 0.1, 0, -r * 1.7, r * 1.1); g.addColorStop(0, '#fff'); g.addColorStop(0.4, C[0]); g.addColorStop(1, C[1]); x.fillStyle = g; x.fill(); x.strokeStyle = C[2]; x.lineWidth = 2.5; x.stroke();
-  if (kind === 'frog') for (const sd of [-1, 1]) { x.beginPath(); x.arc(sd * r * 0.45, -r * 2.55, r * 0.32, 0, 7); fs(C[0], C[2], 2.5); }
+  if (kind === 'bunny') for (const sd of [-1, 1]) { const fl = Math.sin(t * 2 + seed + sd) * 0.06; x.beginPath(); x.ellipse(sd * r * 0.4, -r * 2.8, r * 0.28, r * 0.75, sd * 0.15 + fl, 0, 7); fs(C[0], C[2], lw); x.fillStyle = '#ffc2cf'; x.beginPath(); x.ellipse(sd * r * 0.4, -r * 2.75, r * 0.13, r * 0.5, sd * 0.15 + fl, 0, 7); x.fill(); }
+  if (kind === 'bear') for (const sd of [-1, 1]) { x.beginPath(); x.arc(sd * r * 0.7, -r * 2.45, r * 0.34, 0, 7); fs(C[1], C[2], lw); x.fillStyle = 'rgba(255,220,190,.7)'; x.beginPath(); x.arc(sd * r * 0.7, -r * 2.42, r * 0.17, 0, 7); x.fill(); }
+  if (kind === 'cat') for (const sd of [-1, 1]) { x.beginPath(); x.moveTo(sd * r * 0.85, -r * 2.05); x.lineTo(sd * r * 0.6, -r * 2.85); x.lineTo(sd * r * 0.15, -r * 2.5); x.closePath(); fs(C[1], C[2], lw); x.fillStyle = '#ffd8c2'; x.beginPath(); x.moveTo(sd * r * 0.7, -r * 2.2); x.lineTo(sd * r * 0.57, -r * 2.62); x.lineTo(sd * r * 0.32, -r * 2.45); x.closePath(); x.fill(); }
+  if (kind === 'pig') for (const sd of [-1, 1]) { x.beginPath(); x.moveTo(sd * r * 0.8, -r * 2.2); x.lineTo(sd * r * 0.75, -r * 2.7); x.lineTo(sd * r * 0.3, -r * 2.5); x.closePath(); fs(C[1], C[2], lw); }
+  // body + belly
+  x.beginPath(); x.ellipse(0, -r * 0.66, r * 0.82, r * 0.68, 0, 0, 7); fs(grad(-r * 1.3, 0, C[0], C[1]), C[2], lw);
+  x.fillStyle = kind === 'duck' ? '#fff3b8' : kind === 'frog' ? '#d8f5c8' : 'rgba(255,255,255,.55)'; x.beginPath(); x.ellipse(r * 0.1, -r * 0.6, r * 0.45, r * 0.42, 0, 0, 7); x.fill();
+  // arms: up and waving when happy, a little wave toward the action when surprised, down at the sides otherwise
+  for (const sd of [-1, 1]) {
+    const up = happy, wave = up ? Math.sin(t * 12 + sd + seed) * 0.25 : 0;
+    x.save(); x.translate(sd * r * (up ? 0.86 : 0.72), -r * (up ? 1.0 : 0.72)); x.rotate(up ? sd * 0.75 + wave : sd * (o.wow ? -0.5 : 0.35));
+    x.beginPath(); x.ellipse(0, up ? -r * 0.26 : r * 0.12, r * 0.18, r * 0.34, 0, 0, 7); fs(C[1], C[2], 2); x.restore();
+  }
+  // head
+  x.beginPath(); x.arc(0, -r * 1.7, r, 0, 7); const g = x.createRadialGradient(-r * 0.35, -r * 2.05, r * 0.1, 0, -r * 1.7, r * 1.1); g.addColorStop(0, '#fff'); g.addColorStop(0.4, C[0]); g.addColorStop(1, C[1]); x.fillStyle = g; x.fill(); x.strokeStyle = C[2]; x.lineWidth = lw; x.stroke();
+  if (kind === 'frog') for (const sd of [-1, 1]) { x.beginPath(); x.arc(sd * r * 0.45, -r * 2.55, r * 0.34, 0, 7); fs(C[0], C[2], lw); }
+  if (kind === 'bear') { x.beginPath(); x.ellipse(0, -r * 1.42, r * 0.38, r * 0.27, 0, 0, 7); x.fillStyle = '#f3d2b0'; x.fill(); }
   // face
-  const ey = kind === 'frog' ? -r * 2.55 : -r * 1.8;
-  x.fillStyle = '#2a1f1a';
-  for (const sd of [-1, 1]) { if (happy) { x.strokeStyle = '#2a1f1a'; x.lineWidth = 2; x.beginPath(); x.arc(sd * r * 0.38, ey + 1, r * 0.13, Math.PI + 0.3, -0.3); x.stroke(); } else { x.beginPath(); x.arc(sd * r * 0.38, ey, r * 0.12, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(sd * r * 0.38 - 1, ey - 1.5, r * 0.05, 0, 7); x.fill(); x.fillStyle = '#2a1f1a'; } }
-  x.fillStyle = 'rgba(255,120,140,.45)'; for (const sd of [-1, 1]) { x.beginPath(); x.ellipse(sd * r * 0.62, -r * 1.48, r * 0.18, r * 0.1, 0, 0, 7); x.fill(); }
-  if (kind === 'duck') { x.beginPath(); x.ellipse(r * 0.15, -r * 1.48, r * 0.42, r * 0.18, 0, 0, 7); fs('#ff9f3a', '#c06a10', 2); }
-  else if (kind === 'pig') { x.beginPath(); x.ellipse(0, -r * 1.45, r * 0.32, r * 0.22, 0, 0, 7); fs('#ffadc8', C[2], 2); x.fillStyle = C[2]; for (const sd of [-1, 1]) { x.beginPath(); x.arc(sd * r * 0.1, -r * 1.45, r * 0.05, 0, 7); x.fill(); } }
-  else { x.strokeStyle = '#2a1f1a'; x.lineWidth = 2; x.beginPath(); x.arc(0, -r * 1.48, r * 0.16, 0.2, Math.PI - 0.2); x.stroke(); }
+  const ey = kind === 'frog' ? -r * 2.55 : -r * 1.8, ex = look * r * 0.1, ink = '#2a1f1a';
+  const blink = !happy && !o.wow && ((t + seed * 0.37) % 3.4) < 0.12;
+  for (const sd of [-1, 1]) {
+    const exx = sd * r * 0.38 + ex;
+    if (happy) { x.strokeStyle = ink; x.lineWidth = 2; x.beginPath(); x.arc(exx, ey + 1, r * 0.13, Math.PI + 0.3, -0.3); x.stroke(); }
+    else if (blink) { x.strokeStyle = ink; x.lineWidth = 2; x.beginPath(); x.moveTo(exx - r * 0.12, ey); x.lineTo(exx + r * 0.12, ey); x.stroke(); }
+    else {
+      const big = o.wow ? 1.45 : 1;
+      if (o.wow) { x.fillStyle = '#fff'; x.beginPath(); x.arc(exx, ey, r * 0.17, 0, 7); x.fill(); x.strokeStyle = ink; x.lineWidth = 1.5; x.stroke(); }
+      x.fillStyle = ink; x.beginPath(); x.arc(exx + look * r * 0.03, ey, r * 0.11 * big * (o.wow ? 0.6 : 1), 0, 7); x.fill();
+      x.fillStyle = '#fff'; x.beginPath(); x.arc(exx - 1, ey - 1.5, r * 0.05, 0, 7); x.fill();
+      if (o.wow && kind !== 'frog') { x.strokeStyle = ink; x.lineWidth = 1.6; x.beginPath(); x.arc(exx, ey - r * 0.32, r * 0.14, Math.PI + 0.5, -0.5); x.stroke(); }
+    }
+  }
+  x.fillStyle = 'rgba(255,120,140,.45)'; for (const sd of [-1, 1]) { x.beginPath(); x.ellipse(sd * r * 0.62 + ex * 0.5, -r * 1.48, r * 0.18, r * 0.1, 0, 0, 7); x.fill(); }
+  const my = -r * 1.42;
+  if (kind === 'duck') { x.beginPath(); x.ellipse(r * 0.15 + ex * 0.5, -r * 1.48, r * 0.42, o.wow ? r * 0.26 : r * 0.18, 0, 0, 7); fs('#ff9f3a', '#c06a10', 2); if (happy || o.wow) { x.strokeStyle = '#c06a10'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(-r * 0.2 + ex * 0.5, -r * 1.48); x.lineTo(r * 0.5 + ex * 0.5, -r * 1.48); x.stroke(); } }
+  else if (kind === 'pig') { x.beginPath(); x.ellipse(ex * 0.5, -r * 1.45, r * 0.32, r * 0.22, 0, 0, 7); fs('#ffadc8', C[2], 2); x.fillStyle = C[2]; for (const sd of [-1, 1]) { x.beginPath(); x.arc(ex * 0.5 + sd * r * 0.1, -r * 1.45, r * 0.05, 0, 7); x.fill(); } if (o.wow) { x.fillStyle = ink; x.beginPath(); x.ellipse(ex * 0.5, -r * 1.15, r * 0.1, r * 0.08, 0, 0, 7); x.fill(); } }
+  else {
+    // nose (bear / cat / bunny), then the mouth
+    if (kind !== 'frog') { x.fillStyle = kind === 'bear' ? '#4a2c14' : '#ff7a95'; x.beginPath(); x.ellipse(ex * 0.6, -r * 1.56, r * (kind === 'bear' ? 0.12 : 0.08), r * 0.06, 0, 0, 7); x.fill(); }
+    x.strokeStyle = ink; x.lineWidth = 2;
+    if (o.wow) { x.fillStyle = '#7a2a33'; x.beginPath(); x.ellipse(ex * 0.6, my + r * 0.05, r * 0.1, r * 0.13, 0, 0, 7); x.fill(); x.stroke(); }
+    else if (happy) { x.fillStyle = '#7a2a33'; x.beginPath(); x.moveTo(ex * 0.6 - r * (kind === 'frog' ? 0.32 : 0.18), my - r * 0.02); x.quadraticCurveTo(ex * 0.6, my + r * 0.3, ex * 0.6 + r * (kind === 'frog' ? 0.32 : 0.18), my - r * 0.02); x.closePath(); x.fill(); x.stroke(); }
+    else { const w2 = kind === 'frog' ? 0.32 : 0.16; x.beginPath(); x.arc(ex * 0.6, my - r * 0.06, r * w2, 0.25, Math.PI - 0.25); x.stroke(); }
+    if (kind === 'cat') { x.strokeStyle = 'rgba(80,40,20,.5)'; x.lineWidth = 1.2; for (const sd of [-1, 1]) for (const k of [-1, 1]) { x.beginPath(); x.moveTo(sd * r * 0.42, -r * 1.5 + k * r * 0.05); x.lineTo(sd * r * 0.85, -r * 1.5 + k * r * 0.14); x.stroke(); } }
+    if (kind === 'bunny' && !o.wow) { x.fillStyle = '#fff'; x.strokeStyle = '#c9c0d0'; x.lineWidth = 1; x.beginPath(); x.rect(ex * 0.6 - r * 0.07, my + r * 0.04, r * 0.14, r * 0.11); x.fill(); x.stroke(); }
+  }
   x.restore();
 }
 function drawRibbon() {
@@ -2353,7 +2565,7 @@ function draw() {
   drawMoulds(true);
   drawSpect();
   drawRibbon();
-  for (const a of animals) drawAnimal(a.kind, a.x, topAt(a.x) - (a.hop > 0 ? Math.abs(Math.sin(a.hop * 8)) * 22 : a.walk ? Math.abs(Math.sin(a.ph)) * 5 : 0), 16, a.dir, state === 'cheer' || !a.walk);
+  for (const a of animals) drawAnimal(a.kind, a.x, topAt(a.x) - (a.hop > 0 ? Math.abs(Math.sin(a.hop * 8)) * 22 : a.walk ? Math.abs(Math.sin(a.ph)) * 5 : 0), 16, a.dir, state === 'cheer' || !a.walk, { walk: a.walk ? a.ph : null, seed: a.tx });
   if (state === 'cheer') for (const a of animals) if (a.hop > 0) { x.fillStyle = '#ff5d7a'; x.font = `20px ${EMO}`; x.textAlign = 'center'; x.fillText('💖', a.x, topAt(a.x) - 70 - (1.2 - a.hop) * 20); }
   if (hintT > 2.5 || level <= 3) drawArrow(nextSpot());
   x.restore();
