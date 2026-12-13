@@ -374,9 +374,25 @@ function layout() {
 
 // =====================================================================
 // drawing helpers (c = current context, so the same code paints icons into small cached canvases)
+// 畫面分層：背景（天空＋遠景＋地平線薄霧＋地板景深，快取）→ 樂手台（快取小圖）→ 樂手 → 前景角落小物（快取）→ 卡片／噗噗／按鈕
 // =====================================================================
 let c = x;
 function withCtx(g, fn) { const o = c; c = g; try { fn(); } finally { c = o; } }
+// static instrument parts are pre-drawn once per size (artK = device pixels per unit, set while the stage draws)
+let artK = 0;
+const partCache = new Map();
+function part(key, x0, y0, w, h, fn) {
+  if (!artK) return fn();
+  const q = Math.round(artK * 20) / 20, k2 = key + '|' + q;
+  let p = partCache.get(k2);
+  if (!p) {
+    if (partCache.size > 240) partCache.clear();
+    p = document.createElement('canvas'); p.width = Math.ceil(w * q) + 2; p.height = Math.ceil(h * q) + 2;
+    const g = p.getContext('2d'); g.setTransform(q, 0, 0, q, 1 - x0 * q, 1 - y0 * q); g.lineJoin = 'round'; g.lineCap = 'round';
+    withCtx(g, fn); partCache.set(k2, p);
+  }
+  c.drawImage(p, x0 - 1 / q, y0 - 1 / q, p.width / q, p.height / q);
+}
 function ell(cx, cy, rx, ry, fill, stroke, lw, rot = 0) { c.beginPath(); c.ellipse(cx, cy, Math.abs(rx), Math.abs(ry), rot, 0, Math.PI * 2); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw; c.stroke(); } }
 function rrect(x0, y0, w, h, r, fill, stroke, lw) { c.beginPath(); c.roundRect(x0, y0, w, h, r); if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw; c.stroke(); } }
 function tube(pts, wOut, wIn, colOut, colIn) {   // an outlined round stroke (arms, trunks, sticks)
@@ -436,9 +452,24 @@ function drawAnimal(an, st = {}) {
   ell(-12, -98, 7, 3.5, 'rgba(255,255,255,.55)', null, 0, -0.5);
   // eyes
   const ink = '#2a1f1a', ey = an === 'frog' ? -103 : -88, ex = an === 'frog' ? 13 : 10;
-  if (st.sleep || st.blink) { c.strokeStyle = ink; c.lineWidth = 2.6; for (const sd of [-1, 1]) { c.beginPath(); c.arc(sd * ex, ey - 1, 4, 0.25, Math.PI - 0.25); c.stroke(); } }
+  if (st.wow) for (const sd of [-1, 1]) { ell(sd * ex, ey - 0.5, 4.5, 5.6, ink); ell(sd * ex - 1.4, ey - 2.4, 1.9, 1.9, '#fff'); ell(sd * ex + 1.5, ey + 1.6, 0.9, 0.9, '#fff'); }
+  else if (st.sleep || st.blink || st.yawn) { c.strokeStyle = ink; c.lineWidth = 2.6; for (const sd of [-1, 1]) { c.beginPath(); c.arc(sd * ex, ey - 1, 4, 0.25, Math.PI - 0.25); c.stroke(); } }
   else if (st.happy) { c.strokeStyle = ink; c.lineWidth = 2.8; for (const sd of [-1, 1]) { c.beginPath(); c.arc(sd * ex, ey + 2, 4.2, Math.PI + 0.3, -0.3); c.stroke(); } }
   else for (const sd of [-1, 1]) { ell(sd * ex, ey, 3.6, 4.6, ink); ell(sd * ex - 1.2, ey - 1.8, 1.4, 1.4, '#fff'); }
+  // eyebrows only for the big expressions (surprised / giggling / puzzled / yawning)
+  if (st.wow || st.happy || st.oops || st.yawn) {
+    c.strokeStyle = ink; c.lineWidth = 2; c.lineCap = 'round';
+    for (const sd of [-1, 1]) {
+      const bx = sd * ex, by2 = ey - (st.wow ? 10 : 8.5);
+      c.beginPath();
+      if (st.wow || st.happy) c.arc(bx, by2 + 4, 4.2, Math.PI * 1.22, Math.PI * 1.78);
+      else if (st.oops) { if (sd < 0) c.arc(bx, by2 + 3, 4, Math.PI * 1.2, Math.PI * 1.8); else { c.moveTo(bx - 3.5, by2 + 1); c.lineTo(bx + 3.5, by2 - 0.5); } }
+      else { c.moveTo(bx - sd * 3.5, by2 - 0.5); c.lineTo(bx + sd * 3.5, by2 + 1.5); }   // sleepy, drooping outwards
+      c.stroke();
+    }
+  }
+  if (st.wow) { c.strokeStyle = o; c.lineWidth = 2; for (const sd of [-1, 1]) for (const [a, r0] of [[-2.2, 31], [-1.75, 33], [-2.65, 30]]) { const aa = sd < 0 ? a : -Math.PI - a; c.beginPath(); c.moveTo(Math.cos(aa) * r0, -84 + Math.sin(aa) * r0); c.lineTo(Math.cos(aa) * (r0 + 6), -84 + Math.sin(aa) * (r0 + 6)); c.stroke(); } }
+  if (st.oops) { c.beginPath(); c.moveTo(25, -98); c.quadraticCurveTo(21, -91, 23, -89); c.arc(25, -90, 2.6, Math.PI * 0.9, Math.PI * 0.05, true); c.closePath(); c.fillStyle = '#a8dcff'; c.fill(); c.strokeStyle = '#4f8ac0'; c.lineWidth = 1.2; c.stroke(); }
   // cheeks
   const cheek = st.puff ? 7.5 : 5;
   for (const sd of [-1, 1]) ell(sd * 18, -76, cheek, cheek * 0.62, st.puff ? 'rgba(255,120,140,.7)' : 'rgba(255,120,150,.42)');
@@ -450,7 +481,13 @@ function drawAnimal(an, st = {}) {
   else { ell(0, an === 'bear' ? -80 : -79, an === 'bear' ? 4.2 : 3, an === 'bear' ? 3.2 : 2.3, an === 'rabbit' || an === 'cat' ? '#ff8fab' : '#3a2a26'); }
   if (an === 'mouse') { ell(0, -79, 3.6, 2.8, '#ff8fab', '#c45b7c', 1.2); c.strokeStyle = 'rgba(90,80,120,.55)'; c.lineWidth = 1.3; for (const sd of [-1, 1]) for (const dy of [-2, 2]) { c.beginPath(); c.moveTo(sd * 10, -77 + dy); c.lineTo(sd * 24, -79 + dy * 2.2); c.stroke(); } }
   if (an === 'cat') { c.strokeStyle = 'rgba(120,80,20,.6)'; c.lineWidth = 1.4; for (const sd of [-1, 1]) for (const dy of [-2, 2]) { c.beginPath(); c.moveTo(sd * 12, -77 + dy); c.lineTo(sd * 24, -78 + dy * 2); c.stroke(); } }
-  if (an === 'frog') {
+  const oMouth = (mx, my, rx, ry) => { ell(mx, my, rx, ry, '#8a2f45', ink, 1.2); ell(mx, my + ry * 0.45, rx * 0.62, ry * 0.36, '#ff8fab'); };
+  if (st.wow || st.yawn || st.oops) {
+    const big = st.yawn ? 1.35 : 1, mx = an === 'elephant' ? -9 : 0, my = an === 'frog' ? -71 : an === 'pig' ? -67 : an === 'elephant' ? -70 : -71;
+    if (an === 'penguin') { if (!st.oops) ell(0, -70, 3 * big, 2.6 * big, '#8a2f45', '#c46f00', 1.2); }
+    else if (st.oops) { c.strokeStyle = ink; c.lineWidth = 2; c.beginPath(); c.moveTo(mx - 5, my); c.quadraticCurveTo(mx - 2.5, my - 2.5, mx, my); c.quadraticCurveTo(mx + 2.5, my + 2.5, mx + 5, my); c.stroke(); }
+    else oMouth(mx, my, (an === 'frog' ? 5.5 : 3.6) * (st.yawn ? 1.05 : 1), (an === 'frog' ? 5 : 4.4) * big);
+  } else if (an === 'frog') {
     if (st.sing) { c.beginPath(); c.moveTo(-11, -74); c.quadraticCurveTo(0, -60, 11, -74); c.closePath(); c.fillStyle = '#8a2f45'; c.fill(); ell(0, -68, 4, 2.5, '#ff8fab'); }
     else { c.strokeStyle = o; c.lineWidth = 2.4; c.beginPath(); c.moveTo(-13, -75); c.quadraticCurveTo(0, -64, 13, -75); c.stroke(); }
   } else if (an !== 'penguin' && an !== 'elephant') {
@@ -477,6 +514,9 @@ function drawMusician(id, st) {
   const I = INSTR[id], an = I.an, P = AN[an], h = st.h || 0, on = st.on, sw = Math.sin((st.ph || 0) * Math.PI * 2);
   const face = { sleep: !on && st.sleep !== false, sing: on && h > 0.5 && (id === 'piano' || id === 'guitar' || id === 'xylo' || id === 'tambo' || id === 'maracas' || id === 'drums'), puff: on && id === 'trumpet' && h > 0.15, happy: st.happy, blink: st.blink };
   if (id === 'cello') face.sing = on && h > 0.4;
+  if (st.react === 'wow') { face.wow = true; face.sleep = face.blink = face.sing = face.puff = false; }
+  else if (st.react === 'yawn') { face.yawn = true; face.sing = face.puff = false; }
+  else if (st.react === 'oops') { face.oops = true; face.sleep = face.sing = face.happy = false; }
   c.save();
   // the whole body sways a little while playing
   if (on) { c.translate(0, -Math.abs(sw) * 2.2); c.rotate(sw * 0.035); }
@@ -484,32 +524,60 @@ function drawMusician(id, st) {
     case 'drums': {
       drawAnimal(an, face);
       // cymbal on a stand (left) and a snare (right), bass drum in front
-      c.strokeStyle = '#8a8fa8'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(-44, -6); c.lineTo(-44, -58); c.stroke();
+      // chrome stand on a little tripod
+      part('dStand', -55, -61, 22, 63, () => { for (const fx of [-52, -36]) tube([-44, -14, fx, -2], 3.4, 1.6, '#5f6478', '#c8ccd8'); tube([-44, -6, -44, -58], 4, 1.8, '#5f6478', '#d4d8e4'); });
       const ct = on && st.cym ? st.cym * 0.25 : 0;
-      ell(-44, -60, 16, 4.2, lgrad(-60, 0, -28, 0, ['#fff1a8', '#f2c230', '#c99a10']), '#9a7400', 2.2, ct);
-      ell(36, -42, 14, 5, '#f7f2ff', '#6f6390', 2.2); c.fillStyle = '#d24b4b'; c.fillRect(22, -42, 28, 12); c.strokeStyle = '#8e2a2a'; c.lineWidth = 2.2; c.strokeRect(22, -42, 28, 12); ell(36, -30, 14, 5, '#d24b4b', '#8e2a2a', 2.2);
-      const by = -27;
+      c.save(); c.translate(-44, -60); c.rotate(ct);
+      ell(0, 0, 16, 4.2, lgrad(-16, 0, 16, 0, ['#fff1a8', '#f2c230', '#c99a10']), '#9a7400', 2.2);
+      c.strokeStyle = 'rgba(150,105,0,.45)'; c.lineWidth = 0.8; for (const rr of [11.5, 7]) { c.beginPath(); c.ellipse(0, 0, rr, rr * 0.26, 0, 0, 7); c.stroke(); }
+      ell(0, -0.6, 3.6, 1.6, '#e8b820', '#9a7400', 1); ell(-7, -1.2, 4.5, 0.9, 'rgba(255,255,255,.75)');
+      c.restore();
+      // snare: shaded red shell between chrome rims, with lugs
+      part('dKit', -29, -56, 82, 58, () => {
+      c.fillStyle = lgrad(22, 0, 50, 0, ['#9a2a2a', '#e86060', '#d24b4b', '#8e2a2a']); c.fillRect(22, -42, 28, 12);
+      c.strokeStyle = '#8e2a2a'; c.lineWidth = 2.2; c.beginPath(); c.moveTo(22, -42); c.lineTo(22, -30); c.moveTo(50, -42); c.lineTo(50, -30); c.stroke();
+      for (const lx of [27, 36, 45]) rrect(lx - 1.6, -39.5, 3.2, 6, 1.2, '#e4e8f2', '#6a7088', 1);
+      ell(36, -30, 14, 5, null, '#6a7088', 3); ell(36, -30, 14, 5, null, '#d4d8e4', 1.4);
+      ell(36, -42, 14, 5, '#f7f2ff', '#6a7088', 2.6); ell(36, -42, 12.6, 4, null, '#d4d8e4', 1); ell(31, -43.2, 5, 1.2, 'rgba(255,255,255,.9)');
+      // bass drum: printed head, red hoop with chrome tension lugs, a soft shine
+      const by = -27;   // bass drum centre
       ell(0, by, 26, 26, rgrad(0, by, 2, 26, ['#fffaf0', '#fff1d6', '#f2d9b0'], -6, -6), '#8e2a2a', 3);
       c.strokeStyle = '#e24b4b'; c.lineWidth = 5; c.beginPath(); c.arc(0, by, 23, 0, 7); c.stroke();
+      c.strokeStyle = 'rgba(255,190,190,.8)'; c.lineWidth = 1.2; c.beginPath(); c.arc(0, by, 24.2, Math.PI * 1.05, Math.PI * 1.6); c.stroke();
+      c.strokeStyle = '#8e2a2a'; c.lineWidth = 1; c.beginPath(); c.arc(0, by, 20.4, 0, 7); c.stroke();
+      for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + Math.PI / 8; c.save(); c.translate(Math.cos(a) * 23, by + Math.sin(a) * 23); c.rotate(a); rrect(-2.4, -1.5, 4.8, 3, 1.2, '#e4e8f2', '#6a7088', 0.9); c.restore(); }
       star(0, by, 9, 4, '#ffcc3a', '#c48a00', 1.8);
+      c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 2.4; c.beginPath(); c.arc(0, by, 15.5, Math.PI * 1.08, Math.PI * 1.42); c.stroke();
+      });
       // sticks: down on a hit
       const dn = on ? h : 0;
       arm(-20, -52, -16, -60 + dn * 12, P); arm(20, -52, 22, -62 + dn * 14, P);
-      c.strokeStyle = '#c98a52'; c.lineWidth = 3.4; c.lineCap = 'round';
-      c.beginPath(); c.moveTo(-16, -60 + dn * 12); c.lineTo(-38, -70 + dn * 16); c.stroke();
-      c.beginPath(); c.moveTo(22, -62 + dn * 14); c.lineTo(36, -74 + dn * 30); c.stroke();
+      // wooden sticks with round tips
+      for (const [hx, hy, ex2, ey2] of [[-16, -60 + dn * 12, -38, -70 + dn * 16], [22, -62 + dn * 14, 36, -74 + dn * 30]]) { tube([hx, hy, ex2, ey2], 4.8, 2.8, '#7a4a20', '#dca46a'); ell(ex2, ey2, 2.6, 2.6, '#f6d7a8', '#7a4a20', 1.1); }
       break;
     }
     case 'piano': {
       drawAnimal(an, face);
-      const ky = -48;
-      rrect(-46, ky, 92, 48, 8, lgrad(0, ky, 0, 0, ['#c79bff', '#9a64f0']), '#5a2fa0', 3);
-      rrect(-40, ky + 3, 80, 12, 3, '#fff', '#5a2fa0', 1.8);
-      c.fillStyle = '#3a2a55'; for (let k = 0; k < 9; k++) if (k % 7 !== 2 && k % 7 !== 6) c.fillRect(-36 + k * 8.6, ky + 3, 4.4, 7);
-      c.strokeStyle = 'rgba(90,47,160,.3)'; c.lineWidth = 1; for (let k = 1; k < 10; k++) { c.beginPath(); c.moveTo(-40 + k * 8, ky + 3); c.lineTo(-40 + k * 8, ky + 15); c.stroke(); }
-      ell(-24, -20, 7, 7, 'rgba(255,255,255,.18)'); star(22, -22, 7, 3, '#ffd23f', '#c48a00', 1.4);
-      rrect(-42, -4, 10, 6, 2, '#5a2fa0'); rrect(32, -4, 10, 6, 2, '#5a2fa0');
-      const a = on ? Math.sin((st.ph || 0) * Math.PI * 4) * 6 : 0;
+      const ky = -48, a = on ? Math.sin((st.ph || 0) * Math.PI * 4) * 6 : 0;
+      // lacquered body with a glossy streak, recessed key bed, brass trim and feet
+      part('piano', -48, -50, 96, 54, () => {
+      for (const fx of [-38, 38]) { rrect(fx - 4, -6, 8, 7, 2, '#4a2484'); ell(fx, 1.5, 4.4, 1.8, '#ffd979', '#a87400', 1); }
+      rrect(-46, ky, 92, 48, 8, lgrad(0, ky, 0, 0, ['#d6b4ff', '#a774f5', '#8550e0']), '#5a2fa0', 3);
+      c.save(); c.beginPath(); c.roundRect(-44.5, ky + 1.5, 89, 45, 7); c.clip();
+      c.fillStyle = 'rgba(255,255,255,.2)'; c.beginPath(); c.moveTo(-30, 0); c.lineTo(-14, ky + 16); c.lineTo(-4, ky + 16); c.lineTo(-20, 0); c.fill();
+      c.fillStyle = 'rgba(255,255,255,.1)'; c.beginPath(); c.moveTo(-14, 0); c.lineTo(2, ky + 16); c.lineTo(6, ky + 16); c.lineTo(-10, 0); c.fill();
+      c.fillStyle = 'rgba(50,15,110,.18)'; c.fillRect(-46, -11, 92, 11);
+      c.restore();
+      rrect(-42, ky + 1.5, 84, 15.5, 4, '#41207a');
+      rrect(-40, ky + 3, 80, 12, 2.5, lgrad(0, ky + 3, 0, ky + 15, ['#ffffff', '#f4f0fb', '#ddd4ee']));
+      c.strokeStyle = '#b6a6d6'; c.lineWidth = 1; for (let k = 1; k < 10; k++) { c.beginPath(); c.moveTo(-40 + k * 8, ky + 3); c.lineTo(-40 + k * 8, ky + 15); c.stroke(); }
+      for (let k = 0; k < 9; k++) if (k % 7 !== 2 && k % 7 !== 6) { rrect(-36 + k * 8.6, ky + 3, 4.4, 7.4, 1, lgrad(0, ky + 3, 0, ky + 10, ['#5a4880', '#1e1530'])); c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(-35.2 + k * 8.6, ky + 3.6, 0.9, 4.4); }
+      c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 1.3; c.beginPath(); c.moveTo(-40, ky + 1); c.lineTo(40, ky + 1); c.stroke();
+      rrect(-43, ky + 17.2, 86, 1.8, 0.9, '#ffd979');
+      star(22, -22, 7, 3, '#ffd23f', '#c48a00', 1.4);
+      });
+      // the keys under the hands go down
+      if (on && h > 0.35) for (const hx of [-18 + a, 18 - a]) { const kk = clamp(Math.floor((hx + 40) / 8), 0, 9); c.fillStyle = `rgba(150,110,230,${0.3 + h * 0.35})`; c.fillRect(-40 + kk * 8 + 0.6, ky + 10.6, 6.8, 4.4); }
       arm(-20, -52, -18 + a, ky + 4 - (on ? h * 4 : 0), P); arm(20, -52, 18 - a, ky + 4 - (on ? (1 - h) * 3 : 0), P);
       break;
     }
@@ -537,14 +605,25 @@ function drawMusician(id, st) {
     case 'xylo': {
       drawAnimal(an, face);
       const y = -34;
-      c.strokeStyle = '#8a5a30'; c.lineWidth = 3; c.beginPath(); c.moveTo(-36, y + 8); c.lineTo(-30, -2); c.moveTo(36, y + 8); c.lineTo(30, -2); c.stroke();
-      rrect(-48, y + 2, 96, 7, 3, '#b07a45', '#7a5030', 2);
-      const cols = BARS.slice(0, 7);
-      cols.forEach((col, k) => { const bw = 11, bx = -45 + k * 13, bh = 26 - k * 2; rrect(bx, y - bh + 8, bw, bh, 3, col, shade(col, -0.35), 1.8); ell(bx + bw / 2, y - bh + 12, 1.6, 1.6, 'rgba(255,255,255,.8)'); });
+      // wooden frame (outlined legs, grained rail) and shiny bars on little pins
       const lh = on ? (st.beat % 2 ? h : 0) : 0, rh = on ? (st.beat % 2 ? 0 : h) : 0;
+      const hitL = 1, hitR = 5;   // the bars under the two mallets
+      part('xylo', -50, -55, 100, 57, () => {
+      tube([-36, y + 8, -30, -2], 4.6, 2.6, '#5a3818', '#a8743e'); tube([36, y + 8, 30, -2], 4.6, 2.6, '#5a3818', '#a8743e');
+      rrect(-48, y + 2, 96, 7, 3, lgrad(0, y + 2, 0, y + 9, ['#d29a5e', '#b07a45', '#8a5a30']), '#6a4020', 2);
+      c.strokeStyle = 'rgba(90,50,20,.35)'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(-44, y + 4.6); c.bezierCurveTo(-20, y + 3.4, 10, y + 6.4, 44, y + 4.8); c.moveTo(-40, y + 6.8); c.bezierCurveTo(-10, y + 7.6, 20, y + 5.8, 42, y + 7); c.stroke();
+      BARS.slice(0, 7).forEach((col, k) => {
+        const bw = 11, bx = -45 + k * 13, bh = 26 - k * 2, top = y - bh + 8;
+        rrect(bx, top, bw, bh, 3, lgrad(bx, 0, bx + bw, 0, [shade(col, 0.12), col, shade(col, -0.16)]), shade(col, -0.38), 1.8);
+        rrect(bx + 2.5, top + 1.8, 2.2, bh * 0.5, 1.1, 'rgba(255,255,255,.5)');
+        for (const py of [top + 5, top + bh - 4]) ell(bx + bw / 2, py, 1.5, 1.5, '#eef1f7', '#6a7088', 0.8);
+      });
+      });
+      // the struck bar flashes
+      for (const [k, lit] of [[hitL, lh], [hitR, rh]]) if (lit > 0.3) { const bh = 26 - k * 2; rrect(-45 + k * 13, y - bh + 8, 11, bh, 3, `rgba(255,255,255,${lit * 0.45})`); }
       arm(-20, -52, -20, -60 + lh * 10, P); arm(20, -52, 20, -60 + rh * 10, P);
       c.strokeStyle = '#7a5530'; c.lineWidth = 2.4;
-      for (const [hx, hy, ex, ey] of [[-20, -60 + lh * 10, -32, -46 + lh * 12], [20, -60 + rh * 10, 30, -46 + rh * 12]]) { c.beginPath(); c.moveTo(hx, hy); c.lineTo(ex, ey); c.stroke(); ell(ex, ey, 4.4, 4.4, '#ff6b6b', '#a32030', 1.6); }
+      for (const [hx, hy, ex, ey] of [[-20, -60 + lh * 10, -32, -46 + lh * 12], [20, -60 + rh * 10, 30, -46 + rh * 12]]) { c.beginPath(); c.moveTo(hx, hy); c.lineTo(ex, ey); c.stroke(); ell(ex, ey, 4.4, 4.4, rgrad(ex, ey, 0.5, 4.4, ['#ffb0a8', '#ff6b6b', '#d84040'], -1.5, -1.5), '#a32030', 1.6); }
       break;
     }
     case 'trumpet': {
@@ -608,6 +687,7 @@ function drawMusician(id, st) {
 }
 // ---------- 樂器本體（舞台、按鈕、圖示共用） ----------
 function violinArt() {   // 原點＝琴身中心，琴頸朝上（-y）
+  part('violin', -17, -56, 34, 77, () => {
   rrect(-2.6, -48, 5.2, 30, 2, '#3e2412');
   ell(0, -50, 3.6, 4.6, '#7a3a1a', '#3e2412', 1.6);
   c.beginPath(); c.moveTo(0, -20);
@@ -617,21 +697,31 @@ function violinArt() {   // 原點＝琴身中心，琴頸朝上（-y）
   c.fillStyle = '#3e2412'; c.fillRect(-2.6, 8, 5.2, 3.5);
   c.strokeStyle = 'rgba(255,255,230,.85)'; c.lineWidth = 0.6; for (const dx of [-1.2, -0.4, 0.4, 1.2]) { c.beginPath(); c.moveTo(dx, -46); c.lineTo(dx * 1.4, 10); c.stroke(); }
   ell(-5, -12, 2.5, 5, 'rgba(255,255,255,.3)', null, 0, 0.3);
+  });
 }
 function fluteArt(len) {  // 原點＝吹口那一端，往右延伸
+  part('flute' + len, -4, -6, len + 6, 12, () => {
   rrect(0, -3.4, len, 6.8, 3.4, lgrad(0, -4, 0, 4, ['#ffffff', '#c9d4e4', '#8a98b0']), '#5a6a88', 1.8);
   rrect(-3, -4.2, 6, 8.4, 2, '#dfe6f2', '#5a6a88', 1.5);
   for (let k = 0; k < 6; k++) ell(len * 0.3 + k * len * 0.1, -0.3, 1.8, 1.8, '#4a5878');
   rrect(len * 0.3 - 3, -5, len * 0.55, 1.6, 0.8, 'rgba(255,255,255,.7)');
+  });
 }
 function celloArt() {    // 原點＝琴腳
+  part('cello', -25, -118, 50, 120, () => {
   rrect(-3.5, -108, 7, 60, 3, '#5a3a22'); ell(0, -110, 5, 6, '#7a4a26', '#3e2412', 2);
   c.beginPath(); c.moveTo(0, -70);
   c.bezierCurveTo(-20, -72, -20, -52, -12, -46); c.bezierCurveTo(-24, -40, -24, -4, 0, -2); c.bezierCurveTo(24, -4, 24, -40, 12, -46); c.bezierCurveTo(20, -52, 20, -72, 0, -70); c.closePath();
   c.fillStyle = lgrad(-20, -60, 20, -10, ['#f0a060', '#c8692a', '#9a4a18']); c.fill(); c.strokeStyle = '#6a3410'; c.lineWidth = 3; c.stroke();
   c.strokeStyle = '#3e2412'; c.lineWidth = 2; for (const sd of [-1, 1]) { c.beginPath(); c.moveTo(sd * 7, -40); c.quadraticCurveTo(sd * 9, -32, sd * 7, -24); c.stroke(); }
+  c.save(); c.translate(0, -36); c.scale(0.88, 0.9); c.translate(0, 36); c.beginPath(); c.moveTo(0, -70);
+  c.bezierCurveTo(-20, -72, -20, -52, -12, -46); c.bezierCurveTo(-24, -40, -24, -4, 0, -2); c.bezierCurveTo(24, -4, 24, -40, 12, -46); c.bezierCurveTo(20, -52, 20, -72, 0, -70); c.restore();
+  c.strokeStyle = 'rgba(70,30,5,.35)'; c.lineWidth = 1; c.stroke();   // purfling
+  ell(-11, -56, 2.6, 8, 'rgba(255,255,255,.3)', null, 0, 0.25); ell(-13, -26, 3, 8, 'rgba(255,255,255,.22)', null, 0, 0.2);
   c.fillStyle = '#3e2412'; c.fillRect(-4, -20, 8, 5);
+  rrect(-7, -32, 14, 2.6, 1, '#e8cfa0', '#7a5530', 0.8);   // bridge
   c.strokeStyle = 'rgba(255,255,230,.8)'; c.lineWidth = 0.8; for (const dx of [-1.8, -0.6, 0.6, 1.8]) { c.beginPath(); c.moveTo(dx, -104); c.lineTo(dx * 1.6, -18); c.stroke(); }
+  });
 }
 // 只有樂器（不畫動物）的圓形圖示：🎧 哪個樂器在響
 function instrIcon(id, cx, cy, r) {
@@ -656,18 +746,25 @@ function instrIcon(id, cx, cy, r) {
 }
 
 function guitarArt() {   // 原點＝琴身中段，琴頸朝左
+  part('guitar', -62, -19, 96, 38, () => {
   rrect(-50, -3.5, 34, 7, 2, '#7a4a26', '#4a2a12', 1.8); rrect(-60, -6, 12, 12, 3, '#4a2a12');
   c.beginPath(); c.arc(-4, 0, 13, 0, 7); c.arc(14, 0, 17, 0, 7); c.fillStyle = lgrad(-16, -16, 30, 16, ['#ffd27a', '#f39a2a', '#d06a10']); c.fill();
   c.beginPath(); c.arc(-4, 0, 13, Math.PI * 0.62, Math.PI * 1.38); c.arc(14, 0, 17, -Math.PI * 0.75, Math.PI * 0.75); c.closePath(); c.strokeStyle = '#8a3c08'; c.lineWidth = 2.8; c.stroke();
-  ell(4, 0, 6, 6, '#4a2a12'); rrect(20, -6, 4, 12, 1.5, '#4a2a12');
+  ell(4, 0, 8.2, 8.2, null, '#c8852a', 1.6); ell(4, 0, 6, 6, '#4a2a12'); rrect(20, -6, 4, 12, 1.5, '#4a2a12');
+  ell(16, -9, 7, 2.2, 'rgba(255,255,255,.4)', null, 0, 0.25);
   c.strokeStyle = 'rgba(255,255,230,.85)'; c.lineWidth = 0.8; for (const dy of [-2, 0, 2]) { c.beginPath(); c.moveTo(-56, dy); c.lineTo(22, dy); c.stroke(); }
+  });
 }
 function trumpetArt() {  // 原點＝吹嘴，喇叭口朝右
+  part('trumpet', -2, -16, 63, 32, () => {
   const gold = lgrad(0, -6, 0, 6, ['#fff1a0', '#ffcc3a', '#c99a10']);
   rrect(0, -3.5, 40, 7, 3, gold, '#9a7400', 2);
   c.beginPath(); c.moveTo(38, -4); c.quadraticCurveTo(48, -6, 56, -14); c.lineTo(56, 14); c.quadraticCurveTo(48, 6, 38, 4); c.closePath(); c.fillStyle = gold; c.fill(); c.strokeStyle = '#9a7400'; c.lineWidth = 2.2; c.stroke();
   ell(56, 0, 3.5, 14, '#ffe27a', '#9a7400', 2);
-  for (const vx of [14, 21, 28]) rrect(vx - 2.2, -11, 4.4, 8, 1.5, '#ffcc3a', '#9a7400', 1.5);
+  rrect(3, -2.6, 34, 1.3, 0.6, 'rgba(255,255,255,.75)');
+  ell(56, 0, 1.6, 9, '#c99a10');
+  for (const vx of [14, 21, 28]) { rrect(vx - 2.2, -11, 4.4, 8, 1.5, '#ffcc3a', '#9a7400', 1.5); ell(vx, -11.5, 2.8, 1.2, '#fff6c8', '#9a7400', 1); }
+  });
 }
 // cached small pictures of musicians (picture cards, timeline, bubbles)
 const iconCache = new Map();
@@ -824,6 +921,59 @@ function bgDraw(theme) {
     for (let k = 0; k < 40; k++) { const sx2 = (k * 97.3) % W, sy2 = fy + 22 + ((k * 61.7) % Math.max(20, H - fy - 26)); c.save(); c.translate(sx2, sy2); c.rotate(k); rrect(-4, -1.5, 8, 3, 1.5, BARS[k % 8]); c.restore(); }
     for (const sx2 of [0.03, 0.97]) caneStick(W * sx2, fy + (H - fy) * 0.75, clamp(fy / 260, 0.6, 1.3));
   }
+  depthPass(theme, fy);
+}
+// ---------- depth: horizon haze (far things fade), floor gets darker toward the viewer, soft vignette ----------
+const HAZE = { hall: '255,196,150', park: '236,250,255', beach: '255,250,232', space: '150,140,235', rain: '130,150,210', forest: '255,196,160', snow: '255,255,255', candy: '255,240,250' };
+const NEAR = { hall: '60,25,5', park: '20,70,20', beach: '140,90,30', space: '15,10,50', rain: '5,10,35', forest: '10,40,20', snow: '70,100,160', candy: '170,60,110' };
+function depthPass(theme, fy) {
+  const hz = Math.max(36, fy * 0.32), hc = HAZE[theme], nc = NEAR[theme];
+  c.fillStyle = lgrad(0, fy - hz, 0, fy + hz * 0.45, [`rgba(${hc},0)`, `rgba(${hc},.38)`, `rgba(${hc},.16)`, `rgba(${hc},0)`]); c.fillRect(0, fy - hz, W, hz * 1.45);
+  const fl = H - fy;
+  c.fillStyle = lgrad(0, fy + fl * 0.3, 0, H, [`rgba(${nc},0)`, `rgba(${nc},.10)`, `rgba(${nc},.22)`]); c.fillRect(0, fy + fl * 0.3, W, fl * 0.7 + 1);
+  const R0 = Math.max(W, H);
+  c.fillStyle = rgrad(W / 2, H * 0.46, Math.min(W, H) * 0.42, R0 * 0.78, ['rgba(20,10,30,0)', 'rgba(20,10,30,.07)', 'rgba(20,10,30,.2)']); c.fillRect(0, 0, W, H);
+}
+// ---------- foreground: a low prop in each bottom corner of the stage, drawn in front of the band (cached sprites) ----------
+let fgParts = [];
+function fgBuild(theme) {
+  fgParts = [];
+  const st = R.stage; if (!st) return;
+  const px = cv._mgScale || 1, sc = clamp(Math.min(W, H) / 520, 0.6, 1.25), bw = 150 * sc, bh = 64 * sc, base = Math.min(H, st.y + st.h + 4);
+  for (const sd of [-1, 1]) {
+    // never cover a musician or its podium: only use the free strip beside the nearest low podium
+    let free = bw;
+    for (const sl of slots) if (sl.by + 20 * sl.s > base - bh) free = Math.min(free, sd < 0 ? sl.cx - 70 * sl.s - st.x : st.x + st.w - (sl.cx + 70 * sl.s));
+    if (free < 44 * sc) continue;
+    const w2 = Math.min(bw, free);
+    const cvs = document.createElement('canvas'); cvs.width = Math.ceil(w2 * px); cvs.height = Math.ceil(bh * px);
+    const g = cvs.getContext('2d'); g.setTransform(-px * sc * sd, 0, 0, px * sc, sd < 0 ? 0 : w2 * px, bh * px);   // origin = outer bottom corner, +x points inward
+    withCtx(g, () => fgProp(theme));
+    fgParts.push({ cv: cvs, x: sd < 0 ? st.x : st.x + st.w - w2, y: base - bh, w: w2, h: bh });
+  }
+}
+function fgProp(theme) {
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  const blades = (cols, n, hgt) => { for (let k = 0; k < n; k++) { const bx = 4 + k * 9 + (k % 3) * 2, hh = hgt * (0.55 + ((k * 37) % 10) / 22), lean = 6 + (k % 4) * 3; c.beginPath(); c.moveTo(bx - 4, 2); c.quadraticCurveTo(bx + lean * 0.3, -hh * 0.6, bx + lean, -hh); c.quadraticCurveTo(bx + lean * 0.2, -hh * 0.45, bx + 5, 2); c.closePath(); c.fillStyle = cols[k % cols.length]; c.fill(); } };
+  if (theme === 'hall') {          // brass footlights at the stage edge, glowing up
+    for (const fx of [26, 88]) { c.save(); c.translate(0, -5); c.fillStyle = rgrad(fx, -8, 2, 46, ['rgba(255,226,150,.5)', 'rgba(255,210,120,.18)', 'rgba(255,210,120,0)']); c.fillRect(fx - 46, -58, 92, 60); ell(fx, -2, 14, 9, lgrad(0, -11, 0, 4, ['#ffe89a', '#d89a2a', '#7a4a10']), '#4a2a08', 2); ell(fx - 4, -6, 5, 2.4, 'rgba(255,255,240,.8)'); rrect(fx - 16, -1, 32, 5, 2, '#3a2210'); c.restore(); }
+  } else if (theme === 'park' || theme === 'forest') {
+    const dk = theme === 'park' ? ['#3f9a3a', '#2f7f30', '#56b04a'] : ['#2a6a3a', '#1f5530', '#3a7a44'];
+    blades(dk, 11, 46);
+    for (const [fx, fy2, col] of theme === 'park' ? [[30, -30, '#ff8fc0'], [66, -22, '#ffd23f']] : [[40, -24, '#ff7a6a']]) { ell(fx, fy2 + 10, 1.4, 10, '#2f7f30'); for (let p = 0; p < 5; p++) ell(fx + Math.cos(p * 1.256) * 4.5, fy2 + Math.sin(p * 1.256) * 4.5, 3.6, 3.6, col, shade(col, -0.3), 1); ell(fx, fy2, 2.6, 2.6, '#fff3a0'); }
+  } else if (theme === 'beach') {
+    ell(40, 6, 52, 16, lgrad(0, -10, 0, 20, ['#f2d08a', '#d8a85a']));
+    blades(['#8aa84a', '#6f8f3a', '#a8bf5a'], 7, 40);
+    star(92, -6, 9, 4, '#ff9f7a', '#c8502a', 1.6);
+  } else if (theme === 'snow') {
+    ell(30, 4, 60, 22, lgrad(0, -18, 0, 20, ['#ffffff', '#dce9f8']), '#a8c0e0', 2); ell(84, 8, 34, 14, lgrad(0, -6, 0, 20, ['#ffffff', '#dce9f8']), '#a8c0e0', 2);
+    ell(18, -10, 16, 3, 'rgba(255,255,255,.9)');
+  } else if (theme === 'candy') {
+    for (const [gx, gr, col] of [[14, 14, '#ff6fb7'], [38, 11, '#7fe0d0'], [58, 9, '#ffd27a'], [26, 9, '#b9a6ff']]) { ell(gx, -gr * 0.6, gr, gr, rgrad(gx, -gr * 0.6, 1, gr, [shade(col, 0.5), col, shade(col, -0.15)], -gr * 0.35, -gr * 0.35), shade(col, -0.35), 1.6); ell(gx - gr * 0.35, -gr, gr * 0.28, gr * 0.16, 'rgba(255,255,255,.8)'); }
+  } else {                        // space / rain: a few dark rocks
+    const rc = theme === 'space' ? ['#5a5690', '#3f3a70'] : ['#3a4670', '#283258'];
+    for (const [rx, rw, rh2] of [[16, 26, 20], [52, 20, 14], [76, 12, 9]]) { c.beginPath(); c.moveTo(rx - rw, 3); c.quadraticCurveTo(rx - rw * 0.8, -rh2, rx - rw * 0.1, -rh2 * 1.05); c.quadraticCurveTo(rx + rw * 0.8, -rh2 * 0.9, rx + rw, 3); c.closePath(); c.fillStyle = lgrad(0, -rh2, 0, 3, rc); c.fill(); c.strokeStyle = shade(rc[1], -0.35); c.lineWidth = 1.6; c.stroke(); ell(rx - rw * 0.3, -rh2 * 0.6, rw * 0.25, rh2 * 0.12, 'rgba(255,255,255,.22)'); }
+  }
 }
 function pine(px, py, s, col, dark, snowy) {
   rrect(px - 4 * s, py - 16 * s, 8 * s, 18 * s, 2, '#6a4a2a');
@@ -890,7 +1040,7 @@ function background() {
     const px = cv._mgScale || 1;
     bgCv = bgCv || document.createElement('canvas'); bgCv.width = Math.round(W * px); bgCv.height = Math.round(H * px);
     const g = bgCv.getContext('2d'); g.setTransform(px, 0, 0, px, 0, 0);
-    withCtx(g, () => bgDraw(LV.theme)); bgKey = k;
+    withCtx(g, () => bgDraw(LV.theme)); fgBuild(LV.theme); bgKey = k;
   }
   x.drawImage(bgCv, 0, 0, W, H);
   // live touches: sweeping spotlights, rain, twinkles
@@ -926,6 +1076,41 @@ function background() {
   if (LV.theme === 'space') for (let k2 = 0; k2 < 6; k2++) { const a = 0.5 + 0.5 * Math.sin(t * 3 + k2 * 1.7); x.globalAlpha = a; c = x; star((k2 * 191 + 70) % W, (k2 * 113 + 30) % Math.max(40, fy - 20), 5, 2, '#fff7b0'); x.globalAlpha = 1; }
 }
 function hexA(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+// ---------- a musician's podium, pre-drawn once per (musician, on/off, number, size) ----------
+// origin = centre of the top face (slot.by); ~ -66..66 × -14..28 units
+const riserCache = new Map();
+function riserImg(col, on, label, k) {
+  const px = cv._mgScale || 1, key = `${col}|${on ? 1 : 0}|${label}|${Math.round(k * 100)}|${px}`;
+  let r = riserCache.get(key); if (r) return r;
+  if (riserCache.size > 80) riserCache.clear();
+  const K = k * px, ox = 68, oy = 16, wu = 136, hu = 46;
+  const cvs = document.createElement('canvas'); cvs.width = Math.ceil(wu * K); cvs.height = Math.ceil(hu * K);
+  const g = cvs.getContext('2d'); g.setTransform(K, 0, 0, K, ox * K, oy * K);
+  const dk = shade(col, -0.5);
+  withCtx(g, () => {
+    c.lineJoin = 'round';
+    // soft contact shadow on the floor
+    c.save(); c.translate(0, 12); c.scale(1, 0.22); c.fillStyle = rgrad(0, 0, 10, 66, ['rgba(30,20,10,.32)', 'rgba(30,20,10,.14)', 'rgba(30,20,10,0)']); c.beginPath(); c.arc(0, 0, 66, 0, 7); c.fill(); c.restore();
+    // side band: a short lacquered cylinder, darker at the edges
+    c.beginPath(); c.moveTo(-56, 0); c.lineTo(-56, 6); c.ellipse(0, 6, 56, 12, 0, Math.PI, 0, true); c.lineTo(56, 0); c.ellipse(0, 0, 56, 12, 0, 0, Math.PI, false); c.closePath();
+    c.fillStyle = lgrad(-56, 0, 56, 0, [shade(col, -0.48), shade(col, -0.18), shade(col, -0.06), shade(col, -0.22), shade(col, -0.52)]); c.fill();
+    c.strokeStyle = dk; c.lineWidth = 2; c.stroke();
+    // brass trim around the band
+    c.strokeStyle = 'rgba(255,220,130,.85)'; c.lineWidth = 1.6; c.beginPath(); c.ellipse(0, 3.4, 55, 12, 0, 0.1, Math.PI - 0.1); c.stroke();
+    c.strokeStyle = 'rgba(120,70,0,.35)'; c.lineWidth = 0.8; c.beginPath(); c.ellipse(0, 4.6, 55, 12, 0, 0.12, Math.PI - 0.12); c.stroke();
+    // top face (bright when the musician plays, soft pastel when resting)
+    ell(0, 0, 56, 12, rgrad(0, 0, 4, 58, on ? [shade(col, 0.5), shade(col, 0.24), shade(col, 0.04)] : [shade(col, 0.78), shade(col, 0.58), shade(col, 0.4)], -16, -4), shade(col, -0.38), 2);
+    c.strokeStyle = on ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.4)'; c.lineWidth = 1.2; c.beginPath(); c.ellipse(0, 0.6, 45, 9, 0, Math.PI * 0.05, Math.PI * 0.95); c.stroke();
+    c.strokeStyle = hexA('#3a2210', 0.13); c.lineWidth = 1.2; c.beginPath(); c.ellipse(0, -0.6, 45, 9, 0, Math.PI * 1.05, Math.PI * 1.95); c.stroke();
+    ell(-22, -4.5, 17, 2.4, 'rgba(255,255,255,.6)', null, 0, -0.04);
+    // number plaque (for keyboard players): white disc, dark numeral
+    const nx = 47, ny = 5;
+    if (label == null) return;
+    ell(nx, ny + 1, 9.2, 9.2, 'rgba(40,25,10,.25)'); ell(nx, ny, 9.2, 9.2, '#fffaf0', dk, 1.8);
+    c.fillStyle = shade(col, -0.6); c.font = `800 ${((10 * k + 3) / k).toFixed(2)}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, nx, ny + 0.6);
+  });
+  r = { cv: cvs, ox: ox * k, oy: oy * k, w: wu * k, h: hu * k }; riserCache.set(key, r); return r;
+}
 
 // =====================================================================
 // helpers for the modes
@@ -1901,9 +2086,13 @@ function press(p) {
   if (b && MODE.pad) { MODE.pad(b.k || 0); hud(); return; }
   const i = hitSlot(p);
   if (i >= 0) {
+    const sl = slots[i], wasOn = sl.on, wasShake = sl.shake;
     if (MODE.tap) MODE.tap(i);
     else if (LV.pads && LV.pads.includes(slots[i].id)) { slots[i].shake = 0.35; MG.sfx('boing'); }   // the call-and-response leaders just giggle
     else setOn(i, !slots[i].on);
+    // face reaction only (no effect on the rules): wakes up surprised, yawns when resting, puzzled on a miss, giggles otherwise
+    sl.reactK = !wasOn && sl.on ? 'wow' : wasOn && !sl.on ? 'yawn' : sl.shake > wasShake && MODE.tap ? 'oops' : 'happy';
+    sl.react = sl.reactK === 'yawn' ? 0.9 : 0.75;
     hud(); return;
   }
   if (inR(p, R.hero)) { heroHappy('tongue', 0.8); MG.sfx('jump'); return; }
@@ -1932,18 +2121,21 @@ function draw() {
     // riser + spotlight
     const glow = s.on || s.lead > 0 ? 0.35 + s.h * 0.4 : 0;
     if (glow) { x.fillStyle = rgrad(s.cx, s.by - 60 * k, 4, 90 * k, [hexA(INSTR[s.id].c, glow * 0.7), hexA(INSTR[s.id].c, 0)]); x.fillRect(s.cx - 95 * k, s.by - 160 * k, 190 * k, 190 * k); }
-    ell(s.cx, s.by + 4 * k, 56 * k, 12 * k, shade(INSTR[s.id].c, -0.25));
-    ell(s.cx, s.by + 1 * k, 56 * k, 12 * k, s.on ? shade(INSTR[s.id].c, 0.25) : shade(INSTR[s.id].c, 0.55), shade(INSTR[s.id].c, -0.3), 2);
-    ell(s.cx - 18 * k, s.by - 2 * k, 18 * k, 3 * k, 'rgba(255,255,255,.4)');
+    // the podium (a cached sprite: lacquered top, shaded side band, brass trim, number plaque, contact shadow)
+    const rs = riserImg(INSTR[s.id].c, s.on, String(i + 1), k);
+    x.drawImage(rs.cv, s.cx - rs.ox, s.by - rs.oy, rs.w, rs.h);
     const sh = s.shake > 0 ? Math.sin(s.shake * 50) * 5 * k : 0, pop = s.pop > 0 ? Math.sin(s.pop * Math.PI) * 0.08 : 0;
-    x.save(); x.translate(s.cx + sh, s.by); x.scale(k * (1 + pop), k * (1 - pop * 0.5));
     const awake = s.on || s.lead > 0, blink = ((t + i * 1.37) % 3.9) < 0.13;
-    drawMusician(s.id, { on: awake, h: s.h, ph, beat, hat: s.hat, sleep: LV.type === 'wake' || LV.type === 'listen' ? true : undefined, cym: s.h, blink: awake && blink && s.h < 0.3, happy: (state === 'finale' && s.on && s.h > 0.6) || s.lead > 0.6 });
-    x.restore();
+    // sleepers breathe slowly (a soft up-and-down squash from the feet)
+    const breathe = awake ? 0 : Math.sin(t * 1.9 + i * 1.3) * 0.018;
+    x.save(); x.translate(s.cx + sh, s.by); x.scale(k * (1 + pop - breathe * 0.4), k * (1 - pop * 0.5 + breathe)); artK = k * (cv._mgScale || 1);
+    // a short face reaction after the player taps this musician
+    const rk = s.react > 0 ? s.reactK : null;
+    drawMusician(s.id, { on: awake, h: s.h, ph, beat, hat: s.hat, sleep: LV.type === 'wake' || LV.type === 'listen' ? true : undefined, cym: s.h, blink: awake && blink && s.h < 0.3 && !rk, happy: (state === 'finale' && s.on && s.h > 0.6) || s.lead > 0.6 || rk === 'happy', react: rk });
+    artK = 0; x.restore();
     if (!s.on && LV.type === 'wake') { x.fillStyle = '#7a8ce0'; x.font = `900 ${Math.round(18 * k)}px ${FONT}`; x.textAlign = 'center'; x.globalAlpha = 0.6 + 0.4 * Math.sin(t * 2 + i); x.fillText('z', s.cx + 30 * k, s.by - 118 * k - (t * 8 + i * 5) % 10); x.font = `900 ${Math.round(13 * k)}px ${FONT}`; x.fillText('z', s.cx + 42 * k, s.by - 132 * k - (t * 8 + i * 5) % 10); x.globalAlpha = 1; }
-    // tiny number for keyboard players
-    x.fillStyle = 'rgba(80,50,20,.35)'; x.font = `800 ${Math.round(10 * k + 3)}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(i + 1), s.cx + 46 * k, s.by + 2 * k);
   }
+  for (const f of fgParts) x.drawImage(f.cv, f.x, f.y, f.w, f.h);
   if (MODE && MODE.over && state !== 'menu' && !(med && med.wait > 0)) MODE.over();
   // flying notes
   for (const n of notes) { x.globalAlpha = Math.min(1, n.life * 1.5); noteGlyph(n.x, n.y, n.r, n.col); }
@@ -1957,7 +2149,10 @@ function draw() {
       for (let i = 0; i < n; i++) { const done = i < med.k || (i === med.k && med.wait > 0); ell(x0 + i * d * 2.6, y, d * 0.6, d * 0.6, done ? '#ffb02e' : i === med.k ? '#ffe6a8' : 'rgba(0,0,0,.08)', done || i === med.k ? '#c47a00' : null, 1.5); }
     }
   }
-  if (R.hero) { const hr = Math.min(R.hero.w * 0.36, R.hero.h * 0.34); ell(R.hero.x + R.hero.w / 2, R.hero.y + R.hero.h - 6, hr * 1.25, hr * 0.28, '#a0683a', '#6a4020', 2); drawHeroAt(R.hero.x + R.hero.w / 2, R.hero.y + R.hero.h - 8, hr); }
+  if (R.hero) {   // the conductor's own little wooden podium
+    const hr = Math.min(R.hero.w * 0.36, R.hero.h * 0.34), pk = hr * 1.25 / 56, top = R.hero.y + R.hero.h - 6 - 5 * pk, rs = riserImg('#b0743c', true, null, pk);
+    x.drawImage(rs.cv, R.hero.x + R.hero.w / 2 - rs.ox, top - rs.oy, rs.w, rs.h); drawHeroAt(R.hero.x + R.hero.w / 2, top - 2, hr);
+  }
   if (R.pads && MODE && MODE.drawPads && state !== 'menu') MODE.drawPads();
   MG.fx.draw(x);
   drawFloats();
@@ -2016,7 +2211,7 @@ MG.loop(dt => {
     if (Math.random() < 0.55) notes.push({ x: s.cx + (Math.random() - 0.3) * 40 * s.s, y: s.by - 120 * s.s, vx: (Math.random() - 0.5) * 30, vy: -50 - Math.random() * 30, life: 1.1, col: INSTR[s.id].c, r: 6 * s.s });
   }
   if (visQ.length > 400) visQ.splice(0, visQ.length - 400);
-  for (const s of slots) { s.h = Math.max(0, s.h - dt * 4); s.pop = Math.max(0, s.pop - dt * 3); s.shake = Math.max(0, s.shake - dt); s.lead = Math.max(0, s.lead - dt); }
+  for (const s of slots) { s.h = Math.max(0, s.h - dt * 4); s.pop = Math.max(0, s.pop - dt * 3); s.shake = Math.max(0, s.shake - dt); s.lead = Math.max(0, s.lead - dt); s.react = Math.max(0, (s.react || 0) - dt); }
   for (const n of notes) { n.x += n.vx * dt + Math.sin(t * 5 + n.y * 0.05) * 0.4; n.y += n.vy * dt; n.life -= dt; }
   notes = notes.filter(n => n.life > 0); if (notes.length > 80) notes.splice(0, notes.length - 80);
   for (const f of floats) f.life -= dt; floats = floats.filter(f => f.life > 0);
