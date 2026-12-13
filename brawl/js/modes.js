@@ -89,8 +89,10 @@ function challengeStage(kind, start = 1) {
 }
 const CHAL_INFO = {
   tower: { name: '無盡挑戰塔', desc: '一層一層往上打，怪獸越來越強，每 5 層有一個守關魔王。每過一層會補一點血。' },
-  rush: { name: '魔王連戰', desc: '打過的魔王一個接一個上場，中間只補一點血，看看多快可以全部打完。' }
+  rush: { name: '魔王連戰', desc: '打過的魔王一個接一個上場，中間只補一點血，看看多快可以全部打完。可以 2 個人一起，或 3、4 個人各拿一支手機；魔王的血會跟著人數變多，一個人和多人的紀錄分開記。' }
 };
+// 魔王連戰的紀錄：一個人是 rush.<難度>（舊存檔沿用），兩個人以上是 rush.<難度>.team
+function rushKey(diff, players) { return 'rush.' + diff + (players > 1 ? '.team' : ''); }
 function rushUnlocked() { return store.get('cleared', []).includes(3) || store.get('unlockAll', false); }
 
 {
@@ -158,8 +160,10 @@ Object.assign(BUDDY, { shi: 'ling', ling: 'shi', slugger: 'rex' });   // who tal
     document.querySelectorAll('#towerStartRow .opt').forEach(o => { const n = +o.dataset.s, ok = towerStartOk(n, M.diff); o.disabled = !ok; o.setAttribute('aria-pressed', n === M.towerStart); o.title = ok ? '' : `這個難度先爬過第 ${n - 1} 層`; o.textContent = ok ? `第 ${n} 層` : `🔒 第 ${n} 層`; });
     document.querySelectorAll('#chalRow .opt').forEach(o => { o.setAttribute('aria-pressed', o.dataset.c === M.chal); if (o.dataset.c === 'rush') { o.disabled = !rushUnlocked(); o.title = o.disabled ? '先打通第四關' : ''; } });
     const fmt = s => `${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`;
-    const best = M.chal === 'tower' ? store.get('tower.' + M.diff, 0) : store.get('rush.' + M.diff, null);
-    $('chalNote').textContent = CHAL_INFO[M.chal].desc + (M.chal === 'tower' ? (best ? `（這個難度最高：第 ${best} 層）` : '') : (best ? `（這個難度最快：${fmt(best.t)}，${best.n} 個魔王）` : '')) + (!rushUnlocked() ? '　魔王連戰：打通第四關後開放。' : '');
+    const best = M.chal === 'tower' ? store.get('tower.' + M.diff, 0) : null;
+    const solo = store.get(rushKey(M.diff, 1), null), team = store.get(rushKey(M.diff, 2), null);
+    const rushNote = [solo && `一個人最快 ${fmt(solo.t)}（${solo.n} 個魔王）`, team && `多人最快 ${fmt(team.t)}（${team.n} 個魔王）`].filter(Boolean).join('、');
+    $('chalNote').textContent = CHAL_INFO[M.chal].desc + (M.chal === 'tower' ? (best ? `（這個難度最高：第 ${best} 層）` : '') : (rushNote ? `（這個難度${rushNote}）` : '')) + (!rushUnlocked() ? '　魔王連戰：打通第四關後開放。' : '');
   };
   syncMenu();
 }

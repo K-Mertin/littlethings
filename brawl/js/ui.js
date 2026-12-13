@@ -409,10 +409,12 @@ function showResult() {
     HEROES.filter(h => heroUnlocked(h) && !before.includes(h)).forEach(h => rows.push(['新角色解鎖！', CHARS[h].name]));
     W.label = fl ? `爬到第 ${fl} 層！` : '挑戰結束';
   } else if (W.challenge === 'rush') {
-    const n = W.stage.areas.length, beat = W.win ? n : W.areaIdx, key = 'rush.' + W.diffN, best = store.get(key, null);
+    // 一個人和好幾個人一起打分開記錄（多人打得比較快，不會蓋掉一個人的紀錄）
+    const n = W.stage.areas.length, beat = W.win ? n : W.areaIdx, key = rushKey(W.diffN, W.players.length), best = store.get(key, null);
     let nb = false; if (W.win && (!best || best.n < n || (best.n === n && tsec < best.t))) { store.set(key, { t: tsec, n }); nb = true; }
     rows = [['打倒魔王', `${beat} / ${n}`], ['時間', ts + (nb ? ' 新紀錄！' : '')], ['擊倒', W.kos]];
-    if (best && !nb) rows.splice(2, 0, ['最快紀錄', `${(best.t / 60) | 0}:${String(best.t % 60).padStart(2, '0')}（${best.n} 個）`]);
+    if (best && !nb) rows.splice(2, 0, [two ? '多人最快紀錄' : '最快紀錄', `${(best.t / 60) | 0}:${String(best.t % 60).padStart(2, '0')}（${best.n} 個）`]);
+    if (two) rows.splice(1, 0, ['人數', `${W.players.length} 人一起`]);
     if (two) W.players.forEach(p => rows.push([`${p.slot + 1}P ${p.def.name}`, `擊倒 ${p.kos}`]));
     W.label = W.win ? '魔王全部打倒！' : '挑戰結束';
   } else if (W.mode === 'stage') {
