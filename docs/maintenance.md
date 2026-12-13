@@ -26,6 +26,5 @@
 - **ABC 可能的孤兒音檔**：267 個 m4a（約 3.3 MB）不在 `phrases.tsv`。句子是動態組的，靜態比對不能確定沒在用，見 `docs/audio.md`。
 - **舊 GitHub Pages**：k-mertin.github.io/littlethings 可能還開著，會曝露 GitHub 帳號；要不要到 repo Settings → Pages 關掉。
 - **未上架的 face／face3d／street**：佔 ~26 MB。保留網址（MK 的決定）；street 還在開發。
-- **缺 README**：party、link、table、sky、rush 沒有自己的 README（根目錄 README 有一段描述）。下次改到那款時補上。
 - `zijia/icons/icons_pack.zip`（28 KB）沒被引用，看起來是圖示原始包，留著。
 - zhuyin／math 的 edge-tts 語音授權問題：正式公開前改用 Azure 重錄（`docs/audio.md`）。
