@@ -280,10 +280,28 @@ function buildMenu() {
   $('muteBtn').style.opacity = Sound.muted ? 0.45 : 1;
   syncMenu(); animateCards();
 }
+// 關卡按鈕依「第一部／第二部」分組，一次只顯示一組（手機直拿時一整排八顆太長）
+const PART_NAMES = { 1: '第一部・台灣老街', 2: '第二部・環島大冒險' };
+const stagePart = i => (STAGES[i] && STAGES[i].part) || 1;
 function buildStageRow() {
   const r = $('stageRow'); if (!r) return;
-  r.innerHTML = STAGES.map((st, i) => `<button class="opt" data-st="${i}">${st.name}・${st.title}</button>`).join('');
-  r.querySelectorAll('.opt').forEach(b => b.onclick = () => { if (b.disabled) return; menuState.stage = +b.dataset.st; syncMenu(); });
+  const parts = [...new Set(STAGES.map((_, i) => stagePart(i)))];
+  let pr = $('partRow');
+  if (parts.length > 1) {
+    if (!pr) { pr = document.createElement('div'); pr.className = 'row parts'; pr.id = 'partRow'; r.parentNode.insertBefore(pr, r); }
+    pr.innerHTML = parts.map(n => `<button class="opt" data-part="${n}">${PART_NAMES[n] || '第' + n + '部'}</button>`).join('');
+    pr.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+      const n = +b.dataset.part; menuState.previewPart = null;
+      // 切到另一組時，選那組裡已經解開的最後一關；整組都還沒解開就只是看看（按鈕是鎖住的）
+      if (stagePart(menuState.stage) !== n) {
+        const idx = STAGES.map((_, i) => i).filter(i => stagePart(i) === n && stageUnlocked(i));
+        if (idx.length) menuState.stage = idx[idx.length - 1]; else menuState.previewPart = n;
+      }
+      syncMenu();
+    });
+  } else if (pr) pr.remove();
+  r.innerHTML = STAGES.map((st, i) => `<button class="opt" data-st="${i}" data-part="${stagePart(i)}">${st.name}・${st.title}</button>`).join('');
+  r.querySelectorAll('.opt').forEach(b => b.onclick = () => { if (b.disabled) return; menuState.stage = +b.dataset.st; menuState.previewPart = null; syncMenu(); });
 }
 function syncMenu() {
   const M = menuState, two = M.players === 2, phone = M.players === 'phone';
@@ -301,6 +319,14 @@ function syncMenu() {
   press('stageRow', b => +b.dataset.st === M.stage);
   document.querySelectorAll('#stageRow .opt').forEach(b => { b.disabled = !stageUnlocked(+b.dataset.st); if (b.disabled) b.title = '先打通前一關'; });
   if (!stageUnlocked(M.stage)) M.stage = 0;
+  // 目前選的關卡在哪一部就顯示哪一部（還沒解開的那部可以按進去看，但不會改到選的關卡）
+  const showPart = M.previewPart || stagePart(M.stage);
+  press('partRow', b => +b.dataset.part === showPart);
+  document.querySelectorAll('#partRow .opt').forEach(b => {
+    const n = +b.dataset.part, open = STAGES.some((_, i) => stagePart(i) === n && stageUnlocked(i));
+    b.classList.toggle('locked', !open); b.title = open ? '' : '先打通第一部';
+  });
+  document.querySelectorAll('#stageRow .opt').forEach(b => b.hidden = !!$('partRow') && +b.dataset.part !== showPart);
   // 0 computer fighters only makes sense when two people fight each other
   const zero = document.querySelector('#foeRow .opt[data-n="0"]'); zero.disabled = !((two && M.team === 'ffa') || phone); if (zero.disabled && M.foes === 0) { M.foes = 1; return syncMenu(); }
   // heroes
@@ -413,7 +439,7 @@ function showResult() {
   newK.forEach(h => rows.push(['新角色解鎖！', CHARS[h].name]));
   const hasNext = W.mode === 'stage' && W.win && W.stageN < STAGES.length - 1;
   $('nextBtn').hidden = !hasNext;
-  $('nextBtn').onclick = () => { $('result').hidden = true; menuState.stage = W.stageN + 1; startGame(true); };
+  $('nextBtn').onclick = () => { $('result').hidden = true; menuState.stage = W.stageN + 1; menuState.previewPart = null; startGame(true); };
   if (W.mode === 'stage' && W.win && W.stageN === STAGES.length - 1) { W.label = '全部過關！'; rows.push(['', '怪獸們都變成好朋友了！']); }
   $('resTitle').textContent = W.label || (W.win ? '勝利！' : '戰敗…');
   $('resStats').innerHTML = rows.map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
