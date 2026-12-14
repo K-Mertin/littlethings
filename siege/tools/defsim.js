@@ -1,4 +1,5 @@
-// 萬軍守城模擬：node siege/tools/defsim.js [policy=smart|lazy|center] [runs] [stages=1-12] [up]
+// 萬軍守城模擬：node siege/tools/defsim.js [policy=smart|nocls|lazy|center] [runs] [stages=1-12] [up]
+// 頭目關（19–24）：smart 會看頭目的弱點走那一邊的兵種門，nocls 不管弱點（其他和 smart 一樣）
 // 環境變數 K='{"flow":1.1}' 可以試平衡係數；GAME=1 只跑遊戲裡真正用的那個種子
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const dir = path.join(__dirname, '..', 'js');
@@ -40,9 +41,15 @@ for (let s = s0; s <= s1; s++) {
           let v = A.defPathGain(gates, x, G.t + 1.5);
           if (G.objs.some(o => o.t === 'dwall' && Math.abs(x - o.x) < o.w)) v *= 0.4;
           if (policy === 'lazy') v = A.defPathGain(gates, x, G.t) + Math.random() * 2;
+          if (G.boss && !G.boss.dead && policy === 'smart') {
+            // 小兵跑過去要幾秒，弱點牌子一閃就先換邊；有怪物快到城的時候沒那麼堅持
+            const cg = G.objs.find(o => o.t === 'gate' && o.k === 'cls' && Math.abs(x - o.x) <= o.w);
+            const wk = G.L.swap && G.boss.swapT <= 3 ? (G.boss.weak === 'ham' ? 'bow' : 'ham') : G.boss.weak;
+            v *= !cg ? 1 : cg.v === wk ? (ex != null ? 1.6 : 3) : (ex != null ? 0.8 : 0.5);
+          }
           if (ex != null) v = (v + 1) / (1 + Math.abs(x - ex) * (policy === 'lazy' ? 0.8 : 1.5));
-          if (policy === 'smart') for (const b of bombs) if (Math.abs(b.tx - x) < b.rad + 0.3) v *= 0.5;
-          if (policy === 'smart' && G.gust && G.gust.warn <= 0) v = A.defPathGain(gates, x + G.gust.dir * 1.2, G.t + 1.5) > 0 ? v : v * 0.3;   // 強風時往上風處偏一點
+          if (policy === 'smart' || policy === 'nocls') for (const b of bombs) if (Math.abs(b.tx - x) < b.rad + 0.3) v *= 0.5;
+          if ((policy === 'smart' || policy === 'nocls') && G.gust && G.gust.warn <= 0) v = A.defPathGain(gates, x + G.gust.dir * 1.2, G.t + 1.5) > 0 ? v : v * 0.3;   // 強風時往上風處偏一點
           if (v > best) { best = v; bx = x; }
         }
         tx = policy === 'center' ? 0 : bx;
@@ -51,7 +58,7 @@ for (let s = s0; s <= s1; s++) {
       A.defStep(1 / 60, { abs: tx });
       G = A.G; t += 1 / 60;
     }
-    if (G.st === 'win') { w++; cs += G.castle / G.castleMax; } else { bl += G.base.hp / G.base.max; if (t >= 300) to++; }
+    if (G.st === 'win') { w++; cs += G.castle / G.castleMax; } else { bl += G.boss ? G.boss.hp / G.boss.max : G.base.hp / G.base.max; if (t >= 300) to++; }
     tt += t;
   }
   all.w += w; all.n += n;

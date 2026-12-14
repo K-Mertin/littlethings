@@ -65,7 +65,9 @@ function buildHaz() {
     missile: mk(64, 64, g => { g.translate(32, 32); g.fillStyle = '#d9dfe9'; rr(g, -7, -24, 14, 40, 6); g.fill(); g.fillStyle = '#e8453c'; poly(g, [-7, -18, 0, -30, 7, -18]); g.fill(); g.fillStyle = '#5a6377'; poly(g, [-7, 10, -14, 20, -7, 16]); g.fill(); poly(g, [7, 10, 14, 20, 7, 16]); g.fill(); g.fillStyle = '#ffd34d'; ell(g, 0, 20, 5, 7); g.fill(); }),
     bomb: mk(64, 64, g => { g.fillStyle = rad(g, 30, 36, 22, '#5a5f70', '#14161c'); ell(g, 30, 36, 20, 20); g.fill(); g.fillStyle = '#8a6a3a'; g.fillRect(28, 10, 6, 10); g.fillStyle = '#ffd34d'; ell(g, 31, 9, 5, 5); g.fill(); g.fillStyle = 'rgba(255,255,255,.4)'; ell(g, 22, 28, 6, 4); g.fill(); }),
   };
-  H.projCol = { rock: '255,140,40', poison: '120,230,60', ice: '120,200,255', missile: '255,80,60', bomb: '255,90,60' };
+  // 熔岩炎龍丟的火球（萬軍守城頭目戰）
+  H.proj.fireball = mk(64, 64, g => { g.fillStyle = rad(g, 32, 32, 28, '#fff6b0', '#ff5a1a'); ell(g, 32, 32, 24, 24); g.fill(); g.fillStyle = 'rgba(255,220,80,.85)'; ell(g, 26, 26, 9, 8); g.fill(); g.fillStyle = 'rgba(180,30,0,.5)'; ell(g, 40, 40, 8, 6); g.fill(); });
+  H.projCol = { rock: '255,140,40', poison: '120,230,60', ice: '120,200,255', missile: '255,80,60', bomb: '255,90,60', fireball: '255,110,30' };
 }
 
 // ---------- 地面上的東西（在物件之前畫） ----------

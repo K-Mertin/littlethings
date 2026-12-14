@@ -105,9 +105,10 @@ function startStage(n) {
   AU.music(G.L.theme.bgm, false);
   Save.d.dlast = n; Save.save();
   const el = $('#ruleBanner');
-  el.querySelector('.rt').textContent = `第 ${n} 關`;
+  el.querySelector('.rt').textContent = G.L.boss ? `第 ${n} 關 · 頭目戰` : `第 ${n} 關`;
   el.querySelector('.rn').textContent = G.L.name;
   el.querySelector('.rd').textContent = (n <= 2 ? '左右移動砲台，讓小兵穿過 ×2、+ 門變多，把敵方基地打爆！' : '') + (G.L.tip || '');
+  if (G.L.boss && typeof Bake !== 'undefined' && Bake.prepBoss) Bake.prepBoss(G.L.boss);   // 有 3D 就用烤好的頭目，沒有就用平面的
   el.hidden = false; el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
   UI.ruleT = 2.8;
 }
@@ -158,6 +159,7 @@ function finishEndless() {
   show('result'); refreshCoins();
 }
 function featText(D) {
+  if (D.boss) return `頭目・${D.swap ? '換弱點' : '弱點 ' + DEF_CLS[D.weak].ico}${D.roul ? '・轉盤' : ''}${D.gey ? '・火口' : ''}${D.wind ? '・強風' : ''}`;
   return `${D.rows} 排門${D.slide ? '・會動' : ''}${D.roul ? '・轉盤' : ''}${D.red ? '・✕ 門' : ''}${D.wall ? '・牆' : ''}${D.bomb ? '・砲擊' : ''}${D.pow ? '・強化門' : ''}${D.gey ? '・火口' : ''}${D.gap ? '・斷橋' : ''}${D.wind ? '・強風' : ''}${D.bolt ? '・雷擊' : ''}`;
 }
 // 大軍對決關卡的花樣（新的排前面，最多 4 個）
@@ -185,8 +187,8 @@ function buildLevels() {
   }
 
   const groups = [];
-  DSTAGES.forEach((D, i) => { const key = D.mix ? 'mix' : D.theme, g = groups[groups.length - 1]; if (g && g.key === key) g.list.push(i + 1); else groups.push({ key, theme: D.theme, list: [i + 1] }); });
-  box.innerHTML = groups.map(gr => `<div class="themeRow"><h3>${gr.key === 'mix' ? '進階 · 混合戰場' : THEMES[gr.theme].name}</h3><div class="tiles">${gr.list.map(n => {
+  DSTAGES.forEach((D, i) => { const key = D.boss ? 'boss' : D.mix ? 'mix' : D.theme, g = groups[groups.length - 1]; if (g && g.key === key) g.list.push(i + 1); else groups.push({ key, theme: D.theme, list: [i + 1] }); });
+  box.innerHTML = groups.map(gr => `<div class="themeRow"><h3>${gr.key === 'boss' ? '第四部 · 頭目之戰' : gr.key === 'mix' ? '進階 · 混合戰場' : THEMES[gr.theme].name}</h3><div class="tiles">${gr.list.map(n => {
     const D = DSTAGES[n - 1], un = Save.dUnlocked(n), st = Save.d.dstars[n] || 0;
     return `<button class="tile t-${THEMES[D.theme].id}" data-stage="${n}" ${un ? '' : 'disabled'}>
       <span class="n">${un ? n : '🔒'}</span><span class="nm">${D.name}</span><span class="rl">${featText(D)}</span>
@@ -214,7 +216,7 @@ function finish(win) {
   AU.sfx(win ? 'win' : 'lose');
   const last = n >= DSTAGES.length;
   $('#resultBody').innerHTML = `<p class="eyebrow">第 ${n} 關 · ${G.L.name}</p>
-      <h2 class="big ${win ? 'ok' : 'bad'}">${win ? '基地攻破！' : '城被攻破了'}</h2>
+      <h2 class="big ${win ? 'ok' : 'bad'}">${win ? (G.boss ? '打倒頭目！' : '基地攻破！') : '城被攻破了'}</h2>
       ${win ? `<div class="stars">${[0, 1, 2].map(i => `<span class="st ${i < st ? 'on' : ''}" style="animation-delay:${0.25 + i * 0.25}s">★</span>`).join('')}</div>` : ''}
       <div class="stats">
         <div><b>${Math.round(kc * 100)}%</b><span>城的血量</span></div>
@@ -222,7 +224,7 @@ function finish(win) {
         <div><b>${G.kills}</b><span>打倒怪物</span></div>
         <div><b class="gold">+${coins}</b><span>金幣</span></div>
       </div>
-      <p class="hint">${win ? (st < 3 ? '少讓怪物撞到城，就能拿三顆星。' : '完美守城！') : '先讓小兵穿過 ×2、×3 的門變多，怪物靠近時再移過去擋；也可以到「強化砲台」升級。'}</p>
+      <p class="hint">${win ? (st < 3 ? (G.boss ? '少讓怪物撞到城、別讓頭目衝到城邊，就能拿三顆星。' : '少讓怪物撞到城，就能拿三顆星。') : '完美守城！') : G.boss ? `${BOSSES[G.boss.k].name}還剩 ${Math.ceil(100 * G.boss.hp / G.boss.max)}%。看頭目頭上的弱點，從那一邊的兵種門射過去；它衝過來時集中火力，可以把它打暈。` : '先讓小兵穿過 ×2、×3 的門變多，怪物靠近時再移過去擋；也可以到「強化砲台」升級。'}</p>
       <div class="row">
         ${win && !last ? '<button class="btn primary" data-act="next">下一關 →</button>' : `<button class="btn primary" data-act="retry">${win ? '再玩一次' : '再試一次'}</button>`}
         ${win && !last ? '<button class="btn" data-act="retry">再玩一次</button>' : ''}
@@ -265,6 +267,21 @@ function handleEvents() {
       case 'baserage': AU.sfx('rage'); toast('敵方基地生氣了！怪物變多了', 2.2); break;
       case 'giant': AU.sfx('gateWpn'); toast('金色大兵出動！', 1.4); break;
       case 'dboss': AU.sfx('boss'); toast('巨魔兵出現了！集中火力擋住它', 2.2); break;
+      // 頭目戰
+      case 'dbossin': AU.sfx('boss'); vibrate(60); break;
+      case 'dcls': AU.sfx('buff'); tipOnce('dcls', '兵種門：🏹 弓箭手打會飛的怪一個抵兩個、🔨 破甲兵打盾牌兵和大胖魔一個抵兩個', 4.2); break;
+      case 'bweakwarn': AU.sfx('warn'); toast(`${BOSSES[a.k].name}要換弱點了！準備換到 ${DEF_CLS[a.weak === 'ham' ? 'bow' : 'ham'].ico} 那邊`, 2.2); break;
+      case 'bweak': AU.sfx('flip'); toast(`弱點變成 ${DEF_CLS[a.weak].ico} ${DEF_CLS[a.weak].name}！`, 1.6); break;
+      case 'bstompwarn': AU.sfx('warn'); tipOnce('bstomp', '頭目要踩地了！紅圈裡的小兵會被震飛', 2.6); break;
+      case 'bstomp': AU.sfx('slam'); vibrate(30); break;
+      case 'bthrow': AU.sfx('throw'); break;
+      case 'bsummon': AU.sfx('split'); break;
+      case 'brage': AU.sfx('rage'); toast(`${BOSSES[a.k].name}狂暴了！它會衝過來，集中火力可以把它打暈`, 2.6); break;
+      case 'bchargewarn': AU.sfx('warn'); toast('頭目要衝過來了！快從弱點那邊猛射', 1.8); break;
+      case 'bcharge': AU.sfx('rage'); G.shake = Math.max(G.shake, 0.3); break;
+      case 'bstun': AU.sfx('buff'); vibrate(40); toast('頭目被打暈了！趁現在猛攻', 1.6); break;
+      case 'bslam': AU.sfx('boom'); vibrate(80); toast('頭目撞到城了！', 1.4); break;
+      case 'bosshit': if (a.giant) { AU.sfx('boom'); G.shake = Math.max(G.shake, 0.5); } else if (a.m >= 3) AU.sfx('kill'); else AU.sfx('bump', 10); break;
       case 'geyser': AU.sfx('geyser'); break;
       case 'csurge': AU.sfx('warn'); tipOnce('csurge', '紅色箭頭那一路要猛衝了！快把小兵送過去頂住', 3); break;
       case 'cbrute': AU.sfx('boss'); G.shake = Math.max(G.shake, 0.4); tipOnce('cbrute', '紅軍巨兵！那一路會被壓下去，多送點人過去', 3); break;
@@ -305,6 +322,7 @@ function tips() {
     if (G.ug.length && G.t > 12 && G.t < 12.5) tipOnce('ccorunit', '走廊裡也有兵種門！走廊練出來的大軍變成騎兵、弓箭手或盾兵，威力大約兩倍', 4);
     return;
   }
+  if (G.boss && G.t > 3.2 && G.t < 3.7) tipOnce('dboss1', '頭目頭上的圖示是它的弱點：從那一邊的兵種門射過去，傷害變三倍！', 4.2);
   if (G.t > 0.5 && G.t < 1) tipOnce('dmove', '左右拖曳砲台：讓小兵穿過 ×2、+ 的門會變多！', 3.4);
   if (G.giant >= G.giantMax) tipOnce('dgiant', '能量滿了！按右下角的「大兵」放出金色大兵', 3);
   for (const o of G.objs) if (o.t === 'en' && o.z < 14) { tipOnce('denemy', '怪物快到城了！把砲台移過去擋住它', 3); break; }

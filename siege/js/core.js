@@ -114,7 +114,7 @@ const Save = {
   },
   save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.d)); } catch (e) { } },
   unlocked() { return true; },
-  dUnlocked(n) { return n === 1 || (this.d.dstars[n - 1] || 0) > 0; },
+  dUnlocked(n) { return n === 1 || (this.d.dstars[n === 19 ? 15 : n - 1] || 0) > 0; },   // 第四部頭目之戰：過了第 15 關就開
   eUnlocked() { return (this.d.dstars[5] || 0) > 0; },   // 無盡守城：過了第 5 關才開
   cUnlocked(n) { return n === 1 || (this.d.cstars[n - 1] || 0) > 0; },
 };
