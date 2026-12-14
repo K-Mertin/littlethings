@@ -24,7 +24,7 @@
 | `GET /api/tts?t=…&r=+5%&v=en` | `tts.js` | Azure 神經語音 mp3，同一句存在 DO `TtsCache` 只合成一次 |
 | `POST /api/tutor` | `tutor.js` | 學習遊戲答錯時的 AI 家教一句話提示（math、zhuyin 中文；abc 簡單英文）；`game:'go'`＝圍棋覆盤「講解這一手」（`table/go.html` 送勝率、較好的下法、引擎算好的事實短句，Claude 只講成 1～3 句白話，不自己讀盤） |
 | `POST /api/save`、`GET/PUT/DELETE /api/save/<代碼>` | `save.js` | 跨裝置進度備份（大廳「💾 進度備份」，前端 `helper/save.js`） |
-| `/api/ricochet/levels[/<id>[/like\|play\|report\|mydel]]`、`/api/ricochet/daily/<日期>`、`/api/ricochet/admin/levels[/<id>]` | `ricochet.js` | 反彈神射手：玩家關卡集（上傳、列表、精選、我上傳的、按讚、檢舉 3 次自動隱藏、刪自己的）、每日挑戰排行榜、管理員（`ricochet/admin.html`）。說明寫在檔案開頭 |
+| `/api/ricochet/levels[/<id>[/like\|play\|report\|mydel]]`、`/api/ricochet/daily/<日期>`、`/api/ricochet/admin/levels[/<id>]` | `ricochet.js` | 反彈神射手：玩家關卡集（上傳、列表、精選、我上傳的、按讚、檢舉 3 次自動隱藏、刪自己的）、每日挑戰排行榜、管理員（`ricochet/admin.html`）。一關第一次被檢舉、或被檢舉到自動隱藏時，用 `GITHUB_TOKEN` 開 issue 通知 MK（同一關之後在同一個 issue 留言，標 `triaged` 讓排程略過；全站每天最多 10 個 issue、30 則留言）。說明寫在檔案開頭 |
 
 ### Durable Objects（`wrangler.jsonc`）
 | binding | class | migration | 用途 |
@@ -49,7 +49,7 @@
 | 名稱 | 類型 | 說明 |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | secret | 專用 workspace 的 key，有月花費上限 |
-| `GITHUB_TOKEN` | secret | fine-grained，只有 littlethings 的 Issues read/write；也拿來衍生 HMAC 金鑰 |
+| `GITHUB_TOKEN` | secret | fine-grained，只有 littlethings 的 Issues read/write；也拿來衍生 HMAC 金鑰；反彈神射手檢舉通知也用它開 issue |
 | `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | secret | Azure Speech 獨立資源、F0 免費層 |
 | `CLAUDE_MODEL` | var（可不設） | 小幫手模型，預設 `claude-haiku-5-5` |
 | `TUTOR_MODEL` | var（可不設） | 家教模型，預設同上 |
