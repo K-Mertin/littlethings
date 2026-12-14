@@ -18,6 +18,9 @@ function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); }
 // ───────── 狀態 ─────────
 const S = { scene: 'menu', G: null, paused: false, intro: 0, match: null, stage: 0, shownOver: false, fast: false };
 window.__boom = S;
+// 手機連線對戰的狀態（流程在「手機連線對戰」那一段）
+const OL = {};
+S.ol = OL; olReset();
 // 造型：顏色與帽子。need 是要幾顆星，end 是無盡迷宮要過第幾層
 const SKINS = [
   { name: '紅', col: '#ef4b3f', dark: '#b02a21', light: '#ffd9d4' }, { name: '藍', col: '#4a9dff', dark: '#2767c2', light: '#d9eaff' },
@@ -33,6 +36,7 @@ function lookOk(o) { return o.end ? save.best >= o.end : starTotal() >= (o.need 
 // 1P（兩個人玩時還有 2P）用自己選的造型，其他角色依序拿沒被用掉的預設顏色
 function resolveLook(L) { let lc = L ? L.c | 0 : 0, lh = L ? L.hat | 0 : 0; if (!SKINS[lc] || !lookOk(SKINS[lc])) lc = 0; if (!HATS[lh] || !lookOk(HATS[lh])) lh = 0; return { c: lc, hat: lh }; }
 function applyLooks(custom) {
+  if (custom && OL.on && OL.looks) { olSetLooks(OL.looks); return; }
   const duoM = custom && S.match && S.match.humans > 1;
   const a = custom ? resolveLook(save.look) : { c: 0, hat: 0 }, b = duoM ? resolveLook(save.look2) : null;
   const ids = [a.c];
@@ -136,7 +140,7 @@ function layout() {
   ox = Math.floor((cw - ts * W) / 2); oy = hudH + Math.floor((ch - hudH - padH - ts * H) / 2);
   bgDirty = true; stickHome();
 }
-function duoTouch() { return touch && S.scene === 'play' && S.G && S.G.mode === 'battle' && S.match && S.match.humans > 1; }
+function duoTouch() { return !OL.on && touch && S.scene === 'play' && S.G && S.G.mode === 'battle' && S.match && S.match.humans > 1; }
 function stickHome() {
   const dt = duoTouch(), narrow = cw < 700;
   document.body.classList.toggle('duo', !!dt);
@@ -375,12 +379,13 @@ function puff(x, y, n, col, sp, size, life) {
   for (let k = 0; k < n; k++) { const a = Math.random() * 6.283, v = (sp || 2) * (.3 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: (life || .5) * (.6 + Math.random() * .6), col, size: (size || .12) * (.6 + Math.random() * .8) }); }
 }
 function onEvents(G, quiet) {
-  const P = PAL[G.world], count = S.scene === 'play' && !G.players[0].bot;      // 圖鑑和成就的統計：只算真的有人在玩的時候
+  const P = PAL[G.world], count = S.scene === 'play' && (OL.guest || !G.players[0].bot);      // 圖鑑和成就的統計：只算真的有人在玩的時候
+  if (OL.host && S.scene === 'play' && G === S.G && OL.evq.length < 300) for (const e of G.ev) OL.evq.push(e);      // 連線對戰：事件也送給客人（音效、煙霧）
   for (const e of G.ev) {
     if (count) {
       if (e.t === 'mdie') { const k = e.type === 'boss' ? 'boss-' + e.boss : e.type; save.st.kill[k] = (save.st.kill[k] || 0) + 1; statDirty = true; }
       else if (e.t === 'crate' && G.mode === 'adv') { save.st.crate++; statDirty = true; }
-      else if (e.t === 'item' && G.players[e.id] && G.players[e.id].human) { save.st.item++; statDirty = true; }
+      else if (e.t === 'item' && G.players[e.id] && (OL.on ? e.id === OL.me : G.players[e.id].human)) { save.st.item++; statDirty = true; }
     }
     switch (e.t) {
       case 'place': if (!quiet) sfx.place(); break;
@@ -453,7 +458,7 @@ function draw(G, dim) {
   if (dim) return;
   // 兩人對戰：頭上標 1P／2P
   if (G.mode === 'battle' && S.match && G.time < 4) for (const p of G.players) if (p.alive) {
-    const label = p.human ? (S.match.humans > 1 ? (p.id + 1) + 'P' : '你') : '';
+    const label = OL.on ? (p.id === OL.me ? '你' : p.human ? (p.id + 1) + 'P' : '') : p.human ? (S.match.humans > 1 ? (p.id + 1) + 'P' : '你') : '';
     if (!label) continue;
     c.font = `900 ${Math.round(ts * .34)}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
     const px = ox + (p.x + .5) * ts, py = oy + (p.y - .25) * ts - Math.abs(Math.sin(tNow * 5)) * ts * .1;
@@ -471,7 +476,10 @@ function draw(G, dim) {
   let text = '';
   if (S.intro > 0) text = S.intro > .45 ? '預備…' : '開始！';
   else if (bannerT > 0) text = bannerText;
+  else if (OL.guest && (!OL.hostUp || OL.conn !== 'open')) text = olStatusText();
+  else if (OL.guest && OL.pz) text = '房主暫停了';
   else if (S.fast) text = '電腦們還在打…（快轉中）';
+  else if (OL.guest && OL.me < 1 && !G.over) text = '這一場你先看，下一場一起玩';
   if (text) {
     const fs = Math.round(Math.min(ts * .9, cw * .075));
     c.font = `900 ${fs}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -511,8 +519,8 @@ const SOLO = { ArrowUp: [0, 'u'], ArrowDown: [0, 'd'], ArrowLeft: [0, 'l'], Arro
 const DUO = { ArrowUp: [1, 'u'], ArrowDown: [1, 'd'], ArrowLeft: [1, 'l'], ArrowRight: [1, 'r'], KeyW: [0, 'u'], KeyS: [0, 'd'], KeyA: [0, 'l'], KeyD: [0, 'r'] };
 const BOMB_SOLO = { Space: 0, Enter: 0, NumpadEnter: 0, KeyX: 0, KeyJ: 0 }, BOMB_DUO = { Space: 0, KeyF: 0, Enter: 1, NumpadEnter: 1, Slash: 1, Period: 1, ShiftRight: 1 };
 const sticks = [{ id: null, o: null, dir: null, el: $('stick') }, { id: null, o: null, dir: null, el: $('stick2') }];
-function duo() { return S.G && S.G.mode === 'battle' && S.match && S.match.humans > 1; }
-function wantBomb(i) { const G = S.G; if (!G || S.scene !== 'play' || S.paused || S.intro > 0) return; const p = G.players[i]; if (p && p.human && p.alive) p.wantBomb = true; }
+function duo() { return !OL.on && S.G && S.G.mode === 'battle' && S.match && S.match.humans > 1; }
+function wantBomb(i) { const G = S.G; if (!G || S.scene !== 'play' || S.paused || S.intro > 0) return; if (OL.guest) { if (i === 0 && OL.me > 0) { OL.bn++; olGuestInput(true); } return; } const p = G.players[i]; if (p && p.human && p.alive && !p.remote) p.wantBomb = true; }
 addEventListener('keydown', e => {
   if (S.scene !== 'play') { if (e.code === 'Escape') { const b = document.querySelector('.scr:not([hidden]) [data-back]'); if (b) b.click(); else if (!$('sTitle').hidden) location.href = '../index.html'; } return; }
   if (e.code === 'Escape' || e.code === 'KeyP') { if (!$('dlg').hidden && !S.paused) return; togglePause(); e.preventDefault(); return; }
@@ -570,12 +578,13 @@ function pollPads() {
 }
 function applyInput(G) {
   for (const p of G.players) {
-    if (!p.human || p.bot) continue;
+    if (!p.human || p.bot || p.remote) continue;
     let d = stacks[p.id] && stacks[p.id][stacks[p.id].length - 1];
     if (sticks[p.id] && sticks[p.id].dir) d = sticks[p.id].dir;
     if (padDir[p.id]) d = padDir[p.id];
     const v = d ? DV[d] : [0, 0]; p.ix = v[0]; p.iy = v[1];
   }
+  if (OL.host) olRemoteInput(G);
 }
 
 // ───────── 流程 ─────────
@@ -624,16 +633,29 @@ function startDaily() {
   enterPlay(G);
 }
 function startMatch() {
+  if (OL.host) { olStartMatch(); return; }
   const b = save.bt, humans = b.h, bots = Math.min(b.b, 4 - humans);
   S.match = { humans, bots, level: b.l, target: b.w, wins: [0, 0, 0, 0], round: 0 };
   nextRound();
 }
-function nextRound() { const M = S.match, b = save.bt; M.round++; enterPlay(C.newBattle({ humans: M.humans, bots: M.bots, level: M.level, world: b.m >= 0 ? C.WORLDS[b.m].key : undefined, itemRate: [.22, .4, .62][b.i] })); }
+function nextRound() { const M = S.match, b = save.bt; M.round++; const G = C.newBattle({ humans: M.humans, bots: M.bots, level: M.level, world: b.m >= 0 ? C.WORLDS[b.m].key : undefined, itemRate: [.22, .4, .62][b.i] }); if (OL.host) olRound(G); enterPlay(G); }
 function togglePause() {
   if (S.scene !== 'play' || (S.G && S.G.over)) return;
+  if (OL.guest) {      // 客人：畫面不能停（房主那邊還在跑），只開選單
+    if (!$('dlg').hidden) { $('dlg').hidden = true; return; }
+    dlg('選單', '對戰還在進行，關掉這個視窗就回到場上。', [{ label: '回到場上', pri: true, fn: () => {} },
+      { label: () => '聲音：' + (save.mute ? '靜音' : save.music ? '音樂＋音效' : '只有音效'), keep: true, fn: () => $('bMute').onclick() }, { label: '離開房間', fn: () => olEnd('sBattle') }]);
+    return;
+  }
   if (S.paused) { S.paused = false; $('dlg').hidden = true; return; }
   S.paused = true; stacks[0].length = stacks[1].length = 0; if (statDirty) { statDirty = false; store(); }
   const adv = S.G.mode === 'adv';
+  if (OL.host) {
+    dlg('暫停', '大家的畫面都會停住。', [{ label: '繼續', pri: true, fn: () => { S.paused = false; } },
+      { label: () => '聲音：' + (save.mute ? '靜音' : save.music ? '音樂＋音效' : '只有音效'), keep: true, fn: () => $('bMute').onclick() },
+      { label: '重新開始這場', fn: startMatch }, { label: '結束對戰（回房間）', fn: olToLobby }]);
+    return;
+  }
   dlg('暫停', '', [
     { label: '繼續', pri: true, fn: () => { S.paused = false; } },
     { label: () => '聲音：' + (save.mute ? '靜音' : save.music ? '音樂＋音效' : '只有音效'), keep: true, fn: () => $('bMute').onclick() },
@@ -690,15 +712,20 @@ function onOver(G) {
         { label: '再試一次', pri: true, fn: () => startStage(S.stage) }, { label: '回選關', fn: () => toMenu('sStages') }]);
     }
   } else {
-    const M = S.match, w = G.over.winner;
-    if (w >= 0) M.wins[w]++;
-    if (w >= 0 && G.players[w].human && M.bots > 0) { save.st.wins++; store(); }
-    const human = w >= 0 && G.players[w].human;
-    const who = w < 0 ? '平手！' : (M.humans > 1 ? (human ? `${w + 1}P 贏了！` : `${NAMES[w]}（電腦）贏了`) : (human ? '你贏了！' : `${NAMES[w]}贏了`));
+    const M = S.match, w = G.over.winner;      // 勝場在主迴圈裡判定結束的那一刻就加了（連線對戰時客人才拿得到）
+    const human = w >= 0 && !!G.players[w] && G.players[w].human, mine = OL.on ? w >= 0 && w === OL.me : human;
+    if (mine && M.bots > 0) { save.st.wins++; store(); }
+    const who = w < 0 ? '平手！' : OL.on ? (mine ? '你贏了！' : human ? `${w + 1}P 贏了！` : `${NAMES[w]}（電腦）贏了`) : (M.humans > 1 ? (human ? `${w + 1}P 贏了！` : `${NAMES[w]}（電腦）贏了`) : (human ? '你贏了！' : `${NAMES[w]}贏了`));
     const lateNote = G.over.late ? '大家都倒了，撐到最後的人贏。<br>' : '';
     const sc = lateNote + '<div class="sc">' + G.players.map(p => `<span><b style="background:${COLORS[p.id]}"></b>${M.wins[p.id]}</span>`).join('') + '</div>';
     const done = w >= 0 && M.wins[w] >= M.target;
-    if (human) sfx.win(); else sfx.lose();
+    if (OL.on ? mine : human) sfx.win(); else sfx.lose();
+    if (OL.guest) { dlg((done && mine ? '🏆 ' : '') + who, sc + (done ? '這場對戰結束了。' : `先贏 ${M.target} 回合的人獲勝`) + '<br>等房主開下一' + (done ? '場' : '回合') + '…', [{ label: '離開房間', fn: () => olEnd('sBattle') }]); return; }
+    if (OL.host) {
+      if (done) dlg((mine ? '🏆 ' : '') + who, sc + (mine ? '拿下這場對戰！' : '這場對戰結束了。'), [{ label: '再打一場', pri: true, fn: startMatch }, { label: '回房間', fn: olToLobby }]);
+      else dlg(who, sc + `先贏 ${M.target} 回合的人獲勝`, [{ label: '下一回合', pri: true, fn: nextRound }, { label: '結束對戰（回房間）', fn: olToLobby }]);
+      return;
+    }
     if (done) dlg((human ? '🏆 ' : '') + who, sc + (human ? '拿下這場對戰！' : '這場對戰輸了，再來一次？'), [
       { label: '再打一場', pri: true, fn: startMatch }, { label: '回對戰設定', fn: () => toMenu('sBattle') }, { label: '回主選單', fn: () => toMenu() }]);
     else dlg(who, sc + `先贏 ${M.target} 回合的人獲勝`, [{ label: '下一回合', pri: true, fn: nextRound }, { label: '結束對戰', fn: () => toMenu('sBattle') }]);
@@ -726,11 +753,11 @@ function renderStages() {
 function seg(id, key, after) {
   const el = $(id);
   const paint = () => { for (const b of el.children) b.classList.toggle('on', +b.dataset.v === save.bt[key]); };
-  for (const b of el.children) b.onclick = () => { sfx.ui(); save.bt[key] = +b.dataset.v; store(); paint(); if (after) after(); };
+  for (const b of el.children) b.onclick = () => { sfx.ui(); save.bt[key] = +b.dataset.v; store(); paint(); if (after) after(); if (OL.host) olLobbyPush(); };
   paint(); return paint;
 }
 function fixBots() {
-  const b = save.bt, max = 4 - b.h, min = b.h === 1 ? 1 : 0;
+  const b = save.bt, max = OL.on ? 3 : 4 - b.h, min = OL.on || b.h !== 1 ? 0 : 1;      // 連線對戰：空位補 0～3 個電腦
   b.b = Math.max(min, Math.min(max, b.b));
   for (const el of $('oB').children) { const v = +el.dataset.v; el.disabled = v > max || v < min; el.classList.toggle('on', v === b.b); }
   for (const el of $('oL').children) el.disabled = b.b === 0;
@@ -842,7 +869,14 @@ $('mLook').onclick = () => { sfx.ui(); show('sLook'); renderLook(); };
 $('mBat').onclick = () => { sfx.ui(); show('sBattle'); };
 $('mHelp').onclick = () => { sfx.ui(); show('sHelp'); };
 $('bGo').onclick = () => { sfx.ui(); startMatch(); };
+$('bOnline').onclick = () => { sfx.ui(); olMsg(''); show('sOnline'); olPaint(); };
+$('olHostB').onclick = () => { sfx.ui(); olHost(); };
+$('olJoinB').onclick = () => { sfx.ui(); olJoin($('olCode').value); };
+$('olCode').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); olJoin($('olCode').value); } });
+$('olGo').onclick = () => { sfx.ui(); startMatch(); };
+$('olLeave').onclick = () => { sfx.ui(); olEnd('sOnline'); };
 for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => { sfx.ui(); show('sTitle'); };
+$('olBack').onclick = () => { sfx.ui(); if (OL.on) olEnd('sBattle'); else show('sBattle'); };
 function paintKid() { $('mKid').classList.toggle('on', save.kid); }
 $('mKid').onclick = () => { save.kid = !save.kid; store(); paintKid(); paintBest(); sfx.ui(); }; paintKid();
 // 聲音鈕輪流切：全部 → 只有音效 → 靜音
@@ -850,7 +884,328 @@ function paintMute() { $('bMute').textContent = save.mute ? '🔇' : save.music 
 $('bMute').onclick = () => { if (save.mute) { save.mute = false; save.music = true; } else if (save.music) save.music = false; else save.mute = true; store(); paintMute(); };
 $('mMusic').onclick = () => { if (save.mute) { save.mute = false; save.music = true; } else save.music = !save.music; store(); paintMute(); sfx.ui(); };
 paintMute();
-document.addEventListener('visibilitychange', () => { if (document.hidden && S.scene === 'play' && !S.paused && S.G && !S.G.over) togglePause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !OL.guest && S.scene === 'play' && !S.paused && S.G && !S.G.over) togglePause(); });
+
+// ───────── 手機連線對戰 ─────────
+// 每個人用自己的手機，在不同地方也能一起打（2～4 個真人，空位由電腦補）。
+// 房主那台跑整場對戰（C.step 只在房主那裡算）；客人只把自己的操作（方向、按了幾次炸彈）送給房主，
+// 再收房主送來的局面來畫，所以大家看到的一定一樣，也不會有人作弊。
+// 傳輸沿用「連線一起玩」的房間轉送（../link/net.js → /api/link/room/房號），伺服器不用改。
+// 房主每秒送 15 次局面：火焰、炸彈、角色、事件每次都送；地圖和道具有變才送，每 2 秒補一次完整的
+// （剛加入或重新連上的人等一下就看得到全部）。木箱底下藏的道具不會送出去。
+// 客人斷線 5 秒後由電腦代打，連回來就接回；房主離開房間，大家回到選單。
+// ?net=local：同一台電腦開幾個分頁就能測（BroadcastChannel，不用 worker）。
+const OL_CH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', OL_LOCAL = /[?&]net=local/.test(location.search), OL_HZ = 15;
+const OL_OPTS = ['oB', 'oL', 'oW', 'oM', 'oI'];
+function olLoad(src) {
+  return new Promise((res, rej) => {
+    if (document.querySelector(`script[data-ol="${src}"]`)) return res();
+    const s = document.createElement('script'); s.src = src; s.dataset.ol = src; s.onload = () => res(); s.onerror = () => rej(new Error(src)); document.head.appendChild(s);
+  });
+}
+function olId() {   // 這台裝置的連線代號（斷線重連時拿回原本的座位）。另外存一個 key，不動存檔格式
+  let id = ''; try { id = localStorage.getItem('boom:netid') || ''; } catch (e) {}
+  if (!/^[A-Za-z0-9_-]{4,24}$/.test(id)) { id = 'b' + Math.random().toString(36).slice(2, 12); try { localStorage.setItem('boom:netid', id); } catch (e) {} }
+  if (OL_LOCAL) { let t = ''; try { t = sessionStorage.getItem('boom:tab') || ''; if (!t) { t = Math.random().toString(36).slice(2, 6); sessionStorage.setItem('boom:tab', t); } } catch (e) {} id = (id + t).slice(0, 24); }
+  return id;
+}
+const olInt = (v, lo, hi) => Math.max(lo, Math.min(hi, Number.isFinite(+v) ? Math.round(+v) : lo));
+const olNum = v => Number.isFinite(+v) ? +v : 0;
+function olMyLook() { return resolveLook(save.look); }
+// 每個座位的顏色和帽子：真人照自己選的造型，撞色時往後找沒人用的顏色；電腦拿剩下的預設顏色
+function olLooks(hum) {
+  const used = new Set(), out = [];
+  for (let k = 0; k < 4; k++) {
+    const L = hum[k]; let c = L && !used.has(L.c) ? L.c : -1;
+    if (c < 0) c = SKINS.findIndex((s, i) => !used.has(i));
+    used.add(c); out.push({ c, hat: L ? L.hat : 0 });
+  }
+  return out;
+}
+function olSetLooks(L) {
+  for (let k = 0; k < 4; k++) { const l = L[k] || { c: k, hat: 0 }, sk = SKINS[l.c] || SKINS[k]; COLORS[k] = sk.col; DARK[k] = sk.dark; LIGHT[k] = sk.light; PHAT[k] = l.hat; }
+}
+function olStatusText() {
+  if (!OL.on) return '';
+  if (OL.conn === 'retry') return '連線斷了，正在重新連…';
+  if (OL.conn !== 'open') return '連線中…';
+  if (OL.guest && !OL.hostUp) return '房主暫時斷線了，等一下…';
+  return '';
+}
+function olMsg(t) { $('olErr').textContent = t || ''; }
+
+// ---------- 開房、加入、離開 ----------
+function olReset() {
+  Object.assign(OL, { on: false, host: false, guest: false, me: 0, room: '', net: null, conn: 'off', guests: [], lineup: [], looks: null, inp: {}, evq: [], rid: 0, lastG: '', lastI: '', sendT: 0, full: 0, hostUp: true, bn: 0, lastIn: '', inT: 0, lobby: null, pz: false });
+}
+function olOpen(role) {
+  OL.conn = 'connecting'; olPaint();
+  olLoad('../link/net.js').then(() => {
+    if (!OL.on) return;
+    // 只聽現在這條連線的訊息（離開房間後舊連線還沒關掉前送來的不算）。open() 裡面就會先回報一次狀態，所以 net 要先宣告
+    const fn = role === 'host' ? olHostOn : olGuestOn;
+    let net = null;
+    net = OL.net = LinkNet.open({ room: OL.room, role, id: olId(), on: m => { if (OL.net === net) fn(m); }, status: (st, info) => { if (OL.net === net) olStatus(st, info); } });
+  }, () => olFail('連不上網路。手機連線對戰需要網路。'));
+}
+function olStatus(st, info) {
+  OL.conn = st;
+  if (st === 'refused') {
+    if (OL.host && info && info.code === 'busy') { OL.room = olCode(); olOpen('host'); return; }   // 房號剛好有人用：換一個
+    olFail((info && info.msg) || '進不去這個房間。'); return;
+  }
+  if (st === 'open' && OL.guest && OL.net) OL.net.send({ k: 'hi', look: olMyLook() });
+  olPaint();
+}
+function olCode() { let s = ''; for (let k = 0; k < 5; k++) s += OL_CH[(Math.random() * OL_CH.length) | 0]; return s; }
+function olHost() {
+  olReset(); Object.assign(OL, { on: true, host: true, me: 0, room: olCode() });
+  for (const id of OL_OPTS) $('olOpts').appendChild($(id).parentNode);      // 對戰設定搬到房間畫面（離開房間時搬回去）
+  fixBots(); olOpen('host'); show('sOnline'); olPaint();
+}
+function olJoin(code) {
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length !== 5) { olMsg('房號是 5 個字，再確認一次。'); return; }
+  olReset(); Object.assign(OL, { on: true, guest: true, me: -1, room: code, rid: -1 });
+  olMsg(''); olOpen('guest'); show('sOnline'); olPaint();
+}
+function olEnd(screen) {
+  const net = OL.net, host = OL.host;
+  if (net) { try { net.send(host ? { all: { k: 'bye' } } : { k: 'bye' }); } catch (e) {} setTimeout(() => { try { net.close(); } catch (e) {} }, 150); }
+  for (const g of OL.guests) clearTimeout(g.t);
+  if (host) { const box = $('sBattle'), at = box.querySelector('.menu'); for (const id of OL_OPTS) box.insertBefore($(id).parentNode, at); }
+  olReset(); fixBots();
+  if (/[?&]room=/.test(location.search)) try { history.replaceState(null, '', location.pathname + (OL_LOCAL ? '?net=local' : '')); } catch (e) {}
+  toMenu(screen || 'sOnline'); olPaint();
+}
+function olFail(msg) { olEnd('sOnline'); olMsg(msg); }
+
+// ---------- 房間畫面 ----------
+function olSeats() {      // 房主算給大家看的座位：真人（連著的在前）、電腦、空位
+  const on = OL.guests.filter(g => g.conn), off = OL.guests.filter(g => !g.conn);
+  const hum = [{ look: olMyLook(), t: 'h' }, ...on.map(g => ({ look: g.look, t: 'g', g })), ...off.map(g => ({ look: g.look, t: 'x', g }))].slice(0, 4);
+  const looks = olLooks(hum.map(h => h.look)), bots = Math.min(save.bt.b, 4 - 1 - on.length);
+  const out = []; let nb = 0;
+  for (let k = 0; k < 4; k++) {
+    const h = hum[k];
+    if (h && h.t !== 'x') out.push({ c: looks[k].c, hat: looks[k].hat, t: h.t, g: h.g });
+    else if (nb < bots) { nb++; out.push({ c: looks[k].c, hat: 0, t: 'b' }); }
+    else if (h) out.push({ c: looks[k].c, hat: looks[k].hat, t: 'x', g: h.g });
+    else out.push({ c: -1, hat: 0, t: 'e' });
+  }
+  return out;
+}
+function olLobbyPush() {
+  if (!OL.host) return;
+  const seats = olSeats(), b = save.bt, cfg = [b.w, b.m, b.i, b.l, Math.min(b.b, 3)];
+  if (OL.net && OL.conn === 'open') {
+    const to = {}, pub = seats.map(s => ({ c: s.c, hat: s.hat, t: s.t }));
+    for (const g of OL.guests) if (g.conn) to[g.id] = { k: 'lobby', room: OL.room, you: seats.findIndex(s => s.g === g), seats: pub, cfg, playing: S.scene === 'play' };
+    if (Object.keys(to).length) OL.net.send({ to });
+  }
+  olPaint();
+}
+const OL_TAG = { h: '房主', g: '朋友', x: '斷線了', b: '電腦', e: '空位' };
+function olPaint() {
+  const inRoom = OL.on;
+  $('olStart').hidden = inRoom; $('olRoom').hidden = !inRoom;
+  if (!inRoom) return;
+  $('olRoomCode').textContent = OL.room;
+  const st = olStatusText();
+  let seats, you;
+  if (OL.host) { seats = olSeats(); you = 0; }
+  else { seats = OL.lobby ? OL.lobby.seats : []; you = OL.lobby ? OL.lobby.you : -1; }
+  $('olSeats').innerHTML = seats.map((s, k) => {
+    const sk = SKINS[s.c], hat = HATS[s.hat];
+    const tag = k === you ? '你' + (s.t === 'h' ? '（房主）' : '') : OL_TAG[s.t] || '';
+    return `<div class="ols${s.t === 'e' || s.t === 'x' ? ' off' : ''}${k === you ? ' me' : ''}"><i style="${sk ? 'background:' + sk.col : ''}">${hat && s.hat ? hat.icon : ''}</i><small>${tag}</small></div>`;
+  }).join('');
+  const conn = OL.guests.filter(g => g.conn).length;
+  let note = st;
+  if (!note) {
+    if (OL.host) note = conn ? `${conn + 1} 個人到齊了就按開始。空位由電腦補，數量和其他設定在下面。` : '把房號或 QR 碼給朋友，用他們自己的手機加入（最多 4 個人）。';
+    else if (!OL.lobby) note = '找房間中…';
+    else {
+      const c = OL.lobby.cfg || [], M = ['隨機', '草原', '雪地', '火山', '古堡'], I = ['少', '普通', '多'];
+      note = (OL.lobby.playing ? '這一場已經開打了，你先看，下一場就能一起玩。' : '等房主按「開始對戰」…') + `<br><small>先贏 ${olInt(c[0], 1, 5)} 回合 · 場地${M[olInt(c[1], -1, 3) + 1]} · 道具${I[olInt(c[2], 0, 2)]}</small>`;
+    }
+  }
+  $('olNote').innerHTML = note;
+  $('olGo').hidden = !OL.host; $('olGo').disabled = !conn || OL.conn !== 'open';
+  $('olOpts').hidden = !OL.host;
+  const qr = $('olQR');
+  if (OL.host && OL.room && qr.dataset.room !== OL.room) {
+    qr.dataset.room = OL.room; qr.hidden = true;
+    const url = location.origin + location.pathname + '?room=' + OL.room + (OL_LOCAL ? '&net=local' : '');
+    olLoad('../party/qrcode.js').then(() => { if (!OL.host || qr.dataset.room !== OL.room) return; const q = qrcode(0, 'M'); q.addData(url); q.make(); qr.src = q.createDataURL(5, 2); qr.hidden = false; }).catch(() => {});
+  }
+  if (!OL.host) qr.hidden = true;
+}
+
+// ---------- 房主 ----------
+const olG = id => OL.guests.find(g => g.id === id);
+const olSeatOf = g => OL.lineup.indexOf(g) + 1;      // 對戰裡的座位（0 是房主；不在這一場就是 0）
+function olPlayer(g) { const k = olSeatOf(g); return k > 0 && S.scene === 'play' && S.G && S.G.mode === 'battle' ? S.G.players[k] : null; }
+function olBack(g) {
+  g.conn = true; clearTimeout(g.t); g.t = 0;
+  const p = olPlayer(g); if (p && p.bot) { p.bot = null; banner(`${olSeatOf(g) + 1}P 回來了`, 1.4); }
+  olLobbyPush();
+}
+function olAway(g, now) {
+  g.conn = false; clearTimeout(g.t);
+  const k = olSeatOf(g);
+  if (k > 0) g.t = setTimeout(() => { const p = olPlayer(g); if (p && !p.bot && !g.conn) { p.bot = C.mkBot(save.bt.l); banner(`${k + 1}P 斷線了，先由電腦代打`, 1.8); } }, now ? 0 : 5000);
+  olLobbyPush();
+}
+function olHostOn(m) {
+  if (m.k === '_hello') { for (const g of OL.guests) { if ((m.ids || []).includes(g.id)) olBack(g); else olAway(g); } olLobbyPush(); return; }
+  if (m.k === '_join') { const g = olG(m.id); if (g) olBack(g); return; }
+  if (m.k === '_leave') { const g = olG(m.id); if (g) olAway(g); return; }
+  if (m.k !== '_msg') return;
+  const x = m.m || {}; let g = olG(m.id);
+  if (x.k === 'hi') {
+    const L = x.look || {}, look = { c: olInt(L.c, 0, SKINS.length - 1), hat: olInt(L.hat, 0, HATS.length - 1) };
+    if (g) { g.look = look; olBack(g); return; }
+    if (OL.guests.length >= 3) {      // 滿了：先清掉斷線、又不在這一場的人
+      const k = OL.guests.findIndex(q => !q.conn && !OL.lineup.includes(q));
+      if (k < 0) { OL.net.send({ to: { [m.id]: { k: 'full' } } }); return; }
+      OL.guests.splice(k, 1);
+    }
+    OL.guests.push({ id: m.id, look, conn: true, t: 0 }); sfx.ui(); olLobbyPush();
+    OL.full = 0;   // 正在打的話，馬上送一次完整局面給他看
+    return;
+  }
+  if (!g) return;
+  if (x.k === 'in') {
+    const k = olSeatOf(g); if (k <= 0) return;
+    const q = OL.inp[k] || (OL.inp[k] = { d: '', b: x.b | 0, lb: x.b | 0 });
+    q.d = x.d === 'u' || x.d === 'd' || x.d === 'l' || x.d === 'r' ? x.d : ''; q.b = x.b | 0;
+    return;
+  }
+  if (x.k === 'bye') { OL.guests.splice(OL.guests.indexOf(g), 1); olAway(g, true); }
+}
+function olStartMatch() {
+  OL.lineup = OL.guests.filter(g => g.conn).slice(0, 3);
+  if (!OL.lineup.length) { toMenu('sOnline'); olLobbyPush(); return; }
+  const b = save.bt, humans = 1 + OL.lineup.length, bots = Math.min(b.b, 4 - humans);
+  OL.looks = olLooks([olMyLook(), ...OL.lineup.map(g => g.look)]);
+  OL.inp = {};
+  S.match = { humans, bots, level: b.l, target: b.w, wins: [0, 0, 0, 0], round: 0 };
+  nextRound();
+}
+function olRound(G) {      // nextRound 開新回合後：標出遠端玩家，斷線中的人先給電腦代打
+  OL.rid++; OL.full = 0; OL.evq.length = 0; OL.lastG = OL.lastI = '';
+  OL.lineup.forEach((g, i) => { const p = G.players[i + 1]; if (!p) return; p.remote = true; if (!g.conn) p.bot = C.mkBot(save.bt.l); });
+}
+function olToLobby() { S.match = null; toMenu('sOnline'); olLobbyPush(); }
+function olRemoteInput(G) {
+  for (const p of G.players) {
+    if (!p.remote || p.bot) continue;
+    const q = OL.inp[p.id]; if (!q) { p.ix = p.iy = 0; continue; }
+    const v = q.d ? DV[q.d] : [0, 0]; p.ix = v[0]; p.iy = v[1];
+    if (q.b !== q.lb) { q.lb = q.b; if (p.alive && !S.paused && S.intro <= 0) p.wantBomb = true; }
+  }
+}
+const r2 = v => Math.round(v * 100) / 100;
+function olHostTick(ms) {
+  if (!OL.net || OL.conn !== 'open' || S.scene !== 'play' || !S.G || S.G.mode !== 'battle') return;
+  if (ms - OL.sendT < 1000 / OL_HZ - 4) return;
+  OL.sendT = ms;
+  const G = S.G, M = S.match, full = OL.full <= 0;
+  OL.full = full ? OL_HZ * 2 : OL.full - 1;
+  const s = { k: 's', r: OL.rid, t: r2(G.time), M: [M.humans, M.bots, M.target, M.round, M.wins] };
+  let gs = '', is = '';
+  for (let i = 0; i < C.N; i++) { gs += String.fromCharCode(48 + G.grid[i]); is += String.fromCharCode(48 + G.items[i]); }
+  if (full) { s.w = G.world; s.pt = G.portals; s.vi = G.vents.map(v => v.i); s.sd = G.sd.start; s.lk = OL.looks; }
+  if (full || gs !== OL.lastG) { s.g = gs; OL.lastG = gs; }
+  if (full || is !== OL.lastI) { s.i = is; OL.lastI = is; }
+  const f = [], u = [];
+  for (let i = 0; i < C.N; i++) { if (G.flameT[i] > 0) f.push(i, Math.round(G.flameT[i] * 100), G.flameDir[i]); if (G.burnT[i] > 0) u.push(i, r2(G.burnT[i])); }
+  s.f = f; s.u = u;
+  s.b = G.bombs.map(b => [b.tx, b.ty, r2(b.ox), r2(b.oy), b.owner, r2(b.t), r2(b.born)]);
+  s.p = G.players.map(p => [r2(p.x), r2(p.y), p.fx, p.fy, (p.alive ? 1 : 0) | (p.moving ? 2 : 0) | (p.shield ? 4 : 0) | (p.human ? 8 : 0), r2(p.inv), r2(p.deadT), r2(p.frozen), p.curse ? ['slow', 'rev', 'leak'].indexOf(p.curse.type) + 1 : 0]);
+  s.v = G.vents.map(v => r2(v.t));
+  if (G.freezeT > 0) s.z = r2(G.freezeT);
+  if (S.fast) s.x = 1;
+  if (S.paused) s.pz = 1;
+  if (G.over) s.o = [G.over.winner, G.over.late ? 1 : 0, G.over.timeout ? 1 : 0];
+  if (OL.evq.length) { s.e = OL.evq; OL.evq = []; }
+  const msg = { all: s };
+  if (full) { const to = {}; for (const g of OL.guests) if (g.conn) to[g.id] = { k: 'me', r: OL.rid, you: olSeatOf(g) || -1 }; msg.to = to; }
+  OL.net.send(msg);
+}
+
+// ---------- 客人 ----------
+function olGuestOn(m) {
+  if (m.k === '_host') { OL.hostUp = !!m.on; if (m.on && OL.net) OL.net.send({ k: 'hi', look: olMyLook() }); olPaint(); return; }
+  if (m.k === 'lobby') {
+    const seats = Array.isArray(m.seats) ? m.seats.slice(0, 4).map(s => ({ c: olInt(s && s.c, -1, SKINS.length - 1), hat: olInt(s && s.hat, 0, HATS.length - 1), t: OL_TAG[s && s.t] ? s.t : 'e' })) : [];
+    OL.lobby = { seats, you: olInt(m.you, -1, 3), cfg: Array.isArray(m.cfg) ? m.cfg : [], playing: !!m.playing };
+    OL.hostUp = true;
+    if (S.scene === 'play' && !m.playing) toMenu('sOnline');
+    olPaint(); return;
+  }
+  if (m.k === 'me') { OL.me = olInt(m.you, -1, 3); return; }
+  if (m.k === 'full') { olFail('這個房間已經滿了（最多 4 個人）。'); return; }
+  if (m.k === 'bye') { olEnd('sOnline'); olMsg('房主把房間關掉了。'); return; }
+  if (m.k === 's') olApply(m);
+}
+function olMatch(s) {
+  const w = Array.isArray(s.M[4]) ? s.M[4] : [];
+  S.match = { humans: olInt(s.M[0], 1, 4), bots: olInt(s.M[1], 0, 3), target: olInt(s.M[2], 1, 9), round: olInt(s.M[3], 1, 999), wins: [0, 1, 2, 3].map(k => olInt(w[k], 0, 99)) };
+}
+function olGuestRound(s) {
+  const n = C.N, G = { W, H, mode: 'battle', world: PAL[s.w] ? s.w : 'grass', grid: new Int8Array(n), items: new Int8Array(n), hidden: new Int8Array(n), flameT: new Float32Array(n), flameOwner: new Int8Array(n),
+    flameDir: new Uint8Array(n), burnT: new Float32Array(n), bombs: [], bombAt: new Array(n).fill(null), players: [], mons: [], ev: [], time: 0, freezeT: 0, timeLeft: Infinity, over: null,
+    sd: { start: olNum(s.sd) || 70 }, portals: [], portalAt: new Int16Array(n).fill(-1), vents: [], doorI: -1 };
+  if (Array.isArray(s.pt)) for (const pr of s.pt.slice(0, 4)) if (Array.isArray(pr)) G.portals.push(pr.slice(0, 2).map(i => olInt(i, 0, n - 1)));
+  if (Array.isArray(s.vi)) for (const i of s.vi.slice(0, 8)) G.vents.push({ i: olInt(i, 0, n - 1), t: 9 });
+  for (let k = 0; k < Math.min(4, s.p.length); k++) G.players.push({ id: k, x: 0, y: 0, fx: 0, fy: 1, alive: true, human: false, bot: null, inv: 0, deadT: 0, frozen: 0, curse: null, shield: false, moving: false });
+  OL.rid = s.r;
+  OL.looks = Array.isArray(s.lk) ? s.lk.slice(0, 4).map((l, k) => ({ c: olInt(l && l.c, 0, SKINS.length - 1), hat: olInt(l && l.hat, 0, HATS.length - 1) })) : null;
+  olMatch(s); enterPlay(G);
+  for (const p of G.players) p._x = null;
+}
+function olApply(s) {
+  OL.hostUp = true;
+  if (!Array.isArray(s.p) || !Array.isArray(s.M)) return;
+  if (s.r !== OL.rid || S.scene !== 'play' || !S.G || S.G.mode !== 'battle') { if (!s.w) return; olGuestRound(s); }
+  const G = S.G, n = C.N;
+  if (typeof s.g === 'string' && s.g.length === n) {
+    for (let i = 0; i < n; i++) { const v = s.g.charCodeAt(i) - 48; if ((v === C.HARD) !== (G.grid[i] === C.HARD)) bgDirty = true; G.grid[i] = v; }
+  }
+  if (typeof s.i === 'string' && s.i.length === n) for (let i = 0; i < n; i++) G.items[i] = s.i.charCodeAt(i) - 48;
+  G.flameT.fill(0); G.flameDir.fill(0); G.burnT.fill(0);
+  if (Array.isArray(s.f)) for (let k = 0; k + 2 < s.f.length; k += 3) { const i = olInt(s.f[k], 0, n - 1); G.flameT[i] = olNum(s.f[k + 1]) / 100; G.flameDir[i] = olInt(s.f[k + 2], 0, 3); }
+  if (Array.isArray(s.u)) for (let k = 0; k + 1 < s.u.length; k += 2) G.burnT[olInt(s.u[k], 0, n - 1)] = olNum(s.u[k + 1]);
+  G.bombs = Array.isArray(s.b) ? s.b.slice(0, 40).map(a => ({ tx: olInt(a[0], 0, W - 1), ty: olInt(a[1], 0, H - 1), ox: olNum(a[2]), oy: olNum(a[3]), owner: olInt(a[4], -2, 3), t: olNum(a[5]), born: olNum(a[6]), range: 0 })) : [];
+  s.p.slice(0, G.players.length).forEach((a, k) => {
+    const p = G.players[k], fl = a[4] | 0, x = olNum(a[0]), y = olNum(a[1]);
+    if (p._x == null || Math.abs(x - p.x) + Math.abs(y - p.y) > 1.5) { p.x = x; p.y = y; }      // 第一次或傳送門：直接跳過去
+    p._x = x; p._y = y; p.fx = olInt(a[2], -1, 1); p.fy = olInt(a[3], -1, 1);
+    p.alive = !!(fl & 1); p.moving = !!(fl & 2); p.shield = !!(fl & 4); p.human = !!(fl & 8);
+    p.inv = olNum(a[5]); p.deadT = olNum(a[6]); p.frozen = olNum(a[7]); p.curse = a[8] ? { type: ['slow', 'rev', 'leak'][olInt(a[8], 1, 3) - 1] } : null;
+  });
+  if (Array.isArray(s.v)) G.vents.forEach((v, k) => { v.t = olNum(s.v[k]); });
+  G.time = olNum(s.t); G.freezeT = olNum(s.z);
+  olMatch(s);
+  S.fast = !!s.x; OL.pz = !!s.pz;
+  if (Array.isArray(s.o) && !G.over) G.over = { winner: olInt(s.o[0], -1, G.players.length - 1), late: !!s.o[1], timeout: !!s.o[2] };
+  if (Array.isArray(s.e) && s.e.length) { G.ev = s.e.slice(0, 200).filter(e => e && typeof e === 'object'); onEvents(G, false); }
+}
+function olGuestTick(G, d) {
+  const k = Math.min(1, d * 16);
+  for (const p of G.players) if (p._x != null) { p.x += (p._x - p.x) * k; p.y += (p._y - p.y) * k; }
+}
+function olGuestInput(force) {
+  if (!OL.guest || !OL.net || OL.me < 1 || S.scene !== 'play') return;
+  let d = stacks[0][stacks[0].length - 1] || '';
+  if (sticks[0].dir) d = sticks[0].dir;
+  if (padDir[0]) d = padDir[0];
+  const now = performance.now();
+  if (!force && d === OL.lastIn && now - OL.inT < 250) return;
+  OL.lastIn = d; OL.inT = now; OL.net.send({ k: 'in', d, b: OL.bn });
+}
 
 // ───────── 主迴圈 ─────────
 let last = 0, acc = 0;
@@ -863,6 +1218,7 @@ function frame(ms) {
   if (!S.paused) {
     if (S.intro > 0 && !menu) { const was = S.intro; S.intro -= d; if (was > .45 && S.intro <= .45) sfx.go(); }
     else if (hitStop > 0) hitStop -= d;
+    else if (OL.guest) olGuestTick(G, d);      // 客人不算規則，只把角色往房主送來的位置滑過去
     else {
       acc += d; let n = 0;
       S.fast = !menu && G.mode === 'battle' && !G.over && G.players.every(p => !p.human || !p.alive);
@@ -882,13 +1238,18 @@ function frame(ms) {
   }
   if (menu) { mus.on = false; if (G.over) { S.G = C.newBattle({ humans: 0, bots: 4, level: 1 }); bgDirty = true; } draw(S.G, true); return; }
   pollPads();
+  if (OL.host) olHostTick(ms); else if (OL.guest) olGuestInput(false);
   const low = G.mode === 'adv' ? G.timeLeft < 30 : G.time > G.sd.start;
   musTick(!S.paused && !G.over && S.intro <= 0, low);
   if (G.mode === 'adv' && G.timeLeft < 10 && !G.over && !S.paused) { const sec = Math.ceil(G.timeLeft); if (sec !== lastSec) { lastSec = sec; sfx.tick(); } }
   updateHud(G); draw(G, false);
-  if (G.over && !S.shownOver) { S.shownOver = true; if (statDirty) { statDirty = false; store(); } setTimeout(() => onOver(G), 500); }
+  if (G.over && !S.shownOver) {
+    S.shownOver = true;
+    if (G.mode === 'battle' && S.match && !OL.guest && G.over.winner >= 0) S.match.wins[G.over.winner]++;
+    if (statDirty) { statDirty = false; store(); } setTimeout(() => onOver(G), 500); }
 }
 S.dev = { stage: startStage, battle: startMatch, menu: toMenu, endless: startEndless, daily: startDaily };
 toMenu();
+{ const room = new URLSearchParams(location.search).get('room'); if (room) olJoin(room); }      // 掃 QR 碼或點連結進來：直接加入那個房間
 requestAnimationFrame(frame);
 })();
