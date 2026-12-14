@@ -28,12 +28,42 @@ const DSTAGES = [
   { name: '沙塵風暴', theme: 1, rows: 4, slide: 2, red: 2, lvl: 16, df: 1.0, mix: 1, wind: 1, roul: 1, bomb: 1, pow: 1, tip: '沙塵暴會把小兵吹歪，轉盤門、砲擊也一起來' },
   { name: '冰雷要塞', theme: 2, rows: 4, slide: 2, red: 2, lvl: 17, df: 1.4, mix: 1, bolt: 1, wall: 1, bomb: 1, pow: 1, tip: '雪地裡也會打雷！藍圈裡的怪物也會被劈' },
   { name: '霓虹風暴', theme: 3, rows: 4, slide: 2, red: 2, lvl: 18, df: 1.6, mix: 1, wind: 1, bolt: 1, wall: 1, roul: 1, bomb: 1, pow: 2, tip: '守城戰最終關：強風、雷擊、牆、轉盤、砲擊全上' },
+  // 第四部：頭目之戰。基地前面站著一隻頭目，打倒它才算贏。
+  // 砲台前面有兩扇兵種門：左邊 🏹 弓箭手（剋會飛的），右邊 🔨 破甲兵（剋重甲）。頭目頭上的圖示是它的弱點。
+  // weak：一開始的弱點；swap：每幾秒換一次弱點（0 = 不換）；bh：頭目血量係數；wf：小怪的量
+  { name: '石像山谷', theme: 0, rows: 2, lvl: 9, boss: 'golem', weak: 'ham', swap: 0, bh: 1.0, wf: 0.55, tip: '巨石魔像全身是石頭：從右邊 🔨 破甲兵的門射過去，傷害變三倍！' },
+  { name: '流沙王座', theme: 1, rows: 2, lvl: 10, boss: 'scorpion', weak: 'ham', swap: 18, bh: 1.25, wf: 0.6, tip: '沙暴蠍王翹起尾巴時弱點會換成 🏹，頭上的圖示閃了就要換邊' },
+  { name: '冰霜王座', theme: 2, rows: 3, lvl: 11, boss: 'yeti', weak: 'ham', swap: 16, bh: 1.3, wf: 0.6, tip: '冰霜巨人會叫老鷹來幫忙，弓箭手打老鷹也特別快' },
+  { name: '霓虹工廠', theme: 3, rows: 3, lvl: 12, boss: 'mech', weak: 'bow', swap: 15, bh: 2.4, wf: 0.7, roul: 1, tip: '機械魔王會發射飛彈，最後一排是轉盤門' },
+  { name: '熔岩龍穴', theme: 4, rows: 3, lvl: 13, boss: 'dragon', weak: 'bow', swap: 14, bh: 0.75, wf: 0.62, gey: 1, tip: '熔岩炎龍飛起來時怕弓箭，趴下來時怕破甲' },
+  { name: '雷霆之巔', theme: 5, rows: 3, lvl: 14, boss: 'thunder', weak: 'bow', swap: 12, bh: 2.3, wf: 0.76, roul: 1, wind: 1, tip: '最後的頭目！雷霆巨鷹會劈雷、會颳風，弱點換得很快' },
 ];
+const DEF_CLASSIC = 18;   // 無盡守城只用前 18 關的地形，頭目關不放進去
+const DEF_Z_BOSS = 34;  // 頭目站的位置（基地前面）
+// 兵種相剋：🏹 弓箭手剋會飛的，🔨 破甲兵剋重甲；打錯了只剩一半力氣
+const DEF_CLS = { bow: { name: '弓箭手', ico: '🏹' }, ham: { name: '破甲兵', ico: '🔨' } };
+const DEF_ARMOR = { brute: 1, shield: 1, magma: 1, thrower: 1 };
+function defClsMul(u, e) {
+  if (!u.c) return 1;
+  if (e.t === 'boss') return e.weak === u.c ? 3 : 0.5;
+  if (e.fly) return u.c === 'bow' ? 2 : 0.5;
+  if (DEF_ARMOR[e.k]) return u.c === 'ham' ? 2 : 0.5;
+  return 1;
+}
+// 每隻頭目的招式：throw 丟東西（kind 是丟什麼）、stomp 踩地、summon 叫小怪；半血以後還會衝過來
+const DEF_BOSS = {
+  golem:    { throw: 'rock',     seq: ['throw', 'stomp', 'throw', 'summon'], sum: ['shield', 'shield', 'grunt', 'grunt', 'grunt'] },
+  scorpion: { throw: 'poison',   seq: ['throw', 'summon', 'stomp', 'throw'], sum: ['runner', 'runner', 'runner', 'shield', 'runner'] },
+  yeti:     { throw: 'ice',      seq: ['throw', 'summon', 'throw', 'stomp'], sum: ['eagle', 'eagle', 'eagle', 'shield'] },
+  mech:     { throw: 'missile',  seq: ['throw', 'throw', 'summon', 'stomp'], sum: ['bomber', 'bomber', 'shield', 'shield'] },
+  dragon:   { throw: 'fireball', seq: ['throw', 'summon', 'throw', 'stomp'], sum: ['bat', 'bat', 'bat', 'magma'] },
+  thunder:  { throw: 'bolt',     seq: ['throw', 'summon', 'throw', 'stomp', 'throw'], sum: ['eagle', 'eagle', 'eagle', 'bomber'] },
+};
 
 // 砲台一次射出一小隊（3 個人）。門是對「整隊」算的：
 // ×2 讓整隊變兩倍，+6 讓整隊多 6 個人，所以隊伍越大，乘法門越划算。
 const DEF_SQUAD = 3;
-const DEF_K = { base: 1.6, flow: 1.0, steer: 0.9, ramp: 0.45, ex: 0.65, ls: 0.05, tz: 9, tw: 2.2, td: 0.5 }; // 平衡用的係數（模擬器會調）
+const DEF_K = { base: 1.6, flow: 1.0, steer: 0.9, ramp: 0.45, ex: 0.65, ls: 0.05, tz: 9, tw: 2.2, td: 0.5, bh: 6, stunK: 0.1, bw: 1, bramp: 80 }; // 平衡用的係數（模擬器會調）
 function defApply(S, g) { return g.k === 'mul' ? S * g.v : g.k === 'add' ? S + g.v : g.k === 'kill' ? 0 : S; }
 // 強化門：人數不變，但每個小兵變成兩倍強（算「戰力」時當 ×2）
 function defPower(S, g) { return g.k === 'pow' ? S * 2 : defApply(S, g); }
@@ -50,6 +80,7 @@ function genDefense(n, seed) {
 }
 function genDefense1(n, seed) {
   const D = DSTAGES[n - 1];
+  if (D.boss) return genBossStage(n, seed, D);
   const R = rng(seed);
   const pick = a => a[Math.floor(R() * a.length)];
   const gates = [];
@@ -120,9 +151,48 @@ function genDefense1(n, seed) {
   };
 }
 
+// 頭目關：左右兩條一樣的走廊（左邊弓箭手、右邊破甲兵），選哪邊只看頭目的弱點
+function genBossStage(n, seed, D) {
+  const R = rng(seed);
+  const pick = a => a[Math.floor(R() * a.length)];
+  const gates = [];
+  const rowZ = D.rows === 2 ? [12, 23] : [10, 18.5, 27];
+  const opts = [[{ k: 'mul', v: 2 }, { k: 'add', v: 5 }], [{ k: 'mul', v: 2 }, { k: 'mul', v: 3 }, { k: 'add', v: 8 }], [{ k: 'mul', v: 2 }, { k: 'mul', v: 3 }, { k: 'add', v: 12 }]];
+  const mk = (x, w, z, k, v) => ({ t: 'gate', id: _uid++, x, w, z, k, v, pair: { used: false, n: 1 }, fade: 0, bump: 0, acc: 0 });
+  rowZ.forEach((z, ri) => {
+    const g = pick(opts[Math.min(ri, 2)]);
+    for (const sd of [-1, 1]) {
+      const o = mk(sd * 1.95, 1.2, z, g.k, g.v);
+      if (D.roul && ri === rowZ.length - 1) {
+        // 轉盤門：兩邊錯開半拍，總有一邊是好的
+        const vals = [{ k: 'mul', v: 3 }, { k: 'add', v: 4 }, { k: 'kill', v: 0 }];
+        o.roul = { vals, per: 1.6, t: sd < 0 ? 0 : 0.8, i: sd < 0 ? 0 : 1 }; o.k = vals[o.roul.i].k; o.v = vals[o.roul.i].v;
+      }
+      gates.push(o);
+    }
+  });
+  // 兵種門：砲台一射出來就先過
+  for (const [x, v] of [[-1.95, 'bow'], [1.95, 'ham']]) { const o = mk(x, 1.2, 4.6, 'cls', 0); o.v = v; gates.push(o); }
+  let best = 1;
+  for (const o of gates) if (o.roul) { o.k = o.roul.vals[1].k; o.v = o.roul.vals[1].v; }
+  for (let x = -3.4; x <= 3.4; x += 0.2) best = Math.max(best, defPathGain(gates, x, 0));
+  for (const o of gates) if (o.roul) { o.k = o.roul.vals[o.roul.i].k; o.v = o.roul.vals[o.roul.i].v; }
+  for (let k = 0; k < (D.gey || 0); k++) gates.push({ t: 'geyser', id: _uid++, x: (R() < 0.5 ? -1 : 1) * 1.95, z: (rowZ[rowZ.length - 2] + rowZ[rowZ.length - 1]) / 2, per: 5 + R(), ph: R() * 3, r: 1.0 });
+  const E = 5 * Math.pow(Math.min(best, 30), DEF_K.ex) * 0.75;
+  const lvE = 8 + (D.lvl - 8) * 0.2;
+  return {
+    n, name: D.name, theme: THEMES[D.theme], gates, E, lv: D.lvl, hot: !!THEMES[D.theme].hot,
+    baseHp: 1, castle: 15,
+    flow: E * DEF_K.flow * DEF_K.bw * (D.wf || 0.6) * (0.42 + lvE * DEF_K.ls),
+    bomb: false, wind: !!D.wind, bolt: false, airy: !!THEMES[D.theme].airy, tip: D.tip, idleGain: 0, bestGain: best, dur: 0,
+    boss: D.boss, weak0: D.weak || 'ham', swap: D.swap || 0, homeZ: rowZ[rowZ.length - 1] + 2.5,
+    bossHp: Math.round(E * DEF_K.base * DEF_K.bh * (26 + lvE * 2.2) * (D.bh || 1)),
+  };
+}
+
 // ---------- 無盡守城：打爆一座基地就換下一段，怪物越來越強，城破了才結束 ----------
-// 段數照守城關卡的順序換地形和花樣，18 段之後在第 10–18 關之間輪流，難度一直往上加
-function endlessStage(seg) { return seg <= DSTAGES.length ? seg : 10 + (seg - DSTAGES.length - 1) % (DSTAGES.length - 9); }
+// 段數照守城關卡的順序換地形和花樣，18 段之後在第 10–18 關之間輪流，難度一直往上加（頭目關不算在內）
+function endlessStage(seg) { return seg <= DEF_CLASSIC ? seg : 10 + (seg - DEF_CLASSIC - 1) % (DEF_CLASSIC - 9); }
 function endlessK(seg) { return 0.85 * Math.pow(1.15, seg - 1); }   // 強化卡是乘上去的，怪物也要用乘的才追得上
 function defEndlessLevel(seg) {
   const L = genDefense(endlessStage(seg));
@@ -176,7 +246,14 @@ function newDefense(n, opts) {
     rule: 'none', N: 0, lost: 0,
     endless: opts.endless ? { seg: 1, t0: 0 } : null,
     squadN: DEF_SQUAD, card: null, cardT: 18 - up.card * 3, cards: 0, picked: [], bombT: 9, gust: null, windT: 5, boltT: 4, freeze: 0, twin: 0,
+    boss: null,
   };
+  if (L.boss) {
+    const B = BOSSES[L.boss];
+    G.boss = { t: 'boss', id: _uid++, k: L.boss, x: 0, z: DEF_Z_BOSS, hp: L.bossHp, max: L.bossHp, r: B.r, h: B.h, phase: 1, hit: 0, ph: 0, intro: 2.2, dead: 0, atk: 0, atkT: 5, mi: 0, weak: L.weak0, swapT: L.swap, stomp: null, charge: null, stun: 0, sway: Math.random() * 6, dmgT: 0 };
+    G.objs.push(G.boss);
+    emit('dbossin', G.boss);
+  }
   return G;
 }
 
@@ -189,16 +266,23 @@ function defEnemy(k, x, z, hp) {
 function defWave() {
   const L = G.L, lv = L.lv;
   G.waveN++;
-  const ramp = 1 + Math.min(DEF_K.ramp, (G.t - (G.endless ? G.endless.t0 : 0)) / 120) + (G.base.rage ? 0.25 : 0);
+  // 頭目關越拖越難：小怪一直變多（打得慢就守不住）
+  const ramp = L.boss ? 1 + Math.min(1.6, G.t / DEF_K.bramp) + (G.boss && G.boss.phase > 1 ? 0.2 : 0) : 1 + Math.min(DEF_K.ramp, (G.t - (G.endless ? G.endless.t0 : 0)) / 120) + (G.base.rage || (G.boss && G.boss.phase > 1) ? 0.25 : 0);
   const hpBudget = L.flow * G.waveT * ramp;
   const kinds = [];
   let w = 0;
   const add = (k, hk) => { kinds.push(k); w += hk; };
-  const big = lv >= 2 && G.waveN % 3 === 0;
+  if (L.boss) {
+    // 頭目關：空中一波、重甲一波輪流來，兵種要跟著換
+    if (G.waveN % 2) { for (let i = 2 + Math.floor(Math.random() * 2); i > 0; i--) add(L.hot ? 'bat' : 'eagle', 1); }
+    else { add('shield', 3); if (G.waveN % 4 === 0) add('brute', 8); else if (Math.random() < 0.5) add('shield', 3); }
+  }
+  const big = !L.boss && lv >= 2 && G.waveN % 3 === 0;
   if (big) add('brute', 8);
-  if (lv >= 3 && Math.random() < 0.5) add('shield', 3);
-  if (lv >= 4 && Math.random() < 0.4) add('splitter', 3);
-  if (L.airy) {
+  if (!L.boss && lv >= 3 && Math.random() < 0.5) add('shield', 3);
+  if (!L.boss && lv >= 4 && Math.random() < 0.4) add('splitter', 3);
+  if (L.boss) { /* 上面已經配好了 */ }
+  else if (L.airy) {
     for (let i = 1 + Math.floor(Math.random() * 2); i > 0; i--) add('eagle', 1);
     if (Math.random() < 0.3) add('healer', 2);
   }
@@ -207,7 +291,7 @@ function defWave() {
     if (lv >= 10 && Math.random() < 0.35) add('healer', 2);
     if (Math.random() < 0.35) add('magma', 3);
   }
-  const nSmall = 4 + Math.floor(Math.random() * 3) + Math.floor(Math.min(lv, 8) / 2);   // 後面的關卡怪物比較少、比較壯，不會一大群漏過去
+  const nSmall = L.boss ? 3 + Math.floor(Math.random() * 2) : 4 + Math.floor(Math.random() * 3) + Math.floor(Math.min(lv, 8) / 2);   // 後面的關卡怪物比較少、比較壯，不會一大群漏過去
   for (let i = 0; i < nSmall; i++) add(Math.random() < 0.25 && lv >= 2 ? 'runner' : 'grunt', 1);
   const unit = hpBudget / w;
   // 左右輪流來，偶爾從中間：站著不動一定會漏
@@ -266,6 +350,7 @@ function defStep(dt, input) {
     G.endT -= dt;
     if (G.endT <= 0) G.st = G.st === 'lose' ? 'lost' : 'win';
     if (G.st === 'win') emit('win');
+    if (G.boss) { const b = G.boss; b.ph += dt; if (b.hit > 0) b.hit -= dt; if (b.atk > 0) b.atk -= dt; }
     stepFx(dt);
     defUnitsMove(dt, true);
     return;
@@ -396,6 +481,7 @@ function defStep(dt, input) {
   G.waveT = Math.max(3.0, 3.8 - G.L.lv * 0.07);   // 左右輪流，間隔太短砲台會來不及兩邊跑
   G.spawnAcc += dt;
   if (G.spawnAcc >= G.waveT) { G.spawnAcc -= G.waveT; defWave(); }
+  if (G.boss) { defBossStep(dt); if (G.st !== 'play') return; }
   defUnitsMove(dt, false);
   // 怪物前進
   const O = G.objs;
@@ -463,6 +549,10 @@ function defUnitsMove(dt, endOnly) {
       if (z0 < g.z && u.z >= g.z && Math.abs(u.x - g.x) <= g.w && !(u.gates & (1 << k))) {
         u.gates |= 1 << k;
         if (g.k === 'kill') { U.splice(i, 1); defUnitGone(u); emit('unitdie'); if (fxOn() && Math.random() < 0.4) FX.add({ k: 'spark', x: u.x, z: g.z, h: 0.6, life: 0.12, size: 0.6, fl: 'o', rot: 0 }); break; }
+        if (g.k === 'cls') {
+          if (!u.c) { u.c = g.v; u.pop = Math.max(u.pop, 0.5); if (!G.sim && G.t - (g.ftT || -9) > 1.2) { g.ftT = G.t; g.bump = 0.5; emit('dcls', g); } }
+          continue;
+        }
         if (g.k === 'pow') { u.hp *= 2; u.pw = (u.pw || 0) + 1; if (!G.sim && G.t - (g.ftT || -9) > 0.9) { g.ftT = G.t; g.bump = 0.6; floatText(g.x, g.z, 3.3, '變強！', '#ffe066', 0.55); } continue; }
         const sq = u.sq;
         if (!sq || (sq.used & (1 << k))) continue;   // 這一隊已經算過這扇門了
@@ -472,6 +562,8 @@ function defUnitsMove(dt, endOnly) {
         let made = 0;
         for (let c = 0; c < extra && U.length < DEF_UNIT_CAP; c++) {
           const nu = { x: clamp(u.x + ((c % 6) - 2.5) * 0.3, g.x - g.w + 0.1, g.x + g.w - 0.1), vx: (Math.random() - 0.5) * 1.4, z: u.z + 0.05 + Math.floor(c / 6) * 0.3, ph: Math.random() * 6, v: (Math.random() * 3) | 0, gates: u.gates, pop: 1, hp: u.hp, r: u.r, spd: u.spd, sq };
+          if (u.c) nu.c = u.c;
+          if (u.pw) nu.pw = u.pw;
           U.push(nu); made++;
         }
         sq.size += made;
@@ -491,6 +583,9 @@ function defUnitsMove(dt, endOnly) {
       for (const o of O) if (o.t === 'dwall' && o.hp > 0 && z0 < o.z && u.z >= o.z - 0.1 && Math.abs(u.x - o.x) <= o.w + u.r) { wall = o; break; }
       if (wall) { const d = Math.min(u.hp, wall.hp); wall.hp -= d; wall.hit = 0.08; U.splice(i, 1); defUnitGone(u); continue; }
     }
+    // 頭目關：過了最後一排門，小兵會自己往頭目那邊靠（頭目衝過來時也一樣）
+    const bs = G.boss;
+    if (bs && !bs.dead && u.z > Math.min(G.L.homeZ, bs.z - 8)) u.x += clamp(bs.x - u.x, -1, 1) * 3.2 * dt;
     // 撞到怪物
     let hitE = null;
     for (const e of ens) {
@@ -498,8 +593,11 @@ function defUnitsMove(dt, endOnly) {
       if (Math.abs(e.z - u.z) < 0.45 + e.r * 0.4 && Math.abs(e.x - u.x) < e.r + u.r) { hitE = e; break; }
     }
     if (hitE) {
-      const d = Math.min(u.hp, hitE.hp);
-      hitE.hp -= d; u.hp -= d; hitE.hit = 0.08;
+      // 兵種相剋：打得贏的一個抵兩個，打不贏的只剩一半
+      const m = u.c ? defClsMul(u, hitE) : 1;
+      const d = Math.min(u.hp * m, hitE.hp);
+      hitE.hp -= d; u.hp -= d / m; hitE.hit = 0.08;
+      if (m > 1 && !G.sim && Math.random() < 0.08) floatText(hitE.x, hitE.z, hitE.h + 0.4, '剋！', u.c === 'bow' ? '#7dffb0' : '#ffb080', 0.45);
       if (hitE.hp <= 0.001) {
         hitE.dead = 1; G.kills++;
         emit('kill', hitE);
@@ -509,7 +607,29 @@ function defUnitsMove(dt, endOnly) {
       }
       if (u.hp <= 0.001) { U.splice(i, 1); defUnitGone(u); continue; }
     }
-    // 打到基地
+    // 打到頭目
+    if (bs && !bs.dead && Math.abs(u.z - bs.z) < 0.5 + bs.r * 0.35 && Math.abs(u.x - bs.x) < bs.r * 0.85 + u.r) {
+      let m = defClsMul(u, bs);
+      if (bs.stun > 0) m *= 1.5;
+      const d = u.hp * m;
+      bs.hp -= d; bs.hit = 0.08;
+      U.splice(i, 1); defUnitGone(u);
+      emit('bosshit', { d, m, giant: !!u.giant });
+      if (!G.sim) {
+        bs.dmgT += d;
+        if (G.t - (bs.ftT || -9) > 0.5) { bs.ftT = G.t; floatText(bs.x + (Math.random() - 0.5) * bs.r, bs.z, bs.h * 0.7, (m >= 3 ? '弱點！−' : '−') + fmtNum(Math.round(bs.dmgT)), m >= 3 ? '#ffe14f' : m < 1 ? '#b8c0d0' : '#ffffff', m >= 3 ? 0.7 : 0.5); bs.dmgT = 0; }
+        if (fxOn() && Math.random() < (u.giant ? 1 : 0.15)) FX.add({ k: 'spark', x: u.x, z: bs.z - 0.6, h: 0.5 + Math.random() * bs.h * 0.6, life: 0.12, size: u.giant ? 2 : 0.8, fl: m >= 3 ? 'y' : 'o', rot: Math.random() * 3 });
+      }
+      if (!bs.phase2 && bs.hp <= bs.max * 0.5) { bs.phase2 = 1; bs.phase = 2; bs.atkT = Math.min(bs.atkT, 1.5); emit('brage', bs); }
+      if (bs.hp <= 0 && G.st === 'play') { defBossDie(); return; }
+      continue;
+    }
+    // 打到基地（頭目關的基地有頭目的護盾，打不動）
+    if (bs && u.z >= DEF_Z_BASE - 1.2) {
+      U.splice(i, 1); defUnitGone(u);
+      if (fxOn() && Math.random() < 0.1) FX.add({ k: 'spark', x: u.x, z: DEF_Z_BASE - 1.4, h: 0.5 + Math.random() * 2.5, life: 0.12, size: 0.6, fl: 'c', rot: Math.random() * 3 });
+      continue;
+    }
     if (u.z >= DEF_Z_BASE - 1.2) {
       const b = G.base;
       b.hp -= u.hp; b.hit = 0.1;
@@ -529,6 +649,115 @@ function defUnitsMove(dt, endOnly) {
   }
   G.N = U.length;
   if (G.N > G.peak) G.peak = G.N;
+}
+
+// ---------- 頭目：會換弱點、丟東西、踩地、叫小怪，半血以後還會衝過來 ----------
+function defBossStep(dt) {
+  const b = G.boss;
+  if (!b || b.dead) return;
+  const run = b.charge && b.charge.st === 'run';
+  b.ph += dt * (run ? 7 : 2);
+  if (b.hit > 0) b.hit -= dt;
+  if (b.atk > 0) b.atk -= dt;
+  if (b.intro > 0) { b.intro -= dt; return; }
+  if (G.freeze > 0) return;   // 冰凍彈連頭目也凍住
+  // 弱點輪換：換之前 3 秒頭上的圖示會閃（小兵跑過去要 5 秒，要提早換邊）
+  if (G.L.swap) {
+    const prev = b.swapT;
+    b.swapT -= dt;
+    if (prev > 3 && b.swapT <= 3) emit('bweakwarn', b);
+    if (b.swapT <= 0) { b.weak = b.weak === 'ham' ? 'bow' : 'ham'; b.swapT = G.L.swap * (b.phase > 1 ? 0.8 : 1); emit('bweak', b); }
+  }
+  // 踩地：紅圈預告，時間到圈裡的小兵都會被震飛
+  if (b.stomp) {
+    const st = b.stomp;
+    st.warn -= dt;
+    if (st.warn <= 0) {
+      b.stomp = null; b.atk = 0.35;
+      const U = G.units;
+      for (let k = U.length - 1; k >= 0; k--) { const u = U[k]; if (Math.hypot(u.x - st.x, (u.z - st.z) * 0.8) < st.r) { if (u.giant) { u.hp -= 10 * G.pow; if (u.hp > 0) continue; } U.splice(k, 1); defUnitGone(u); } }
+      G.shake = Math.max(G.shake, 0.6);
+      if (fxOn()) { FX.boom(st.x, st.z, 1.2, true); FX.add({ k: 'ring', x: st.x, z: st.z, life: 0.5, size: st.r * 2, col: '255,120,60' }); }
+      emit('bstomp', st);
+    }
+  }
+  // 衝鋒：預告 → 衝向城 → 被打暈或撞城 → 走回去
+  if (b.stun > 0) {
+    b.stun -= dt;
+    if (b.stun <= 0) b.charge = { st: 'back' };
+    return;
+  }
+  const ch = b.charge;
+  if (ch) {
+    if (ch.st === 'warn') {
+      ch.t -= dt;
+      b.x += clamp(ch.x - b.x, -2.5 * dt, 2.5 * dt);
+      if (ch.t <= 0) { ch.st = 'run'; ch.hp0 = b.hp; emit('bcharge', b); }
+    } else if (ch.st === 'run') {
+      b.z -= 6.5 * dt;
+      if (ch.hp0 - b.hp >= b.max * DEF_K.stunK) {
+        // 衝過來時被集中火力打，會暈倒，暈的時候受到的傷害 ×1.5
+        b.stun = 2.8; b.charge = { st: 'back' }; G.shake = Math.max(G.shake, 0.5);
+        if (!G.sim) floatText(b.x, b.z, b.h + 0.6, '暈倒了！', '#ffe14f', 0.9);
+        emit('bstun', b);
+      } else if (b.z <= 11) {
+        b.z = 11; b.atk = 0.35; b.charge = { st: 'back' };
+        const U = G.units, r = 3.4;
+        for (let k = U.length - 1; k >= 0; k--) { const u = U[k]; if (Math.hypot(u.x - b.x, (u.z - b.z + 1.5) * 0.8) < r) { if (u.giant) { u.hp -= 12 * G.pow; if (u.hp > 0) continue; } U.splice(k, 1); defUnitGone(u); } }
+        if (fxOn()) { FX.boom(b.x, b.z - 1.5, 1.6, true); FX.add({ k: 'ring', x: b.x, z: b.z - 1.5, life: 0.6, size: r * 2, col: '255,60,60' }); }
+        G.castle -= 3; G.shake = Math.max(G.shake, 1); G.flash = Math.max(G.flash, 0.6);
+        if (!G.sim) floatText(b.x, 1, 1.6, '−3', '#ff6b6b', 1.1);
+        emit('bslam', b); emit('castlehit', { pow: 3 });
+        if (G.castle <= 0) { G.castle = 0; G.st = 'lose'; G.endT = 1.8; emit('lose'); return; }
+      }
+    } else if (ch.st === 'back') {
+      b.z += 4 * dt;
+      if (b.z >= DEF_Z_BOSS) { b.z = DEF_Z_BOSS; b.charge = null; b.atkT = Math.max(b.atkT, 2.5); }
+    }
+    return;
+  }
+  // 平常：左右慢慢晃，時間到就出招
+  b.x += clamp(Math.sin(G.t * 0.35 + b.sway) * 1.9 - b.x, -1.2 * dt, 1.2 * dt);
+  b.atkT -= dt;
+  if (b.atkT > 0) return;
+  const D = DEF_BOSS[b.k], p2 = b.phase > 1;
+  b.atkT = p2 ? 4.0 : 5.4;
+  b.mi++;
+  const mv = p2 && b.mi % 3 === 0 ? 'charge' : D.seq[b.mi % D.seq.length];
+  if (mv === 'charge') {
+    b.charge = { st: 'warn', t: 1.4, x: clamp(G.px, -2.2, 2.2) };
+    emit('bchargewarn', b);
+  } else if (mv === 'stomp') {
+    b.stomp = { warn: 1.1, x: b.x, z: b.z - 3.4, r: 3.2 };
+    emit('bstompwarn', b);
+  } else if (mv === 'summon') {
+    b.atk = 0.35;
+    const hp = G.L.flow * 1.3 / D.sum.length;
+    D.sum.forEach((k, i) => G.objs.push(defEnemy(k, clamp(b.x + (i - (D.sum.length - 1) / 2) * 0.9, -PX_MAX, PX_MAX), b.z - 1.5 - (i % 2) * 0.6, Math.max(1, Math.round(hp * (DEF_ARMOR[k] ? 2 : 1))))));
+    emit('bsummon', b);
+  } else {
+    b.atk = 0.35;
+    // 瞄準小兵最多的地方（半血以後一次丟兩個）
+    const tg = [];
+    let bx = G.px, bz = 14 + Math.random() * 10, cnt = 0;
+    for (let k = 0; k < G.units.length; k += 2) { const u = G.units[k]; if (u.z > 6 && u.z < 32) { let c = 0; for (let j = 0; j < G.units.length; j += 3) { const w = G.units[j]; if (Math.abs(w.x - u.x) < 1.4 && Math.abs(w.z - u.z) < 2) c++; } if (c > cnt) { cnt = c; bx = u.x; bz = u.z - 2; } } }
+    tg.push([bx, bz]);
+    if (p2) tg.push([-bx * 0.8 + (Math.random() - 0.5), bz + 4]);
+    for (const [tx0, tz0] of tg) {
+      const tx = clamp(tx0, -PX_MAX, PX_MAX), tz = clamp(tz0, 6, 32);
+      if (D.throw === 'bolt') G.objs.push({ t: 'bolt', id: _uid++, x: tx, z: tz + 1, r: 1.3, warn: 1.3, flash: 0 });
+      else G.objs.push({ t: 'lob', id: _uid++, kind: D.throw, sx: b.x, sz: b.z - 1, sh: b.h * 0.8, tx, tz, T: 1.6, age: 0, rad: 1.3, x: b.x, z: b.z - 1, h: b.h * 0.8, def: 1 });
+    }
+    emit('bthrow', b);
+  }
+}
+function defBossDie() {
+  const b = G.boss;
+  b.hp = 0; b.dead = 1; b.deadAt = G.t; b.stomp = null; b.charge = null;
+  G.st = 'winning'; G.endT = 2.8; G.shake = 1.2;
+  for (const e of G.objs) if (e.t === 'en' && !e.dead) { e.dead = 1; if (fxOn()) FX.kill(e); }
+  if (fxOn()) FX.bossdie(b);
+  emit('bossdie', b);
 }
 
 // ---------- 強化卡：每隔一段時間停下來選一張 ----------

@@ -239,9 +239,10 @@ function drawGround(g, th, dist) {
 }
 
 // ---------- 門 ----------
-const GATE_COL = { good: ['#2f9bff', '#7fd0ff', '#0b4fae'], bad: ['#ff3b4f', '#ff9aa4', '#9b0f22'], wpn: ['#ffb020', '#ffe08a', '#a86400'], lv: ['#2fd07a', '#a6f5c8', '#0d7a40'], spec: ['#9a4dff', '#d8b8ff', '#4a1a9a'], buff: ['#ff4fb8', '#ffb8e4', '#9a1060'] };
+const GATE_COL = { good: ['#2f9bff', '#7fd0ff', '#0b4fae'], bad: ['#ff3b4f', '#ff9aa4', '#9b0f22'], wpn: ['#ffb020', '#ffe08a', '#a86400'], lv: ['#2fd07a', '#a6f5c8', '#0d7a40'], spec: ['#9a4dff', '#d8b8ff', '#4a1a9a'], buff: ['#ff4fb8', '#ffb8e4', '#9a1060'], bow: ['#1fae5a', '#9cf0be', '#0b5a2c'], ham: ['#d9622b', '#ffc49e', '#7a2a08'] };
 function gateLook(o) {
   if (o.look) return o.look;
+  if (o.k === 'cls') return o.v;
   if (o.k === 'spec') return 'spec';
   if (o.k === 'buff') return 'buff';
   if (o.k === 'pow') return 'wpn';
@@ -262,6 +263,7 @@ function gateText(o) {
   if (o.k === 'spec') return SPEC[o.v].name;
   if (o.k === 'buff') return BUFF[o.v].name;
   if (o.k === 'pow') return '強化 ×2';
+  if (o.k === 'cls') return DEF_CLS[o.v].name;
   return '';
 }
 function drawPost(g, x, z, H) {
@@ -299,7 +301,7 @@ function drawGate(g, o, t) {
   rr(g, A.x, B.y, w, h, Math.max(2, h * 0.06)); g.stroke();
   // 文字
   const txt = gateText(o);
-  const isWord = o.k === 'wpn' || o.k === 'lv' || o.k === 'spec' || o.k === 'buff' || o.k === 'pow';
+  const isWord = o.k === 'wpn' || o.k === 'lv' || o.k === 'spec' || o.k === 'buff' || o.k === 'pow' || o.k === 'cls';
   let fs = (isWord ? 0.62 : 1.05) * A.s * (1 + o.bump * 0.22);
   const ty = B.y + h * (isWord ? 0.66 : 0.5);
   g.font = `900 ${fs}px "Noto Sans TC","PingFang TC",system-ui,sans-serif`;
@@ -313,6 +315,7 @@ function drawGate(g, o, t) {
   if (o.k === 'wpn') drawWeaponIcon(g, o.v, A.x + w / 2, B.y + h * 0.3, h * 0.22, '#fff', look[2]);
   if (o.k === 'spec' || o.k === 'buff') drawSpecIcon(g, o.v, A.x + w / 2, B.y + h * 0.3, h * 0.26, look[2]);
   if (o.k === 'pow') drawSpecIcon(g, 'fury', A.x + w / 2, B.y + h * 0.3, h * 0.26, look[2]);
+  if (o.k === 'cls') drawClsIcon(g, o.v, A.x + w / 2, B.y + h * 0.3, h * 0.36, look[2]);
   if (o.k === 'lv') { // 往上箭頭
     const cx = A.x + w / 2, cy = B.y + h * 0.3, s = h * 0.16;
     g.fillStyle = '#fff'; g.strokeStyle = look[2]; g.lineWidth = s * 0.25;

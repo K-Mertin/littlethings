@@ -71,6 +71,7 @@ const BOSSES = {
   yeti:     { name: '冰霜巨人', r: 2.0, h: 4.6 },
   mech:     { name: '機械魔王', r: 2.2, h: 4.8 },
   dragon:   { name: '熔岩炎龍', r: 2.4, h: 4.6 },
+  thunder:  { name: '雷霆巨鷹', r: 2.3, h: 4.4 },   // 萬軍守城第 24 關
 };
 
 const startN = s => 6 + s * 2;

@@ -53,6 +53,76 @@ function buildDefArt() {
   });
   // 巨人（金色士兵）
   A.giant = ART.soldierV[0].map(fr => mk(fr.width, fr.height, g => { g.drawImage(fr, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(255,200,40,.45)'; g.fillRect(0, 0, fr.width, fr.height); }));
+  // 兵種：弓箭手綠色、破甲兵橘紅色（頭目關才會出現）
+  const tint = (col) => ART.soldierV.map(set => set.map(fr => { const c = mk(fr.width, fr.height, g => { g.drawImage(fr, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = col; g.fillRect(0, 0, fr.width, fr.height); }); c.wh = fr.wh; c.foot = fr.foot; return c; }));
+  A.cls = { bow: tint('rgba(40,220,110,.42)'), ham: tint('rgba(255,110,40,.45)') };
+}
+
+// 兵種的小圖示：🏹 弓、🔨 鎚
+function drawClsIcon(g, v, x, y, s, stroke) {
+  g.save(); g.translate(x, y); g.scale(s / 40, s / 40);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const both = (w, c) => { g.strokeStyle = stroke || 'rgba(0,0,0,.6)'; g.lineWidth = w + 6; g.stroke(); g.strokeStyle = c; g.lineWidth = w; g.stroke(); };
+  if (v === 'bow') {
+    // 弓：左邊彎彎的弓身、右邊的弦，一支箭往右上射
+    g.beginPath(); g.arc(18, 0, 30, Math.PI - 1.15, Math.PI + 1.15); both(10, '#fff');
+    g.beginPath(); g.moveTo(18 + Math.cos(Math.PI - 1.15) * 30, Math.sin(Math.PI - 1.15) * 30); g.lineTo(18 + Math.cos(Math.PI + 1.15) * 30, Math.sin(Math.PI + 1.15) * 30); both(3, '#fff');
+    g.beginPath(); g.moveTo(-20, 0); g.lineTo(26, 0); both(6, '#fff');
+    g.beginPath(); g.moveTo(36, 0); g.lineTo(22, -11); g.lineTo(22, 11); g.closePath();
+    g.fillStyle = '#fff'; g.strokeStyle = stroke || 'rgba(0,0,0,.6)'; g.lineWidth = 5; g.stroke(); g.fill();
+  } else {
+    g.rotate(-0.6);
+    g.beginPath(); g.moveTo(0, -12); g.lineTo(0, 34); both(10, '#fff');
+    g.fillStyle = '#fff'; g.strokeStyle = stroke || 'rgba(0,0,0,.6)'; g.lineWidth = 6;
+    rr(g, -26, -32, 52, 24, 6); g.stroke(); g.fill();
+  }
+  g.restore();
+}
+
+// 頭目的預告：踩地的紅圈、衝鋒的路線
+function drawBossWarn(g, b, t) {
+  if (b.stomp) {
+    const st = b.stomp, q = clamp(1 - st.warn / 1.1, 0, 1);
+    const a = P(st.x, st.z - st.r, 0), c = P(st.x, st.z + st.r, 0), m = P(st.x, st.z, 0);
+    const rx = st.r * m.s, ry = Math.max(2, (a.y - c.y) / 2), cy = (a.y + c.y) / 2;
+    g.fillStyle = `rgba(255,90,40,${0.12 + q * 0.3})`;
+    g.beginPath(); g.ellipse(m.x, cy, rx * q, ry * q, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = `rgba(255,60,60,${0.6 + 0.35 * Math.sin(t * 18)})`; g.lineWidth = Math.max(2, 0.08 * m.s);
+    g.beginPath(); g.ellipse(m.x, cy, rx, ry, 0, 0, Math.PI * 2); g.stroke();
+  }
+  const ch = b.charge;
+  if (ch && (ch.st === 'warn' || ch.st === 'run')) {
+    const x = ch.st === 'warn' ? ch.x : b.x, hw = b.r * 0.9;
+    const A = P(x - hw, 11, 0), B = P(x + hw, 11, 0), C = P(x + hw, b.z, 0), D = P(x - hw, b.z, 0);
+    g.fillStyle = `rgba(255,40,40,${0.14 + 0.1 * Math.sin(t * 14)})`;
+    g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.lineTo(C.x, C.y); g.lineTo(D.x, D.y); g.closePath(); g.fill();
+    // 往城的方向的箭頭
+    g.fillStyle = 'rgba(255,80,80,.75)';
+    for (let k = 0; k < 4; k++) {
+      const z = 13 + ((k * 6 - t * 9) % 24 + 24) % 24;
+      if (z > b.z - 1) continue;
+      const L = P(x - hw * 0.6, z + 1.2, 0), Rr = P(x + hw * 0.6, z + 1.2, 0), T = P(x, z - 0.6, 0);
+      g.beginPath(); g.moveTo(L.x, L.y); g.lineTo(T.x, T.y); g.lineTo(Rr.x, Rr.y); g.lineTo(T.x, (T.y + L.y) / 2); g.closePath(); g.fill();
+    }
+  }
+}
+
+// 頭目頭上的弱點牌子（要換之前會閃）
+function drawBossWeak(g, b, t) {
+  if (b.dead || b.intro > 1.2) return;
+  const p = P(b.x, b.z, b.h * 1.1 + 0.8), s = Math.max(20, 1.35 * p.s);
+  const warn = G.L.swap && b.swapT <= 3;
+  const show = warn && Math.sin(t * 16) > 0 ? (b.weak === 'ham' ? 'bow' : 'ham') : b.weak;
+  const col = GATE_COL[show];
+  g.save();
+  g.fillStyle = col[2]; g.strokeStyle = '#fff'; g.lineWidth = Math.max(2, s * 0.09);
+  ell(g, p.x, p.y, s * 0.62, s * 0.62); g.fill(); g.stroke();
+  drawClsIcon(g, show, p.x, p.y, s * 0.7, col[2]);
+  if (b.stun > 0) {
+    g.font = `900 ${s * 0.5}px "Noto Sans TC",system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let k = 0; k < 3; k++) { const a = t * 4 + k * 2.1; g.fillStyle = '#ffe14f'; g.fillText('★', p.x + Math.cos(a) * s * 0.9, p.y + s * 0.9 + Math.sin(a) * s * 0.25); }
+  }
+  g.restore();
 }
 
 function renderDef(G, t) {
@@ -67,7 +137,7 @@ function renderDef(G, t) {
   drawClouds(g, th, t);
   drawGround(g, th, 0);
   drawGroundDetail(g, th, 0);
-  for (const o of G.objs) if (o.t === 'geyser') drawGeyserGround(g, o, t); else if (o.t === 'pool') drawPool(g, o, t); else if (o.t === 'lob') drawLobWarn(g, o, t); else if (o.t === 'dgap') drawGap(g, o, t); else if (o.t === 'bolt') drawBoltGround(g, o, t);
+  for (const o of G.objs) if (o.t === 'geyser') drawGeyserGround(g, o, t); else if (o.t === 'pool') drawPool(g, o, t); else if (o.t === 'lob') drawLobWarn(g, o, t); else if (o.t === 'dgap') drawGap(g, o, t); else if (o.t === 'bolt') drawBoltGround(g, o, t); else if (o.t === 'boss') drawBossWarn(g, o, t);
   // 自己這邊的城牆線
   const a = P(-ROAD, 0.2, 0), b = P(ROAD, 0.2, 0);
   g.strokeStyle = 'rgba(80,170,255,.75)'; g.lineWidth = Math.max(3, 0.12 * a.s);
@@ -109,6 +179,7 @@ function renderDef(G, t) {
       else if (o.t === 'geyser') drawGeyserPlume(g, o, t);
       else if (o.t === 'lob') drawLob(g, o);
       else if (o.t === 'dwall') drawDefWall(g, o);
+      else if (o.t === 'boss') { drawBoss(g, o, t); drawBossWeak(g, o, t); }
     }
   }
   drawParts(g, G);
@@ -150,7 +221,7 @@ function drawUnit(g, u) {
     g.fillStyle = '#ffd34d'; g.fillRect(p.x - hb / 2, p.y - h - 0.15 * p.s, hb * clamp(u.hp / (24 * G.pow), 0, 1), Math.max(3, 0.08 * p.s));
     return;
   }
-  const spr = (u.pw && ART.def.giant ? ART.def.giant : ART.soldierV[u.v])[Math.floor(u.ph / (Math.PI / 2)) & 3];
+  const spr = (u.c && ART.def.cls ? ART.def.cls[u.c][u.v] : u.pw && ART.def.giant ? ART.def.giant : ART.soldierV[u.v])[Math.floor(u.ph / (Math.PI / 2)) & 3];
   const k = (1 + u.pop * 0.5) * (u.pw ? 1.15 : 1);
   const h = (spr.wh ? spr.wh * 0.765 : 0.78) * p.s * k, w = h * spr.width / spr.height;
   g.drawImage(spr, p.x - w / 2, p.y - h * (1 - (spr.foot || 0)), w, h);
@@ -194,13 +265,25 @@ function drawDefHud(G) {
   const cx = R.W / 2;
   // 敵方基地血條
   const BW = Math.min(R.W - 130 * u, 300 * u), by = top + 4 * u;
-  const b = G.base;
+  const bs = G.boss, b = bs || G.base, rage = bs ? bs.phase > 1 : b.rage;
   g.fillStyle = 'rgba(10,10,20,.72)'; rr(g, cx - BW / 2, by, BW, 26 * u, 9 * u); g.fill();
   const k = clamp(b.hp / b.max, 0, 1);
-  g.fillStyle = lin(g, cx - BW / 2, 0, cx + BW / 2, 0, b.rage ? ['#ff2b4b', '#ff7a3a'] : ['#c93cff', '#ff4f7a']);
+  g.fillStyle = lin(g, cx - BW / 2, 0, cx + BW / 2, 0, rage ? ['#ff2b4b', '#ff7a3a'] : ['#c93cff', '#ff4f7a']);
   if (k > 0) { rr(g, cx - BW / 2 + 3 * u, by + 3 * u, Math.max(6 * u, (BW - 6 * u) * k), 20 * u, 7 * u); g.fill(); }
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${13 * u}px "Noto Sans TC",system-ui,sans-serif`;
-  g.fillText(`敵方基地 ${fmtNum(Math.max(0, b.hp))}`, cx, by + 13.5 * u);
+  g.fillText(bs ? `${BOSSES[bs.k].name}${bs.stun > 0 ? '・暈倒' : rage ? '・狂暴' : ''} ${Math.ceil(k * 100)}%` : `敵方基地 ${fmtNum(Math.max(0, b.hp))}`, cx, by + 13.5 * u);
+  // 頭目的弱點：血條右邊的牌子
+  if (bs && !bs.dead) {
+    const warn = G.L.swap && bs.swapT <= 3, show = warn && Math.sin(G.t * 16) > 0 ? (bs.weak === 'ham' ? 'bow' : 'ham') : bs.weak;
+    const col = GATE_COL[show], wx = cx + BW / 2 + 6 * u, ww = 52 * u, wh = 26 * u;
+    if (wx + ww < R.W - 4 * u) {
+      g.fillStyle = col[0]; rr(g, wx, by, ww, wh, 9 * u); g.fill();
+      g.strokeStyle = warn ? '#fff' : col[1]; g.lineWidth = 2 * u; rr(g, wx, by, ww, wh, 9 * u); g.stroke();
+      drawClsIcon(g, show, wx + 14 * u, by + wh / 2, 16 * u, col[2]);
+      g.fillStyle = '#fff'; g.font = `900 ${11 * u}px "Noto Sans TC",system-ui,sans-serif`; g.textAlign = 'center';
+      g.fillText('弱點', wx + 37 * u, by + wh / 2 + 0.5 * u);
+    }
+  }
   // 關卡名
   g.font = `900 ${12 * u}px "Noto Sans TC",system-ui,sans-serif`;
   g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 4 * u;
@@ -216,4 +299,5 @@ function drawDefHud(G) {
   // 場上小兵數
   g.textAlign = 'left'; g.font = `900 ${13 * u}px "Noto Sans TC",system-ui,sans-serif`;
   g.strokeText(`場上小兵 ${G.units.length}`, bx2 + 2 * u, by2 - 12 * u); g.fillText(`場上小兵 ${G.units.length}`, bx2 + 2 * u, by2 - 12 * u);
+  if (bs && bs.intro > 0) drawBossBanner(bs.intro);
 }
