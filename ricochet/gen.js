@@ -10,16 +10,21 @@
     return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), 1 | t); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
   const THEMES = ['camp', 'ice', 'factory', 'castle', 'pirate', 'space', 'jungle', 'sea'];
+  // 從 VOLCANO_FROM 這一天開始，每日挑戰也會抽到火山（岩漿池＋火山口）。
+  // 更早的日子照舊用上面那 8 個主題，同一天的關卡和排行榜才不會因為改版而變掉。
+  const VOLCANO_FROM = '2026-12-16';
+  const THEMES_V2 = THEMES.concat(['volcano']);
   const NAMES = {
     camp: ['靶場特訓', '木牆迷陣', '訓練營突襲'], ice: ['冰窟探險', '冰牆迴廊', '雪地伏擊'], factory: ['齒輪工坊', '輸送帶', '機關密室'],
     castle: ['地牢走廊', '城堡塔頂', '王座前廳'], pirate: ['甲板混戰', '貨艙伏擊', '船長室'], space: ['小行星帶', '太空艙', '能量核心'], jungle: ['藤蔓小徑', '古老神殿', '巫醫營地'], sea: ['珊瑚小徑', '沉船角落', '泡泡海溝'],
+    volcano: ['岩漿小徑', '火山口邊', '熔岩洞穴'],
   };
   // 日期字串 → 種子
   function seedOf(dateStr) { let h = 2166136261; for (const ch of dateStr) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 
-  function candidate(seed) {
+  function candidate(seed, themes) {
     const R = rng(seed), pick = a => a[Math.floor(R() * a.length)], rint = (a, b) => a + Math.floor(R() * (b - a + 1));
-    const theme = pick(THEMES);
+    const theme = pick(themes || THEMES);
     const def = { name: pick(NAMES[theme]), theme, shots: 4, par: 1, enemies: [], walls: [] };
     // 主角在左邊或下面
     const left = R() < 0.6;
@@ -42,6 +47,15 @@
     if (theme === 'factory' && R() < 0.6) def.movers = [{ box: [rint(300, 520), rint(150, 380), 30, rint(100, 160)], path: [[0, 0], [0, pick([-120, 120])]] }];
     if (theme === 'jungle') { const x = rint(300, 520), y1 = rint(40, 200), L = rint(200, 320); def.vines = [R() < 0.5 ? [x, y1, x, Math.min(540, y1 + L)] : [x, Math.min(540, y1 + L), x, y1]]; }
     if (theme === 'sea') { def.bubbles = [{ c: [rint(200, 600), rint(100, 460)], a: pick([0, 45, 90, 135, 180, 225, 270, 315]), step: pick([0, 0, 90]) }]; }
+    if (theme === 'volcano') {
+      // 一片岩漿擋在中間（子彈飛進去就融化），加一個會噴發的火山口
+      const vert = R() < 0.5;
+      def.lava = [vert ? [rint(280, 460), rint(0, 300), rint(50, 80), rint(160, 260)] : [rint(220, 460), rint(140, 380), rint(160, 240), rint(40, 60)]];
+      const lb = def.lava[0];
+      if (lb[0] < P[0] + 60 && P[0] - 60 < lb[0] + lb[2] && lb[1] < P[1] + 60 && P[1] - 60 < lb[1] + lb[3]) return null;
+      def.vents = [{ c: [rint(470, 700), rint(110, 450)], erupt: pick([[0, 1], [0, 0, 1], [0, 1, 1]]) }];
+      if (!far(def.vents[0].c[0], def.vents[0].c[1], 260)) return null;     // 噴發不要燙到主角
+    }
     if (R() < 0.35) def.barrels = [[rint(420, 700), rint(80, 480)]];
     // 敵人：在遠的那一邊
     const ne = rint(2, 4);
@@ -53,6 +67,7 @@
       if (Core.insideSolid(w0, x, y) || nearSolid(w0, x, y, 30)) continue;
       if (def.enemies.some(e => Math.hypot(e[0] - x, e[1] - y) < 80)) continue;
       if ((def.barrels || []).some(b => Math.hypot(b[0] - x, b[1] - y) < 50)) continue;
+      if ((def.vents || []).some(v => Math.hypot(v.c[0] - x, v.c[1] - y) < 60)) continue;
       def.enemies.push([x, y]);
     }
     if (def.enemies.length < 2) return null;
@@ -80,9 +95,9 @@
   // 產生某一天的關卡：最多試 maxTry 個種子
   function daily(dateStr, opt) {
     opt = opt || {};
-    const base = seedOf('ricochet-' + dateStr);
+    const base = seedOf('ricochet-' + dateStr), themes = dateStr >= VOLCANO_FROM ? THEMES_V2 : THEMES;
     for (let k = 0; k < (opt.maxTry || 40); k++) {
-      const def = candidate(base + k * 7919);
+      const def = candidate(base + k * 7919, themes);
       if (!def) continue;
       const w = Core.build(def);
       const r = Core.solve(w, Core.newState(w), 4, { step: 0.2, minWin: 0.6, maxStates: 150 });
@@ -94,7 +109,7 @@
     }
     return null;
   }
-  const api = { daily, candidate, seedOf };
+  const api = { daily, candidate, seedOf, VOLCANO_FROM };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RicoGen = api;
 })(typeof window !== 'undefined' ? window : globalThis);

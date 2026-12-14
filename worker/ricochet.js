@@ -34,7 +34,7 @@ function cleanText(s, max, fallback) {
 }
 
 // ── 關卡資料檢查：只留認得的欄位、數字都要在場地裡 ──
-const THEMES = ['camp', 'ice', 'factory', 'castle', 'pirate', 'space', 'jungle', 'sea'];
+const THEMES = ['camp', 'ice', 'factory', 'castle', 'pirate', 'space', 'jungle', 'sea', 'volcano'];
 const TYPES = ['grunt', 'gunner', 'shield', 'walker', 'boss', 'sniper', 'shaman', 'crab'];
 const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
 const pt = p => Array.isArray(p) && num(p[0], -50, 850) && num(p[1], -50, 610);
@@ -71,7 +71,18 @@ function cleanDef(d) {
     return true;
   };
   if (!list('walls', 4, 4, 30) || !list('soft', 4, 4, 30) || !list('glass', 4, 4, 20) || !list('mirrors', 4, 4, 20) || !list('vines', 4, 4, 20) ||
-      !list('portals', 4, 4, 3) || !list('rocks', 2, 3, 12) || !list('barrels', 2, 2, 12) || !list('hostages', 2, 2, 8)) return null;
+      !list('portals', 4, 4, 3) || !list('rocks', 2, 3, 12) || !list('barrels', 2, 2, 12) || !list('hostages', 2, 2, 8) || !list('lava', 4, 4, 12)) return null;
+  // 火山口：{ c:[x,y], erupt:[0/1…] }，erupt 是每回合會不會噴的循環（1～6 回合，至少噴一次）
+  if (Array.isArray(d.vents) && d.vents.length) {
+    if (d.vents.length > 6) return null;
+    out.vents = [];
+    for (const v of d.vents) {
+      if (!v || !pt(v.c) || !Array.isArray(v.erupt) || !v.erupt.length || v.erupt.length > 6) return null;
+      const erupt = v.erupt.map(x => x ? 1 : 0);
+      if (!erupt.includes(1)) return null;
+      out.vents.push({ c: v.c.slice(0, 2).map(rnd), erupt });
+    }
+  }
   if (Array.isArray(d.spinners) && d.spinners.length) {
     if (d.spinners.length > 6) return null;
     out.spinners = [];
