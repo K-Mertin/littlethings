@@ -56,7 +56,7 @@ export class OutpostRoom {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const m = url.pathname.match(/^\/api\/outpost\/room\/([A-Z]{4})$/);
     if (m) return env.OUTPOST_ROOMS.get(env.OUTPOST_ROOMS.idFromName(m[1])).fetch(request);
@@ -66,7 +66,7 @@ export default {
     if (url.pathname === '/api/tts') return handleTts(request, env, (k, l, t, a) => allow(env, k, l, t, a));
     if (url.pathname === '/api/tutor') return handleTutor(request, env, (k, l, t, a) => allow(env, k, l, t, a));
     if (url.pathname === '/api/save' || url.pathname.startsWith('/api/save/')) return handleSave(request, env, url.pathname, (k, l, t, a) => allow(env, k, l, t, a));
-    if (url.pathname.startsWith('/api/ricochet/')) return handleRicochet(request, env, url.pathname, (k, l, t, a) => allow(env, k, l, t, a));
+    if (url.pathname.startsWith('/api/ricochet/')) return handleRicochet(request, env, url.pathname, (k, l, t, a) => allow(env, k, l, t, a), ctx);
     if (url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
     return env.ASSETS.fetch(request);
   },

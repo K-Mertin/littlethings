@@ -12,6 +12,8 @@
 //   GET    /api/ricochet/admin/levels?filter=reported|hidden|featured|all&page=N   管理員列表（標頭 x-admin）
 //   POST   /api/ricochet/admin/levels/<id>  { hidden?, featured?, clearReports? }  管理員：隱藏／恢復、精選、清掉檢舉
 //   管理員密碼錯誤：每 IP 每小時最多 10 次
+// 檢舉通知：一關第一次被檢舉、或被檢舉到自動隱藏時，用 GITHUB_TOKEN 在 repo 開一個 issue（同一關之後改成在同一個 issue 留言），
+//   MK 會收到 GitHub 通知；全站每天最多開 10 個、留言 30 則。沒設 GITHUB_TOKEN 就不通知，檢舉照常。
 //   GET    /api/ricochet/daily/<YYYY-MM-DD>?pid=…            每日挑戰前 20 名＋你的名次
 //   POST   /api/ricochet/daily/<YYYY-MM-DD>  { pid, name, shots, ms }   送成績（同一個 pid 只留最好的）
 // pid 是前端隨機產生、存在 localStorage 的代號，不存 IP、不存任何個資。
@@ -21,7 +23,8 @@ const ABC = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const ID_RE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
 const PID_RE = /^[a-z0-9-]{8,40}$/;
 const PAGE = 12;
-const LIMITS = { uploadPerIpDay: 5, uploadPerDay: 300, readPerIpHour: 240, votePerIpHour: 200, scorePerIpHour: 30 };
+const LIMITS = { uploadPerIpDay: 5, uploadPerDay: 300, readPerIpHour: 240, votePerIpHour: 200, scorePerIpHour: 30, notifyIssuesDay: 10, notifyCommentsDay: 30 };
+const REPO = 'K-Mertin/littlethings';
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 
 // ── 文字過濾（給小朋友看的，名字一律短、不能有網址或聯絡方式）──
@@ -34,7 +37,7 @@ function cleanText(s, max, fallback) {
 }
 
 // ── 關卡資料檢查：只留認得的欄位、數字都要在場地裡 ──
-const THEMES = ['camp', 'ice', 'factory', 'castle', 'pirate', 'space', 'jungle', 'sea'];
+const THEMES = ['camp', 'ice', 'factory', 'castle', 'pirate', 'space', 'jungle', 'sea', 'volcano'];
 const TYPES = ['grunt', 'gunner', 'shield', 'walker', 'boss', 'sniper', 'shaman', 'crab'];
 const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
 const pt = p => Array.isArray(p) && num(p[0], -50, 850) && num(p[1], -50, 610);
@@ -71,7 +74,18 @@ function cleanDef(d) {
     return true;
   };
   if (!list('walls', 4, 4, 30) || !list('soft', 4, 4, 30) || !list('glass', 4, 4, 20) || !list('mirrors', 4, 4, 20) || !list('vines', 4, 4, 20) ||
-      !list('portals', 4, 4, 3) || !list('rocks', 2, 3, 12) || !list('barrels', 2, 2, 12) || !list('hostages', 2, 2, 8)) return null;
+      !list('portals', 4, 4, 3) || !list('rocks', 2, 3, 12) || !list('barrels', 2, 2, 12) || !list('hostages', 2, 2, 8) || !list('lava', 4, 4, 12)) return null;
+  // 火山口：{ c:[x,y], erupt:[0/1…] }，erupt 是每回合會不會噴的循環（1～6 回合，至少噴一次）
+  if (Array.isArray(d.vents) && d.vents.length) {
+    if (d.vents.length > 6) return null;
+    out.vents = [];
+    for (const v of d.vents) {
+      if (!v || !pt(v.c) || !Array.isArray(v.erupt) || !v.erupt.length || v.erupt.length > 6) return null;
+      const erupt = v.erupt.map(x => x ? 1 : 0);
+      if (!erupt.includes(1)) return null;
+      out.vents.push({ c: v.c.slice(0, 2).map(rnd), erupt });
+    }
+  }
   if (Array.isArray(d.spinners) && d.spinners.length) {
     if (d.spinners.length > 6) return null;
     out.spinners = [];
@@ -107,6 +121,7 @@ export class RicoBoard {
     const cols = this.rows(`PRAGMA table_info(levels)`).map(c => c.name);
     if (!cols.includes('featured')) this.sql.exec(`ALTER TABLE levels ADD COLUMN featured INTEGER DEFAULT 0`);
     if (!cols.includes('pid')) this.sql.exec(`ALTER TABLE levels ADD COLUMN pid TEXT DEFAULT ''`);
+    if (!cols.includes('issue')) this.sql.exec(`ALTER TABLE levels ADD COLUMN issue INTEGER DEFAULT 0`);   // 檢舉通知開的 GitHub issue 編號
   }
   rows(q, ...b) { return this.sql.exec(q, ...b).toArray(); }
   async fetch(request) {
@@ -159,14 +174,19 @@ export class RicoBoard {
     if (op === 'vote') {         // like / report：同一個 pid 只算一次
       if (!this.rows(`SELECT id FROM levels WHERE id = ?`, a.id).length) return json({ error: '找不到這一關' }, 404);
       const had = this.rows(`SELECT 1 AS x FROM votes WHERE id = ? AND pid = ? AND kind = ?`, a.id, a.pid, a.kind).length;
+      const wasHidden = this.rows(`SELECT hidden FROM levels WHERE id = ?`, a.id)[0].hidden;
       if (!had) {
         this.sql.exec(`INSERT INTO votes(id, pid, kind) VALUES(?, ?, ?)`, a.id, a.pid, a.kind);
         if (a.kind === 'like') this.sql.exec(`UPDATE levels SET likes = likes + 1 WHERE id = ?`, a.id);
         else this.sql.exec(`UPDATE levels SET reports = reports + 1, hidden = CASE WHEN reports + 1 >= 3 THEN 1 ELSE hidden END WHERE id = ?`, a.id);
       }
-      const r = this.rows(`SELECT likes FROM levels WHERE id = ?`, a.id)[0];
-      return json({ ok: true, already: !!had, likes: r.likes });
+      const r = this.rows(`SELECT likes, name, author, theme, reports, hidden, issue FROM levels WHERE id = ?`, a.id)[0];
+      const out = { ok: true, already: !!had, likes: r.likes };
+      // 給路由決定要不要通知 MK（不會送到前端）
+      if (a.kind === 'report' && !had) out._notify = { id: a.id, name: r.name, author: r.author, theme: r.theme, reports: r.reports, hidden: !!r.hidden, justHidden: !wasHidden && !!r.hidden, issue: r.issue };
+      return json(out);
     }
+    if (op === 'setissue') { this.sql.exec(`UPDATE levels SET issue = ? WHERE id = ?`, a.issue, a.id); return json({ ok: true }); }
     if (op === 'play') {
       this.sql.exec(`UPDATE levels SET plays = plays + 1, clears = clears + ? WHERE id = ?`, a.cleared ? 1 : 0, a.id);
       return json({ ok: true });
@@ -205,8 +225,37 @@ async function isAdmin(request, env, ip, allow) {
   return false;
 }
 
+// ── 檢舉通知（GitHub issue）──
+// 第一次被檢舉（或管理員清掉檢舉後又被檢舉）、被檢舉到自動隱藏時才通知，其他時候不吵 MK。
+async function notifyReport(env, n, origin, day, call, allow) {
+  if (!env.GITHUB_TOKEN || !(n.reports === 1 || n.justHidden)) return;
+  const gh = (path, body) => fetch(`${env.GITHUB_API_URL || 'https://api.github.com'}/repos/${REPO}${path}`, {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'mw-ricochet', 'content-type': 'application/json' },
+  });
+  const state = n.hidden ? `已經有 ${n.reports} 個人檢舉，**自動隱藏了**（玩家看不到，只有作者在「我上傳的」看得到）。` : `第 ${n.reports} 個人檢舉，還沒隱藏（3 個人檢舉才會自動隱藏）。`;
+  const lines = `- 關卡：「${n.name}」（代碼 \`${n.id}\`，主題 ${n.theme}）\n- 作者暱稱：${n.author}\n- 試玩：${origin}/ricochet/index.html?level=${n.id}\n- 處理：${origin}/ricochet/admin.html（「被檢舉的」分頁：隱藏／恢復、清掉檢舉、刪除）`;
+  try {
+    if (n.issue) {
+      if (!await allow('rnotec:' + day, LIMITS.notifyCommentsDay, 86400e3)) return;
+      const r = await gh(`/issues/${n.issue}/comments`, { body: `🚩 ${state}\n\n${lines}` });
+      if (!r.ok) console.log('ricochet notify comment', r.status);
+      return;
+    }
+    if (!await allow('rnotei:' + day, LIMITS.notifyIssuesDay, 86400e3)) return;
+    const r = await gh('/issues', {
+      title: `[反彈神射手] 玩家關卡被檢舉：${n.name}（${n.id}）`,
+      body: `🚩 有玩家檢舉了一個玩家關卡。${state}\n\n${lines}\n\n---\n這是伺服器自動開的通知（worker/ricochet.js），不用改程式。之後同一關再有消息會留言在這裡。`,
+      labels: ['triaged'],
+    });
+    if (!r.ok) { console.log('ricochet notify issue', r.status, (await r.text()).slice(0, 200)); return; }
+    const gi = await r.json();
+    if (gi && gi.number) await call('gallery', { op: 'setissue', id: n.id, issue: gi.number });
+  } catch (e) { console.log('ricochet notify error', e && e.message); }
+}
+
 // ── 路由 ──
-export async function handleRicochet(request, env, path, allow) {
+export async function handleRicochet(request, env, path, allow, ctx) {
   if (!env.RICO_BOARD) return json({ error: '玩家關卡還沒開放' }, 503);
   const ip = request.headers.get('cf-connecting-ip') || 'local';
   const day = new Date().toISOString().slice(0, 10);
@@ -263,7 +312,15 @@ export async function handleRicochet(request, env, path, allow) {
       if (act === 'play') return call('gallery', { op: 'play', id, cleared: !!b.cleared });
       if (!PID_RE.test(b.pid || '')) return json({ error: 'bad pid' }, 400);
       if (act === 'mydel') return call('gallery', { op: 'mydel', id, pid: b.pid });
-      return call('gallery', { op: 'vote', id, pid: b.pid, kind: act });
+      const res = await call('gallery', { op: 'vote', id, pid: b.pid, kind: act });
+      if (act !== 'report' || !res.ok) return res;
+      const j = await res.json(), n = j._notify;
+      delete j._notify;
+      if (n) {
+        const job = notifyReport(env, n, new URL(request.url).origin, day, call, allow);
+        if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+      }
+      return json(j);
     }
     return new Response('Method not allowed', { status: 405 });
   }
