@@ -13,12 +13,17 @@ const PHY = {
   COYOTE: 0.1, BUFFER: 0.13,
   ICE_ACC: 0.3, ICE_FRIC: 0.05,
   FAN_LIFT: 3600, FAN_MAXUP: 430, FAN_BIG: 1450,
+  BELT: 110,                       // 輸送帶速度
+  MAG: 2600, MAG_MAXUP: 480, MAG_REACH: 5, MAG_DROP: 150, MAG_OFF: 0.45,   // 磁鐵：往上吸的力、最快速度、吸幾格遠、放開時往下的速度、放開後多久不吸
+  TIMER: 6,                        // 計時開關預設幾秒
+  BOLT_PERIOD: 3.6, BOLT_WARN: 1.3, BOLT_HIT: 0.35,   // 閃電：多久打一次、前幾秒開始警告、打多久
 };
 const SIZE = { n: 17, b: 29 };                 // 球的半徑（碰撞用正方形半邊長）
-const CH = { A: '#3f8cff', B: '#a46bff', C: '#2fbf71' };     // 機關顏色：藍、紫、綠
+const CH = { A: '#3f8cff', B: '#a46bff', C: '#2fbf71', D: '#ff8a1f' };     // 機關顏色：藍、紫、綠、橘（計時）
 const GATE = { A: '|', B: '!', C: '%' };
 const CHANS = ['A', 'B', 'C'];
-const SOLID_CH = '#BIRQ';                      // 永遠是實心的格子
+const SOLID_CH = '#BIRQ<>M';                   // 永遠是實心的格子（< > 輸送帶、M 磁鐵也是實心）
+const CH_D = CH.D;
 const LEVELS = window.BOUNCE_LEVELS || [];
 const WORLDS = window.BOUNCE_WORLDS || [{ name: '世界', theme: 'grass', color: '#4cc35a' }];
 
@@ -44,6 +49,11 @@ const THEMES = {
     g: { top: '#ebe6fa', topHi: '#ffffff', topLo: '#a9a2c9', body: '#8c86ad', bodyDk: '#4c4670', bodyLt: '#a9a3c8', edge: 'rgba(30,20,60,.4)', tuft: null, flower: null },
     brick: 'stone', water: [90, 150, 255], vignette: 0.25, bricks: true,
   },
+  factory: {
+    sky: ['#0b1020', '#1c2740', '#3a4560'], sun: null, cloud: null,
+    g: { top: '#9aa7ba', topHi: '#dfe7f2', topLo: '#5d6a80', body: '#4a5468', bodyDk: '#1f2533', bodyLt: '#66728a', edge: 'rgba(5,8,20,.45)', tuft: null, flower: null },
+    brick: 'steel', water: [70, 130, 200], vignette: 0.3, metal: true, rain: true,
+  },
 };
 
 // ───────────── 存檔 ─────────────
@@ -51,7 +61,15 @@ const SAVE_KEY = 'bounce.v1';
 function loadSave() {
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (s && typeof s === 'object') return { unlocked: s.unlocked || 1, levels: s.levels || {}, mute: !!s.mute };
+    if (s && typeof s === 'object') {
+      const out = { unlocked: s.unlocked || 1, levels: s.levels || {}, mute: !!s.mute };
+      // 遷移：以前只有 12 關，第 12 關過關時 unlocked 停在 12。加了新世界之後，過關過的下一關要打開
+      for (const id of Object.keys(out.levels)) {
+        const i = LEVELS.findIndex(l => String(l.id) === id);
+        if (i >= 0) out.unlocked = Math.max(out.unlocked, Math.min(LEVELS.length, i + 2));
+      }
+      return out;
+    }
   } catch (e) {}
   return { unlocked: 1, levels: {}, mute: false };
 }
@@ -89,6 +107,10 @@ const SFX = {
   win: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.24, 'triangle', 0.12, null, i * 0.1)),
   no: () => tone(200, 0.15, 'square', 0.05, 160),
   sizzle: () => tone(900, 0.3, 'sawtooth', 0.04, 200),
+  tick: () => tone(1500, 0.04, 'square', 0.035),
+  timeUp: () => { tone(700, 0.12, 'square', 0.05, 500); tone(500, 0.2, 'square', 0.05, 300, 0.12); },
+  clank: () => { tone(300, 0.08, 'square', 0.06, 900); tone(1200, 0.1, 'triangle', 0.05, null, 0.05); },
+  thunder: () => { tone(90, 0.7, 'sawtooth', 0.09, 35); tone(2400, 0.12, 'square', 0.03, 300); },
 };
 
 // ───────────── 畫布 ─────────────
@@ -140,8 +162,11 @@ function buildLevel(idx) {
     door: null, start: null, respawn: null,
     switchOn: { A: false, B: false, C: false }, gateSolid: { A: true, B: true, C: true }, gateAnim: { A: 0, B: 0, C: 0 },
     particles: [], floats: [], t: 0, time: 0, deaths: 0, won: false, winT: 0,
+    // 雷雨工廠：磁鐵的吸力範圍、計時開關、閃電
+    mags: [], tsw: [], bolts: [], timer: 0, timerMax: PHY.TIMER, timedGate: false, timedBridge: false,
+    boltPeriod: def.boltPeriod || PHY.BOLT_PERIOD, flash: 0,
   };
-  const KEEP = new Set(['#', 'B', 'I', 'R', 'Q', '^', 'v', ':', '|', '!', '%']);
+  const KEEP = new Set(['#', 'B', 'I', 'R', 'Q', '^', 'v', ':', '|', '!', '%', '<', '>', 'M', '}', '{']);
   const raw = rows.map(r => r.slice());
   for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
     const ch = rows[r][c];
@@ -164,6 +189,10 @@ function buildLevel(idx) {
       case 'e': case 'w': lv.enemies.push({ x: x + 4, y: y + 12, w: 32, h: 28, vy: 0, dir: -1, type: ch, alive: true, deadT: 0, ph: hash(c, r) * 6 }); break;
       case 'b': lv.enemies.push({ x: x + 4, y: y + 9, w: 32, h: 22, vy: 0, dir: -1, type: 'b', alive: true, deadT: 0, ph: hash(c, r) * 6, baseY: y + 9, x0: x + 4 }); break;
       case ':': lv.crumbles.set(r * w + c, { state: 0, t: 0 }); break;
+      case 'T': lv.tsw.push({ x, y, dur: 0 }); break;
+      case 'z': lv.bolts.push({ c, r, x, y, off: 0, hit: false }); break;
+      case '}': lv.timedGate = true; break;
+      case '{': lv.timedBridge = true; break;
       case 'F': lv.fans.push({ c, r, x, y, spin: 0 }); break;
       case 'R': case 'Q': {
         const long = ch === 'Q';
@@ -192,6 +221,26 @@ function buildLevel(idx) {
       if (n >= 2 || (at(c, r + 1) && (at(c - 1, r) || at(c + 1, r)))) arr[r * w + c] = 1;
     }
   }
+  // 計時開關的秒數：def.timer 可以是一個數字，或照由左到右的順序給每個開關各自的秒數
+  lv.tsw.sort((a, b) => a.x - b.x || a.y - b.y);
+  lv.tsw.forEach((s, i) => { s.dur = (Array.isArray(def.timer) ? def.timer[i] : def.timer) || PHY.TIMER; });
+  if (lv.tsw.length) lv.timerMax = lv.tsw[0].dur;
+  // 計時柵欄（第四組機關，平常關著）
+  if (lv.timedGate) { lv.switchOn.D = false; lv.gateSolid.D = true; lv.gateAnim.D = 0; }
+  // 磁鐵：往下吸到碰到實心格（最多 MAG_REACH 格）
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    if (rows[r][c] !== 'M') continue;
+    let n = 0;
+    while (r + 1 + n < h && n < PHY.MAG_REACH && !tileSolidRaw(rows[r + 1 + n][c])) n++;
+    if (n) lv.mags.push({ c, r, x: c * T, y0: (r + 1) * T, y1: (r + 1 + n) * T });
+  }
+  // 閃電：從地上的標記往上找到第一個實心格（或地圖頂端）；相鄰兩個標記錯開半拍
+  lv.bolts.forEach((b, i) => {
+    let top = b.r;
+    while (top - 1 >= 0 && !tileSolidRaw(rows[top - 1][b.c])) top--;
+    b.top = top * T; b.bot = (b.r + 1) * T;
+    b.off = (def.boltOffsets && def.boltOffsets[i] != null) ? def.boltOffsets[i] : (i % 2) * lv.boltPeriod / 2;
+  });
   // 風柱：從風扇往上吹到碰到實心格（最多 7 格）
   for (const f of lv.fans) {
     let top = f.r;
@@ -205,11 +254,13 @@ function buildLevel(idx) {
   return lv;
 }
 
+function tileSolidRaw(ch) { return ch !== '.' && SOLID_CH.includes(ch); }
 function makeBall(sp) {
   const hh = SIZE[sp.size];
   return { x: sp.x, y: sp.bottom - hh, h: hh, size: sp.size, vx: 0, vy: 0, grounded: false, coyote: 0, buffer: 0,
     onPlat: null, angle: 0, sq: 0, face: 1, dead: false, deadT: 0, inWater: false, pushing: false, prevBottom: 0,
-    blink: 0, groundCh: '.', launched: false, warned: null };
+    blink: 0, groundCh: '.', launched: false, warned: null,
+    bv: 0, clung: false, inMag: false, magOff: 0, onBox: null };
 }
 
 // ───────────── 碰撞工具 ─────────────
@@ -228,6 +279,8 @@ function tileSolid(c, r) {
   if (ch === '|') return L.gateSolid.A;
   if (ch === '!') return L.gateSolid.B;
   if (ch === '%') return L.gateSolid.C;
+  if (ch === '}') return L.gateSolid.D;
+  if (ch === '{') return L.timer > 0;
   if (ch === ':') return L.crumbles.get(r * L.w + c).state < 2;
   return false;
 }
@@ -294,7 +347,7 @@ function ballMoveX(dx) {
       B.y = cur.y - B.h; continue;
     }
     B.x = dx > 0 ? cur.x - B.h : cur.x + cur.w + B.h;
-    B.vx = 0;
+    B.vx = 0; B.bv = 0;
   }
 }
 function ballMoveY(dy) {
@@ -303,8 +356,11 @@ function ballMoveY(dy) {
   for (const rc of solids(B.x - B.h, B.y - B.h, 2 * B.h, 2 * B.h, true)) {
     const br = ballRect();
     if (!ov(br, rc)) continue;
-    if (dy > 0) { B.y = rc.y - B.h; landed(rc); }
-    else { B.y = rc.y + rc.h + B.h; if (B.vy < 0) B.vy = 0; }
+    if (dy > 0) { B.y = rc.y - B.h; landed(rc); B.onBox = rc.box || null; }
+    else {
+      B.y = rc.y + rc.h + B.h; if (B.vy < 0) B.vy = 0;
+      if (B.inMag && rc.c !== undefined && L.grid[rc.r][rc.c] === 'M') B.clung = true;   // 吸在磁鐵下面
+    }
   }
   if (dy > 0) for (const p of L.plats) {
     if (prevBottom <= p.y + 0.5 && B.y + B.h >= p.y && B.x + B.h > p.x && B.x - B.h < p.x + p.w) {
@@ -369,6 +425,7 @@ function die() {
 }
 function respawn() {
   B = makeBall(L.respawn);
+  L.timer = 0;
   for (const s of L.crumbles.values()) { s.state = 0; s.t = 0; }
 }
 function winLevel() {
@@ -422,6 +479,34 @@ function step(dt) {
     }
     L.gateAnim[ch] += ((L.gateSolid[ch] ? 0 : 1) - L.gateAnim[ch]) * Math.min(1, dt * 8);
   }
+  // 計時開關：倒數中橘色柵欄打開、計時橋出現
+  if (L.timer > 0) {
+    const before = Math.ceil(L.timer);
+    L.timer = Math.max(0, L.timer - dt);
+    if (L.timer === 0) { SFX.timeUp(); floatText(B.x, B.y - B.h - 16, '時間到！', CH_D); }
+    else if (Math.ceil(L.timer) !== before) SFX.tick();
+  }
+  if (L.timedGate) {
+    if (L.timer > 0) L.gateSolid.D = false;
+    else if (!L.gateSolid.D) {
+      const inGate = R => {
+        for (let r = Math.max(0, Math.floor(R.y / T)); r <= Math.min(L.h - 1, Math.floor((R.y + R.h - 0.01) / T)); r++)
+          for (let c = Math.floor(R.x / T); c <= Math.floor((R.x + R.w - 0.01) / T); c++) if (L.grid[r] && L.grid[r][c] === '}') return true;
+        return false;
+      };
+      if (!(!B.dead && inGate(ballRect(1))) && !L.boxes.some(inGate)) L.gateSolid.D = true;
+    }
+    L.gateAnim.D += ((L.gateSolid.D ? 0 : 1) - L.gateAnim.D) * Math.min(1, dt * 8);
+  }
+  // 閃電
+  if (L.bolts.length) {
+    L.flash = Math.max(0, L.flash - dt * 3);
+    for (const b of L.bolts) {
+      const hit = boltPhase(b) < PHY.BOLT_HIT;
+      if (hit && !b.hit) { L.flash = 1; SFX.thunder(); puff(b.x + 20, b.bot - 4, 14, '#bfe6ff', 220); if (b === nearestBolt()) cam.shake = Math.max(cam.shake, 0.18); }
+      b.hit = hit;
+    }
+  }
 
   // 會掉的磚
   for (const [key, s] of L.crumbles) {
@@ -438,6 +523,27 @@ function step(dt) {
     const inW = isWater(b.x + b.w / 2, b.y + b.h / 2);
     b.vy = Math.min(b.vy + PHY.G * dt, inW ? 90 : 900);
     if (bodyMoveY(b, b.vy * dt)) b.vy = 0;
+    // 輸送帶載著箱子走（球擋在前面就推球；球卡在牆邊就推不動）
+    b.onBelt = 0;
+    if (b.vy === 0) {
+      const r = Math.floor((b.y + b.h + 1) / T);
+      // 箱子底下踩到的格子裡只要有輸送帶就會被帶著走（帶子的盡頭會整個滑下去）
+      if (r >= 0 && r < L.h) for (let c = Math.floor(b.x / T); c <= Math.floor((b.x + b.w - 0.001) / T); c++) {
+        const ch = L.grid[r][c];
+        if (ch === '>') b.onBelt++; else if (ch === '<') b.onBelt--;
+      }
+      if (b.onBelt) {
+        const x0 = b.x, d = Math.sign(b.onBelt) * PHY.BELT * dt;
+        bodyMoveX(b, d);
+        const moved = b.x - x0;
+        if (!B.dead && moved && B.onBox === b && B.grounded) ballMoveX(moved);
+        else if (!B.dead && moved && ov(ballRect(), b)) {
+          const nx = moved > 0 ? b.x + b.w + B.h : b.x - B.h;
+          if (solids(nx - B.h, B.y - B.h, 2 * B.h, 2 * B.h, true, null).some(rc => rc.box !== b)) b.x = x0;
+          else B.x = nx;
+        }
+      }
+    }
     if (b.y > L.h * T + 200 || liquidAt(L.lava, b.x + 20, b.y + 30)) {
       puff(b.x + 20, b.y + 20, 10, '#d9a35f', 120);
       b.x = b.home.x; b.y = b.home.y; b.vy = 0;
@@ -502,6 +608,9 @@ function step(dt) {
 }
 
 function ringsLeft() { let n = 0; for (const r of L.rings) if (!r.got) n++; return n; }
+// 閃電：0 ≤ 相位 < 週期；相位 < BOLT_HIT 是正在打，> 週期 − BOLT_WARN 是快要打了
+function boltPhase(b) { const P = L.boltPeriod; return ((L.t + b.off) % P + P) % P; }
+function nearestBolt() { let best = null, d = 1e9; for (const b of L.bolts) { const k = Math.abs(b.x + 20 - B.x); if (k < d) { d = k; best = b; } } return d < 700 ? best : null; }
 
 function stepBall(dt) {
   const big = B.size === 'b';
@@ -513,17 +622,27 @@ function stepBall(dt) {
     if (B.inWater && B.vy > 150 && !FAST) { SFX.splash(); for (let i = 0; i < 10; i++) L.particles.push({ x: B.x + (Math.random() - 0.5) * B.h * 2, y: B.y, vx: (Math.random() - 0.5) * 140, vy: -160 - Math.random() * 160, life: 0.6, t: 0, color: 'rgba(220,245,255,.95)', r: 2.5 + Math.random() * 2.5, g: 900 }); }
   }
   const onIce = B.grounded && B.groundCh === 'I';
+  // 輸送帶：站在上面時「地面」本身在動；離開輸送帶跳起來，帶子的速度會留在空中
+  if (B.grounded) B.bv = B.groundCh === '>' ? PHY.BELT : B.groundCh === '<' ? -PHY.BELT : 0;
+  // 磁鐵：只吸一般大小的球（大球太重吸不動）；按跳鍵放開，落地前不會再被吸
+  let inMag = false;
+  if (B.magOff > 0) B.magOff -= dt;
+  if (!big && L.mags.length && !(B.magOff > 0))
+    for (const m of L.mags) if (B.x > m.x && B.x < m.x + T && B.y - B.h < m.y1 && B.y + B.h > m.y0) { inMag = true; break; }
+  if (!inMag) B.clung = false;
+  B.inMag = inMag;
+  const onGround = B.grounded || B.clung;
 
   // 左右
   const dir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
   let max = big ? PHY.BIG_MAX : PHY.MAX;
   if (sunk) max *= 0.6;
   if (B.pushing) max = Math.min(max, PHY.PUSH_MAX * (big ? 1.3 : 1));
-  const acc = (B.grounded ? PHY.ACC : PHY.AIR) * (onIce ? PHY.ICE_ACC : 1);
+  const acc = (onGround ? PHY.ACC : PHY.AIR) * (onIce ? PHY.ICE_ACC : 1);
   if (dir) {
     B.vx += dir * acc * dt * (B.vx * dir < 0 ? 1.6 : 1);
     B.face = dir;
-  } else if (B.grounded) {
+  } else if (onGround) {
     const d = PHY.FRIC * dt * (onIce ? PHY.ICE_FRIC : 1); B.vx = Math.abs(B.vx) <= d ? 0 : B.vx - Math.sign(B.vx) * d;
   } else B.vx *= 1 - (f > 0.3 ? 3 : 0.6) * dt;   // 水裡阻力比較大
   B.vx = Math.max(-max, Math.min(max, B.vx));
@@ -531,7 +650,9 @@ function stepBall(dt) {
   // 跳
   B.buffer -= dt;
   B.coyote = B.grounded ? PHY.COYOTE : B.coyote - dt;
-  if (B.buffer > 0) {
+  if (B.buffer > 0 && B.clung) {
+    B.vy = PHY.MAG_DROP; B.magOff = PHY.MAG_OFF; B.clung = false; B.inMag = inMag = false; B.buffer = 0; B.coyote = 0; SFX.clank();
+  } else if (B.buffer > 0) {
     if (big && f > 0.12 && f < 0.85 && !B.grounded) {
       B.vy = -PHY.BIG_JUMP * 0.95; B.buffer = 0; B.coyote = 0; SFX.jump();
     } else if (B.coyote > 0) {
@@ -549,16 +670,19 @@ function stepBall(dt) {
   let inFan = false;
   for (const fn of L.fans) if (B.x > fn.x + 2 && B.x < fn.x + T - 2 && B.y + B.h > fn.y0 && B.y - B.h < fn.y1) inFan = true;
   if (inFan) { g -= big ? PHY.FAN_BIG : PHY.FAN_LIFT; B.launched = true; }
+  if (inMag) { g = -PHY.MAG; B.launched = true; if (!B.clung && B.vy > 0 && !FAST && Math.random() < dt * 30) puff(B.x, B.y - B.h, 1, 'rgba(160,220,255,.9)', 40, -200); }
   B.vy += g * dt;
   if (inFan && !big) B.vy = Math.max(B.vy, -PHY.FAN_MAXUP);
+  if (inMag) B.vy = Math.max(B.vy, -PHY.MAG_MAXUP);
   if (f > 0) B.vy *= 1 - (big ? 2.4 : 1.6) * dt;
   if (sunk) B.vy = Math.min(B.vy, 170);
   B.vy = Math.min(B.vy, 950);
 
-  B.grounded = false; B.onPlat = null; B.pushing = false;
-  ballMoveX(B.vx * dt);
+  B.grounded = false; B.onPlat = null; B.pushing = false; B.clung = false; B.onBox = null;
+  ballMoveX((B.vx + B.bv) * dt);
   ballMoveY(B.vy * dt);
-  B.angle += B.vx * dt / B.h;
+  if (B.grounded) B.magOff = 0;
+  B.angle += (B.vx + B.bv) * dt / B.h * (B.clung ? -1 : 1);
   B.sq += (0 - B.sq) * Math.min(1, dt * 10);
   if (!FAST) {
     if (sunk && Math.random() < dt * 4) L.particles.push({ x: B.x + (Math.random() - 0.5) * 10, y: B.y - B.h, vx: 0, vy: -60, life: 0.8, t: 0, color: 'rgba(255,255,255,.8)', r: 2 + Math.random() * 2, g: -60 });
@@ -574,6 +698,8 @@ function triggers() {
   const br = ballRect();
   // 刺
   for (const s of L.spikes) if (circleRect(B.x, B.y, B.h - 3, s)) return die();
+  // 閃電打下來的那一柱
+  for (const b of L.bolts) if (boltPhase(b) < PHY.BOLT_HIT && circleRect(B.x, B.y, B.h - 3, { x: b.x + 8, y: b.top, w: 24, h: b.bot - b.top })) { puff(B.x, B.y, 16, '#bfe6ff', 220); return die(); }
   // 岩漿
   for (let r = Math.floor((B.y - B.h) / T); r <= Math.floor((B.y + B.h) / T); r++)
     for (let c = Math.floor((B.x - B.h) / T); c <= Math.floor((B.x + B.h) / T); c++) {
@@ -628,6 +754,11 @@ function triggers() {
     c.on = true; L.respawn = { x: c.x + T / 2, bottom: c.y + T, size: B.size }; SFX.check(); floatText(c.x + 20, c.y - 50, '存檔！', '#2f9e5f');
     puff(c.x + 26, c.y - 20, 10, '#7dffb5', 120);
   }
+  // 計時開關：碰到就從頭開始倒數
+  for (const s of L.tsw) if (ov(br, { x: s.x + 4, y: s.y + 14, w: 32, h: 26 })) {
+    if (L.timer < s.dur - 0.3 || L.timerMax !== s.dur) { SFX.click(); floatText(s.x + 20, s.y - 20, `${s.dur} 秒！快跑！`, CH_D); puff(s.x + 20, s.y + 30, 10, '#ffb35a', 120); }
+    L.timerMax = s.dur; L.timer = s.dur;
+  }
   // 開關
   for (const s of L.switches) if (!s.on && ov(br, { x: s.x + 4, y: s.y + 6, w: 32, h: 34 })) {
     s.on = true; L.switchOn[s.ch] = true; SFX.click(); floatText(s.x + 20, s.y - 16, '喀！柵欄打開了', CH[s.ch]);
@@ -676,6 +807,8 @@ function tileSprite(th, ch, mask, depth, v) {
   else if (ch === 'B') drawBrick(g, th, U, D, Lf, R, v, rnd);
   else if (ch === 'I') drawIce(g, U, D, Lf, R, rnd);
   else if (ch === 'R' || ch === 'Q') drawBarBlock(g);
+  else if (ch === '<' || ch === '>') drawBeltBase(g, Lf, R);
+  else if (ch === 'M') drawMagnet(g, U, D, Lf, R);
   else if (ch === '^' || ch === 'v') drawSpikes(g, ch === 'v');
   spriteCache.set(key, cvs);
   return cvs;
@@ -687,6 +820,7 @@ function drawGround(g, th, U, D, Lf, R, depth, v, rnd) {
   grd.addColorStop(0, mix(P.body, P.bodyDk, k0 * 0.75)); grd.addColorStop(1, mix(P.body, P.bodyDk, k1 * 0.75));
   // 跟旁邊的格子重疊一點點，縮放時才不會出現細縫
   g.fillStyle = grd; g.fillRect(Lf ? -1.5 : 0, 0, T + (Lf ? 1.5 : 0) + (R ? 1.5 : 0), T + (D ? 1.5 : 0));
+  if (th.metal) { drawMetalGround(g, P, U, D, Lf, R, depth, v); return; }
   if (th.bricks) {
     // 城堡：石磚
     g.strokeStyle = 'rgba(40,30,70,.35)'; g.lineWidth = 1.5;
@@ -736,6 +870,74 @@ function drawGround(g, th, U, D, Lf, R, depth, v, rnd) {
     }
   }
 }
+// 工廠：鋼板地面（鉚釘、接縫、走道上緣的防滑紋）
+function drawMetalGround(g, P, U, D, Lf, R, depth, v) {
+  g.strokeStyle = 'rgba(5,8,20,.45)'; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(v % 2 ? 0.75 : T - 0.75, 0); g.lineTo(v % 2 ? 0.75 : T - 0.75, T); if (depth % 2) { g.moveTo(0, T - 0.75); g.lineTo(T, T - 0.75); } g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(v % 2 ? 2 : 0, 0, 1.2, T);
+  for (const [x, y] of [[6, 8], [34, 8], [6, 32], [34, 32]]) {
+    if ((x < 20 ? !Lf : !R) && v !== 2) continue;
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.beginPath(); g.arc(x + 0.6, y + 0.8, 2.2, 0, 7); g.fill();
+    g.fillStyle = P.bodyLt; g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill();
+  }
+  if (v === 1 && depth > 1) { g.fillStyle = 'rgba(160,90,40,.22)'; g.beginPath(); g.ellipse(14, 26, 7, 4, 0.4, 0, 7); g.fill(); }   // 一點鏽斑
+  if (!Lf) { g.fillStyle = P.edge; g.fillRect(0, 0, 3, T); }
+  if (!R) { g.fillStyle = P.edge; g.fillRect(T - 3, 0, 3, T); }
+  if (!D) { g.fillStyle = P.edge; g.fillRect(0, T - 4, T, 4); }
+  if (!U) {
+    const x0 = Lf ? 0 : -1, x1 = R ? T : T + 1;
+    g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(x0, 6, x1 - x0, 6);
+    const gr = g.createLinearGradient(0, -4, 0, 8); gr.addColorStop(0, P.topHi); gr.addColorStop(0.35, P.top); gr.addColorStop(1, P.topLo);
+    g.fillStyle = gr; rr(g, x0, -4, x1 - x0, 11, [Lf ? 0 : 3, R ? 0 : 3, 1, 1]); g.fill();
+    g.strokeStyle = 'rgba(40,50,70,.45)'; g.lineWidth = 1.2; g.beginPath();
+    for (let i = 0; i < 5; i++) { const x = 3 + i * 8; g.moveTo(x, 4); g.lineTo(x + 4, -1); }
+    g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(x0 + (Lf ? 0 : 2), -4, x1 - x0 - (Lf ? 0 : 2) - (R ? 0 : 2), 1.5);
+    if (!Lf || !R) {   // 走道兩端：黃黑警示條
+      const ex = !Lf ? 0 : T - 9;
+      g.save(); g.beginPath(); g.rect(ex, 7, 9, 12); g.clip();
+      g.fillStyle = '#f2c230'; g.fillRect(ex, 7, 9, 12);
+      g.fillStyle = '#1d1f26'; for (let k = -2; k < 4; k++) { g.beginPath(); g.moveTo(ex + k * 6, 19); g.lineTo(ex + k * 6 + 3, 19); g.lineTo(ex + k * 6 + 15, 7); g.lineTo(ex + k * 6 + 12, 7); g.fill(); }
+      g.restore();
+    }
+  }
+}
+// 輸送帶的底座（皮帶上的箭頭會動，另外畫）
+function drawBeltBase(g, Lf, R) {
+  g.fillStyle = '#2a2f3d'; g.fillRect(0, 0, T, T);
+  const gr = g.createLinearGradient(0, 10, 0, T); gr.addColorStop(0, '#4b5366'); gr.addColorStop(1, '#2b303d');
+  g.fillStyle = gr; g.fillRect(0, 12, T, T - 12);
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, T - 3, T, 3);
+  // 側板上的滾輪
+  for (const x of [10, 30]) {
+    g.fillStyle = '#1b1f29'; g.beginPath(); g.arc(x, 25, 6.5, 0, 7); g.fill();
+    g.fillStyle = '#8a93a8'; g.beginPath(); g.arc(x, 25, 4.5, 0, 7); g.fill();
+    g.fillStyle = '#2b303d'; g.beginPath(); g.arc(x, 25, 1.6, 0, 7); g.fill();
+  }
+  if (!Lf) { g.fillStyle = '#f2c230'; g.fillRect(0, 12, 3, T - 12); }
+  if (!R) { g.fillStyle = '#f2c230'; g.fillRect(T - 3, 12, 3, T - 12); }
+}
+// 磁鐵：鋼塊包著線圈，底下是紅藍磁極
+function drawMagnet(g, U, D, Lf, R) {
+  g.fillStyle = '#20263a'; g.fillRect(0, 0, T, T);
+  const gr = g.createLinearGradient(0, 0, 0, T); gr.addColorStop(0, '#5a6480'); gr.addColorStop(1, '#343b52');
+  g.fillStyle = gr; g.fillRect(1, 1, T - 2, T - 14);
+  // 銅線圈
+  for (let i = 0; i < 4; i++) {
+    const cg = g.createLinearGradient(0, 4 + i * 6, 0, 9 + i * 6); cg.addColorStop(0, '#f6b46a'); cg.addColorStop(1, '#b0602a');
+    g.fillStyle = cg; g.fillRect(4, 4 + i * 6, T - 8, 4);
+  }
+  // 磁極（紅藍交錯）
+  g.fillStyle = '#e8453c'; g.fillRect(0, T - 12, T / 2, 12);
+  g.fillStyle = '#3a7bff'; g.fillRect(T / 2, T - 12, T / 2, 12);
+  g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(0, T - 12, T, 2);
+  g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(0, T - 2, T, 2);
+  g.fillStyle = '#fff'; g.font = `900 9px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('N', T / 4, T - 6); g.fillText('S', T * 3 / 4, T - 6);
+  if (!U) { g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(0, 0, T, 2); }
+  if (!Lf) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, 2, T); }
+  if (!R) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(T - 2, 0, 2, T); }
+}
 function bevel(g, x, y, w, h, hi, lo, s = 2.5) {
   g.fillStyle = hi; g.fillRect(x, y, w, s); g.fillRect(x, y, s, h);
   g.fillStyle = lo; g.fillRect(x, y + h - s, w, s); g.fillRect(x + w - s, y, s, h);
@@ -766,6 +968,16 @@ function drawBrick(g, th, U, D, Lf, R, v, rnd) {
     g.beginPath(); g.moveTo(0, 14 + rnd() * 8); g.lineTo(18 + rnd() * 6, 18 + rnd() * 6); g.lineTo(T, 12 + rnd() * 10); g.moveTo(20, 20); g.lineTo(14 + rnd() * 10, T); g.stroke();
     g.fillStyle = 'rgba(160,140,255,.25)'; g.beginPath(); g.moveTo(2, 2); g.lineTo(16, 2); g.lineTo(2, 12); g.fill();
     if (v === 2) { g.fillStyle = '#9ff6ff'; g.globalAlpha = 0.8; g.beginPath(); g.moveTo(28, 26); g.lineTo(32, 18); g.lineTo(35, 27); g.lineTo(31, 33); g.fill(); g.globalAlpha = 1; }
+  } else if (kind === 'steel') {
+    // 工廠：鋼箱（對角補強＋鉚釘）
+    g.fillStyle = '#1c2130'; g.fillRect(0, 0, T, T);
+    const grd = g.createLinearGradient(0, 0, T, T); grd.addColorStop(0, '#68748e'); grd.addColorStop(1, '#39425a');
+    g.fillStyle = grd; g.fillRect(1.5, 1.5, T - 3, T - 3);
+    bevel(g, 1.5, 1.5, T - 3, T - 3, 'rgba(255,255,255,.2)', 'rgba(0,0,10,.45)', 2.5);
+    g.strokeStyle = 'rgba(15,20,35,.45)'; g.lineWidth = 3; g.beginPath();
+    if (v % 2) { g.moveTo(6, 6); g.lineTo(T - 6, T - 6); } else { g.moveTo(T - 6, 6); g.lineTo(6, T - 6); }
+    g.stroke();
+    g.fillStyle = '#9aa6bd'; for (const [x, y] of [[6, 6], [34, 6], [6, 34], [34, 34]]) { g.beginPath(); g.arc(x, y, 1.8, 0, 7); g.fill(); }
   } else {
     const grd = g.createLinearGradient(0, 0, 0, T); grd.addColorStop(0, '#6f6a92'); grd.addColorStop(1, '#4b4670');
     g.fillStyle = '#35304f'; g.fillRect(0, 0, T, T);
@@ -923,6 +1135,8 @@ function drawBackground(th) {
     });
     layer(0.5, 170, (x, i, y) => { ctx.fillStyle = '#1b1538'; ctx.beginPath(); ctx.moveTo(x - 60, y + 120); ctx.lineTo(x - 10, y + 40 - hash(i, 3) * 60); ctx.lineTo(x + 40, y + 120); ctx.fill(); });
     ctx.fillStyle = '#1b1538'; ctx.fillRect(0, by(0.5) + 118, viewW, viewH);
+  } else if (theme === 'factory') {
+    drawFactoryBg(layer, by, t);
   } else {
     // 城堡剪影
     layer(0.1, 420, (x, i, y) => {
@@ -943,6 +1157,106 @@ function drawBackground(th) {
     layer(0.55, 160, (x, i, y) => { ctx.fillStyle = '#f2b6cf'; ctx.beginPath(); ctx.arc(x, y + 110, 46 + hash(i, 4) * 24, 0, 7); ctx.arc(x + 54, y + 122, 40, 0, 7); ctx.fill(); });
     ctx.fillStyle = '#f2b6cf'; ctx.fillRect(0, by(0.55) + 126, viewW, viewH);
   }
+}
+// 遠方打雷：大約每 7.7 秒閃兩下（用時間算，不用亂數，重來時一樣）
+function skyFlash(t) {
+  const p = t % 7.7;
+  return p < 0.12 ? 1 - p / 0.12 : p > 0.22 && p < 0.34 ? 0.7 * (1 - (p - 0.22) / 0.12) : 0;
+}
+// 雷雨工廠的背景：暴風雲、遠方廠房和煙囪、中景亮著窗戶的廠房、近景鐵架和水塔、斜斜的雨
+function drawFactoryBg(layer, by, t) {
+  const fl = Math.max(L.flash || 0, skyFlash(t));
+  // 天空裡的閃電
+  if (skyFlash(t) > 0.25) {
+    const n = Math.floor(t / 7.7), R3 = rng(n * 977 + 13);
+    let x = viewW * (0.15 + R3() * 0.7), y = 0;
+    ctx.strokeStyle = `rgba(220,235,255,${skyFlash(t)})`; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(x, y);
+    for (let i = 0; i < 9; i++) { x += (R3() - 0.5) * 50; y += 22 + R3() * 18; ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  // 暴風雲
+  for (let i = 0; i < 9; i++) {
+    const span = viewW + 600;
+    const x = ((i * 331 + t * (4 + i * 0.7) - cam.x * (0.03 + i * 0.006)) % span + span) % span - 300;
+    const y = 10 + (i * 47 % 120);
+    const top = mix('#2e3954', '#a9b9dc', fl * 0.6 * (0.5 + (i % 3) * 0.25)), bot = mix('#161d30', '#56658a', fl * 0.5);
+    const cg = ctx.createLinearGradient(0, y - 50, 0, y + 50); cg.addColorStop(0, top); cg.addColorStop(1, bot);
+    ctx.fillStyle = cg; ctx.globalAlpha = 0.92;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 150 + (i % 4) * 30, 36 + (i % 3) * 8, 0, 0, 7);
+    ctx.ellipse(x + 90, y - 22, 80, 40, 0, 0, 7); ctx.ellipse(x - 70, y - 12, 70, 30, 0, 0, 7); ctx.ellipse(x + 150, y + 14, 110, 30, 0, 0, 7);
+    ctx.fill(); ctx.globalAlpha = 1;
+  }
+  // 遠處的廠房（鋸齒屋頂＋煙囪＋紅燈）
+  const far = mix('#1c2438', '#4a5878', fl * 0.5);
+  layer(0.1, 380, (x, i, y) => {
+    ctx.fillStyle = far;
+    const base = y + 30, bw = 300, bh = 70 + hash(i, 3) * 50;
+    ctx.fillRect(x - bw / 2, base - bh, bw, 300);
+    ctx.beginPath();
+    for (let k = 0; k < 5; k++) { const sx = x - bw / 2 + k * 60; ctx.moveTo(sx, base - bh); ctx.lineTo(sx + 45, base - bh - 28); ctx.lineTo(sx + 60, base - bh - 28); ctx.lineTo(sx + 60, base - bh); }
+    ctx.fill();
+    const cx2 = x + 60 + hash(i, 4) * 60, ch2 = 120 + hash(i, 5) * 80;
+    ctx.fillRect(cx2 - 10, base - bh - ch2, 20, ch2);
+    ctx.fillRect(cx2 - 13, base - bh - ch2, 26, 8);
+    ctx.fillStyle = `rgba(255,60,50,${0.5 + 0.5 * Math.sin(t * 3 + i)})`; ctx.beginPath(); ctx.arc(cx2, base - bh - ch2 - 4, 3, 0, 7); ctx.fill();
+    // 煙
+    for (let k = 0; k < 4; k++) {
+      const p = (t * 0.12 + k / 4 + hash(i, 6)) % 1;
+      ctx.fillStyle = `rgba(120,130,150,${0.18 * (1 - p)})`;
+      ctx.beginPath(); ctx.arc(cx2 + p * 70, base - bh - ch2 - 10 - p * 90, 12 + p * 26, 0, 7); ctx.fill();
+    }
+  });
+  ctx.fillStyle = far; ctx.fillRect(0, by(0.1) + 29, viewW, viewH);
+  // 中景：亮著窗戶的廠房
+  const mid = mix('#131a2a', '#38445e', fl * 0.45);
+  layer(0.3, 300, (x, i, y) => {
+    const base = y + 60, bw = 170 + hash(i, 7) * 70, bh = 90 + hash(i, 8) * 70;
+    ctx.fillStyle = mid; ctx.fillRect(x - bw / 2, base - bh, bw, 400);
+    ctx.beginPath(); ctx.moveTo(x - bw / 2 - 8, base - bh); ctx.lineTo(x, base - bh - 30); ctx.lineTo(x + bw / 2 + 8, base - bh); ctx.fill();
+    for (let r = 0; r < 3; r++) for (let k = 0; k < Math.floor(bw / 34); k++) {
+      const on = hash(i * 7 + k, r + 20) < 0.55;
+      if (!on) continue;
+      const wx = x - bw / 2 + 12 + k * 34, wy = base - bh + 18 + r * 30;
+      ctx.fillStyle = `rgba(255,${190 + (hash(k, r) * 40 | 0)},110,${0.55 + 0.2 * Math.sin(t * 0.7 + k + r)})`;
+      ctx.fillRect(wx, wy, 16, 12);
+      ctx.fillStyle = 'rgba(20,25,40,.7)'; ctx.fillRect(wx + 7, wy, 2, 12);
+    }
+    // 管線
+    if (hash(i, 9) < 0.6) { ctx.fillStyle = mid; ctx.fillRect(x + bw / 2, base - bh * 0.6, 150, 8); ctx.fillRect(x + bw / 2 + 140, base - bh * 0.6, 8, 400); }
+  });
+  ctx.fillStyle = mid; ctx.fillRect(0, by(0.3) + 59, viewW, viewH);
+  // 背景的雨（比較淡、比較慢）
+  ctx.strokeStyle = 'rgba(160,185,230,.18)'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let i = 0; i < 70; i++) {
+    const x = ((hash(i, 21) * (viewW + 100) - t * 90 - cam.x * 0.3) % (viewW + 100) + viewW + 100) % (viewW + 100) - 50;
+    const y = ((hash(i, 22) * (viewH + 60) + t * 420) % (viewH + 60)) - 30;
+    ctx.moveTo(x, y); ctx.lineTo(x - 3, y + 12);
+  }
+  ctx.stroke();
+  // 近景：鐵架、水塔
+  const near = mix('#0c101b', '#252e42', fl * 0.4);
+  layer(0.55, 240, (x, i, y) => {
+    const base = y + 120;
+    ctx.fillStyle = near; ctx.strokeStyle = near; ctx.lineWidth = 4;
+    if (hash(i, 10) < 0.45) {
+      // 水塔
+      ctx.fillRect(x - 3, base - 150, 6, 150); ctx.fillRect(x + 50, base - 150, 6, 150);
+      ctx.beginPath(); ctx.moveTo(x, base - 150); ctx.lineTo(x + 53, base - 60); ctx.moveTo(x + 53, base - 150); ctx.lineTo(x, base - 60); ctx.stroke();
+      rr(ctx, x - 14, base - 215, 84, 70, 10); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x - 18, base - 213); ctx.lineTo(x + 28, base - 245); ctx.lineTo(x + 74, base - 213); ctx.fill();
+    } else {
+      // 鐵架
+      const hh = 110 + hash(i, 11) * 60;
+      ctx.fillRect(x, base - hh, 5, hh); ctx.fillRect(x + 40, base - hh, 5, hh);
+      ctx.beginPath();
+      for (let k = 0; k < hh - 20; k += 30) { ctx.moveTo(x, base - k); ctx.lineTo(x + 44, base - k - 30); ctx.moveTo(x + 44, base - k); ctx.lineTo(x, base - k - 30); }
+      ctx.stroke();
+      ctx.fillRect(x - 10, base - hh - 6, 120, 8);
+      ctx.fillStyle = `rgba(255,190,80,${0.6 + 0.3 * Math.sin(t * 2 + i)})`; ctx.beginPath(); ctx.arc(x + 100, base - hh + 6, 4, 0, 7); ctx.fill();
+    }
+  });
+  ctx.fillStyle = near; ctx.fillRect(0, by(0.55) + 119, viewW, viewH);
 }
 function palm(x, y, s, col) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
@@ -1045,6 +1359,135 @@ function drawEnemy(e) {
   if (e.type === 'e') { ctx.strokeStyle = '#3d1f8a'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(ex, ey + 6, 3, 0.2, Math.PI - 0.2); ctx.stroke(); }
 }
 
+// ───────────── 雷雨工廠的機關 ─────────────
+// 輸送帶表面：會動的皮帶＋箭頭
+function drawBeltTop(x, y, dir, mask, t) {
+  const Lf = mask & 4, R = mask & 8;
+  ctx.fillStyle = '#15181f'; rr(ctx, x + (Lf ? 0 : 1), y - 1, T - (Lf ? 0 : 1) - (R ? 0 : 1), 13, [Lf ? 0 : 6, R ? 0 : 6, Lf ? 0 : 6, R ? 0 : 6]); ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, T, 10); ctx.clip();
+  const off = ((t * PHY.BELT * dir) % 20 + 20) % 20;
+  ctx.fillStyle = '#3b4252'; for (let k = -1; k < 3; k++) ctx.fillRect(x + k * 20 + off, y, 10, 10);
+  ctx.fillStyle = '#f2c230';
+  for (let k = -1; k < 3; k++) {
+    const cx = x + k * 20 + off + 5;
+    ctx.beginPath(); ctx.moveTo(cx - 3 * dir, y + 2); ctx.lineTo(cx + 3 * dir, y + 5); ctx.lineTo(cx - 3 * dir, y + 8); ctx.lineTo(cx - 1 * dir, y + 5); ctx.fill();
+  }
+  ctx.restore();
+  ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.fillRect(x, y, T, 1.5);
+}
+// 磁鐵的吸力範圍：淡藍色的光＋往上飄的磁力線
+function drawMagField(m, t) {
+  const gr = ctx.createLinearGradient(0, m.y0, 0, m.y1);
+  gr.addColorStop(0, 'rgba(120,190,255,.22)'); gr.addColorStop(1, 'rgba(120,190,255,0)');
+  ctx.fillStyle = gr; ctx.fillRect(m.x, m.y0, T, m.y1 - m.y0);
+  ctx.strokeStyle = 'rgba(170,220,255,.75)'; ctx.lineWidth = 1.6;
+  const len = m.y1 - m.y0;
+  for (let i = 0; i < 3; i++) {
+    const p = ((t * 0.9 + i / 3 + m.c * 0.37) % 1);
+    const yy = m.y1 - p * len, w2 = 12 * (1 - p * 0.6);
+    ctx.globalAlpha = Math.min(1, p * 4) * 0.7;
+    ctx.beginPath(); ctx.ellipse(m.x + 20, yy, w2, 3, 0, Math.PI, 0); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+// 計時橋：倒數中是實心的橘色鋼板，快沒時間時會閃；平常只剩虛線
+function drawBridge(x, y, c, r, t) {
+  const on = L.timer > 0;
+  const lf = L.grid[r][c - 1] === '{', rt = L.grid[r][c + 1] === '{';
+  if (!on || (L.timer < 1.5 && Math.sin(t * 30) > 0.3)) {
+    ctx.globalAlpha = on ? 0.6 : 0.35; ctx.strokeStyle = CH_D; ctx.lineWidth = 2; ctx.setLineDash([5, 5]);
+    ctx.strokeRect(x + 1, y + 1, T - 2, 16); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    if (!on) return;
+  }
+  const gr = ctx.createLinearGradient(0, y, 0, y + 18); gr.addColorStop(0, '#ffc27a'); gr.addColorStop(1, '#d9661a');
+  ctx.fillStyle = 'rgba(20,10,40,.25)'; ctx.fillRect(x, y + 18, T, 4);
+  ctx.fillStyle = gr; rr(ctx, x + (lf ? 0 : 1), y, T - (lf ? 0 : 1) - (rt ? 0 : 1), 18, [lf ? 0 : 4, rt ? 0 : 4, rt ? 0 : 4, lf ? 0 : 4]); ctx.fill();
+  ctx.strokeStyle = 'rgba(110,40,0,.45)'; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let k = 0; k < 4; k++) { ctx.moveTo(x + 4 + k * 10, y + 15); ctx.lineTo(x + 10 + k * 10, y + 3); }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(x, y + 1, T, 1.5);
+}
+// 倒數的小時鐘（圓餅＋數字）
+function drawClock(x, y, rad, frac, label) {
+  ctx.fillStyle = 'rgba(30,20,50,.55)'; ctx.beginPath(); ctx.arc(x, y + 1.5, rad + 2, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff7ea'; ctx.beginPath(); ctx.arc(x, y, rad + 1, 0, 7); ctx.fill();
+  ctx.fillStyle = frac < 0.3 ? '#ff4a3a' : CH_D;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, rad - 1, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.closePath(); ctx.fill();
+  ctx.font = `900 ${Math.round(rad * 1.05)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(60,20,0,.75)'; ctx.strokeText(label, x, y + 1); ctx.fillStyle = '#fff'; ctx.fillText(label, x, y + 1);
+  ctx.textAlign = 'left';
+}
+function drawTimedSwitch(s, t) {
+  const on = L.timer > 0, frac = L.timer / L.timerMax;
+  ctx.fillStyle = '#3a3f50'; rr(ctx, s.x + 2, s.y + 32, 36, 8, 3); ctx.fill();
+  ctx.fillStyle = '#5b6178'; rr(ctx, s.x + 5, s.y + 28, 30, 6, 3); ctx.fill();
+  const gr = ctx.createRadialGradient(s.x + 16, s.y + 22, 1, s.x + 20, s.y + 27, 14);
+  gr.addColorStop(0, '#fff3d6'); gr.addColorStop(0.35, on ? '#ffb35a' : CH_D); gr.addColorStop(1, '#a8460f');
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.ellipse(s.x + 20, s.y + 29, 12, on ? 5 : 9, 0, Math.PI, 0); ctx.fill();
+  if (on) {
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const gl = ctx.createRadialGradient(s.x + 20, s.y + 26, 2, s.x + 20, s.y + 26, 40);
+    gl.addColorStop(0, 'rgba(255,150,40,.5)'); gl.addColorStop(1, 'rgba(255,150,40,0)');
+    ctx.fillStyle = gl; ctx.fillRect(s.x - 20, s.y - 14, 80, 80); ctx.restore();
+    drawClock(s.x + 20, s.y - 6, 12, frac, Math.ceil(L.timer));
+  } else {
+    // 沒在計時：上面畫一個小時鐘圖示
+    ctx.strokeStyle = 'rgba(255,200,140,.9)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(s.x + 20, s.y + 2, 7, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(s.x + 20, s.y + 2); ctx.lineTo(s.x + 20, s.y - 2); ctx.moveTo(s.x + 20, s.y + 2); ctx.lineTo(s.x + 23, s.y + 3); ctx.stroke();
+  }
+}
+// 閃電：地上的避雷標記；快打下來時發紅光，打下來時是一道鋸齒狀的光
+function drawBoltMark(b, t) {
+  const ph = boltPhase(b), P = L.boltPeriod, warn = ph > P - PHY.BOLT_WARN, hit = ph < PHY.BOLT_HIT;
+  const x = b.x, y = b.bot;
+  if (warn) {
+    const k = (ph - (P - PHY.BOLT_WARN)) / PHY.BOLT_WARN, blink = Math.sin(t * (14 + k * 20)) > 0;
+    const gr = ctx.createLinearGradient(0, b.top, 0, y);
+    gr.addColorStop(0, 'rgba(255,60,60,0)'); gr.addColorStop(1, `rgba(255,60,60,${0.12 + 0.2 * k})`);
+    ctx.fillStyle = gr; ctx.fillRect(x + 6, b.top, 28, y - b.top);
+    ctx.strokeStyle = `rgba(255,90,90,${blink ? 0.9 : 0.4})`; ctx.lineWidth = 2; ctx.setLineDash([6, 8]);
+    ctx.beginPath(); ctx.moveTo(x + 20, b.top); ctx.lineTo(x + 20, y - 10); ctx.stroke(); ctx.setLineDash([]);
+  }
+  // 地上的標記（黃黑圓圈＋閃電符號）
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(x + 20, y - 2, 19, 5, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = warn && Math.sin(t * 20) > 0 ? '#ff4a3a' : '#f2c230'; ctx.beginPath(); ctx.ellipse(x + 20, y - 3, 17, 4.5, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#1d1f26'; ctx.beginPath(); ctx.ellipse(x + 20, y - 3, 11, 2.8, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#5b6178'; ctx.fillRect(x + 18, y - 30, 4, 27);
+  ctx.fillStyle = '#c9cfdf'; ctx.beginPath(); ctx.moveTo(x + 17, y - 30); ctx.lineTo(x + 20, y - 40); ctx.lineTo(x + 23, y - 30); ctx.fill();
+  ctx.fillStyle = warn ? '#ff6a4a' : '#f2c230';
+  ctx.beginPath(); ctx.moveTo(x + 23, y - 26); ctx.lineTo(x + 14, y - 16); ctx.lineTo(x + 20, y - 16); ctx.lineTo(x + 17, y - 8); ctx.lineTo(x + 26, y - 19); ctx.lineTo(x + 20, y - 19); ctx.lineTo(x + 23, y - 26); ctx.fill();
+  if (hit) {
+    const k = 1 - ph / PHY.BOLT_HIT;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const gl = ctx.createLinearGradient(x - 30, 0, x + 70, 0);
+    gl.addColorStop(0, 'rgba(150,200,255,0)'); gl.addColorStop(0.5, `rgba(170,215,255,${0.55 * k})`); gl.addColorStop(1, 'rgba(150,200,255,0)');
+    ctx.fillStyle = gl; ctx.fillRect(x - 30, b.top, 100, y - b.top);
+    const seg = Math.max(3, Math.round((y - b.top) / 30));
+    for (const [lw, col] of [[9, `rgba(120,180,255,${0.5 * k})`], [3.5, `rgba(255,255,255,${k})`]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(x + 20, b.top);
+      const R3 = rng(Math.floor(L.t * 20) * 31 + b.c);
+      for (let i = 1; i <= seg; i++) ctx.lineTo(x + 20 + (i < seg ? (R3() - 0.5) * 22 : 0), b.top + (y - 6 - b.top) * i / seg);
+      ctx.stroke();
+    }
+    const gb = ctx.createRadialGradient(x + 20, y - 6, 2, x + 20, y - 6, 60);
+    gb.addColorStop(0, `rgba(255,255,255,${k})`); gb.addColorStop(1, 'rgba(160,210,255,0)');
+    ctx.fillStyle = gb; ctx.fillRect(x - 40, y - 66, 120, 120);
+    ctx.restore();
+  }
+}
+// 雨（前景）
+function drawRain(view, t, dense) {
+  ctx.strokeStyle = 'rgba(190,215,255,.35)'; ctx.lineWidth = 1.3; ctx.beginPath();
+  const n = dense ? 90 : 60;
+  for (let i = 0; i < n; i++) {
+    const sp = 700 + hash(i, 11) * 300, len = 14 + hash(i, 12) * 12;
+    const x = view.x + ((hash(i, 13) * (view.w + 200) - t * 160 - view.x * 0.15) % (view.w + 200) + view.w + 200) % (view.w + 200) - 100;
+    const y = view.y + ((hash(i, 14) * (view.h + 100) + t * sp) % (view.h + 100)) - 50;
+    ctx.moveTo(x, y); ctx.lineTo(x - len * 0.22, y + len);
+  }
+  ctx.stroke();
+}
+
 let bubbleCache = { text: '', lines: [], w: 0 };
 function drawBubble(x, y, text, view) {
   ctx.font = `700 16px ${FONT}`;
@@ -1115,6 +1558,7 @@ function render(dt) {
     }
     ctx.globalAlpha = 1; ctx.lineCap = 'butt';
   }
+  for (const m of L.mags) if (vis(m.x)) drawMagField(m, t);
   // 告示牌
   for (const sg of L.signs) {
     if (!vis(sg.x)) continue;
@@ -1173,10 +1617,11 @@ function render(dt) {
     const ch = L.grid[r][c];
     if (ch === '.') continue;
     const x = c * T, y = r * T;
-    if (ch === '#' || ch === 'B' || ch === 'I' || ch === 'R' || ch === 'Q' || ch === '^' || ch === 'v') {
+    if (ch === '#' || ch === 'B' || ch === 'I' || ch === 'R' || ch === 'Q' || ch === '^' || ch === 'v' || ch === '<' || ch === '>' || ch === 'M') {
       const m = ch === '^' || ch === 'v' || ch === 'R' || ch === 'Q' ? 0 : maskAt(c, r);
       const spr = tileSprite(th, ch, m, ch === '#' ? L.depth[r * L.w + c] : 0, (hash(c, r) * 3) | 0);
       ctx.drawImage(spr, x - 2, y - PADT, T + 4, T + PADT + 2);
+      if (ch === '<' || ch === '>') drawBeltTop(x, y, ch === '>' ? 1 : -1, m, t);
     } else if (ch === ':') {
       const st = L.crumbles.get(r * L.w + c);
       if (st.state === 2) {
@@ -1188,8 +1633,9 @@ function render(dt) {
       ctx.fillStyle = gr; rr(ctx, x + 1 + sh, y + 1, T - 2, 21, 5); ctx.fill();
       ctx.strokeStyle = '#8f5f30'; ctx.lineWidth = 1.8; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(x + 12 + sh, y + 3); ctx.lineTo(x + 18 + sh, y + 12); ctx.lineTo(x + 14 + sh, y + 20); ctx.moveTo(x + 28 + sh, y + 4); ctx.lineTo(x + 25 + sh, y + 14); ctx.stroke();
-    } else if (ch === '|' || ch === '!' || ch === '%') {
-      const k = ch === '|' ? 'A' : ch === '!' ? 'B' : 'C', open = L.gateAnim[k];
+    } else if (ch === '{') drawBridge(x, y, c, r, t);
+    else if (ch === '|' || ch === '!' || ch === '%' || ch === '}') {
+      const k = ch === '|' ? 'A' : ch === '!' ? 'B' : ch === '%' ? 'C' : 'D', open = L.gateAnim[k];
       const up = r > 0 ? L.grid[r - 1][c] : '.';
       const hh = T * (1 - open);
       if (up !== ch) { ctx.fillStyle = '#4b4f63'; ctx.fillRect(x + 1, y, T - 2, 6); ctx.fillStyle = CH[k]; ctx.beginPath(); ctx.arc(x + 20, y + 3, 2.5, 0, 7); ctx.fill(); }
@@ -1259,6 +1705,8 @@ function render(dt) {
     ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, -22, 7, 0, 7); ctx.fill();
     ctx.restore();
   }
+  for (const sw of L.tsw) if (vis(sw.x)) drawTimedSwitch(sw, t);
+  for (const b of L.bolts) if (vis(b.x - 40, T + 80)) drawBoltMark(b, t);
   // 壓板
   for (const p of L.plates) {
     if (!vis(p.x)) continue;
@@ -1317,6 +1765,13 @@ function render(dt) {
     drawBall(B.x, B.y, B.h, B.size === 'b', B.sq, B.angle, B.face, B.blink < 8 ? 0.15 : 1);
   }
   drawLiquids(th, c0, c1, r0, r1, t);
+  // 倒數：柵欄上面和球的頭上都看得到
+  if (L.timer > 0 && state !== 'menu') {
+    const frac = L.timer / L.timerMax, lab = Math.ceil(L.timer);
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++)
+      if (L.grid[r][c] === '}' && (r === 0 || L.grid[r - 1][c] !== '}')) drawClock(c * T + 20, r * T - 14, 11, frac, lab);
+    if (B && !B.dead) drawClock(B.x, B.y - B.h - 22, 10, frac, lab);
+  }
   // 粒子
   for (const p of L.particles) {
     ctx.globalAlpha = Math.max(0, 1 - p.t / p.life);
@@ -1343,8 +1798,14 @@ function render(dt) {
       if (Math.abs(B.x - (sg.x + 20)) < 46 && Math.abs(B.y - (sg.y + 20)) < 70 && sg.text) { drawBubble(sg.x + 20, sg.y - 6, sg.text, view); break; }
     }
   }
+  if (th.rain) drawRain(view, t, true);
   // 畫面四周暗角＋轉場
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (th.rain) {
+    // 閃電的白光：關卡裡的閃電打下來時，或遠方偶爾打雷
+    const k = Math.max(L.flash || 0, skyFlash(t));
+    if (k > 0.01) { ctx.fillStyle = `rgba(220,235,255,${0.32 * k})`; ctx.fillRect(0, 0, cv.width, cv.height); }
+  }
   if (th.vignette) {
     const vg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, Math.min(cv.width, cv.height) * 0.45, cv.width / 2, cv.height / 2, Math.max(cv.width, cv.height) * 0.75);
     vg.addColorStop(0, 'rgba(20,10,40,0)'); vg.addColorStop(1, `rgba(20,10,40,${th.vignette})`);
@@ -1547,7 +2008,7 @@ function frame(now) {
 // ───────────── 給測試／求解器用的小把手 ─────────────
 function snapshot() {
   return {
-    B: { ...B, onPlat: B.onPlat ? L.plats.indexOf(B.onPlat) : -1, warned: B.warned ? L.pumps.indexOf(B.warned) : -1 },
+    B: { ...B, onPlat: B.onPlat ? L.plats.indexOf(B.onPlat) : -1, warned: B.warned ? L.pumps.indexOf(B.warned) : -1, onBox: B.onBox ? L.boxes.indexOf(B.onBox) : -1 },
     rings: L.rings.map(r => r.got), stars: L.stars.map(s => s.got),
     boxes: L.boxes.map(b => [b.x, b.y, b.vy]),
     enemies: L.enemies.map(e => [e.x, e.y, e.vy, e.dir, e.alive, e.deadT, e.ph]),
@@ -1555,11 +2016,11 @@ function snapshot() {
     crumbles: [...L.crumbles.values()].map(s => [s.state, s.t]),
     bars: L.bars.map(b => b.ang),
     sw: { ...L.switchOn }, gs: { ...L.gateSolid }, checks: L.checks.map(c => c.on), respawn: { ...L.respawn },
-    t: L.t, won: L.won, deaths: L.deaths,
+    t: L.t, won: L.won, deaths: L.deaths, timer: L.timer, timerMax: L.timerMax, bolts: L.bolts.map(b => b.hit),
   };
 }
 function restore(s) {
-  B = { ...s.B, onPlat: s.B.onPlat >= 0 ? L.plats[s.B.onPlat] : null, warned: s.B.warned >= 0 ? L.pumps[s.B.warned] : null };
+  B = { ...s.B, onPlat: s.B.onPlat >= 0 ? L.plats[s.B.onPlat] : null, warned: s.B.warned >= 0 ? L.pumps[s.B.warned] : null, onBox: s.B.onBox >= 0 ? L.boxes[s.B.onBox] : null };
   s.rings.forEach((g, i) => { L.rings[i].got = g; }); s.stars.forEach((g, i) => { L.stars[i].got = g; });
   s.boxes.forEach(([x, y, vy], i) => Object.assign(L.boxes[i], { x, y, vy }));
   s.enemies.forEach(([x, y, vy, dir, alive, deadT, ph], i) => Object.assign(L.enemies[i], { x, y, vy, dir, alive, deadT, ph }));
@@ -1567,7 +2028,8 @@ function restore(s) {
   let i = 0; for (const c of L.crumbles.values()) { [c.state, c.t] = s.crumbles[i++]; }
   s.bars.forEach((a, k) => { L.bars[k].ang = a; });
   L.switchOn = { ...s.sw }; L.gateSolid = { ...s.gs }; s.checks.forEach((o, k) => { L.checks[k].on = o; }); L.respawn = { ...s.respawn };
-  L.t = s.t; L.won = s.won; L.deaths = s.deaths;
+  L.t = s.t; L.won = s.won; L.deaths = s.deaths; L.timer = s.timer || 0; if (s.timerMax) L.timerMax = s.timerMax;
+  if (s.bolts) s.bolts.forEach((h, k) => { L.bolts[k].hit = h; });
 }
 window.__bounce = {
   get L() { return L; }, get B() { return B; }, get state() { return state; }, keys, start: startLevel,
