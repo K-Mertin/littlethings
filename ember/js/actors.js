@@ -45,9 +45,23 @@ function makeEnemy(d) {
   return { def: d, type: d.type, x: d.x - s.w / 2, y: d.y - s.h, w: s.w, h: s.h, hp: s.hp, vx: 0, vy: 0, face: -1, st: 'idle', t: Math.random(), flash: 0,
     dead: false, deadT: 0, kb: 0, hx: d.x - s.w / 2, hy: d.y - s.h, fly: !!s.fly, room: d.room, ph: Math.random() * 6 };
 }
+// 輕鬆一點：頭目血量少三成
+const ASSIST_BOSS = 0.7;
+const bossMaxHp = type => { const g = G(), hp = BOSS[type].hp; return g && g.save.assist ? Math.round(hp * ASSIST_BOSS) : hp; };
+EM.bossMaxHp = bossMaxHp;
+// 中途切換輕鬆模式：還活著的頭目照比例調整血量
+EM.applyAssist = function () {
+  const g = G(); if (!g || !g.bosses) return;
+  for (const b of g.bosses) {
+    if (b.dead) continue;
+    const max = bossMaxHp(b.type);
+    if (max === b.maxHp) continue;
+    b.hp = Math.max(1, Math.ceil(b.hp / b.maxHp * max)); b.maxHp = max;
+  }
+};
 function makeBoss(d) {
-  const s = BOSS[d.type];
-  return { def: d, type: d.type, x: d.x - s.w / 2, y: d.y - s.h, w: s.w, h: s.h, hp: s.hp, maxHp: s.hp, vx: 0, vy: 0, face: -1, st: 'sleep', t: 0, flash: 0,
+  const s = BOSS[d.type], hp = bossMaxHp(d.type);
+  return { def: d, type: d.type, x: d.x - s.w / 2, y: d.y - s.h, w: s.w, h: s.h, hp, maxHp: hp, vx: 0, vy: 0, face: -1, st: 'sleep', t: 0, flash: 0,
     room: d.room, name: s.name, sub: s.sub, phase: 1, n: 0, grounded: false, dead: false, deadT: 0, ph: 0, hidden: false, spot: 1, hits: [] };
 }
 EM.resetEnemies = function () {
@@ -504,8 +518,14 @@ EM.stepInteract = function (dt) {
   P.interact = null;
   for (const bn of g.W.benches) if (Math.abs(P.x - bn.x) < 36 && Math.abs(P.y - bn.y) < 20) P.interact = { kind: 'bench', ref: bn };
   for (const tb of g.W.tablets) if (Math.abs(P.x - tb.x) < 30 && Math.abs(P.y - tb.y) < 20) P.interact = { kind: 'tablet', ref: tb };
+  // 離開剛剛休息的篝火：下次按 ↑ 又是休息
+  if (!P.interact || P.interact.kind !== 'bench' || P.interact.ref.id !== P.restedAt) P.restedAt = null;
   if (P.interact && IN_UP() && P.grounded) {
-    if (P.interact.kind === 'bench') EM.rest(P.interact.ref);
+    if (P.interact.kind === 'bench') {
+      // 第一次按 ↑ 休息；休息過、還站在篝火旁再按一次 ↑ 打開傳送
+      if (P.restedAt === P.interact.ref.id && EM.canTravel()) EM.openTravel && EM.openTravel(P.interact.ref);
+      else { EM.rest(P.interact.ref); P.restedAt = P.interact.ref.id; }
+    }
     else { EM.showDialog(P.interact.ref.text, '石碑'); if (!s.read.includes(P.interact.ref.text.slice(0, 8))) { s.read.push(P.interact.ref.text.slice(0, 8)); EM.persist(); } }
   }
   // 道具
@@ -545,4 +565,16 @@ EM.stepInteract = function (dt) {
   }
 };
 function IN_UP() { return EM.IN.pressed.up; }
+// 篝火傳送：至少休息過兩個篝火、不在頭目戰（或還沒打倒的頭目房）裡
+EM.canTravel = function () {
+  const g = G(); if (!g || !g.P || g.P.dead) return false;
+  if (g.fight) return false;
+  if (g.bosses.some(b => !b.dead && b.room === g.roomIdx)) return false;
+  return EM.travelTargets().length >= 2;
+};
+// 可以傳送的篝火（休息過的），照地圖上的順序
+EM.travelTargets = function () {
+  const g = G();
+  return g.W.benches.filter(bn => g.save.benches.includes(bn.id));
+};
 })();

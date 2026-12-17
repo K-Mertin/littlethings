@@ -5,7 +5,7 @@ const EM = window.EM;
 const { T } = EM;
 const $ = id => document.getElementById(id);
 const STEP = 1 / 120;
-let mode = 'title';   // title | play | map | pause | dialog | ending
+let mode = 'title';   // title | play | map | travel | pause | dialog | ending
 let save = EM.loadSave();
 
 // ───────────── 音效（WebAudio 合成） ─────────────
@@ -51,6 +51,7 @@ const SFX = {
   summon: () => tone(600, 0.4, 'sine', 0.05, 300), burrow: () => noise(0.6, 0.06, 200), emerge: () => noise(0.4, 0.08, 300),
   orb: () => tone(700, 0.3, 'sine', 0.05, 1000), zap: () => { noise(0.3, 0.08, 3000); tone(1200, 0.25, 'square', 0.03, 300); },
   page: () => tone(800, 0.06, 'triangle', 0.04), ui: () => tone(660, 0.06, 'triangle', 0.04),
+  warp: () => { [784, 659, 523, 392].forEach((f, i) => tone(f, 0.4, 'sine', 0.05, null, i * 0.07)); noise(0.5, 0.04, 2500); },
 };
 EM.sfx = k => { const f = SFX[k]; if (f) f(); };
 // 環境音：每一區一組低音
@@ -83,8 +84,56 @@ EM.rest = function (bn) {
   EM.resetEnemies();
   EM.sfx('rest'); EM.burst(bn.x, bn.y - 20, 24, '#ffb84a', 120);
   EM.float(bn.x, bn.y - 70, '休息了・已存檔');
+  if (EM.canTravel()) EM.float(bn.x, bn.y - 92, '再按 ↑ 可以傳送', '#c9b8ff');
   EM.persist();
 };
+
+// ───────────── 篝火傳送 ─────────────
+// travel = { list: 可以去的篝火, sel: 目前選的, from: 現在站的篝火 }
+let travel = null;
+EM.openTravel = function (from) {
+  if (mode !== 'play' || !EM.canTravel()) return false;
+  const list = EM.travelTargets();
+  const i = list.findIndex(b => b.id === from.id);
+  travel = { list, from, sel: (i + 1) % list.length, t: 0 };
+  mode = 'travel'; EM.sfx('ui');
+  return true;
+};
+function closeTravel() { travel = null; mode = 'play'; }
+function moveTravel(d) { if (!travel) return; travel.sel = (travel.sel + d + travel.list.length) % travel.list.length; EM.sfx('ui'); }
+function confirmTravel() {
+  if (!travel) return;
+  const to = travel.list[travel.sel], from = travel.from;
+  closeTravel();
+  if (to.id === from.id) return;   // 選的是自己站的這個：等於取消
+  travelTo(to);
+}
+function travelTo(bn) {
+  const g = EM.G, s = g.save, old = g.P;
+  g.P = EM.makePlayer(bn.x, bn.y);
+  g.P.energy = old.energy;
+  g.P.face = old.face;
+  g.roomIdx = EM.roomAtPx(bn.x, bn.y - 10);
+  g.crumbles.clear(); g.proj = [];
+  const Rm = g.W.rooms[g.roomIdx];
+  if (!s.visited.includes(Rm.id)) s.visited.push(Rm.id);
+  if (Rm.area !== g.lastArea) { g.lastArea = Rm.area; const A = EM.AREAS[Rm.area]; g.banner = { title: A.name, sub: A.en, t: 0 }; }
+  EM.rest(bn);   // 到了等於在那邊休息：補滿生命、重生敵人、存檔
+  g.P.restedAt = bn.id;
+  g.flash = 0.5; EM.sfx('warp');
+  EM.snapCam();
+  curMusic = ''; EM.music('area');
+}
+EM.travelState = () => travel;
+// 觸控：在地圖上直接點篝火（點一下選、再點一下出發）
+document.getElementById('cv').addEventListener('pointerdown', e => {
+  if (mode !== 'travel' || !travel || !EM.mapPoint) return;
+  let best = -1, bd = 30;
+  travel.list.forEach((bn, i) => { const p = EM.mapPoint(bn.x, bn.y); const d = Math.hypot(p.x - e.clientX, p.y - 5 - e.clientY); if (d < bd) { bd = d; best = i; } });
+  if (best < 0) return;
+  e.preventDefault();
+  if (best === travel.sel) confirmTravel(); else { travel.sel = best; EM.sfx('ui'); }
+});
 let dialogQueue = [];
 EM.showDialog = function (text, title = '') {
   if (EM.FAST) return;
@@ -172,9 +221,11 @@ function fmt(t) { const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s
 function buildTitle() {
   save = EM.loadSave();
   $('tContinue').hidden = !save || save.done && !save.bench;
+  assistPref = !!(save && save.assist);
   $('tInfo').textContent = save ? `${save.visited.length} 個房間・${save.items.length} / ${EM.totalItems()} 收集・印記 ${save.sigils} / 3・${fmt(save.time)}${save.done ? '・已通關' : ''}` : '';
   if (matchMedia('(pointer: coarse)').matches && innerHeight > innerWidth) $('tInfo').textContent += (save ? '\n' : '') + '把手機橫過來玩，視野比較大';
   showScreen('title'); mode = 'title'; document.body.classList.remove('playing');
+  syncAssist();
 }
 function showEnding() {
   const g = EM.G, s = g.save;
@@ -184,19 +235,34 @@ function showEnding() {
   showScreen('ending'); mode = 'ending'; stopMusic();
 }
 function setPause(on) {
-  if (on && mode === 'play') { mode = 'pause'; showScreen('pause'); $('pInfo').textContent = `${EM.AREAS[EM.G.W.rooms[EM.G.roomIdx].area].name}・收集 ${EM.G.save.items.length} / ${EM.totalItems()}・印記 ${EM.G.save.sigils} / 3・${fmt(EM.G.save.time)}`; syncMute(); }
+  if (on && mode === 'play') { mode = 'pause'; showScreen('pause'); $('pInfo').textContent = `${EM.AREAS[EM.G.W.rooms[EM.G.roomIdx].area].name}・收集 ${EM.G.save.items.length} / ${EM.totalItems()}・印記 ${EM.G.save.sigils} / 3・${fmt(EM.G.save.time)}`; syncMute(); syncAssist(); }
   else if (!on && mode === 'pause') { mode = 'play'; showScreen(null); }
+}
+// 輕鬆一點（輔助模式）：標題和暫停都可以切換，存在存檔裡
+let assistPref = false;   // 標題畫面上的選擇（還沒有存檔時用在新的旅程）
+function curAssist() { return EM.G && mode !== 'title' ? !!EM.G.save.assist : assistPref; }
+function syncAssist() {
+  const on = curAssist();
+  for (const id of ['tAssist', 'pAssist']) { $(id).textContent = on ? '輕鬆一點：開' : '輕鬆一點：關'; $(id).classList.toggle('on', on); }
+  $('pAssistNote').textContent = on ? '現在是「輕鬆一點」：碰到尖刺、岩漿不扣生命，只會回到剛剛站穩的地方；頭目血量少三成。' : '想輕鬆一點可以打開：碰到尖刺、岩漿不扣生命，頭目血量少三成。隨時可以關掉。';
+}
+function setAssist(on) {
+  if (EM.G && mode !== 'title') { EM.G.save.assist = on; EM.applyAssist(); EM.persist(); }
+  else { assistPref = on; if (save) { save.assist = on; EM.writeSave(save); } }
+  syncAssist(); EM.sfx('ui');
 }
 function syncMute() { const m = EM.G ? EM.G.save.mute : save && save.mute; $('pMute').textContent = m ? '聲音：關' : '聲音：開'; }
 
 $('tNew').onclick = () => {
   if (save && !confirmNew()) return;
-  EM.clearSave(); audio(); startGame(EM.newSave());
+  EM.clearSave(); audio(); const ns = EM.newSave(); ns.assist = assistPref; startGame(ns);
 };
 function confirmNew() { return $('tNew').dataset.sure === '1' || (($('tNew').dataset.sure = '1'), ($('tNew').textContent = '再按一次：清除存檔重新開始'), false); }
 $('tContinue').onclick = () => { audio(); startGame(EM.loadSave()); };
 $('tHelp').onclick = () => { showScreen('help'); helpFrom = 'title'; };
 $('pResume').onclick = () => setPause(false);
+$('tAssist').onclick = () => setAssist(!curAssist());
+$('pAssist').onclick = () => setAssist(!curAssist());
 $('pMap').onclick = () => { mode = 'map'; showScreen(null); };
 $('pHelp').onclick = () => { showScreen('help'); helpFrom = 'pause'; };
 $('pMute').onclick = () => { const s = EM.G.save; s.mute = !s.mute; EM.persist(); syncMute(); if (s.mute) stopMusic(); else { curMusic = ''; EM.music('area'); } };
@@ -266,6 +332,13 @@ function frame(now) {
     }
   } else if (mode === 'map') {
     if (IN.pressed.map || IN.pressed.pause || IN.pressed.attack) mode = 'play';
+  } else if (mode === 'travel') {
+    // ←→／↑↓ 選篝火；跳（X、空白、Enter、手把 A）出發；砍／衝刺／Esc／M（手把 X、B、Start、Back）取消
+    travel.t += dt;
+    if (IN.pressed.left || IN.pressed.up) moveTravel(-1);
+    else if (IN.pressed.right || IN.pressed.down) moveTravel(1);
+    else if (IN.pressed.jump || IN.pressed.ok) confirmTravel();
+    else if (IN.pressed.attack || IN.pressed.dash || IN.pressed.pause || IN.pressed.map) { closeTravel(); EM.sfx('ui'); }
   } else if (mode === 'dialog') {
     dialogT += dt;
     if (dialogT > 0.25 && (IN.pressed.jump || IN.pressed.attack || IN.pressed.up || IN.pressed.ok)) nextDialog();
@@ -277,6 +350,7 @@ function frame(now) {
   if (EM.G && mode !== 'title') {
     EM.render(dt);
     if (mode === 'map') EM.drawMap();
+    else if (mode === 'travel') EM.drawMap(travel);
   } else EM.renderTitle(dt);
   requestAnimationFrame(frame);
 }
@@ -308,6 +382,9 @@ window.__ember = {
   start: (s) => { EM.NOSAVE = true; startGame(Object.assign(EM.newSave(), s || {})); },
   step: n => { for (let i = 0; i < n; i++) step(STEP); }, STEP,
   press: (k, v) => { EM.touch[k] = v; }, poll: () => EM.pollInput(),
+  get travel() { return travel; }, openTravel: () => { const P = EM.G.P; return P.interact && P.interact.kind === 'bench' ? EM.openTravel(P.interact.ref) : false; },
+  travelSel: d => moveTravel(d), travelGo: () => confirmTravel(), travelCancel: () => closeTravel(),
+  setAssist: on => setAssist(on), pause: on => setPause(on),
   snap: () => EM.snapCam(), closeDialog: () => { dialogQueue = []; $('dialog').hidden = true; mode = 'play'; },
   goto: (roomId, x, y) => { const g = EM.G, R = g.W.rooms.find(r => r.id === roomId); g.P.x = (R.x + x) * T + T / 2; g.P.y = (R.y + y + 1) * T; g.P.vx = g.P.vy = 0; g.roomIdx = R.idx; EM.snapCam(); },
 };
