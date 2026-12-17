@@ -59,7 +59,8 @@ EM.pollInput = function () {
 // ───────────── 存檔 ─────────────
 const SAVE_KEY = 'ember.v1';
 EM.newSave = () => ({ v: 1, bench: null, abil: { dash: false, wall: false, double: false }, maxHp: 5, maxFlask: 3,
-  items: [], bosses: [], walls: [], visited: [], benches: [], sigils: 0, deaths: 0, time: 0, done: false, mute: false, read: [] });
+  items: [], bosses: [], walls: [], visited: [], benches: [], sigils: 0, deaths: 0, time: 0, done: false, mute: false, read: [],
+  assist: false });   // assist：輕鬆一點（舊存檔沒有這個欄位，載入時補上 false）
 EM.loadSave = () => {
   try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.v === 1) return Object.assign(EM.newSave(), s); } catch (e) {}
   return null;
@@ -100,7 +101,7 @@ function makePlayer(x, y) {
   return { x, y, w: P_W, h: P_H, vx: 0, vy: 0, face: 1, grounded: false, wall: 0, coyote: 0, buf: 0,
     dashT: 0, dashCd: 0, canDash: true, canDouble: true, wjLock: 0, atkT: 0, atkCd: 0, atkDir: 'side', atkHit: new Set(),
     hp: s.maxHp, energy: 0, inv: 0, hurtT: 0, healT: 0, dead: false, deadT: 0, safe: { x, y }, safeT: 0,
-    hazardT: 0, inWater: false, swimCd: 0, onPlat: null, anim: 0, land: 0, dropT: 0, recoil: 0, interact: null };
+    hazardT: 0, inWater: false, swimCd: 0, onPlat: null, anim: 0, land: 0, dropT: 0, recoil: 0, interact: null, restedAt: null };
 }
 EM.makePlayer = makePlayer;
 
@@ -380,6 +381,8 @@ function hurtPlayer(dmg, srcX, hazard = false) {
   const P = G.P;
   if (P.dead || P.hazardT > 0) return;
   if (!hazard && P.inv > 0) return;
+  // 輕鬆一點：尖刺、岩漿、壓碎機只會把人送回剛剛站穩的地方，不扣生命
+  if (hazard && G.save.assist) dmg = 0;
   P.hp -= dmg; P.inv = 1.1; P.hurtT = 0.3; P.healT = 0; P.dashT = 0;
   G.shake = Math.max(G.shake, 0.3); G.flash = 0.15; G.freeze = 0.08;
   EM.sfx('hurt');

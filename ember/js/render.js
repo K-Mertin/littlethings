@@ -604,7 +604,7 @@ EM.render = function (dt) {
   }
   ctx.globalAlpha = 1;
   if (P.interact && !P.dead && !g.dialog) {
-    const it = P.interact.ref, label = P.interact.kind === 'bench' ? '↑ 休息' : '↑ 閱讀';
+    const it = P.interact.ref, label = P.interact.kind === 'bench' ? (P.restedAt === it.id && EM.canTravel() ? '↑ 傳送' : '↑ 休息') : '↑ 閱讀';
     ctx.font = `700 13px ${FONT}`; const w = ctx.measureText(label).width + 16;
     ctx.fillStyle = 'rgba(10,8,18,.75)'; rr(ctx, it.x - w / 2, it.y - 64, w, 22, 11); ctx.fill();
     ctx.fillStyle = '#ffe2a8'; ctx.fillText(label, it.x, it.y - 53);
@@ -720,17 +720,69 @@ function drawHud(g) {
 }
 
 // ───────────── 地圖 ─────────────
-EM.drawMap = function () {
-  const g = G(), Wd = g.W, s = g.save;
+// 地圖的位置大小（地圖和篝火傳送共用；觸控點篝火也用這個換算）
+function mapLayout() {
+  const Wd = G().W, short = H < 450, top = short ? 56 : 64, bot = short ? 70 : 80;
+  const cell = Math.max(8, Math.min((W - 40) / Wd.GW, (H - top - bot) / Wd.GH));
+  const ox = (W - cell * Wd.GW) / 2, oy = top + Math.max(0, (H - top - bot - cell * Wd.GH) / 2);
+  return { cell, ox, oy, sx: cell / EM.CW, sy: cell / EM.CH, bottom: oy + cell * Wd.GH };
+}
+EM.mapPoint = (px, py) => { const L = mapLayout(); return { x: L.ox + px / T * L.sx, y: L.oy + py / T * L.sy }; };
+// 小圖示（mk：跟著地圖大小放大縮小）
+let mk = 1;
+function mapFlame(x, y, lit, k = 1) {
+  k *= mk;
+  ctx.beginPath(); ctx.moveTo(x, y - 9 * k); ctx.quadraticCurveTo(x + 5 * k, y - 2 * k, x, y); ctx.quadraticCurveTo(x - 5 * k, y - 2 * k, x, y - 9 * k);
+  if (lit) { ctx.fillStyle = '#ffb84a'; ctx.fill(); ctx.fillStyle = '#fff2c0'; ctx.beginPath(); ctx.arc(x, y - 3 * k, 1.6 * k, 0, 7); ctx.fill(); }
+  else { ctx.strokeStyle = 'rgba(200,150,110,.75)'; ctx.lineWidth = 1.3; ctx.stroke(); }
+}
+function mapBoss(x, y, dead) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(mk, mk); x = 0; y = 0;
+  ctx.fillStyle = dead ? 'rgba(160,150,170,.55)' : '#ff6a5e'; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill();
+  ctx.fillStyle = '#0a0810'; ctx.fillRect(x - 3, y - 2, 2, 2); ctx.fillRect(x + 1, y - 2, 2, 2);
+  if (dead) { ctx.strokeStyle = 'rgba(242,230,208,.85)'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x - 6, y - 6); ctx.lineTo(x + 6, y + 6); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x - 6, y + 6); ctx.stroke(); }
+  ctx.restore();
+}
+function mapItem(x, y, kind, a = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(mk, mk); x = 0; y = 0;
+  ctx.globalAlpha = a;
+  if (kind === 'life') { ctx.fillStyle = '#ff8a80'; ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 5); ctx.lineTo(x - 4, y); ctx.fill(); }
+  else if (kind === 'flask') { ctx.fillStyle = '#ffc86e'; rr(ctx, x - 3, y - 4, 6, 8, 2); ctx.fill(); ctx.fillRect(x - 1.5, y - 6, 3, 2); }
+  else { ctx.fillStyle = '#fff4d8'; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(255,230,180,.8)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.stroke(); }
+  ctx.restore();
+}
+function mapYou(x, y, t) {
+  ctx.strokeStyle = `rgba(255,226,168,${0.35 + 0.3 * Math.sin(t * 5)})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 8 + Math.sin(t * 5) * 1.5, 0, 7); ctx.stroke();
+  ctx.fillStyle = '#ffe2a8'; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke();
+}
+// 圖例：一排小圖示＋字，置中
+function mapLegend(y, items, size) {
+  ctx.font = `600 ${size}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const gap = size * 1.1, icon = 14;
+  const ws = items.map(([, label]) => icon + 4 + ctx.measureText(label).width);
+  let x = (W - ws.reduce((a, b) => a + b, 0) - gap * (items.length - 1)) / 2;
+  items.forEach(([draw, label], i) => { draw(x + icon / 2, y); ctx.fillStyle = 'rgba(242,230,208,.7)'; ctx.fillText(label, x + icon + 4, y + 0.5); x += ws[i] + gap; });
+  ctx.textAlign = 'center';
+}
+// travel：篝火傳送的狀態（有的話，地圖變成選篝火的畫面）
+EM.drawMap = function (travel) {
+  const g = G(), Wd = g.W, s = g.save, t = g.t + (travel ? travel.t : 0);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = 'rgba(6,5,12,.96)'; ctx.fillRect(0, 0, W, H);
-  const cell = Math.min((W - 60) / Wd.GW, (H - 140) / Wd.GH);
-  const ox = (W - cell * Wd.GW) / 2, oy = (H - cell * Wd.GH) / 2 + 20;
-  const sx = cell / EM.CW, sy = cell / EM.CH;
+  const L = mapLayout(), { cell, ox, oy, sx, sy } = L;
+  mk = Math.max(0.85, Math.min(1.3, cell / 60));
+  const seen = R => s.visited.includes(R.id);
+  const touch = document.body.classList.contains('touch'), pad = EM.usingPad && !touch;
+  const small = W < 700 || H < 450;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#f2e6d0'; ctx.font = `800 20px ${FONT}`; ctx.fillText('地圖', W / 2, oy - 40);
+  ctx.fillStyle = '#f2e6d0'; ctx.font = `800 ${small ? 18 : 20}px ${FONT}`; ctx.fillText(travel ? '篝火傳送' : '地圖', W / 2, small ? 22 : 26);
+  if (travel) {
+    const to = travel.list[travel.sel], here = to.id === travel.from.id;
+    ctx.font = `700 ${small ? 13 : 14}px ${FONT}`; ctx.fillStyle = here ? 'rgba(242,230,208,.6)' : '#ffe2a8';
+    ctx.fillText(`${here ? '（這裡）' : '前往'}　${Wd.rooms[to.room].name}　·　${EM.AREAS[Wd.rooms[to.room].area].name}　${travel.sel + 1} / ${travel.list.length}`, W / 2, small ? 44 : 50);
+  }
   for (const R of Wd.rooms) {
-    if (!s.visited.includes(R.id)) continue;
+    if (!seen(R)) continue;
     const A = EM.AREAS[R.area];
     const x = ox + R.x * sx, y = oy + R.y * sy, w = R.w * sx, h = R.h * sy;
     ctx.fillStyle = rgba(A.glow, R.idx === g.roomIdx ? 0.35 : 0.16); ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
@@ -740,25 +792,58 @@ EM.drawMap = function () {
     for (const [dx, dy, horiz] of R.openings || []) {
       if (horiz) ctx.fillRect(ox + dx * sx, oy + dy * sy - 3, sx + 0.6, 6); else ctx.fillRect(ox + dx * sx - 3, oy + dy * sy, 6, sy + 0.6);
     }
-    ctx.fillStyle = 'rgba(242,230,208,.55)'; ctx.font = `600 ${Math.max(9, Math.min(12, cell * 0.12))}px ${FONT}`; ctx.fillText(R.name, x + w / 2, y + h / 2);
+    // 房間名字（傳送時格子太小就不寫，選到的篝火旁邊會有名字牌）
+    if (!travel || cell >= 44) { ctx.fillStyle = 'rgba(242,230,208,.55)'; ctx.font = `600 ${Math.max(9, Math.min(12, cell * 0.12))}px ${FONT}`; ctx.fillText(R.name, x + w / 2, y + h / 2); }
   }
-  for (const bn of Wd.benches) {
-    const R = Wd.rooms[bn.room]; if (!s.visited.includes(R.id)) continue;
-    const x = ox + bn.x / T * sx, y = oy + bn.y / T * sy;
-    ctx.fillStyle = s.bench === bn.id ? '#ffb84a' : '#a07040'; ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.quadraticCurveTo(x + 5, y - 2, x, y); ctx.quadraticCurveTo(x - 5, y - 2, x, y - 9); ctx.fill();
+  // 還沒拿到的寶物（只畫去過的房間）
+  for (const it of Wd.items) {
+    const R = Wd.rooms[it.room]; if (!R || !seen(R)) continue;
+    mapItem(ox + it.x / T * sx, oy + it.y / T * sy, it.kind, 0.75 + 0.25 * Math.sin(t * 3 + it.x));
   }
+  // 頭目：紅色＝還沒打倒、灰色打叉＝打倒了
   for (const d of Wd.bosses) {
-    const R = Wd.rooms[d.room]; if (!s.visited.includes(R.id)) continue;
-    const x = ox + d.x / T * sx, y = oy + d.y / T * sy - 8, dead = s.bosses.includes(d.type);
-    ctx.fillStyle = dead ? 'rgba(160,150,170,.6)' : '#ff6a5e'; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill();
-    ctx.fillStyle = '#0a0810'; ctx.fillRect(x - 3, y - 2, 2, 2); ctx.fillRect(x + 1, y - 2, 2, 2);
+    if (!seen(Wd.rooms[d.room])) continue;
+    mapBoss(ox + d.x / T * sx, oy + d.y / T * sy - 8, s.bosses.includes(d.type));
+  }
+  // 篝火：亮的＝休息過、可以傳送；空心＝去過但還沒在那裡休息
+  for (const bn of Wd.benches) {
+    if (!seen(Wd.rooms[bn.room])) continue;
+    const x = ox + bn.x / T * sx, y = oy + bn.y / T * sy, lit = s.benches.includes(bn.id);
+    if (lit) { const gl = ctx.createRadialGradient(x, y - 4, 0, x, y - 4, 12); gl.addColorStop(0, 'rgba(255,170,70,.45)'); gl.addColorStop(1, 'rgba(255,170,70,0)'); ctx.fillStyle = gl; ctx.fillRect(x - 12, y - 16, 24, 24); }
+    mapFlame(x, y, lit);
+  }
+  // 傳送：選到的篝火
+  if (travel) {
+    const to = travel.list[travel.sel], x = ox + to.x / T * sx, y = oy + to.y / T * sy - 4;
+    const r = 13 + Math.sin(t * 6) * 2;
+    ctx.strokeStyle = '#ffe2a8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,226,168,.35)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 7); ctx.stroke();
+    mapFlame(x, y + 4, true, 1.35);
+    // 名字小牌子（太靠邊就放另一邊）
+    const name = Wd.rooms[to.room].name;
+    ctx.font = `700 12px ${FONT}`; const tw = ctx.measureText(name).width + 14;
+    let lx = x + r + 8; if (lx + tw > W - 6) lx = x - r - 8 - tw;
+    ctx.fillStyle = 'rgba(10,8,18,.85)'; rr(ctx, lx, y - 10, tw, 20, 10); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,226,168,.6)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#ffe2a8'; ctx.fillText(name, lx + tw / 2, y + 0.5);
   }
   const P = g.P;
-  if (Math.floor(g.t * 3) % 2 === 0 || true) { const x = ox + P.x / T * sx, y = oy + (P.y - 12) / T * sy; ctx.fillStyle = '#ffe2a8'; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke(); }
-  ctx.fillStyle = 'rgba(242,230,208,.6)'; ctx.font = `600 13px ${FONT}`;
+  mapYou(ox + P.x / T * sx, oy + (P.y - 12) / T * sy, t);
+  // 下面：圖例、狀態、操作
+  const by = L.bottom + (small ? 14 : 16), fs = small ? 11 : 12;
+  mk = 1;
+  mapLegend(by, [
+    [(x, y) => mapFlame(x, y + 4, true), '可以傳送'], [(x, y) => mapFlame(x, y + 4, false), '還沒休息'],
+    [(x, y) => mapBoss(x, y, false), '頭目'], [(x, y) => mapBoss(x, y, true), '打倒了'],
+    [(x, y) => mapItem(x, y, 'life'), '寶物'], [(x, y) => mapYou(x, y, 0), '你'],
+  ], fs);
+  ctx.fillStyle = 'rgba(242,230,208,.6)'; ctx.font = `600 ${small ? 12 : 13}px ${FONT}`;
   const area = EM.AREAS[Wd.rooms[g.roomIdx].area];
-  const total = EM.totalItems(), got = s.items.length;
-  ctx.fillText(`${area.name}　·　收集 ${got} / ${total}　·　印記 ${s.sigils} / 3`, W / 2, oy + cell * Wd.GH + 26);
-  ctx.fillText('按 M 或 Esc 關閉', W / 2, oy + cell * Wd.GH + 48);
+  if (!travel) ctx.fillText(`${area.name}　·　收集 ${s.items.length} / ${EM.totalItems()}　·　印記 ${s.sigils} / 3${s.assist ? '　·　輕鬆一點' : ''}`, W / 2, by + 21);
+  let help;
+  if (travel) help = touch ? '◀ ▶ 選篝火（也可以直接點）　跳 出發　砍 取消' : pad ? '十字鍵 選篝火　A 出發　B 取消' : '← → 選篝火　X／Enter 出發　Z／Esc 取消';
+  else help = touch ? '點「地圖」關閉' : pad ? '按 Back 關閉' : '按 M 或 Esc 關閉';
+  ctx.fillStyle = travel ? '#ffe2a8' : 'rgba(242,230,208,.6)';
+  ctx.fillText(help, W / 2, by + (travel ? 26 : 42));
 };
 })();
