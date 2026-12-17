@@ -1,13 +1,13 @@
 // 自動上課機器人（測試用，不會部署）：先在 repo 根目錄 python3 -m http.server 8123，再
 //   node math/tools/bot.js <tabletL|tabletP|phoneP|phoneL> <課或遊戲...>
-// 課：數字（例如 84）；review＝複習（seedmiss 先把每課一題放進答錯過的題目）；小遊戲：g:<id>[:<程度>]（例如 g:flip:t69）；畫面：s:<名稱>（只截圖，例如 s:home）。
+// 課：數字（例如 84）或一段（例如 96-105）；review＝複習（seedmiss 先把每課一題放進答錯過的題目）；小遊戲：g:<id>[:<程度>]（例如 g:flip:t69）；畫面：s:<名稱>（只截圖，例如 s:home）。
 // 每課第一題故意先點錯一次（測示範），之後點正確答案（index.html 的 T.right）。截圖存在環境變數 OUT（預設 /tmp）。
 const { chromium } = require('playwright');
 const OUT = process.env.OUT || '/tmp';
 const PORT = process.env.PORT || 8123;
 const V = { tabletL: [1280, 800], tabletP: [800, 1280], phoneP: [390, 844], phoneL: [844, 390] };
 (async () => {
-  const name = process.argv[2], jobs = process.argv.slice(3);
+  const name = process.argv[2], jobs = process.argv.slice(3).flatMap(j => /^\d+-\d+$/.test(j) ? (([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i)))(j.split('-').map(Number)) : [j]);
   const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   const ctx = await b.newContext({ viewport: { width: V[name][0], height: V[name][1] }, hasTouch: true });
   const p = await ctx.newPage(); const errs = [];

@@ -42,6 +42,7 @@
   const COME = { 隻: '又跑來了', 條: '又游來了', 台: '又開來了' };
   const AWAY = { 隻: '跑走了', 條: '游走了', 台: '開走了' };
   const OPW = { '+': '加', '-': '減', '×': '乘以', '÷': '除以' };
+  const FRN = { 2: '二分之一', 3: '三分之一', 4: '四分之一' };
 
   // 第一段：A 數與量
   const LESSONS = [
@@ -142,6 +143,17 @@
     { id: 93, t: '直式乘法', e: '🧾', g: 'M' },
     { id: 94, t: '半點', e: '🕞', g: 'J' },
     { id: 95, t: '幾點幾分', e: '⏰', g: 'J' },
+    // 第 8 段（2026-12-17）：分數、三位數直式加減
+    { id: 96, t: '平分了嗎', e: '🍫', g: 'Q' },
+    { id: 97, t: '二分之一', e: '🍕', g: 'Q' },
+    { id: 98, t: '四分之一', e: '🍰', g: 'Q' },
+    { id: 99, t: '切披薩', e: '🔪', g: 'Q' },
+    { id: 100, t: '幾個四分之一', e: '🧩', g: 'Q' },
+    { id: 101, t: '三位數直式加法', e: '📐', g: 'P' },
+    { id: 102, t: '連續進位', e: '⏫', g: 'P' },
+    { id: 103, t: '三位數直式減法', e: '📏', g: 'P' },
+    { id: 104, t: '連續借位', e: '⏬', g: 'P' },
+    { id: 105, t: '直式大挑戰', e: '🏆', g: 'P' },
   ];
   // 第 4 段：題目清單（和台詞一起列出，才知道要錄哪些句子）
   const rng = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -216,6 +228,33 @@
     L.hadd = [[300, 200, '+'], [400, 500, '+'], [100, 600, '+'], [700, 200, '-'], [900, 400, '-'], [500, 300, '-'], [230, 40, '+'], [450, 200, '+'], [312, 500, '+'],
       [641, 30, '+'], [680, 50, '-'], [760, 300, '-'], [895, 70, '-'], [523, 400, '-'], [150, 30, '+'], [405, 200, '+'], [270, 20, '+'], [836, 600, '-']].map(([a, b, op]) => ({ a, b, op }));
   }
+  // 第 8 段：分數（披薩 p、蛋糕 c）、三位數直式加減
+  {
+    const L = LISTS;
+    // 96 平分了嗎：披薩用每一份的角度 a（從正上方順時針，o 是轉幾度），蛋糕用每一欄的寬 w、每一列的高 h（比例）
+    L.fair = [
+      { s: 'p', a: [180, 180], o: 0 }, { s: 'p', a: [180, 180], o: 90 }, { s: 'p', a: [90, 90, 90, 90], o: 0 }, { s: 'p', a: [90, 90, 90, 90], o: 45 }, { s: 'p', a: [120, 120, 120], o: 0 },
+      { s: 'p', a: [230, 130], o: 20 }, { s: 'p', a: [250, 110], o: -30 }, { s: 'p', a: [130, 50, 100, 80], o: 0 }, { s: 'p', a: [150, 70, 70, 70], o: 10 }, { s: 'p', a: [160, 110, 90], o: 0 },
+      { s: 'c', w: [.5, .5], h: [1] }, { s: 'c', w: [1], h: [.5, .5] }, { s: 'c', w: [.25, .25, .25, .25], h: [1] }, { s: 'c', w: [.5, .5], h: [.5, .5] },
+      { s: 'c', w: [.64, .36], h: [1] }, { s: 'c', w: [1], h: [.32, .68] }, { s: 'c', w: [.14, .36, .2, .3], h: [1] }, { s: 'c', w: [.62, .38], h: [.5, .5] },
+    ];
+    // 97、98：找出二分之一／四分之一的圖（v 換切法；k: 'name' 是看圖選 1/2 還是 1/4）
+    const pv = n => ['p', 'c'].flatMap(s => [0, 1].map(v => ({ n, s, v })));
+    L.pickH = pv(2);
+    L.pickQ = [...pv(4), { n: 4, s: 'p', v: 0, k: 'name' }, { n: 4, s: 'c', v: 1, k: 'name' }, { n: 2, s: 'p', v: 1, k: 'name' }, { n: 2, s: 'c', v: 0, k: 'name' }];
+    // 99 切披薩：n 切成幾塊，v＝0 先直切、1 先橫切
+    L.cut = [2, 4].flatMap(n => pv(n));
+    // 100 幾個四分之一：cnt 塗了幾個四分之一、half／whole 幾個四分之一是二分之一／一整個、hw 幾個二分之一是一整個、cmp 二分之一和四分之一比大小
+    L.qtr = [...[1, 2, 3, 4].flatMap(k => ['p', 'c'].map(s => ({ t: 'cnt', k, s }))), ...['half', 'whole', 'hw', 'cmp'].flatMap(t => ['p', 'c'].map(s => ({ t, s })))];
+    // 101–105：三位數直式加減（00 不進位、10 個位進位、01 十位進位、11 兩次都進位；減法同樣是借位）
+    const ab = (op, arr) => arr.map(([a, b]) => ({ a, b, op }));
+    L.v3add0 = ab('+', [[773, 113], [432, 415], [362, 417], [141, 235], [323, 251], [660, 115]]);
+    L.v3addc = ab('+', [[117, 859], [454, 108], [723, 257], [223, 119], [637, 227], [577, 206], [839, 121], [111, 190], [176, 752], [485, 390], [672, 281], [593, 376], [171, 583], [541, 365]]);
+    L.v3addcc = ab('+', [[419, 197], [398, 396], [468, 246], [178, 498], [186, 118], [498, 115], [478, 323], [564, 356], [336, 498], [338, 275], [278, 674], [163, 188], [348, 166], [567, 143]]);
+    L.v3sub0 = ab('-', [[488, 154], [687, 252], [978, 700], [936, 801], [723, 500], [957, 241]]);
+    L.v3subb = ab('-', [[875, 226], [561, 445], [984, 425], [586, 307], [543, 109], [886, 417], [473, 235], [648, 358], [844, 670], [818, 374], [906, 245], [764, 271], [609, 326], [627, 231]]);
+    L.v3subbb = ab('-', [[921, 553], [630, 462], [911, 492], [650, 492], [921, 776], [644, 359], [843, 568], [757, 268], [935, 787], [851, 563], [612, 298], [948, 159], [920, 383], [931, 689]]);
+  }
   const COINS = [1, 5, 10, 50];
   const SHOP = [{ e: '🍎', n: '蘋果' }, { e: '🍭', n: '棒棒糖' }, { e: '🧃', n: '果汁' }];
   // 小遊戲
@@ -236,7 +275,7 @@
   const SHAPE_TIP = { 圓形: '圓形圓圓的，沒有角。', 三角形: '三角形有三條邊、三個角。', 正方形: '正方形有四條一樣長的邊。', 長方形: '長方形有四個角，兩條長邊、兩條短邊。' };
   const ANIMALS = [{ e: '🐶', n: '小狗', f: '🍖' }, { e: '🐰', n: '小兔子', f: '🥕' }, { e: '🐵', n: '小猴子', f: '🍌' }];
   const FISH = ITEMS.find(x => x.e === '🐟');
-  const GROUPS = { A: '數與量', J: '形狀、規律、時鐘', B: '分與合', C: '加法', D: '減法', E: '加減一起', F: '乘法入門', G: '除法入門', H: '錢幣', I: '二位數', K: '進位和退位', L: '九九乘法', M: '除法', N: '應用題', O: '混合運算', P: '三位數' };
+  const GROUPS = { A: '數與量', J: '形狀、規律、時鐘', B: '分與合', C: '加法', D: '減法', E: '加減一起', F: '乘法入門', G: '除法入門', H: '錢幣', I: '二位數', K: '進位和退位', L: '九九乘法', M: '除法', N: '應用題', O: '混合運算', P: '三位數', Q: '分數' };
 
   const P = {
     hello: '嗨！我是小白兔小白，我們一起來玩數字！',
@@ -344,7 +383,55 @@
       93: '直式乘法：先用個位乘，再用十位乘，別忘了加上進位。',
       94: '長針指著六，就是半點。這時候短針走到兩個數字的中間。',
       95: '長針走一大格是五分。長針指著幾，就五分、五分地數。',
+      96: '平分就是每一份都一樣大。看看披薩和蛋糕，有沒有平分？',
+      97: '一個披薩平分成兩份，每一份就是二分之一，也就是一半。',
+      98: '一個披薩平分成四份，每一份就是四分之一。',
+      99: '拿起刀子切切看！每一塊都一樣大，才是平分。',
+      100: '兩個四分之一合起來是二分之一，四個四分之一合起來是一整個。',
+      101: '三位數的直式加法：先算個位，再算十位，最後算百位。滿十就要進位。',
+      102: '個位滿十進位到十位，十位加起來又滿十，再進位到百位。',
+      103: '三位數的直式減法：先算個位，再算十位，最後算百位。不夠減就跟前一位借。',
+      104: '個位不夠減跟十位借，十位不夠減再跟百位借。',
+      105: '加法、減法都有，看清楚是加還是減，記得進位和借位。',
     },
+    // 第 8 段：分數
+    fairQ: s => `這個${s === 'c' ? '蛋糕' : '披薩'}有沒有平分？`,
+    fairYes: '有平分，每一份都一樣大。',
+    fairNo: '沒有平分，每一份不一樣大。',
+    fairN: n => `${Q(n)}份都一樣大。`,
+    bigPart: '這一份比較大，',
+    smallPart: '這一份比較小。',
+    frPickQ: n => `哪一個塗顏色的部分是${FRN[n]}？`,
+    frA: n => `平分成${Q(n)}份，塗了其中一份，就是${FRN[n]}。`,
+    frIsOne: n => `這是平分成${Q(n)}份，塗了一份，是${FRN[n]}。`,
+    frNotFair: '這幾份不一樣大，沒有平分。',
+    frNameQ: '塗顏色的部分是幾分之幾？',
+    frHalfIs: '二分之一，就是一半。',
+    cutQ: n => n === 2 ? '要切成兩塊一樣大，從哪裡切？' : '再切一刀，變成四塊一樣大，從哪裡切？',
+    cutWrong: '這樣切，切出來的不一樣大。',
+    cutMid: '從正中間切下去，兩塊就一樣大。',
+    cutMid4: '再從正中間切一刀，四塊就一樣大。',
+    cutDone: n => `切成${Q(n)}塊一樣大，每一塊是${FRN[n]}。`,
+    qCntQ: '塗顏色的有幾個四分之一？',
+    qCntA: k => `塗顏色的有${Q(k)}個四分之一。`,
+    nQuarter: k => `${Q(k)}個四分之一`,
+    nHalf: k => `${Q(k)}個二分之一`,
+    qHalfQ: '幾個四分之一合起來，是二分之一？',
+    qWholeQ: '幾個四分之一合起來，是一整個？',
+    hWholeQ: '幾個二分之一合起來，是一整個？',
+    twoQHalf: '兩個四分之一，就是二分之一。',
+    fourQWhole: '四個四分之一，就是一整個。',
+    twoHWhole: '兩個二分之一，就是一整個。',
+    frBigQ: '二分之一和四分之一，哪一個比較大？',
+    frBigWhy: '一樣大的東西，分成兩份的，每一份比較大。',
+    frBigA: '二分之一比四分之一大。',
+    // 第 8 段：三位數直式
+    colHund: '最後算百位。',
+    carryHund: '滿十了，要進一到百位。',
+    borrowHund: '十位不夠減，跟百位借一。',
+    minusBorrowH: '百位被借走了一。',
+    tensWriteC: d => `十位寫${CN(d)}，進一。`,
+    hundWrite: d => `百位寫${CN(d)}。`,
     // 第 7 段
     divTensL: '先把十平分。',
     divOnesL: '再把一平分。',
@@ -657,6 +744,18 @@
     for (let t = 10; t <= 100; t += 10) add(CN(t));
     for (const { a, b } of L6.cmp3) { add(P.bigger(Math.max(a, b), Math.min(a, b))); }
     for (const q of L6.hadd) { const r = calc(q.a, q.op, q.b); add(P.eqQ(q.a, q.op, q.b)); add(P.eqA(q.a, q.op, q.b, r)); colParts(q).forEach(x => add(P.colSay(...x))); }
+    // 第 8 段
+    ['fairYes', 'fairNo', 'bigPart', 'smallPart', 'frNotFair', 'frNameQ', 'frHalfIs', 'cutWrong', 'cutMid', 'cutMid4', 'qCntQ', 'qHalfQ', 'qWholeQ', 'hWholeQ',
+      'twoQHalf', 'fourQWhole', 'twoHWhole', 'frBigQ', 'frBigWhy', 'frBigA', 'colOnes', 'colTens', 'colHund', 'watchMe', 'yourTurn', 'together', 'tapGlow'].forEach(k => add(P[k]));
+    ['p', 'c'].forEach(s => add(P.fairQ(s)));
+    for (const n of [2, 3, 4]) { add(P.fairN(n)); add(P.frIsOne(n)); add(P.frA(n)); }
+    for (const n of [2, 4]) { add(P.frPickQ(n)); add(P.cutQ(n)); add(P.cutDone(n)); }
+    for (let k = 1; k <= 4; k++) { add(P.nQuarter(k)); add(P.qCntA(k)); }
+    for (let k = 1; k <= 2; k++) add(P.nHalf(k));
+    for (const q of [...L6.v3add0, ...L6.v3addc, ...L6.v3addcc, ...L6.v3sub0, ...L6.v3subb, ...L6.v3subbb]) {
+      add(P.eqQ(q.a, q.op, q.b)); add(P.eqA(q.a, q.op, q.b, calc(q.a, q.op, q.b)));
+      for (const st of v3Steps(q)) { st.help.forEach(add); if (st.after) add(st.after); }
+    }
     return Array.from(out);
   }
   // 數積木時一路念出來的數：先百、再十、再一
@@ -674,6 +773,33 @@
     return out;
   }
   const calc = (a, op, b) => op === '+' ? a + b : op === '-' ? a - b : op === '×' ? a * b : a / b;
+  // 三位數直式加減：從個位算到百位，每一位要寫的數和小白要說的話（col：0 百位、1 十位、2 個位）
+  // 減法的 top 是這一位借了以後的數、lend 是借給它的那一位剩下的數；加法的 carry 是有沒有進位
+  function v3Steps(q) {
+    const add = q.op === '+', dg = n => [Math.floor(n / 100), Math.floor(n / 10) % 10, n % 10];
+    const A = dg(q.a), B = dg(q.b), cur = A.slice(), out = [];
+    const write = (col, d, c) => col === 2 ? P.onesWrite(d, c) : col === 1 ? (c ? P.tensWriteC(d) : P.tensWrite(d)) : P.hundWrite(d);
+    let carry = 0;
+    for (let col = 2; col >= 0; col--) {
+      const x = A[col], y = B[col];
+      if (add) {
+        const s = x + y, t = s + carry, d = t % 10, c = t >= 10 ? 1 : 0;
+        // 個位、十位加起來超過十時，大的數放前面（和 20 以內加法錄好的句子一樣）
+        const help = [s > 10 && x < y ? P.eqA(y, '+', x, s) : P.eqA(x, '+', y, s)];
+        if (carry) help.push(P.plusOne(t));
+        help.push(write(col, d, c));
+        out.push({ col, want: d, help, carry: c, after: c ? (col === 2 ? P.carryNote : P.carryHund) : null });
+        carry = c;
+      } else {
+        const br = cur[col] < y;
+        if (br) { cur[col - 1] -= 1; cur[col] += 10; }
+        const d = cur[col] - y;
+        const help = [...(br ? [col === 2 ? P.borrowNote : P.borrowHund] : []), P.eqA(cur[col], '-', y, d), write(col, d, 0)];
+        out.push({ col, want: d, help, borrow: br, top: cur[col], lend: br ? cur[col - 1] : null, after: br ? (col === 2 ? P.minusBorrow : P.minusBorrowH) : null });
+      }
+    }
+    return out;
+  }
   // 混合運算的兩步：先算哪一段，再算剩下的
   function mixSteps(q) {
     const [a, o1, b, o2, c] = q.t, hi = o => o === '×' || o === '÷';
@@ -690,7 +816,7 @@
     return h.toString(16).padStart(8, '0');
   }
 
-  const M = { mixSteps, countSteps, colParts, SHAPES, LISTS, COINS, SHOP, GAMES, LVNAME, ANIMALS, FISH, CN, Q, ITEMS, BOXABLE, FOOD, STORY, LESSONS, GROUPS, P, allLines, hash };
+  const M = { v3Steps, FRN, mixSteps, countSteps, colParts, SHAPES, LISTS, COINS, SHOP, GAMES, LVNAME, ANIMALS, FISH, CN, Q, ITEMS, BOXABLE, FOOD, STORY, LESSONS, GROUPS, P, allLines, hash };
   if (typeof module !== 'undefined' && module.exports) module.exports = M;
   else root.M = M;
 })(typeof window !== 'undefined' ? window : globalThis);
