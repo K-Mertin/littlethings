@@ -5,7 +5,14 @@
 平板優先（Android 平板橫放或直放都可以），手機和電腦也能玩。
 
 ## 活動
-首頁分成四區，往下滑可以看到全部活動，每個遊戲都一按就開始（沒有「Games」「Challenge」這種中間選單）：
+首頁最上面是 **🌟 Today**（2026-12 新增）：依孩子的進度建議今天玩的 1～3 個活動，一按就直接進去：
+- ✏️ 還沒拿滿三顆星的字母（Write a ☆☆☆，小寫都寫完換大寫）；有常答錯的開頭音時，一半的日子改成 First Letter
+- 一個還沒玩過的活動（標 New!，照首頁順序由淺到深）；都玩過了就挑最久沒玩的。難度慢慢開放：一般的玩過 6 個才會建議 ⭐，⭐ 的玩過 4 個才會建議 ⭐⭐
+- 有貼紙之後：正在收集的那一頁貼紙簿（顯示 📒 12 / 15），直接打開那一頁；還沒有貼紙就再建議一個活動
+
+同一天建議的固定不變（隔天半夜換新的）。玩完一輪拿到貼紙那格就打 ✔（從 Today 或從下面的格子點進去都算）；全部打 ✔ 時 Today 變金色，回到首頁 Pip 說「Great job!」（只說一次）。
+
+下面分成四區，往下滑可以看到全部活動，每個遊戲都一按就開始（沒有「Games」「Challenge」這種中間選單）：
 
 - 🔤 **Letters**：Write、Phonics、First Letter、Big & Small、ABC Order、What's Missing?
 - 🧩 **Words**：Things（24 組名詞，進去選一組）、Actions、Describing、My Day、More actions、Describing 2、Spell、Spell+ ⭐、Blends、Magic e ⭐、ee, oa, ai ⭐、Sight Words、Sight Words 2 ⭐、Sight Words 3 ⭐、Rhyme、Opposites、Odd One Out、Two Words, One Word ⭐
@@ -41,7 +48,7 @@
 | 📚 Stories | 8 本原創小故事書（每本 6～7 頁）：Pip's Hat、The Big Red Bus、Little Duck、Bedtime for Pip、The Hungry Monkey、Rainy Day、Pip at the Farm、The Snowman。Pip 唸的時候字會一個個亮起來，點任何一個字可以聽那個字；讀完回答 3 題（選項順序隨機） |
 | 💬 Talk | 和 Pip 用英文聊天的 19 個情境：打招呼、顏色、動物、點心、數數、天氣、心情、家人、玩具和動作、在哪裡（in／on／next to）、生日派對、早安日常（刷牙、早餐、please／thank you）、穿衣服（冷／熱）、形狀、公園（輪流：Can I have a turn?）、商店（買東西、數硬幣付錢）、Ouch!（哪裡痛、身體部位）、睡前（數綿羊、說晚安）、餵動物（猴子吃什麼？）。可以點圖片回答，也可以按 🎤 用說的 |
 | ⭐ Challenge | 進階挑戰：🧩 Spell+（4～5 個字母、有連音的單字，沒有提示字，多 3 個干擾字母）、📖 Reading（只顯示字、不唸出來，自己讀再選圖，選項是長得像的字）、📝 Sentences（聽 Pip 說一句話，把字卡排成句子，多一張干擾字卡）、👂 Listen（聽較長的指令，例如 Find the small blue star.／Find three red hearts.，選出對的圖） |
-| 📒 Stickers | 貼紙簿：20 個主題頁，共 274 種貼紙，每頁有自己的場景。動物住在牠真正的生活環境：Swamp 沼澤（鱷魚、青蛙、河馬、紅鶴、天鵝、海狸…）、Savanna 草原（獅子、斑馬、長頸鹿、大象、犀牛、花豹、水牛）、Desert 沙漠（駱駝、仙人掌、蠍子、蜥蜴）、Jungle 雨林（老虎、猴子、猩猩、樹懶、蛇、鸚鵡、孔雀）、Forest、Under the Sea、Farm、Garden、Snow Land，其他主題頁：Island、Mermaid Lagoon、Town、Party、Space、Dino Land、Fairy Tale、Music Show、Sports Day、Bakery、Building Site。每完成一輪得到一張，優先補齊正在收集的那一頁，收齊所有貼紙之前不會重複；新貼紙先貼在牠自己的頁。頁面下方的收集欄有兩個分頁：🗂️ 這一頁的貼紙（沒拿到的是灰色剪影），🎒 全部收集到的貼紙——**任何貼紙都可以貼到任何一頁**（每張貼紙只算一份，貼在一頁就不能同時貼在另一頁，拖回收集欄就收起來）。把動物貼到牠住的那一頁，Pip 會說「A crocodile lives in the swamp!」。點貼紙會唸出英文。收齊一頁 Pip 會恭喜、頁籤變 ⭐。存檔 `S.book.v`：版本 2 起貼紙可以跨頁放；舊存檔第一次載入時，被重新分類的貼紙會搬到新的頁（只做一次） |
+| 📒 Stickers | 貼紙簿：20 個主題頁，共 274 種貼紙，每頁有自己的場景。動物住在牠真正的生活環境：Swamp 沼澤（鱷魚、青蛙、河馬、紅鶴、天鵝、海狸…）、Savanna 草原（獅子、斑馬、長頸鹿、大象、犀牛、花豹、水牛）、Desert 沙漠（駱駝、仙人掌、蠍子、蜥蜴）、Jungle 雨林（老虎、猴子、猩猩、樹懶、蛇、鸚鵡、孔雀）、Forest、Under the Sea、Farm、Garden、Snow Land，其他主題頁：Island、Mermaid Lagoon、Town、Party、Space、Dino Land、Fairy Tale、Music Show、Sports Day、Bakery、Building Site。每完成一輪得到一張，優先補齊正在收集的那一頁，收齊所有貼紙之前不會重複；新貼紙先貼在牠自己的頁。頁面下方的收集欄有兩個分頁：🗂️ 這一頁的貼紙（沒拿到的是灰色剪影），🎒 全部收集到的貼紙——**任何貼紙都可以貼到任何一頁**（每張貼紙只算一份，貼在一頁就不能同時貼在另一頁，拖回收集欄就收起來）。把動物貼到牠住的那一頁，Pip 會說「A crocodile lives in the swamp!」。點貼紙會唸出英文。**收齊一頁**（2026-12）：拿到那一頁最後一張貼紙時，拿貼紙的視窗變成金框、彈出「Page complete!」緞帶和搖擺的 🏅、多放兩波彩帶，Pip 說「You finished the farm page! Great job!」，📒 按鈕一直跳；打開那一頁時獎牌彈出來、金框閃一下。之後那一頁一直有金框和 🏅，頁籤也是淡金色加 🏅。每頁只慶祝一次（記在 `S.book.done`）。存檔 `S.book.v`：版本 2 起貼紙可以跨頁放；舊存檔第一次載入時，被重新分類的貼紙會搬到新的頁（只做一次） |
 
 任何時候點 Pip，他會再說一次題目。
 
@@ -53,10 +60,13 @@
 
 ## 家長區
 按住右上角的 ⚙️ 兩秒，再答一題加法，就能進入：
-- 進度：貼紙、每個字母的星星、拼過的單字、需要多練的開頭音、今天玩了多久
+- 進度：貼紙（幾種、收齊幾頁）、每個字母的星星、拼過的單字、需要多練的開頭音、今天玩了多久
 - 設定：提示字、英文語速、英文聲音、麥克風、休息提醒、全螢幕、清除進度、回遊戲大廳
 
-進度存在瀏覽器的 localStorage。
+進度存在瀏覽器的 localStorage（key `abc-island-v1`）。2026-12 新增的欄位（舊存檔載入時自動補上，不改舊欄位）：
+- `S.last`：每個活動最後一次從首頁點進去的日期（`'fill:mage': '2026-12-17'`），Today 用來挑「最久沒玩的」
+- `S.daily`：`{ day, picks, done, cheer }`，今天 Today 挑的活動、哪些打了 ✔、Pip 稱讚過了沒
+- `S.book.done`：已經慶祝過收齊的貼紙頁（頁 id → 日期）。舊存檔第一次載入時，已經收齊的頁直接記成 `'old'`：有獎牌但不會突然跳出慶祝（當初收齊時 Pip 已經恭喜過）
 
 ## AI 提示
 - 第二次答錯、正確的卡片亮起來時，遊戲把 Pip 的題目（`Pip.again()` 會重念的那句）、正確答案、孩子選的送到 `/api/tutor`，Pip 用很簡單的英文補一句提示（例如 "Look at the first sound!"），聲音是 Azure 的 en-US-JennyNeural（`/api/tts?v=en`）。家長區可以關（`S.settings.ai`）。
