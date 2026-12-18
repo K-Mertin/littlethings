@@ -138,7 +138,7 @@
 - 存檔沒有改：新課的輪數、分數、答錯的題目都用原本的欄位（`rounds`、`score`、`miss`，key 是課號），舊進度不受影響
 
 程式在 `lessons5.js`（96–105）；題目清單在 `data.js` 的 `LISTS`（fair、pickH、pickQ、cut、qtr、v3add0、v3addc、v3addcc、v3sub0、v3subb、v3subbb），直式每一位要寫什麼、要說什麼在 `data.js` 的 `v3Steps()`（台詞清單和遊戲用同一份）。
-新台詞 220 句列在 `audio/new-1217.tsv`，**還沒有錄音**（這次的雲端環境連不到 TTS），遊戲會自動改用 `/api/tts`（同一個 Azure 雲哲聲音、+5%）。直式每一位的算式（「十二減八等於四。」這種）大多是以前錄好的，170 句裡有 146 句不用重錄。在 Mac 上補錄：`python3 tools/record.py audio/phrases.tsv audio`（只錄還沒有的句子；`phrases.tsv` 已經重新產生到 4,966 句），或用正式 Azure：`python3 tools/record_azure.py audio/new-1217.tsv audio`。新句子沒有單獨的數字，不用再跑 `fix_numbers.py`。
+新台詞 220 句列在 `audio/new-1217.tsv`，2026-12-18 已用 `tools/record.py`（edge-tts 雲哲 +5%）全部錄好，`phrases.tsv` 的 4,966 句都有音檔。直式每一位的算式（「十二減八等於四。」這種）大多是以前錄好的，170 句裡有 146 句不用重錄。想用正式 Azure 重錄就只重錄這些：`python3 tools/record_azure.py audio/new-1217.tsv audio --redo`。新句子沒有單獨的數字，不用再跑 `fix_numbers.py`。
 自動上課測試：`node math/tools/bot.js tabletL 96-105 seedmiss:96-105 review`（課號可以寫一段）。
 
 ## 🎮 小遊戲（首頁最上面）
