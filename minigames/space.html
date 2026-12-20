@@ -2462,11 +2462,41 @@ function showWin() {
 }
 function lvLabel(n) { const L = LEVELS[n - 1], b = best()[n - 1] || 0; return `${n}. ${lvIc(L)} ${L.nm}　${'★'.repeat(b)}${'☆'.repeat(3 - b)}`; }
 function lvShort(n) { const L = LEVELS[n - 1], b = best()[n - 1] || 0; return `${n}${L.mk || TY[L.ty].ic}<small>${'★'.repeat(b)}${'☆'.repeat(3 - b)}</small>`; }
+// 圖解（開始畫面最上面）：手指按住畫面拖一拖 → 火箭跟著手指飛 → 撿到星星 → ⭐
+function howSky(g) {
+  const gr = g.createLinearGradient(0, 0, 0, 100); gr.addColorStop(0, '#1b1450'); gr.addColorStop(1, '#3f2c86'); g.fillStyle = gr; g.fillRect(0, 0, 100, 100);
+  g.fillStyle = 'rgba(255,255,255,.8)'; for (let i = 0; i < 14; i++) { g.beginPath(); g.arc((i * 37) % 97 + 2, (i * 53) % 93 + 3, i % 3 ? 0.7 : 1.1, 0, TAU); g.fill(); }
+}
+function howRocket(g, cx, cy, sc, mood, tilt = 0) {   // 和遊戲裡同一支火箭（預先畫好的圖），噗噗坐在玻璃罩裡
+  g.save(); g.translate(cx, cy); g.rotate(tilt); g.scale(sc, sc);
+  const fl = 26 + Math.sin(performance.now() / 40) * 3;
+  g.drawImage(flameSprite(0), -13, 40, 26, fl * 1.25); g.drawImage(flameSprite(1), -8.5, 40, 17, fl * 0.85);
+  g.drawImage(rocketBackSprite(), -RKX, -RKY, RKW, RKH);
+  g.save(); g.beginPath(); g.arc(0, -18, 21, 0, TAU); g.clip(); MG.puPu(g, 0, -18 + (MG.hero === 'niu' ? 1 : 3), MG.hero === 'niu' ? 14.5 : 13.5, mood, 0, {}); g.restore();
+  g.drawImage(rocketFrontSprite(), -RKX, -RKY, RKW, RKH);
+  g.restore();
+}
+function howStar(g, cx, cy, sz) { g.drawImage(starSprite(), cx - sz / 2, cy - sz / 2, sz, sz); }
+const HOW = [
+  (g, H) => {   // 按住拖：火箭跟著手指往右上飛
+    howSky(g); const k = H.k(0.15, 0.7), lag = H.still ? 1 : H.k(0.22, 0.8);
+    howStar(g, 76, 26, 16);
+    howRocket(g, 24 + 44 * lag, 64 - 30 * lag, 0.3, 'happy', (k - lag) * 1.2);
+    H.drag([[30, 86], [74, 56]], { a: 0.15, b: 0.7, size: 0.75, color: '#fff' });
+  },
+  (g, H) => {   // 火箭碰到星星：撿到了！
+    howSky(g); const k = H.k(0.05, 0.45), got = H.still || H.p > 0.45;
+    if (!got) howStar(g, 50, 20, 16);
+    howRocket(g, 50, 70 - 22 * k, 0.32, got ? 'love' : 'wow');
+    if (got) for (const [sx, sy, d] of [[50, 14, 0], [28, 24, 0.3], [72, 24, 0.6], [20, 60, 0.45], [80, 60, 0.15]]) H.spark(sx, sy, 6, H.still ? 1 : 0.4 + 0.6 * Math.abs(Math.sin((H.p + d) * 6)));
+  },
+  '⭐',
+];
 function menu() {
   state = 'menu'; drag = null;
   if (!S) reset();
   MG.choose({
-    id: 'space', title: '噗噗太空船', levelsTitle: '選一關',
+    id: 'space', title: '噗噗太空船', levelsTitle: '選一關', how: HOW,
     html: '<p>噗噗開著小火箭去太空！<b>手指按住畫面拖一拖</b>，火箭就會跟著飛。</p><p>收集 ⭐ 星星、穿過 ⭕ 光圈、接 👽 外星寶寶、送 📦 包裹到月亮、用 🫧 泡泡打石頭、追 ☄️ 彗星，還有 ✨ 星座連連看、🛬 降落星球、🌷 太空花園、⚓ 停靠太空站、🪐 繞星球彈射、📮 外星郵差……任務完成就飛回 🛰️ 太空站！慢慢的隕石要躲開，撞到也只會掉幾顆星星喔！</p>' +
       `<p>🚀 火箭尾巴收藏：${TRAILS.map(tr => totalStars() >= tr.need ? tr.em : '🔒').join(' ')}（得到越多 ★ 就會解鎖新的尾巴，遊戲中點右上角的圓圈換尾巴）</p>`,
     modesTitle: '想怎麼飛？',

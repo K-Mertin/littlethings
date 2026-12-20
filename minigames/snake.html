@@ -2287,10 +2287,44 @@ function draw() {
 // ---------- menu ----------
 function levelLabel(n) { const k = lvKinds(n); return `${n} ${LV[n - 1][1]} ${LV[n - 1][0]}${k.length ? '（新玩法）' : ''}`; }
 function levelShort(n) { const s = (MG.store.get('snake.stars', [])[n - 1]) || 0, k = lvKinds(n); return `${n}${k.length ? KMARK[k[0]] : ''}<small data-s="${s ? '★'.repeat(s) + '☆'.repeat(3 - s) : ' '}"></small>`; }
+// 圖解（開始畫面最上面）：往上滑一下 → 毛毛蟲轉彎往上爬 → 吃到蘋果變長 → ⭐
+// 用遊戲自己的頭（drawHead）和身體珠子（segSprite）：暫時把 x 換成圖解的小畫布
+const HSC = 12;   // 圖解裡一格的大小
+function howGrass(g) { for (let r = 0; r < 9; r++) for (let c = 0; c < 9; c++) { g.fillStyle = (r + c) % 2 ? '#a6e07e' : '#98d870'; g.fillRect(c * HSC - 4, r * HSC - 4, HSC, HSC); } }
+function howAlong(pts, d) {   // 沿著折線往回走 d 的位置
+  for (let i = pts.length - 1; i > 0; i--) { const [ax, ay] = pts[i], [bx, by] = pts[i - 1], L2 = Math.hypot(bx - ax, by - ay); if (d <= L2) return [ax + (bx - ax) * d / L2, ay + (by - ay) * d / L2]; d -= L2; }
+  return pts[0];
+}
+function howWorm(g, pts, n, ang) {
+  const k = HSC / cs, seg = segSprite('green'), d = seg.size * k;
+  for (let i = n; i >= 1; i--) { const [sx, sy] = howAlong(pts, i * HSC * 0.9); g.drawImage(seg.c, sx - d / 2, sy - d / 2, d, d); }
+  const [hx, hy] = pts[pts.length - 1], keep = x, ka = headAng;
+  x = g; headAng = ang; try { g.save(); g.translate(hx, hy); g.scale(k, k); drawHead(0, 0); g.restore(); } finally { x = keep; headAng = ka; }
+}
+function howPath(k1, k2) {   // 先往右走，滑一下之後往上走
+  const pts = [[-20, 62], [44, 62]], up = 30 * k2;
+  pts[1][0] = 20 + 24 * k1; if (k2 > 0) pts.push([44, 62 - up]);
+  return pts;
+}
+const HOW = [
+  (g, H) => {   // 往上滑一下：毛毛蟲轉彎
+    howGrass(g); paintFruit(g, 'apple', 44, 14, 13);
+    const k1 = H.k(0, 0.3), k2 = H.k(0.45, 0.85), pts = howPath(k1, k2);
+    howWorm(g, pts, 3, k2 > 0 ? -Math.PI / 2 : 0);
+    H.swipe(78, 86, 78, 52, { a: 0.25, b: 0.45, size: 0.75, color: '#fff' });
+  },
+  (g, H) => {   // 吃到蘋果：變長一節
+    howGrass(g); const ate = H.still || H.p > 0.3, k = H.k(0, 0.3);
+    if (!ate) paintFruit(g, 'apple', 44, 14, 13);
+    howWorm(g, [[-20, 62], [44, 62], [44, 32 - 16 * k]], ate ? 4 : 3, -Math.PI / 2);
+    if (ate) for (const [sx, sy, d] of [[30, 10, 0], [60, 8, 0.3], [70, 26, 0.6]]) H.spark(sx, sy, 6, H.still ? 1 : 0.4 + 0.6 * Math.abs(Math.sin((H.p + d) * 6)));
+  },
+  '⭐',
+];
 function menu() {
   startDemo(); hud(true);
   MG.choose({
-    id: 'snake', title: '噗噗毛毛蟲',
+    id: 'snake', title: '噗噗毛毛蟲', how: HOW,
     html: `<p>噗噗變成一條果凍毛毛蟲！帶牠去吃 🍎🍌🍇🍓，吃一個就變長一節。<b>往想去的方向滑一下</b>就會轉彎，也可以<b>點毛毛蟲旁邊</b>、用 🎮 方向鍵或鍵盤。</p>` +
       `<p>⭐ 星星加分、🐢 藥水變慢、🌈 彩虹果讓身體變彩色，還有一下就不見的金蘋果！</p>` +
       `<p>🎯 關卡第 16 關開始有新玩法：🌀 傳送洞、🐞 瓢蟲、⚽ 滾球、🎨 照順序吃、🏃 會跑的水果、🔑 鑰匙開籬笆、🌸 花花單行道！</p>` +

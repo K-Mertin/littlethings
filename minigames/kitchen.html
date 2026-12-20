@@ -1545,6 +1545,53 @@ function startFree() {
   if (!first) { state = 'play'; MG.hide(); return; }
   MG.panel({ title: '🎨 自由做', html: `<div class="k-new"><p>${FEAT.free[1]}</p></div>`, buttons: [{ label: '開店！', on: () => { state = 'play'; MG.hide(); } }] });
 }
+// 圖解（開始畫面最上面）：點爐子煮泡麵 → 點煮好的鍋子放到盤子上 → 點客人上菜 → 客人好開心
+// 用遊戲自己的畫法（drawDish、drawAnimal、stoveBox0…）：暫時把 x 換成圖解的小畫布
+function howDraw(g, fn) { const keep = x, kt = t; x = g; try { fn(); } finally { x = keep; t = kt; } }
+function howKitchen(H) { H.bg('#fff1d6', '#ffe2b0'); const g = H.g; g.fillStyle = '#c98a46'; g.fillRect(0, 74, 100, 26); g.fillStyle = '#e8b06a'; g.fillRect(0, 74, 100, 5); g.fillStyle = 'rgba(122,68,24,.5)'; g.fillRect(0, 79, 100, 1.5); }
+function howPot(cx, cy, r, on, full) {   // 爐子上的鋼鍋（和第一天的泡麵鍋一樣的配色）
+  stoveBox0(cx - r * 1.5, cy + r * 0.62, r * 3, r * 1.5, '#ff8a6a');
+  if (on) flames(cx, cy + r * 0.62, r * 1.3, 5, true, 0.7);
+  const pg = hgrad(cx - r, cx + r, '#97a8ba', '#eef3f7', '#b4c2d0', '#7d8ea3');
+  x.fillStyle = pg; x.beginPath(); x.roundRect(cx - r, cy - r * 0.45, r * 2, r * 1.06, [3, 3, 9, 9]); x.fill(); x.strokeStyle = '#56657a'; x.lineWidth = 1.4; x.stroke();
+  x.fillStyle = 'rgba(255,120,90,.9)'; x.fillRect(cx - r, cy + r * 0.18, r * 2, r * 0.12);
+  ell(cx, cy - r * 0.45, r, r * 0.27, vgrad(cy - r * 0.72, cy - r * 0.18, '#f4f7fa', '#b9c5d1'), '#56657a', 1.4);
+  ell(cx, cy - r * 0.45, r * 0.86, r * 0.2, full ? vgrad(cy - r * 0.6, cy - r * 0.3, '#ffd27a', '#e8a038') : vgrad(cy - r * 0.65, cy - r * 0.25, '#3f4a58', '#66758a'));
+}
+function howSteam(H, cx, cy) { const g = H.g; g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 2.4; g.lineCap = 'round'; for (let i = 0; i < 3; i++) { const ph = H.still ? 0.4 : (H.p * 2 + i * 0.33) % 1, xx = cx - 8 + i * 8; g.globalAlpha = 1 - ph; g.beginPath(); g.moveTo(xx, cy - ph * 10); g.quadraticCurveTo(xx + 3, cy - 5 - ph * 10, xx, cy - 10 - ph * 10); g.stroke(); } g.globalAlpha = 1; }
+function howPlate(cx, cy, w) { ell(cx, cy + 2, w, w * 0.3, 'rgba(110,60,20,.2)'); ell(cx, cy, w, w * 0.3, '#fff', '#d9c8ae', 1.4); ell(cx, cy, w * 0.78, w * 0.22, null, '#efe4d4', 1.2); }
+function howGuest(H, cx, cy, mood, hearts) {
+  const g = H.g; g.fillStyle = hgrad(cx - 16, cx + 16, '#ffbab3', '#ff8a80', '#e06d64'); g.beginPath(); g.moveTo(cx - 16, 76); g.bezierCurveTo(cx - 16, cy + 14, cx - 8, cy + 10, cx, cy + 10); g.bezierCurveTo(cx + 8, cy + 10, cx + 16, cy + 14, cx + 16, 76); g.closePath(); g.fill();
+  drawAnimal('cat', cx, cy, 12, mood);
+  if (hearts) for (let k = 0; k < 2; k++) { const ph = H.still ? 0.3 + k * 0.3 : (H.p * 1.6 + k * 0.5) % 1; g.globalAlpha = 1 - ph * 0.7; heartPath(cx + (k ? 15 : -15), cy - 8 - ph * 12, 3.2); x.fillStyle = '#ff5d8a'; x.fill(); g.globalAlpha = 1; }
+}
+const HNOODLE = { type: 'noodle', tops: ['egg'] };
+const HOW = [
+  (g, H) => howDraw(g, () => {   // 1. 點爐子：開火煮麵
+    howKitchen(H); const on = H.still || H.p > 0.35;
+    howPot(50, 50, 16, on, on); if (on) howSteam(H, 50, 34);
+    H.tap(64, 62, { at: 0.3 });
+  }),
+  (g, H) => howDraw(g, () => {   // 2. 點煮好的鍋子：麵放到盤子上
+    howKitchen(H); const k = H.k(0.4, 0.7);
+    howPot(30, 42, 13, true, k <= 0); howPlate(72, 84, 18);
+    const bx = 30 + 42 * k, by = 34 + 44 * k - Math.sin(k * Math.PI) * 16;
+    if (k > 0) drawDish(HNOODLE, bx, by, 0.5); else howSteam(H, 30, 28);
+    if (H.still) H.arrow(38, 24, 66, 64, { bend: 18, width: 3, dash: [2, 5], head: 6 });
+    H.tap(30, 44, { at: 0.3 });
+  }),
+  (g, H) => howDraw(g, () => {   // 3. 點客人：上菜
+    howKitchen(H); const k = H.k(0.4, 0.7);
+    howGuest(H, 66, 40, k >= 1 ? 'yum' : 'wow', false);
+    howPlate(24, 84, 16); drawDish(HNOODLE, 24 + 38 * k, 78 - 10 * k, 0.45);
+    if (H.still) H.arrow(30, 66, 54, 62, { bend: 10, width: 3, dash: [2, 5], head: 6 });
+    H.tap(72, 58, { at: 0.3 });
+  }),
+  (g, H) => howDraw(g, () => {   // 4. 客人吃得好開心 ⭐
+    howKitchen(H); howGuest(H, 50, 42, 'yum', true); drawDish(HNOODLE, 50, 70, 0.45);
+    for (const [sx, sy] of [[16, 20], [84, 22]]) H.star(sx, sy, 8);
+  }),
+];
 const short = i => DAYS[i].mk;
 function menu() {
   state = 'menu';
@@ -1552,7 +1599,7 @@ function menu() {
   const btn = i => `<button class="mg-btn${i ? ' alt' : ''}${DAYS[i].fin ? ' fin' : ''}" data-day="${i}" aria-label="第 ${i + 1} 天${DAYS[i].nm ? ' ' + DAYS[i].nm : ''}" ${unlocked(i) ? '' : 'disabled'}>${i + 1} ${short(i)}<small class="stars">${unlocked(i) ? starsTxt(all[i] || 0) : '🔒'}</small></button>`;
   const range = (a, b) => Array.from({ length: b - a }, (_, k) => a + k);
   MG.panel({
-    title: '噗噗小廚房',
+    title: '噗噗小廚房', how: HOW,
     html: `<p>客人想吃什麼都畫在泡泡裡。點爐子煮東西，煮好點一下放到盤子上，加上配料，再點客人上菜！</p>
     <p>東西放太久會燒焦，點一下就能倒掉重做。（已經拿到 ⭐ ${got} / ${DAYS.length * 3}）</p>
     <div class="mg-pick"><button type="button" class="mg-opt" data-km="relax">🐢 慢慢做<small>客人不會走・東西比較不會焦</small></button><button type="button" class="mg-opt" data-km="timed">⏱ 挑戰<small>客人等太久會離開</small></button></div>

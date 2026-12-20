@@ -1306,11 +1306,31 @@ function decorateGrid() {
   const on = g.querySelector('.mg-lv[aria-pressed=true]');
   if (on && +on.dataset.lv > 10) { const sc = (el => { for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(p).overflowY)) return p; return null; })(g); if (sc) { const r = on.getBoundingClientRect(), rs = sc.getBoundingClientRect(); sc.scrollTop += r.top - rs.top - rs.height / 2; } }
 }
+// 圖解（開始畫面最上面）：點一個瓶子（會抬起來）→ 再點另一個瓶子，上面的水就倒過去（只能倒在一樣的顏色上）→ ⭐
+const HPS = 0.38;   // 圖解裡瓶子縮小的比例
+function howBottle(g, cx, by, b, lift = 0, rot = 0) { const keep = x; x = g; try { g.save(); g.translate(cx, by - lift); g.rotate(rot); g.scale(HPS, HPS); drawBottle(segsOf(b), false, false, 0, bh(4)); g.restore(); } finally { x = keep; } }
+function howShelf(g) { g.fillStyle = '#fff6e6'; g.fillRect(0, 0, 100, 100); g.fillStyle = '#e8c48a'; g.fillRect(0, 88, 100, 12); g.fillStyle = '#c99a5a'; g.fillRect(0, 88, 100, 2); }
+const HOW = [
+  (g, H) => {   // 點左邊的瓶子：抬起來
+    howShelf(g); const up = H.still ? 1 : H.k(0.3, 0.45) * (1 - H.k(0.85, 1));
+    howBottle(g, 30, 88, [0, 1, 1], up * 9); howBottle(g, 70, 88, [2, 1]);
+    H.tap(34, 66 - up * 9, { at: 0.3, size: 0.75 });
+  },
+  (g, H) => {   // 再點右邊的瓶子：水倒過去
+    howShelf(g); const k = H.still ? 1 : H.k(0.25, 0.45) * (1 - H.k(0.75, 0.9)), pour = H.still ? 0.6 : H.k(0.45, 0.7), mid = pour > 0.5;
+    const by = 79 - 15 * k, rot = 0.7 * k, top = (bh(4) + NECK) * HPS, nx = 30 + top * Math.sin(rot), ny = by - top * Math.cos(rot);
+    howBottle(g, 70, 88, mid ? [2, 1, 1, 1] : [2, 1]);
+    if (pour > 0 && pour < 1) { g.strokeStyle = COLORS[1]; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(nx + 1, ny + 1); g.quadraticCurveTo(nx + 4, ny + 4, 70, 34); g.stroke(); }
+    howBottle(g, 30, by, mid ? [0] : [0, 1, 1], 0, rot);
+    H.tap(76, 76, { at: 0.25, size: 0.75 });
+  },
+  '⭐',
+];
 new MutationObserver(decorateGrid).observe(document.body, { childList: true, subtree: true });
 function menu() {
   state = 'menu'; doneSet = new Set(doneLevels());
   MG.choose({
-    id: 'pour', title: '彩虹倒水瓶',
+    id: 'pour', title: '彩虹倒水瓶', how: HOW,
     html: `<p>點一個瓶子，再點另一個瓶子，就會把上面的水倒過去。<b>只能倒在一樣的顏色上面，或倒進空瓶子</b>。</p><p>把每個瓶子都倒成同一個顏色，瓶子就會蓋上蓋子、開心地消失！不限時間，慢慢想 ^_^</p><p>後面的關卡有 ⚠️ 只有一個空瓶、❓ 神秘瓶、🥛 小瓶子、💧 細口瓶、🏷️ 顏色標籤、🔒 鎖住的瓶子、🧊 結冰的水、🪣 大水桶、🚰 水龍頭瓶、🌈 彩虹水、🔽 漏斗瓶、⏳ 沙漏瓶、🙃 翻轉瓶！一共 ${LEVELS.length} 關。</p>`,
     modes: [{ id: 'shape', label: '🔷 有小圖案', sub: '每種顏色都有圖案，比較好認' }, { id: 'plain', label: '🎨 只看顏色', sub: '挑戰眼力' }],
     levels: { count: LEVELS.length, max: LEVELS.length, label: n => `${n}（${lvName(n)}）${doneSet.has(n) ? ' ✓' : ''}`, short: n => `${n}<i class="pour-mk">${lvMark(n)}</i>`, fresh: n => n > 60 && !doneSet.has(n) },

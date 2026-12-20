@@ -1944,6 +1944,41 @@ function draw() {
   drawUI(th);
 }
 
+// ---------- 圖解（開始畫面最上面）：按住噗噗沿著路拖 → 找到好朋友 → ⭐ ----------
+const HMC = 26, HMO = 11;   // 3×3 的小迷宮：格子大小、左上角
+const HROUTE = [[0, 0], [1, 0], [2, 0], [2, 1], [1, 1], [1, 2], [1.62, 2]];   // 停在好朋友旁邊
+const HOPEN = new Set(['0,0|1,0', '1,0|2,0', '2,0|2,1', '1,1|2,1', '1,1|1,2', '1,2|2,2', '0,0|0,1', '0,1|0,2']);
+const hmx = c => HMO + (c + 0.5) * HMC;
+function howMaze(g) {
+  g.fillStyle = '#b5e68f'; g.fillRect(0, 0, 100, 100);
+  g.fillStyle = '#fbefc9'; g.fillRect(HMO, HMO, HMC * 3, HMC * 3);
+  const segs = [];
+  for (let c = 0; c < 3; c++) for (let r = 0; r < 3; r++) {
+    if (c < 2 && !HOPEN.has(`${c},${r}|${c + 1},${r}`)) segs.push([HMO + (c + 1) * HMC, HMO + r * HMC, HMO + (c + 1) * HMC, HMO + (r + 1) * HMC]);
+    if (r < 2 && !HOPEN.has(`${c},${r}|${c},${r + 1}`)) segs.push([HMO + c * HMC, HMO + (r + 1) * HMC, HMO + (c + 1) * HMC, HMO + (r + 1) * HMC]);
+  }
+  segs.push([HMO, HMO, HMO + 3 * HMC, HMO], [HMO, HMO + 3 * HMC, HMO + 3 * HMC, HMO + 3 * HMC], [HMO, HMO, HMO, HMO + 3 * HMC], [HMO + 3 * HMC, HMO, HMO + 3 * HMC, HMO + 3 * HMC]);
+  g.lineCap = 'round';
+  for (const [col, w, dy] of [['rgba(30,70,20,.28)', 6, 2], ['#1e6a2b', 6.4, 0.8], ['#43a342', 5.2, -0.6]]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); for (const [a, b, c, d] of segs) { g.moveTo(a, b + dy); g.lineTo(c, d + dy); } g.stroke(); }
+}
+function howRoutePt(k) { const n = HROUTE.length - 1, f = k * n, i = Math.min(n - 1, Math.floor(f)), q = f - i, [c0, r0] = HROUTE[i], [c1, r1] = HROUTE[i + 1]; return [hmx(c0 + (c1 - c0) * q), hmx(r0 + (r1 - r0) * q), i, q]; }
+const HOW = [
+  (g, H) => {   // 按住噗噗，沿著路拖到好朋友那裡
+    howMaze(g); const k = H.k(0.12, 0.8), [px, py, i] = howRoutePt(k);
+    g.strokeStyle = TH().route; g.lineWidth = 4; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(hmx(0), hmx(0)); for (let j = 1; j <= i; j++) g.lineTo(hmx(HROUTE[j][0]), hmx(HROUTE[j][1])); g.lineTo(px, py); g.stroke();
+    MG.puPu(g, hmx(2), hmx(2), 8.5, 'happy', 0, { pal: MG.JELLY.pink, jelly: true });
+    MG.puPu(g, px, py, 9, k > 0 && k < 1 ? 'wink' : 'happy', 0, {});
+    H.drag(HROUTE.map(([c, r]) => [hmx(c) + 3, hmx(r) + 4]), { a: 0.12, b: 0.8, size: 0.75 });
+  },
+  (g, H) => {   // 找到好朋友了：抱抱
+    howMaze(g); const j = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 4)) * 3;
+    MG.puPu(g, hmx(2) + 7, hmx(2) - j, 9, 'love', 0, { pal: MG.JELLY.pink, jelly: true, arms: 'up' });
+    MG.puPu(g, hmx(2) - 9, hmx(2) - j, 9.5, 'love', 0, { arms: 'up' });
+    for (let k2 = 0; k2 < 3; k2++) { const ph = H.still ? 0.2 + k2 * 0.25 : (H.p * 1.4 + k2 / 3) % 1; g.globalAlpha = 1 - ph; g.fillStyle = '#ff5d8a'; const hx = hmx(2) - 10 + k2 * 10, hy = hmx(2) - 16 - ph * 22; g.beginPath(); g.moveTo(hx, hy + 3); g.bezierCurveTo(hx - 5, hy, hx - 2, hy - 4, hx, hy - 1.5); g.bezierCurveTo(hx + 2, hy - 4, hx + 5, hy, hx, hy + 3); g.fill(); }
+    g.globalAlpha = 1;
+  },
+  '⭐',
+];
 // ---------- menu ----------
 function menu() {
   state = 'menu';
@@ -1951,7 +1986,7 @@ function menu() {
   layoutAreas(); seed = ((Math.random() * 2147483646) | 0) + 1; [L, S] = pickDims(level);
   buildMaze(); placeMaze(); resetRun();
   MG.choose({
-    id: 'maze', title: '噗噗走迷宮',
+    id: 'maze', title: '噗噗走迷宮', how: HOW,
     html: `<p>幫噗噗走出迷宮，找到好朋友！<b>按住噗噗</b>沿著路拖，噗噗就會跟著手指走，不會穿過牆壁。也可以<b>點一下</b>想去的地方，或往一個方向<b>滑一下</b>走到路口。</p>` +
       `<p>死路裡藏著 ⭐ 星星，撿不撿都可以。走不出來就按 💡 提示 ^_^</p>` +
       `<p>第 13 關開始有新玩法：🌟 星星門、🔑 鑰匙門、🌀 傳送洞、➡️ 單行道、🧊 溜冰場！</p>` +

@@ -1681,11 +1681,50 @@ function gameOver(rested) {
     buttons: [{ label: '再玩一次', on: () => startLevel(ENDLESS) }, { label: '選關卡', alt: true, on: menu }],
   });
 }
+// 圖解（開始畫面最上面）：樓梯往上升、天花板有刺刺 → 按住右邊（或左邊），噗噗走下去跳到低的樓梯 → ⭐
+const HS = 0.45;   // 圖解裡縮小的比例
+function howTower(g, H) {
+  H.bg('#4a54a8', '#262c62'); makeCeil();
+  g.save(); g.scale(HS, HS); g.drawImage(ceilC, 0, 0, FW, 80); if (FW * HS < 100) g.drawImage(ceilC, FW, 0, FW, 80); g.restore();
+}
+function howStair(g, x0, y) { const c = sprite('normal', thName(), PW), s = scl(); g.save(); g.translate(x0, y); g.scale(HS, HS); g.drawImage(c, -SPX, -SPT, c.width / s, c.height / s); g.restore(); }
+function howHero(g, H, cx, feet, mood, arms) { H.pupu(cx, feet - HR * HS, HR * HS, mood, { arms }); }
+function howBtn(g, bx, by, bw, bh, dir, on) {   // 和遊戲裡一樣的橘色箭頭按鈕（小一號）
+  const r = bh * 0.32, dn = on ? 2 : 0;
+  g.fillStyle = on ? '#b06a00' : '#c2501a'; g.beginPath(); g.roundRect(bx, by + 3, bw, bh, r); g.fill();
+  const gr = g.createLinearGradient(0, by + dn, 0, by + dn + bh); gr.addColorStop(0, on ? '#fff6b0' : '#ffc76a'); gr.addColorStop(1, on ? '#ffbf2a' : '#ff8433');
+  g.fillStyle = gr; g.beginPath(); g.roundRect(bx, by + dn, bw, bh, r); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.stroke();
+  const cx = bx + bw / 2, cy = by + bh / 2 + dn, a = bh * 0.3;
+  g.beginPath(); g.moveTo(cx + dir * a, cy); g.lineTo(cx - dir * a * 0.72, cy - a); g.lineTo(cx - dir * a * 0.72, cy + a); g.closePath();
+  g.lineJoin = 'round'; g.strokeStyle = on ? '#9a5a00' : '#a83f10'; g.lineWidth = 3; g.stroke(); g.fillStyle = '#fff'; g.fill();
+}
+const HOW = [
+  (g, H) => {   // 樓梯一直往上升，碰到天花板的刺刺會痛
+    howTower(g, H);
+    const k = H.still ? 0.75 : H.k(0, 0.75), y = 80 - 50 * k, near = k > 0.6, ouch = !H.still && k >= 1;
+    if (ouch) { g.fillStyle = 'rgba(255,80,80,.22)'; g.fillRect(0, 0, 100, 100); }
+    howStair(g, 31, y); howHero(g, H, 50, y, ouch ? 'ouch' : near ? 'wow' : 'happy', near ? 'up' : false);
+    for (const ax of [14, 86]) H.arrow(ax, 78, ax, 48, { color: 'rgba(255,255,255,.85)', width: 3, head: 6, dash: [2, 5] });
+    if (near) { g.fillStyle = 'rgba(150,215,255,.95)'; g.beginPath(); g.ellipse(60, y - 15, 1.8, 2.8, 0, 0, 7); g.fill(); }
+  },
+  (g, H) => {   // 按住右邊 → 噗噗走到樓梯外，掉到下面的樓梯
+    howTower(g, H);
+    const walk = H.k(0.15, 0.4), fall = H.k(0.4, 0.62), on = H.still || (H.p > 0.12 && H.p < 0.62);
+    if (on) { g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(50, 0, 50, 100); }
+    howStair(g, 6, 36); howStair(g, 54, 64);
+    const cx = 25 + 34 * walk + 12 * fall, feet = 36 + 28 * fall * fall;
+    howHero(g, H, cx, feet, fall > 0 && fall < 1 ? 'wow' : 'happy', fall > 0 && fall < 1 ? 'up' : false);
+    if (H.still) H.arrow(34, 26, 66, 52, { bend: 16, color: '#fff', width: 3, dash: [2, 5], head: 6 });
+    howBtn(g, 66, 80, 28, 15, 1, on);
+    if (H.still) H.hand(80, 88, { press: 1, size: 0.75 }); else H.hand(80 + (on ? 0 : 6), 88 + (on ? 0 : 8), { press: on ? 1 : 0, size: 0.75, alpha: Math.min(1, H.p / 0.08, (1 - H.p) / 0.08) });
+  },
+  '⭐',
+];
 function menu() {
   state = 'ready'; rest.show(false);
   const cl = MG.store.get('stairs.cleared', {});
   MG.choose({
-    id: 'stairs', title: '噗噗下樓梯',
+    id: 'stairs', title: '噗噗下樓梯', how: HOW,
     html: `<p>天花板的刺刺一直往下壓，快跳到下面的樓梯上！一共 ${LEVELS.length} 關，最後一格是 ♾️ 無限下樓（每 20 層換一座塔）。</p>
   <p>🏰 城堡、🍭 糖果工廠、🌳 大樹洞、🐠 海底塔、☁️ 雲朵塔…<br>新玩法：🫧 救朋友、🔑 鑰匙和門、🏮 黑漆漆提燈、🎈 氣球電梯，還有 🆕 🔔 踩鈴鐺彈歌、🌬️ 大風吹、🌙 月亮慢慢飄！</p>`,
     modes: [{ id: 'normal', label: '❤️ 一般', sub: '血用完就要重來' }, { id: 'relax', label: '🐢 慢慢玩', sub: '不會輸・掉下去會再回來' }],

@@ -1884,10 +1884,37 @@ function draw() {
 }
 
 // ---------- menu ----------
+// 圖解（開始畫面最上面）：用手指把旁邊兩顆糖果換位置 → 三顆一樣的連成一排就消掉 → ⭐
+const HGRID = [[0, 0, 1], [2, 3, 0], [1, 2, 3]], HCS = 27, HX0 = 9.5, HY0 = 9.5;
+function howBoard(g) {
+  const W0 = WORLDS[0]; g.fillStyle = W0.frame[1]; g.fillRect(0, 0, 100, 100);
+  g.fillStyle = W0.frame[0]; g.beginPath(); g.roundRect(4, 4, 92, 92, 10); g.fill();
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { g.fillStyle = W0.cell[(r + c) % 2]; g.fillRect(HX0 + c * HCS, HY0 + r * HCS, HCS, HCS); }
+}
+function howCandy(g, k, cx, cy, s = 1) { if (s <= 0.02) return; g.save(); g.translate(cx, cy); g.scale(s, s); paintPiece(g, k, '', HCS * 0.42, false, ''); g.restore(); }
+const hcx = c => HX0 + (c + 0.5) * HCS, hcy = r => HY0 + (r + 0.5) * HCS;
+const HOW = [
+  (g, H) => {   // 往上滑：右邊兩顆糖果換位置
+    howBoard(g); const k = H.k(0.25, 0.55);
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+      let y = hcy(r); if (c === 2 && r === 0) y += HCS * k; if (c === 2 && r === 1) y -= HCS * k;
+      howCandy(g, HGRID[r][c], hcx(c), y);
+    }
+    H.swipe(hcx(2), hcy(1), hcx(2), hcy(0), { a: 0.25, b: 0.55, size: 0.8 });
+  },
+  (g, H) => {   // 三顆一樣的連成一排：消掉！
+    howBoard(g); const pop = H.still ? 0.45 : H.k(0.15, 0.6), row = [0, 0, 0];
+    if (pop < 1) { g.save(); g.globalAlpha = 0.35 + 0.4 * (1 - pop); g.fillStyle = '#fff6a8'; g.beginPath(); g.roundRect(HX0 + 1, HY0 + 1, HCS * 3 - 2, HCS - 2, 8); g.fill(); g.restore(); }
+    for (let c = 0; c < 3; c++) howCandy(g, row[c], hcx(c), hcy(0), 1 + pop * 0.25 - pop * pop * 1.25);
+    for (let r = 1; r < 3; r++) for (let c = 0; c < 3; c++) howCandy(g, r === 1 && c === 2 ? 1 : HGRID[r][c], hcx(c), hcy(r));
+    if (pop > 0.3) for (let c = 0; c < 3; c++) for (let i = 0; i < 3; i++) { const a = i * 2.1 + c, d = 6 + pop * 10; H.spark(hcx(c) + Math.cos(a) * d, hcy(0) + Math.sin(a) * d, 4, H.still ? 1 : 1 - pop * 0.6); }
+  },
+  '⭐',
+];
 function menu() {
   state = 'menu'; sel = null; hint = null;
   MG.choose({
-    id: 'match3', title: '噗噗消消樂',
+    id: 'match3', title: '噗噗消消樂', how: HOW,
     html: `<p>把<b>相鄰的兩顆糖果</b>交換，三個以上一樣的連成一排就會消掉！可以點一顆再點旁邊那顆，也可以用手指直接往旁邊滑。</p>` +
       `<p>一次消 4 個變<b>條紋糖</b>（消掉一整排），排成 L 或 T 變<b>包裝糖炸彈</b>，一次消 5 個變<b>🌈 彩虹星星</b>（跟誰換就消掉那個顏色全部）！</p>` +
       `<p>${LEVELS.length} 關，一路從 🍭糖果店、🌷小花園、🏖️海灘、⛄雪地 玩到 🚀太空，最後是 🌈彩虹終點！🆕 第 46 關起還有 🍭 做出特別糖果的新任務。</p>`,
