@@ -3456,13 +3456,36 @@ function overPanel(rec) {
   });
 }
 cv.addEventListener('pointerdown', () => { if (state === 'over' && !MG.panelOpen()) overPanel({ isNew: false, best: MG.best('spot') }); });
+// 圖解（開始畫面最上面）：兩張圖找不一樣 → 點一下（左右都可以）→ 兩張圖都蓋上紅圈 → ⭐
+function howPic(g, x0, sun, flower) {   // 一張小風景（左右各一張，差別：太陽、花的顏色）
+  g.save(); g.beginPath(); g.roundRect(x0, 22, 44, 56, 5); g.clip();
+  const sk = g.createLinearGradient(0, 22, 0, 62); sk.addColorStop(0, '#8fd3ff'); sk.addColorStop(1, '#e8f7ff'); g.fillStyle = sk; g.fillRect(x0, 22, 44, 56);
+  g.fillStyle = '#7fd06a'; g.fillRect(x0, 60, 44, 18); g.fillStyle = '#5fae46'; g.fillRect(x0, 60, 44, 1.5);
+  if (sun) { g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(x0 + 34, 32, 5.5, 0, 7); g.fill(); g.strokeStyle = '#ffb000'; g.lineWidth = 1.2; g.stroke(); }
+  g.fillStyle = '#9a6a3a'; g.fillRect(x0 + 9, 48, 4, 13); g.fillStyle = '#4cb04a'; g.beginPath(); g.arc(x0 + 11, 45, 8, 0, 7); g.fill(); g.fillStyle = '#ff6b6b'; for (const [a, b] of [[-3, -2], [3, 1], [0, 3]]) { g.beginPath(); g.arc(x0 + 11 + a, 45 + b, 1.3, 0, 7); g.fill(); }
+  g.fillStyle = '#fff3dc'; g.strokeStyle = '#a9773b'; g.lineWidth = 1; g.beginPath(); g.rect(x0 + 22, 50, 14, 11); g.fill(); g.stroke(); g.fillStyle = '#ff5a4e'; g.beginPath(); g.moveTo(x0 + 20, 51); g.lineTo(x0 + 29, 43); g.lineTo(x0 + 38, 51); g.closePath(); g.fill();
+  g.fillStyle = flower; for (let i = 0; i < 5; i++) { const a = i * 1.2566; g.beginPath(); g.arc(x0 + 16 + Math.cos(a) * 2.2, 69 + Math.sin(a) * 2.2, 1.9, 0, 7); g.fill(); } g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(x0 + 16, 69, 1.3, 0, 7); g.fill();
+  g.restore(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.roundRect(x0, 22, 44, 56, 5); g.stroke();
+}
+function howRing(g, cx, cy, r, a) { if (a <= 0) return; const sc = 1 + 0.9 * (1 - a) * (1 - a); g.save(); g.translate(cx, cy); g.scale(sc, sc); g.rotate(-0.2); g.globalAlpha = Math.min(1, a * 2); g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineWidth = 3.6; g.beginPath(); g.ellipse(0, 0, r + 0.6, r - 0.6, 0, 0, 7); g.stroke(); g.strokeStyle = '#ff3b3b'; g.lineWidth = 2; g.stroke(); g.restore(); }
+function howSpot(g, H, k1, k2, tapAt) {
+  g.fillStyle = '#fff3dc'; g.fillRect(0, 0, 100, 100);
+  howPic(g, 4, true, '#ff8ac2'); howPic(g, 52, false, '#b48cff');
+  for (const x0 of [4, 52]) { howRing(g, x0 + 34, 32, 7.5, k1); howRing(g, x0 + 16, 69, 6, k2); }
+  if (tapAt) H.tap(tapAt[0], tapAt[1], { at: 0.3, size: 0.75 });
+}
+const HOW = [
+  (g, H) => howSpot(g, H, H.still || H.p > 0.32 ? Math.min(1, H.still ? 1 : (H.p - 0.32) / 0.12) : 0, 0, [86, 32]),   // 右邊沒有太陽：點一下，兩張都蓋紅圈
+  (g, H) => howSpot(g, H, 1, H.still || H.p > 0.32 ? Math.min(1, H.still ? 1 : (H.p - 0.32) / 0.12) : 0, [20, 69]),    // 花的顏色不一樣：點左邊也可以
+  '⭐',
+];
 function menu() {
   if (state !== 'play' && state !== 'look') state = 'ready';
   if (MG.store.get('spot.pickMode', null) == null) MG.store.set('spot.pickMode', mode);
   if (MG.store.get('spot.pick.theme', null) == null) MG.store.set('spot.pick.theme', themePick);
   const best = Math.max(MG.store.get('spot.relax', 0), MG.best('spot') || 0), done = new Set(MG.store.get('spot.done', []));
   MG.choose({
-    id: 'spot', title: '大家來找碴',
+    id: 'spot', title: '大家來找碴', how: HOW,
     html: `<p>兩張圖有幾個地方不一樣，點左邊或右邊都可以！💡 提示會閃出其中一個。每關都是新畫的圖，玩不完 ^_^</p><p>${LEVELS.length} 關有 ${THEMES.length} 種圖，玩法有 🪞 鏡子、🔦 手電筒、📸 變魔術，還有新的 🎬 會動的圖、👥 一大群、😉 眨眨眼、🎵 聽聲音！</p>`,
     picks: [{ key: 'theme', title: '要找哪一種圖？', options: [{ id: 'mix', label: '🎲 跟著關卡' }, ...THEMES.map(t => ({ id: t.id, label: t.name }))] }],
     modes: [{ id: 'relax', label: '🐢 慢慢找', sub: '不限時間・提示用不完' }, { id: 'timed', label: '⏱ 限時挑戰', sub: '點錯扣 2 秒・提示 3 個' }],

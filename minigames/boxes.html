@@ -2493,10 +2493,44 @@ function say(at, text, col) { floats = floats.filter(f => Math.hypot(f.x - at.x,
 
 // ---------- menu ----------
 function lvLabel(n) { const st = stars()[n] || 0, k = kindsOf(n); return `${n} ${k.length ? k.map(q => q[1]).join('') : THEMES[LEVELS[n - 1].th].ic} ${LEVELS[n - 1].nm}${st ? '　' + '⭐'.repeat(st) : ''}${bonusMap()[n] ? ' 🌟' : ''}`; }
+// 圖解（開始畫面最上面）：往右滑 → 噗噗走一步、把箱子推過去 → 箱子推到 ⭐ 上 → ⭐
+const HB = 22, HBX0 = 6, HBY0 = 30;   // 一排 4 格：噗噗、箱子、空地、星星座
+const hbx = c => HBX0 + (c + 0.5) * HB, hby = HBY0 + HB / 2;
+function howRoom(g) {
+  const T = THEMES[0]; g.fillStyle = T.bg[0]; g.fillRect(0, 0, 100, 100);
+  for (let c = -1; c < 5; c++) for (const r of [-1, 0, 1]) { g.fillStyle = r ? '#f0a35e' : T.floor[(c + 4) % 2]; g.fillRect(HBX0 + c * HB, HBY0 + r * HB, HB, HB); if (r) { g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(HBX0 + c * HB + 2, HBY0 + r * HB + 2, HB - 4, 3); g.strokeStyle = '#c98d4c'; g.lineWidth = 1; g.strokeRect(HBX0 + c * HB + 0.5, HBY0 + r * HB + 0.5, HB - 1, HB - 1); } }
+}
+function howGoal(g, cx, cy, lit) {
+  const R0 = HB * 0.41; g.fillStyle = '#c98a00'; dot(g, cx, cy, R0); g.fillStyle = '#3a2410'; dot(g, cx, cy, R0 * 0.8);
+  g.fillStyle = '#fff3a0'; g.strokeStyle = '#ffc93a'; g.lineWidth = 1.2; g.lineJoin = 'round'; star5(g, cx, cy + 0.6, HB * 0.27, HB * 0.135); g.stroke(); g.fill();
+  if (lit) { g.strokeStyle = '#fffbe0'; g.lineWidth = 2; rr(g, cx - HB * 0.48, cy - HB * 0.5, HB * 0.96, HB * 0.96, HB * 0.22); g.stroke(); }
+}
+function howCrate(g, cx, cy, glow) {   // 和遊戲裡一樣的木箱（玩具房）
+  const h = HB * 0.44, s = h * 2, lw = 1.2; g.save(); g.translate(cx, cy);
+  g.fillStyle = 'rgba(60,40,20,.2)'; g.beginPath(); g.ellipse(0, h * 0.86, h, h * 0.24, 0, 0, 7); g.fill();
+  if (glow) { g.fillStyle = 'rgba(255,240,130,.6)'; dot(g, 0, 0, h * 1.5); }
+  const gr = g.createLinearGradient(-h, -h, h, h); gr.addColorStop(0, '#ffd596'); gr.addColorStop(1, '#e39440');
+  g.fillStyle = '#a85c22'; rr(g, -h, -h * 0.7, s, h * 1.68, h * 0.2); g.fill();
+  g.fillStyle = gr; g.strokeStyle = '#8a4b1c'; g.lineWidth = lw; rr(g, -h, -h * 0.94, s, h * 1.66, h * 0.2); g.fill(); g.stroke();
+  g.fillStyle = '#c0672c'; g.strokeStyle = '#7a3c14'; g.lineWidth = lw * 0.6; for (const sx of [-0.78, 0.78]) { g.beginPath(); g.rect(h * sx - h * 0.085, -h * 0.94, h * 0.17, h * 1.66); g.fill(); g.stroke(); }
+  g.strokeStyle = 'rgba(138,75,28,.38)'; g.beginPath(); for (const yy of [-0.42, 0.14]) { g.moveTo(-h * 0.6, yy * h); g.lineTo(h * 0.6, yy * h); } g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.5)'; rr(g, -h * 0.5, -h * 0.84, h * 0.8, h * 0.13, h * 0.06); g.fill();
+  g.restore();
+}
+function howPush(g, H, from, done) {   // from = 噗噗在第幾格；往右推一格
+  howRoom(g); const k = H.k(0.3, 0.6), pushing = k > 0 && k < 1;
+  howGoal(g, hbx(3), hby, false);
+  const bx = hbx(from + 1 + k);
+  howCrate(g, bx, hby, done && k >= 1);
+  MG.puPu(g, hbx(from + k) - (pushing ? 1.5 : 0), hby - 1, HB * 0.4, done && k >= 1 ? 'love' : pushing ? 'wow' : 'happy', pushing ? 0.08 : 0, {});
+  if (done && k >= 1) for (const [sx, sy, d] of [[hbx(3) - 10, hby - 16, 0], [hbx(3) + 9, hby - 14, 0.3], [hbx(3), hby - 22, 0.6]]) H.spark(sx, sy, 5, H.still ? 1 : 0.4 + 0.6 * Math.abs(Math.sin((H.p + d) * 6)));
+  H.swipe(30, 84, 70, 84, { a: 0.1, b: 0.3, size: 0.75 });
+}
+const HOW = [(g, H) => howPush(g, H, 0, false), (g, H) => howPush(g, H, 1, true), '⭐'];
 function menu() {
   state = 'menu';
   MG.choose({
-    id: 'boxes', title: '推箱子',
+    id: 'boxes', title: '推箱子', how: HOW,
     html: `<p>幫噗噗把箱子推到 ⭐ 星星上！<b>滑一下</b>、<b>點旁邊的格子</b>或按<b>方向鍵</b>就會走一步，走到箱子就會推它。</p>` +
       `<p>推錯了沒關係，按 ↩️ 復原想退幾步都可以，卡住了就按 💡 提示 ^_^ 每一關都有好幾題，按 🔀 換一題就能玩不一樣的題目！</p>` +
       `<p>後面有 🎨 彩色禮物、🧊 滑溜溜的冰、🕳️ 地洞、🔑 鑰匙門、👥 兩個好朋友、🍓 撿水果，還有 💧 小河、🔘 機關按鈕、➡️ 輸送帶、🌀 傳送門、⚽ 滾滾球！</p>` +

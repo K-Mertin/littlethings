@@ -2199,12 +2199,39 @@ function hud() {
   const sm = starsMap()[level] || 0;
   MG.stat('b', sm ? '⭐'.repeat(sm) : '');
 }
-function menu() {
+
+// 圖解（開始畫面最上面）：按住圓點 → 小提琴就會唱歌（🤖 自動拉弓）；自己拉：一隻手按圓點、另一隻手在琴身上來回拖弓 → ⭐
+function howStage(g) { const gr = g.createLinearGradient(0, 0, 0, 100); gr.addColorStop(0, '#3a2a5e'); gr.addColorStop(1, '#6a3f6e'); g.fillStyle = gr; g.fillRect(0, 0, 100, 100); g.fillStyle = 'rgba(255,230,170,.18)'; g.beginPath(); g.moveTo(30, 0); g.lineTo(70, 0); g.lineTo(92, 100); g.lineTo(8, 100); g.fill(); }
+const HDOTS = [[60, 54, 1], [70, 54, 2], [80, 54, 3]];   // 指板上的圓點（顏色和遊戲一樣：1 紅、2 黃、3 藍）
+function howFiddle(g, H, on, press) {
+  g.save(); g.translate(38, 54); miniBody(g, 86); g.restore();
+  if (on) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 0.6; const ph = H.still ? 1 : Math.sin(H.p * 120); for (const sv of [-1.2, 1.2]) { g.beginPath(); g.moveTo(16, 54 + sv); g.quadraticCurveTo(50, 54 + sv + ph * 1.2, 92, 54 + sv); g.stroke(); } }
+  HDOTS.forEach(([cx, cy, f], i) => { const C = FCOL[f], r = i === press ? 5 : 4.4; g.fillStyle = 'rgba(0,0,0,.3)'; dot(g, cx + 0.6, cy + 1, r); const gr = g.createRadialGradient(cx - 1, cy - 1.2, 0.4, cx, cy, r); gr.addColorStop(0, C[0]); gr.addColorStop(0.55, C[1]); gr.addColorStop(1, C[2]); g.fillStyle = gr; dot(g, cx, cy, r); g.strokeStyle = C[2]; g.lineWidth = 0.9; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); });
+}
+function howNotes(g, H, cx, cy) { for (let i = 0; i < 3; i++) { const ph = H.still ? 0.2 + i * 0.28 : (H.p * 1.6 + i / 3) % 1; g.globalAlpha = 1 - ph; g.fillStyle = ['#ff8ac2', '#ffd23f', '#8fd0ff'][i]; const nx = cx - 12 + i * 12 + Math.sin(ph * 6) * 2, ny = cy - ph * 26; g.beginPath(); g.ellipse(nx, ny, 2.6, 2, -0.4, 0, 7); g.fill(); g.fillRect(nx + 1.8, ny - 8, 1.1, 8); g.fillRect(nx + 1.8, ny - 8, 4, 1.4); } g.globalAlpha = 1; }
+const HOW = [
+  (g, H) => {   // 🤖 按住一個圓點：小提琴就會唱
+    howStage(g); const on = H.still || (H.p > 0.3 && H.p < 0.9);
+    howFiddle(g, H, on, on ? 1 : -1); if (on) howNotes(g, H, 30, 34);
+    if (H.still) H.hand(70, 54, { press: 1, size: 0.75 }); else { const d = H.p < 0.3 ? (0.3 - H.p) / 0.3 : H.p > 0.9 ? (H.p - 0.9) / 0.1 : 0; H.hand(70 + d * 8, 54 + d * 10, { press: on ? 1 : 0, size: 0.75, alpha: Math.min(1, H.p / 0.08, (1 - H.p) / 0.06) }); }
+  },
+  (g, H) => {   // 🎻 自己拉：按住圓點＋另一隻手在琴身上來回拖弓
+    howStage(g); const sw = H.still ? 0.5 : 0.5 + 0.5 * Math.sin(H.p * Math.PI * 4), bx = 6 + sw * 26;
+    howFiddle(g, H, true, 0); howNotes(g, H, 26, 30);
+    g.save(); g.translate(bx, 47); g.rotate(-0.08);   // 弓：木頭弓桿＋白色弓毛
+    g.strokeStyle = '#6e3a14'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(0, -2); g.lineTo(46, -2); g.stroke(); g.strokeStyle = '#f6efe0'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(1, 0.6); g.lineTo(45, 0.6); g.stroke();
+    g.fillStyle = '#2a1a10'; g.fillRect(-2, -3.6, 5, 5); g.restore();
+    H.hand(60, 54, { press: 1, size: 0.7 });
+    if (H.still) H.arrow(14, 82, 38, 82, { color: '#fff', width: 3, head: 6 }), H.arrow(38, 88, 14, 88, { color: '#fff', width: 3, head: 6 });
+    H.hand(bx + 10, 66, { press: 1, size: 0.7, a: -0.2 });
+  },
+  '⭐',
+];function menu() {
   state = 'menu'; resetPlay(); voiceUpdate(-1, 0, 0);
   if (!LV) { LV = LEVELS[clamp(MG.store.get('violin.pickLevel', 1), 1, LEVELS.length) - 1]; }
   const sm = starsMap();
   MG.choose({
-    id: 'violin', title: '噗噗拉提琴',
+    id: 'violin', title: '噗噗拉提琴', how: HOW,
     html: '<span id="vlMenu" hidden></span><p>噗噗變成小小提琴家！左手<b>按圓點</b>選音，右手在琴身上<b>拖弓</b>，小提琴就會唱歌。也可以「🤖 自動拉弓」：按住圓點就會自己拉 ^_^</p>',
     picks: [
       { key: 'bow', title: '怎麼拉弓？', def: 'auto', options: [{ id: 'auto', label: '🤖 自動拉弓', sub: '按住圓點就會響' }, { id: 'hand', label: '🎻 自己拉弓', sub: '另一隻手拖弓' }] },

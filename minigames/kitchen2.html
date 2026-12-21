@@ -3639,8 +3639,38 @@ function endLevel() {
 }
 function lvLabel(n) { const s = (starsAll()[shop] || [])[n - 1] || 0, mk = lvMark(n), nm = lvName(n); return `${n}${mk}${nm ? ' ' + nm : ''}${s ? ' ' + '⭐'.repeat(s) : ''}`; }
 function lvShort(n) { const s = (starsAll()[shop] || [])[n - 1] || 0; return s ? `${n}⭐` : `${n}${lvMark(n)}`; }
+// 圖解（開始畫面最上面，用蛋糕店畫）：看客人泡泡裡的蛋糕 → 把草莓拖到工作台的蛋糕上 → 做好拖給客人 → 客人好開心
+const HK2 = { shape: 'round', cream: 'cp', deco: ['straw'] };
+function howK2(fn) { return (g, H) => { const keep = shop; shop = 'cake'; try { const bg = g.createLinearGradient(0, 0, 0, 100); bg.addColorStop(0, '#fff6ea'); bg.addColorStop(1, '#ffe6cc'); g.fillStyle = bg; g.fillRect(0, 0, 100, 100); g.fillStyle = '#d9a66a'; g.fillRect(0, 74, 100, 26); g.fillStyle = '#f0c890'; g.fillRect(0, 74, 100, 3); fn(g, H); } finally { shop = keep; } }; }
+function howCake(g, cx, cy, w, deco) { drawOrder(g, 'cake', { ...HK2, deco }, { x: cx - w / 2, y: cy - w * 0.42, w, h: w * 0.84 }); }
+function howDone(g, cx, cy, w) { howCake(g, cx, cy, w, []); drawIcon(g, 'straw', cx, cy - w * 0.2, w * 0.36); }   // 做好的蛋糕：上面放一顆草莓
+function howBubble(g, bx, by, w, h) { g.save(); g.translate(bx, by); bubbleBox(g, w, h, 'norm'); g.restore(); }
+const HOW = [
+  howK2((g, H) => {   // 看泡泡：客人想要什麼蛋糕
+    drawAnimal(g, 'cat', 62, 62, 15, H.still || H.p % 0.5 > 0.08 ? 'happy' : 'blink', H.t);
+    howBubble(g, 4, 6, 44, 36); howCake(g, 26, 24, 34, ['straw']);
+    g.fillStyle = 'rgba(255,255,255,.95)'; for (const [cx, cy, r] of [[46, 44, 3], [52, 50, 2]]) { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); }
+  }),
+  howK2((g, H) => {   // 把草莓拖到蛋糕上
+    const k = H.k(0.15, 0.6), on = k >= 1;
+    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(36, 62, 28, 9, 0, 0, 7); g.fill(); g.strokeStyle = '#e8c9a0'; g.lineWidth = 1.2; g.stroke();
+    if (on) howDone(g, 36, 50, 46); else howCake(g, 36, 50, 46, []);
+    g.fillStyle = '#fff3e0'; g.strokeStyle = '#d9a66a'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(70, 76, 24, 20, 5); g.fill(); g.stroke();
+    if (!on) drawIcon(g, 'straw', 82 + (36 - 82) * k, 86 + (40 - 86) * k, 18);
+    H.drag([[84, 90], [38, 44]], { a: 0.15, b: 0.6, size: 0.75 });
+  }),
+  howK2((g, H) => {   // 做好了：拖給客人
+    const k = H.k(0.15, 0.6), got = k >= 1;
+    drawAnimal(g, 'cat', 70, 58, 14, got ? 'yum' : 'wow', H.t);
+    if (!got) howDone(g, 24 + 36 * k, 60 + 6 * k, 34);
+    else for (let i = 0; i < 2; i++) { const ph = H.still ? 0.3 + i * 0.3 : (H.p * 1.5 + i * 0.5) % 1; g.globalAlpha = 1 - ph; g.fillStyle = '#ff5d8a'; const hx = 58 + i * 24, hy = 36 - ph * 16; g.beginPath(); g.moveTo(hx, hy + 3); g.bezierCurveTo(hx - 5, hy, hx - 2, hy - 4, hx, hy - 1.5); g.bezierCurveTo(hx + 2, hy - 4, hx + 5, hy, hx, hy + 3); g.fill(); } 
+    g.globalAlpha = 1;
+    H.drag([[26, 64], [60, 72]], { a: 0.15, b: 0.6, size: 0.75 });
+  }),
+  '⭐',
+];
 const MENU = {
-  id: 'kitchen2', title: '噗噗小廚房 第二季', menuLabel: '☰ 選單',
+  id: 'kitchen2', title: '噗噗小廚房 第二季', menuLabel: '☰ 選單', how: HOW,
   html: '<p>七家店開張囉！把材料<b>拖</b>到工作台（點一下也可以），照客人泡泡裡的圖做點心，做好拖給客人。左下 ↩ 可以復原，右下 ➡ 可以跳到下一步 ^_^</p>',
   picks: [{ key: 'shop', title: '要開哪一家店？', def: 'cake', options: [{ id: 'cake', label: '🎂 蛋糕店', sub: '烤・抹・裝飾' }, { id: 'sushi', label: '🍣 壽司店', sub: '捲・切・握' }, { id: 'ice', label: '🍦 冰淇淋店', sub: '疊・淋・撒' }, { id: 'pizza', label: '🍕 披薩店', sub: '推・抹・烤' }, { id: 'drink', label: '🧋 飲料店', sub: '倒・搖・加' }, { id: 'pan', label: '🥞 鬆餅店', sub: '倒・翻・疊' }, { id: 'dump', label: '🥟 餃子店', sub: '包・捏・蒸' }] }],
   modesTitle: '怎麼玩？',

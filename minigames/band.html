@@ -2174,13 +2174,39 @@ function drawFloats() {
 // =====================================================================
 // menu
 // =====================================================================
+// 圖解（開始畫面最上面）：點一下樂手 → 開始演奏；再點一下 → 休息；大家一起演奏 → 好好聽 😀
+function howStage(g) { const gr = g.createLinearGradient(0, 0, 0, 100); gr.addColorStop(0, '#fff3d6'); gr.addColorStop(0.62, '#ffe2b0'); gr.addColorStop(0.63, '#e7b47a'); gr.addColorStop(1, '#c98a4e'); g.fillStyle = gr; g.fillRect(0, 0, 100, 100); }
+function howPlayer(g, H, id, cx, by, k, on) {   // 樂手台＋樂手（和遊戲裡同一套畫法）
+  const rs = riserImg(INSTR[id].c, on, null, k); g.drawImage(rs.cv, cx - rs.ox, by - rs.oy, rs.w, rs.h);
+  withCtx(g, () => { c.save(); c.translate(cx, by); c.scale(k, k); drawMusician(id, { on, h: on ? 0.5 + 0.5 * Math.abs(Math.sin(H.p * Math.PI * 8)) : 0, ph: on ? H.p * 4 : 0, beat: 0, cym: on ? 0.6 : 0, sleep: !on, happy: on }); c.restore(); });
+}
+function howNotes(g, H, cx, cy, col) { withCtx(g, () => { for (let i = 0; i < 3; i++) { const ph = H.still ? 0.25 + i * 0.25 : (H.p * 1.5 + i / 3) % 1; c.globalAlpha = 1 - ph * 0.8; noteGlyph(cx - 14 + i * 14 + Math.sin(ph * 6) * 3, cy - ph * 22, 3.2, col); } c.globalAlpha = 1; }); }
+function howZz(g, H, cx, cy) { g.fillStyle = '#7a8ce0'; g.font = '900 9px sans-serif'; g.textAlign = 'center'; for (let i = 0; i < 2; i++) { const ph = H.still ? 0.3 + i * 0.4 : (H.p + i * 0.5) % 1; g.globalAlpha = 1 - ph; g.fillText('z', cx + i * 6, cy - ph * 12); } g.globalAlpha = 1; }
+const HOW = [
+  (g, H) => {   // 點一下樂手：開始演奏
+    howStage(g); const on = H.still || H.p > 0.35;
+    howPlayer(g, H, 'drums', 50, 84, 0.42, on); if (on) howNotes(g, H, 50, 30, INSTR.drums.c); else howZz(g, H, 66, 34);
+    H.tap(60, 62, { at: 0.3, size: 0.8 });
+  },
+  (g, H) => {   // 再點一下：休息
+    howStage(g); const on = !H.still && H.p < 0.35;
+    howPlayer(g, H, 'drums', 50, 84, 0.42, on); if (on) howNotes(g, H, 50, 30, INSTR.drums.c); else howZz(g, H, 66, 34);
+    H.tap(60, 62, { at: 0.3, size: 0.8 });
+  },
+  (g, H) => {   // 大家一起演奏
+    howStage(g);
+    howPlayer(g, H, 'piano', 27, 84, 0.3, true); howPlayer(g, H, 'drums', 73, 84, 0.3, true);
+    howNotes(g, H, 50, 34, '#b47cff');
+    for (const [sx, sy] of [[12, 14], [88, 14]]) H.star(sx, sy, 7);
+  },
+];
 const stLabel = n => progress[n] ? ' ' + '⭐'.repeat(progress[n]) : '';
 function menu() {
   state = 'menu'; setBand([], true); med = null;
   const pick = clamp(MG.store.get('band.pickLevel', 1), 1, LEVELS.length);
   LV = LEVELS[pick - 1]; MODE = null; slots = bandOf(LV).map(id => ({ id, on: false, h: 0, pop: 0, shake: 0, lead: 0, hat: null, cx: 0, by: 0, s: 1 })); layout();
   MG.choose({
-    id: 'band', title: '噗噗樂團',
+    id: 'band', title: '噗噗樂團', how: HOW,
     html: `<p>小動物樂團開演唱會囉！<b>點一下樂手</b>就開始演奏，再點一下休息。不管怎麼組合，大家的拍子都對得剛剛好 ^_^</p><p>40 關有 😴 叫醒樂團、🖼️ 照圖組樂團、🥁 打拍子、🦜 你敲我也敲、👂 猜猜誰在演奏、🎪 點歌、🐢 快慢、🌈 換音調、🎵 彈兒歌、🧩 做一首歌、👗 換衣服、🎙️ 錄音自由演奏，還有新的 🎧 聽樂器、🧱 疊音樂、🪄 小小指揮家、🌟 聚光燈獨奏和 🎼 大合奏！新團員：🐭 小提琴、🐸 長笛。</p>`,
     modes: [{ id: 'calm', label: '🐢 慢慢玩', sub: '打拍子慢一點、更寬鬆' }, { id: 'norm', label: '🎵 一般', sub: '正常速度' }],
     modesTitle: '速度',

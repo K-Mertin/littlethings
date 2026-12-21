@@ -1224,11 +1224,50 @@ function start(lv) {
     MG.panel({ title: fresh.map(f => NEWS[f][0]).join('＋'), html: fresh.map(f => `<p>${NEWS[f][1]}</p>`).join(''), buttons: [{ label: '開始', on: begin }] });
   } else begin();
 }
+// 圖解（開始畫面最上面）：翻開一張 → 再翻一張一樣的 → 配對成功 → ⭐
+// 牌面用遊戲自己的動物圖（SVG 先畫成圖片，還沒載好時先用表情符號）
+const HOWIMG = {};
+function howPic(id) {
+  let im = HOWIMG[id];
+  if (!im) { im = HOWIMG[id] = new Image(); im.src = 'data:image/svg+xml,' + encodeURIComponent(SVW('0 0 100 100', art('A:' + id)[0])); }
+  return im;
+}
+function howCard(g, cx, cy, w, h, face, flip, good) {   // flip: 0 = 背面，1 = 正面（中間會壓扁像在翻牌）
+  const T = TH.meadow, sx = Math.abs(Math.cos(flip * Math.PI)), up = flip > 0.5;
+  g.save(); g.translate(cx, cy); g.scale(Math.max(0.04, sx), 1);
+  g.fillStyle = 'rgba(40,60,20,.25)'; g.beginPath(); g.roundRect(-w / 2, -h / 2 + 2, w, h, 5); g.fill();
+  if (up) {
+    g.fillStyle = good ? '#eaffea' : '#fff6e2'; g.strokeStyle = good ? '#4cc96a' : '#e9c977'; g.lineWidth = good ? 2.4 : 1.6; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 5); g.fill(); g.stroke();
+    const im = howPic(face); if (im.complete && im.naturalWidth) g.drawImage(im, -w * 0.45, -w * 0.45, w * 0.9, w * 0.9); else { g.font = `${w * 0.6}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ANI[face].em, 0, 1); }
+  } else {
+    const gr = g.createRadialGradient(-w * 0.2, -h * 0.25, 1, 0, 0, h * 0.7); gr.addColorStop(0, T.b[0]); gr.addColorStop(1, T.b[1]);
+    g.fillStyle = gr; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 5); g.fill();
+    g.strokeStyle = T.ring; g.lineWidth = 1.2; g.beginPath(); g.roundRect(-w / 2 + 2.5, -h / 2 + 2.5, w - 5, h - 5, 4); g.stroke();
+    MG.puPu(g, 0, 0, w * 0.2, 'happy', 0, {});
+  }
+  g.restore();
+}
+function howTable(g) { g.fillStyle = '#a6e08f'; g.fillRect(0, 0, 100, 100); g.fillStyle = 'rgba(255,255,255,.3)'; for (let i = 0; i < 6; i++) { g.beginPath(); g.arc(10 + (i % 3) * 40, 12 + Math.floor(i / 3) * 70, 3, 0, 7); g.fill(); } }
+const HCARD = [[30, 28, 'dog'], [70, 28, 'cat'], [30, 72, 'cat'], [70, 72, 'dog']];
+const HOW = [
+  (g, H) => {   // 點一張牌：翻開
+    howTable(g); const f = H.k(0.3, 0.5);
+    HCARD.forEach(([cx, cy, id], i) => howCard(g, cx, cy, 34, 40, id, i === 0 ? f : 0));
+    H.tap(34, 36, { at: 0.3, size: 0.8 });
+  },
+  (g, H) => {   // 再點一張一樣的：配對成功，亮綠色
+    howTable(g); const f = H.k(0.3, 0.5), ok = H.still || H.p > 0.55;
+    HCARD.forEach(([cx, cy, id], i) => howCard(g, cx, cy, 34, 40, id, i === 0 ? 1 : i === 3 ? f : 0, ok && (i === 0 || i === 3)));
+    if (ok) for (const [sx, sy, d] of [[50, 50, 0], [14, 10, 0.3], [88, 92, 0.6]]) H.spark(sx, sy, 6, H.still ? 1 : Math.abs(Math.sin((H.p + d) * 7)));
+    H.tap(74, 80, { at: 0.3, size: 0.8 });
+  },
+  '⭐',
+];
 function menu() {
   if (state !== 'play' && state !== 'peek') state = 'ready';
   const done = MG.store.get('memory.done', []);
   MG.choose({
-    id: 'memory', title: '翻翻記憶',
+    id: 'memory', title: '翻翻記憶', how: HOW,
     html: `<p>翻開兩張牌，一樣的就配對成功。用最少的步數、最快的時間全部找完！不限時間，慢慢翻 ^_^</p><p>40 關裡有 🐶 動物、🚗 交通工具、🍎 食物、🐠 海洋、🦖 恐龍，還有 👀 先偷看、🔢 數字和點點、🌑 找影子、🍼 媽媽和寶寶、🔷 形狀顏色、🔀 會換位置、🍀 三張一樣！</p><p>新玩法：🥕 動物愛吃什麼、🏠 動物的家、🎵 聽聲音配對、✂️ 拼半張圖、🎠 旋轉木馬，最後還有 🏆 大結局！配對成功的牌會飛進旁邊的貼紙本喔。</p>`,
     levels: { count: LEVELS.length, max: LEVELS.length, label: n => `${LEVELS[n - 1].name}・${LEVELS[n - 1].n * (LEVELS[n - 1].k || 2)} 張${done.includes(n) ? ' ✓' : ''}${MG.best(recKey(n)) != null ? '・最快 ' + fmt(MG.best(recKey(n))) : ''}`, short: n => lvShort(n) + (done.includes(n) ? '<small>✓</small>' : '') },
     keys: '點牌翻開　鍵盤可用 <kbd>Tab</kbd> 移動、<kbd>Enter</kbd> 翻牌',

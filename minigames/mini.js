@@ -2,7 +2,7 @@
 'use strict';
 const MG = (() => {
   // 版號：每次合併更新時一起改（修正 → 第三碼 +1；新遊戲／新功能 → 第二碼 +1）
-  const VERSION = '1.143.0', BUILT = '2026/12/20';
+  const VERSION = '1.144.0', BUILT = '2026/12/21';
   const LS = 'puputown.';
   const store = {
     get(k, d) { try { const v = localStorage.getItem(LS + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -125,11 +125,127 @@ const MG = (() => {
     };
     sync(); row.insertAdjacentHTML('beforeend', `<span class="mg-ver">v${VERSION}</span>`); return row;
   }
-  function panel({ title, html = '', buttons = [], keys = '' }) {
+  // ---------- 圖解：開始畫面最上面的一排小圖（給還不認字的孩子看怎麼玩） ----------
+  // how = [panel, panel, …, result]（2～4 格，格子中間自動加 ➜）；每格是 (g, H) => {…}，在 100×100 的格子裡畫
+  //   g = 畫布（已縮放成 100×100），H = 小幫手：H.tap(x,y) 點一下、H.swipe(x0,y0,x1,y1) 滑一下、H.drag([[x,y],…]) 按住拖、
+  //   H.hand(x,y,{press}) 一隻手、H.arrow(…)、H.star(x,y,r)、H.pupu(x,y,r,mood,opts)、H.bg(色)、H.emoji(字,x,y,大小)、H.k(a,b) 動畫進度 0→1
+  //   最後一格可以直接寫 '⭐'（大星星）或 '😀'（開心的噗噗）。也可以給 { panels: [...], label: '說明' }
+  // 動畫很輕（約 30fps、只在選單打開時跑）；系統設定「減少動態」時只畫一張靜止圖，手勢改用箭頭表示
+  const HOW_P = 2.4;   // 每一格動畫一輪幾秒
+  const howList = how => { const a = how && (Array.isArray(how) ? how : how.panels); return a && a.length ? { panels: a.slice(0, 4), label: (how && how.label) || '怎麼玩的圖解' } : null; };
+  const howHTML = hw => `<div class="mg-how" role="img" aria-label="${hw.label}">` + hw.panels.map((_, i) => (i ? '<i aria-hidden="true">➜</i>' : '') + '<canvas width="200" height="200"></canvas>').join('') + '</div>';
+  const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+  const ease = v => v * v * (3 - 2 * v);
+  function howHelpers(g, p, still) {
+    const H = { g, p, still, t: p * HOW_P };
+    // 這一輪在 a～b 之間的進度（緩進緩出）；靜止圖一律是 1：畫「做完的樣子」，手勢改用箭頭
+    H.k = (a, b) => still ? 1 : ease(clamp01((p - a) / (b - a)));
+    H.bg = (top, bottom) => { if (bottom) { const gr = g.createLinearGradient(0, 0, 0, 100); gr.addColorStop(0, top); gr.addColorStop(1, bottom); g.fillStyle = gr; } else g.fillStyle = top; g.fillRect(0, 0, 100, 100); };
+    H.pupu = (x, y, r, mood = 'happy', o = {}) => puPu(g, x, y, r, mood, o.squash || 0, o);
+    H.emoji = (ch, x, y, size = 20) => { g.save(); g.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, x, y); g.restore(); };
+    H.star = (x, y, r, col = '#ffc83d') => {
+      g.save(); g.translate(x, y); g.beginPath();
+      for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.48 : r; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      g.closePath(); g.fillStyle = col; g.strokeStyle = '#d98a00'; g.lineWidth = Math.max(1.5, r * 0.12); g.lineJoin = 'round'; g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(-r * 0.22, -r * 0.25, r * 0.16, r * 0.09, -0.6, 0, 7); g.fill(); g.restore();
+    };
+    H.spark = (x, y, r, a = 1) => { g.save(); g.globalAlpha = a; g.fillStyle = '#ffd54a'; g.translate(x, y); g.beginPath(); for (let i = 0; i < 8; i++) { const an = i * Math.PI / 4, rr = i % 2 ? r * 0.3 : r; g.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); } g.fill(); g.restore(); };
+    // 從 (x0,y0) 指到 (x1,y1) 的箭頭；bend > 0 往上彎
+    H.arrow = (x0, y0, x1, y1, o = {}) => {
+      const col = o.color || '#ff8a1c', bend = o.bend || 0, mx = (x0 + x1) / 2, my = (y0 + y1) / 2 - bend;
+      g.save(); g.strokeStyle = col; g.fillStyle = col; g.lineWidth = o.width || 4; g.lineCap = 'round';
+      if (o.dash) g.setLineDash(o.dash);
+      g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(mx, my, x1, y1); g.stroke(); g.setLineDash([]);
+      const an = Math.atan2(y1 - my, x1 - mx), s = o.head || 8;
+      g.beginPath(); g.moveTo(x1 + Math.cos(an) * 2, y1 + Math.sin(an) * 2); g.lineTo(x1 - Math.cos(an - 0.55) * s, y1 - Math.sin(an - 0.55) * s); g.lineTo(x1 - Math.cos(an + 0.55) * s, y1 - Math.sin(an + 0.55) * s); g.closePath(); g.fill(); g.restore();
+    };
+    // 卡通小手：食指指尖在 (x, y)，手從右下方伸過來
+    H.hand = (x, y, o = {}) => {
+      const s = (o.size || 1) * (1 - (o.press || 0) * 0.1), a = o.a == null ? -0.42 : o.a;
+      g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s); g.globalAlpha = o.alpha == null ? 1 : o.alpha;
+      g.lineJoin = 'round'; g.lineCap = 'round'; g.lineWidth = 2.2; g.strokeStyle = '#4a3426'; g.fillStyle = '#fff6ec';
+      g.shadowColor = 'rgba(40,30,20,.25)'; g.shadowBlur = 4; g.shadowOffsetY = 2 + (1 - (o.press || 0)) * 2;
+      const rr = (x0, y0, w, h, r) => { g.beginPath(); g.moveTo(x0 + r, y0); g.arcTo(x0 + w, y0, x0 + w, y0 + h, r); g.arcTo(x0 + w, y0 + h, x0, y0 + h, r); g.arcTo(x0, y0 + h, x0, y0, r); g.arcTo(x0, y0, x0 + w, y0, r); g.closePath(); };
+      rr(-4.5, 0, 9, 22, 4.5); g.fill(); g.shadowColor = 'transparent'; g.stroke();   // 食指
+      g.shadowColor = 'rgba(40,30,20,.25)';
+      rr(-6, 13, 22, 20, 8); g.fill(); g.shadowColor = 'transparent'; g.stroke();        // 手掌
+      g.beginPath(); g.ellipse(-6.5, 22, 4.2, 7, -0.5, 0, 7); g.fill(); g.stroke();      // 大拇指
+      rr(-4.5, 0, 9, 16, 4.5); g.fill();                                                  // 食指蓋在手掌上緣
+      g.beginPath(); g.moveTo(-4.5, 14); g.lineTo(-4.5, 4.5); g.arcTo(-4.5, 0, 0, 0, 4.5); g.arcTo(4.5, 0, 4.5, 4.5, 4.5); g.lineTo(4.5, 14); g.stroke();
+      g.lineWidth = 1.6; g.beginPath(); for (const fx of [9.5, 14]) { g.moveTo(fx - 4.5, 15.5); g.quadraticCurveTo(fx, 12, fx + 1.5, 17); } g.stroke();   // 彎起來的手指
+      g.fillStyle = 'rgba(255,170,150,.5)'; g.beginPath(); g.ellipse(0, 3.2, 2.4, 1.6, 0, 0, 7); g.fill();   // 指甲
+      g.restore();
+    };
+    const ring = (x, y, k, col) => { if (k <= 0 || k >= 1) return; g.save(); g.globalAlpha = 1 - k; g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 4 + k * 14, 0, 7); g.stroke(); g.restore(); };
+    // 點一下：手放下來、按一下（冒出圈圈）、再抬起來；at = 按下去的時間點（預設 .35）
+    H.tap = (x, y, o = {}) => {
+      const at = o.at == null ? 0.35 : o.at, col = o.color || '#ff8a1c';
+      if (still) { g.save(); g.strokeStyle = col; g.lineWidth = 3; for (const r of [7, 13]) { g.globalAlpha = r === 7 ? 0.9 : 0.5; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); } g.restore(); H.hand(x, y, { press: 1, size: o.size }); return; }
+      const down = clamp01((p - (at - 0.18)) / 0.18), up = clamp01((p - (at + 0.12)) / 0.2), lift = 1 - ease(down) + ease(up) * 0.6;
+      ring(x, y, (p - at) / 0.5, col); ring(x, y, (p - at - 0.12) / 0.5, col);
+      H.hand(x + lift * 9, y + lift * 11, { press: down >= 1 && up <= 0 ? 1 : 0, size: o.size, alpha: clamp01(Math.min(p / 0.08, (1 - p) / 0.08)) });
+    };
+    // 滑一下／按住拖：手在 a～b 之間沿著這些點移動，後面留下一道淡淡的線
+    const along = (pts, k) => {
+      const seg = []; let tot = 0;
+      for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); tot += l; }
+      let d = k * tot, i = 0; while (i < seg.length - 1 && d > seg[i]) { d -= seg[i]; i++; }
+      const f = seg[i] ? d / seg[i] : 0; return { x: pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, y: pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f, i };
+    };
+    H.drag = (pts, o = {}) => {
+      const a = o.a == null ? 0.15 : o.a, b = o.b == null ? 0.65 : o.b, col = o.color || '#ff8a1c';
+      if (still) {
+        g.save(); g.strokeStyle = col; g.globalAlpha = 0.85; g.lineWidth = 4; g.lineCap = 'round'; g.lineJoin = 'round'; g.setLineDash([1, 7]);
+        g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); g.restore();
+        const n = pts.length, [x1, y1] = pts[n - 1], [x0, y0] = pts[n - 2];
+        H.arrow(x0 + (x1 - x0) * 0.6, y0 + (y1 - y0) * 0.6, x1, y1, { color: col, head: 9 });
+        H.hand(x1, y1, { press: o.lift ? 0 : 1, size: o.size }); return;
+      }
+      const k = H.k(a, b), q = along(pts, k);
+      if (k > 0) { g.save(); g.strokeStyle = col; g.globalAlpha = 0.45 * (1 - clamp01((p - b) / 0.3)); g.lineWidth = 6; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i <= q.i; i++) g.lineTo(pts[i][0], pts[i][1]); g.lineTo(q.x, q.y); g.stroke(); g.restore(); }
+      const pressed = o.lift ? (p > a && p < b) : (p > a - 0.05 && p < b + 0.1);
+      H.hand(q.x, q.y, { press: pressed ? 1 : 0, size: o.size, alpha: clamp01(Math.min(p / 0.08, (1 - p) / 0.08)) });
+    };
+    H.swipe = (x0, y0, x1, y1, o = {}) => H.drag([[x0, y0], [x1, y1]], { a: 0.2, b: 0.55, lift: true, ...o });
+    return H;
+  }
+  const HOW_END = {
+    '⭐': (g, H) => { H.bg('#fff8dc', '#ffefb8'); const k = H.still ? 1 : 0.9 + Math.sin(H.p * Math.PI * 2) * 0.1; H.star(50, 52, 30 * k); for (const [x, y, d] of [[18, 22, 0], [82, 26, 0.3], [80, 80, 0.6], [20, 78, 0.45]]) H.spark(x, y, 7, H.still ? 1 : 0.4 + 0.6 * Math.abs(Math.sin((H.p + d) * Math.PI * 2))); },
+    '😀': (g, H) => { H.bg('#eafbf0', '#d2f3de'); const j = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 2)) * 8; H.pupu(50, 60 - j, 25, 'yay', { arms: 'up', squash: j ? 0 : 0.06 }); for (const [x, y] of [[16, 22], [84, 22]]) H.star(x, y, 8); },
+  };
+  HOW_END['😊'] = HOW_END['😀'];
+  function howStart(el, hw) {
+    if (!el) return;
+    const cvs = [...el.querySelectorAll('canvas')], still = reduceMotion(), dpr = Math.min(2, window.devicePixelRatio || 1);
+    const drawAll = p => {
+      if (!el.isConnected) return false;
+      cvs.forEach((c, i) => {
+        const want = Math.max(64, Math.min(320, Math.round((c.clientWidth || 100) * dpr)));
+        if (c.width !== want) { c.width = want; c.height = want; }
+        const g = c.getContext('2d'); if (!g) return;
+        g.setTransform(want / 100, 0, 0, want / 100, 0, 0); g.clearRect(0, 0, 100, 100);
+        const f = hw.panels[i], fn = typeof f === 'function' ? f : HOW_END[f] || HOW_END['⭐'];
+        g.save(); try { fn(g, howHelpers(g, p, still)); } catch (e) { if (!howStart.warned) { howStart.warned = true; console.error(e); } } g.restore();
+      });
+      return true;
+    };
+    if (still) { drawAll(0.62); const re = () => { if (!drawAll(0.62)) removeEventListener('resize', re); }; addEventListener('resize', re); for (const ms of [300, 1000, 2500]) setTimeout(() => drawAll(0.62), ms); return; }   // 再畫幾次：圖片晚一點載好也會出現
+    const t0 = performance.now(); let last = -1;
+    const tick = now => {
+      if (!el.isConnected || !over || over.hidden) return;
+      requestAnimationFrame(tick);
+      if (now - last < 33) return; last = now;
+      drawAll(((now - t0) / 1000 / HOW_P) % 1);
+    };
+    drawAll(0); requestAnimationFrame(tick);
+  }
+  function panel({ title, html = '', buttons = [], keys = '', how = null }) {
     // a fresh overlay every time it reopens: some tablets (iPad Safari) keep a stale, unscrollable layer for an overlay that was hidden and shown again
     if (over && over.hidden) { over.remove(); over = null; }
     if (!over) { over = document.createElement('div'); over.className = 'mg-over'; document.body.append(over); }
-    over.innerHTML = `<div class="mg-card" role="dialog" aria-modal="true"><h2></h2><div class="mg-body">${heroText(html)}</div><div class="mg-btns"></div>` +
+    const hw = howList(how);
+    over.innerHTML = `<div class="mg-card" role="dialog" aria-modal="true"><h2></h2><div class="mg-body">${hw ? howHTML(hw) : ''}${heroText(html)}</div><div class="mg-btns"></div>` +
       (keys ? `<div class="mg-keys">${keys}</div>` : '') + `</div>`;
     over.querySelector('h2').textContent = heroText(title);
     over.querySelector('.mg-card').append(zoomRow());
@@ -142,6 +258,7 @@ const MG = (() => {
       if (i === 0) setTimeout(() => el.focus({ preventScroll: true }), 30);
     });
     over.hidden = false;
+    if (hw) howStart(over.querySelector('.mg-how'), hw);
   }
   function hide() { if (over) over.hidden = true; paused = null; }
   const panelOpen = () => over && !over.hidden;
@@ -599,7 +716,7 @@ const MG = (() => {
   for (const t of ['pointerdown', 'pointermove']) addEventListener(t, e => { if (paused && !(e.target.closest && e.target.closest('.mg-over,.mg-bar'))) e.stopImmediatePropagation(); }, true);
 
   // ---------- start screen with a mode choice and (optionally) a level choice ----------
-  // o = { id, title, html, keys, modes: [{ id, label, sub }], picks: [{ key, title, options: [{ id, label, sub }] }],
+  // o = { id, title, html, how（圖解，見上面 howHelpers）, keys, modes: [{ id, label, sub }], picks: [{ key, title, options: [{ id, label, sub }] }],
   //       levels: { count, max, label? }, start(mode, level, picks), playing?, restore?, onPause? }
   let chooseMenu = null;
   function choose(o) {
@@ -632,7 +749,7 @@ const MG = (() => {
     const modesHtml = o.modes ? `${o.picks ? `<p class="mg-pick-h">${o.modesTitle || '要不要計時？'}</p>` : ''}<div class="mg-pick">${o.modes.map(m => `<button type="button" class="mg-opt${nw(m.fresh && !triedSet.has('M' + m.id))}" data-mode="${m.id}">${m.label}<small>${m.sub || ''}</small></button>`).join('')}</div>` : '';
     const html = (o.html || '') + (modesFirst ? modesHtml + picksHtml : picksHtml + modesHtml) +
       (o.levels ? `<div class="mg-lvwrap"><p class="mg-pick-h">${o.levelsTitle || '從哪一關開始？'}</p>` + lvGrid() + '</div>' : '');
-    panel({ title: o.title, html, keys: o.keys, buttons: [{ label: isPause ? '重新開始' : '開始', alt: !!isPause, on: () => { store.set(o.id + '.pickMode', mode); store.set(o.id + '.pickLevel', lvl); for (const k in picks) store.set(o.id + '.pick.' + k, picks[k]); stampTry(o, mode, lvl, picks); o.start(mode, lvl, picks); } }, ...(o.extra || [])] });
+    panel({ title: o.title, html, how: o.how, keys: o.keys, buttons: [{ label: isPause ? '重新開始' : '開始', alt: !!isPause, on: () => { store.set(o.id + '.pickMode', mode); store.set(o.id + '.pickLevel', lvl); for (const k in picks) store.set(o.id + '.pick.' + k, picks[k]); stampTry(o, mode, lvl, picks); o.start(mode, lvl, picks); } }, ...(o.extra || [])] });
     const sync = () => {
       const mo = modeOf(mode), lw = over.querySelector('.mg-lvwrap');
       if (lw) lw.hidden = !!mo.noLevels;
