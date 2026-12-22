@@ -148,8 +148,8 @@ let state = 'menu';   // menu | play | win
 let paused = false;
 const fx = { iris: null };
 
-function buildLevel(idx) {
-  const def = LEVELS[idx];
+// def 平常就是 LEVELS[idx]；告示牌圖解會傳一張小地圖進來（idx 是 -1）
+function buildLevel(idx, def = LEVELS[idx]) {
   const rows = def.map.map(s => s.split(''));
   const h = rows.length, w = Math.max(...rows.map(r => r.length));
   rows.forEach(r => { while (r.length < w) r.push('.'); });
@@ -206,7 +206,7 @@ function buildLevel(idx) {
         break;
       }
       default:
-        if (ch >= '1' && ch <= '9') lv.signs.push({ x, y, text: (def.hints && def.hints[ch]) || '' });
+        if (ch >= '1' && ch <= '9') lv.signs.push({ x, y, text: (def.hints && def.hints[ch]) || '', pics: (def.pics && def.pics[ch]) || null });
     }
     if (!KEEP.has(ch)) rows[r][c] = '.';
   }
@@ -1488,8 +1488,251 @@ function drawRain(view, t, dense) {
   ctx.stroke();
 }
 
+// ───────────── 告示牌圖解（給還不認字的孩子） ─────────────
+// 球走到告示牌旁邊時，說明框最上面多一排會動的小圖（1～4 格，格子中間有 ➜），原本的文字還在下面。
+// 每一格是一張用遊戲自己的畫法畫的小地圖（地面、刺、彈簧、輸送帶、磁鐵……都是同一套圖），
+// 球照著劇本動；角落畫出要按的鍵（用觸控的話畫成螢幕上的 ◀ ▶ ⤒ 按鈕），一隻小手按著它；
+// 對的做法右上角打 ✓，會死掉的做法打 ✗。最後一格可以是 '⭐'（過關的大星星）。
+// 關卡資料的 pics 寫每個告示牌用哪幾格（下面 HOW 的名字）。圖裡不寫字。
+// 每 2.4 秒一輪（說明框出現時才畫）；系統設定「減少動態」時只畫一張「做完的樣子」：球走過的路畫成虛線箭頭。
+// 只動畫面，不碰物理：小地圖是另外用 buildLevel 做出來的，畫的時候暫時把 L 換成它，畫完馬上換回來。
+const HOW_P = 2.4, HOW_PX = 104, HOW_GAP = 24, HOW_H = 126;   // 一格寬 100、高 126：上面 100×100 是小地圖，下面一條放要按的鍵
+const HOW = window.BOUNCE_HOW || {};   // 每一格的劇本在 how.js
+const howEase = v => v * v * (3 - 2 * v), howClamp = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const howStill = (() => { try { const m = matchMedia('(prefers-reduced-motion: reduce)'); return () => !!m.matches; } catch (e) { return () => false; } })();
+let howSign = null, howT = 0, howWarned = false;
+const howLevels = new Map();
+
+// 一格圖解的小幫手（座標都是「格」：x 是左右，b 是球的底部／地面的高度，第 0 列在最上面）
+function howKit(M, p, still) {
+  const S = {
+    M, p, still, balls: [], keys: [], marks: [], fx: [],
+    // a～b 之間的進度 0→1（緩進緩出）；靜止圖一律是 1
+    k: (a, b) => still ? 1 : howEase(howClamp((p - a) / (b - a))),
+    lin: (a, b) => still ? 1 : howClamp((p - a) / (b - a)),
+    at: a => still || p >= a,
+    // 按鍵：name = left／right／jump／restart，on = [a, b] 或 [[a, b], [c, d]]（按住的時間）；hold 為真時手旁邊畫一圈「按住」
+    key(name, on, o = {}) { const rs = typeof on[0] === 'number' ? [on] : on; S.keys.push({ name, down: still ? true : rs.some(([a, b]) => p >= a && p < b), hold: o.hold, rs }); },
+    mark(kind, at = 0.7) { S.marks.push({ kind, a: still ? 1 : howClamp((p - at) / 0.12) }); },
+    // 球：kf = [[p, x, b, 跳多高], …]；o.big（大球）、o.grow／o.shrink（第幾秒變大／變小）、o.die（在那一刻被刺到，冒煙）、o.hide [a, b]、o.stillAt
+    ball(kf, o = {}) { S.balls.push({ kf, o }); },
+    poof: (x, y, at, col, inStill = true) => S.fx.push({ type: 'poof', x, y, at, col, inStill }),
+    sparkle: (x, y, at) => S.fx.push({ type: 'spark', x, y, at }),
+    // 彎彎的虛線箭頭（例如「掉下去 → 回到旗子」），at 之後出現
+    arrow: (x0, y0, x1, y1, o = {}) => S.fx.push({ type: 'arrow', x0, y0, x1, y1, bend: o.bend || 0, at: o.at || 0 }),
+    draw: fn => S.fx.push({ type: 'fn', fn }),
+    T,
+  };
+  return S;
+}
+// 球在 q 這一刻的位置
+function howBallAt(kf, q) {
+  if (q <= kf[0][0]) return { x: kf[0][1], b: kf[0][2], dir: 0 };
+  for (let i = 1; i < kf.length; i++) {
+    const [p0, x0, b0] = kf[i - 1], [p1, x1, b1, hop = 0] = kf[i];
+    if (q <= p1) {
+      const f = p1 > p0 ? (q - p0) / (p1 - p0) : 1;
+      return { x: x0 + (x1 - x0) * f, b: b0 + (b1 - b0) * f - hop * 4 * f * (1 - f), dir: Math.sign(x1 - x0) };
+    }
+  }
+  const e = kf[kf.length - 1]; return { x: e[1], b: e[2], dir: 0 };
+}
+function howDrawBall(bl, p, still) {
+  const { kf, o } = bl;
+  const sizeAt = q => o.grow != null ? (q >= o.grow ? 'b' : 'n') : o.shrink != null ? (q >= o.shrink ? 'n' : 'b') : o.big ? 'b' : 'n';
+  const endP = o.die != null ? o.die : o.stillAt != null ? o.stillAt : kf[kf.length - 1][0];
+  const q = still ? endP : p;
+  if (still) {
+    // 靜止圖：走過的路畫成虛線，最後一段加箭頭
+    const pts = []; for (let i = 0; i <= 40; i++) { const s = kf[0][0] + (endP - kf[0][0]) * i / 40, at = howBallAt(kf, s), r = SIZE[sizeAt(s)] / T; pts.push([at.x * T, (at.b - r) * T]); }
+    ctx.save(); ctx.strokeStyle = 'rgba(255,138,28,.9)'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.setLineDash([2, 10]);
+    ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+  }
+  if (o.hide && q >= o.hide[0] && q < o.hide[1]) return;
+  if (o.die != null && q > o.die) return;
+  const at = howBallAt(kf, q), sz = sizeAt(q), r = SIZE[sz];
+  // 臉朝最近一次移動的方向
+  let face = 1; for (let s = q; s >= kf[0][0]; s -= 0.02) { const d = howBallAt(kf, s).dir; if (d) { face = d; break; } }
+  const cx = at.x * T, cy = at.b * T - r;
+  drawBall(cx, cy, r, sz === 'b', 0, at.x * T / r, face);
+}
+function howFx(S, e) {
+  const { p, still } = S;
+  if (e.type === 'fn') { e.fn(); return; }
+  if (e.type === 'arrow') {
+    if (!still && p < e.at) return;
+    const a = still ? 1 : howClamp((p - e.at) / 0.12), x0 = e.x0 * T, y0 = e.y0 * T, x1 = e.x1 * T, y1 = e.y1 * T;
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 - e.bend * T;
+    ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = '#ff8a1c'; ctx.fillStyle = '#ff8a1c'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.setLineDash([3, 11]);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.stroke(); ctx.setLineDash([]);
+    const an = Math.atan2(y1 - my, x1 - mx);
+    ctx.beginPath(); ctx.moveTo(x1 + Math.cos(an) * 6, y1 + Math.sin(an) * 6); ctx.lineTo(x1 - Math.cos(an - 0.55) * 18, y1 - Math.sin(an - 0.55) * 18); ctx.lineTo(x1 - Math.cos(an + 0.55) * 18, y1 - Math.sin(an + 0.55) * 18); ctx.closePath(); ctx.fill();
+    ctx.restore(); return;
+  }
+  if (still && e.inStill === false) return;
+  const k = still ? 0.5 : (p - e.at) / 0.4;
+  if (k < 0 || k > 1) return;
+  const x = e.x * T, y = e.y * T;
+  ctx.save();
+  if (e.type === 'poof') {
+    ctx.globalAlpha = 1 - k * 0.8; ctx.fillStyle = e.col || '#ef4b3f';
+    for (let i = 0; i < 9; i++) { const a = i * 0.7, d = 6 + k * 34; ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, 6 * (1 - k * 0.6), 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#fff4b0'; ctx.globalAlpha = 1 - k; ctx.beginPath(); ctx.arc(x, y, 14 * (1 - k), 0, 7); ctx.fill();
+  } else {
+    ctx.globalAlpha = 1 - k; ctx.fillStyle = '#fff6b0';
+    for (const [dx, dy, s] of [[-18, -14, 1], [16, -20, 0.8], [20, 10, 0.7], [-14, 16, 0.6]]) { star5(ctx, x + dx * (0.6 + k), y + dy * (0.6 + k), 9 * s, 3.5 * s); ctx.fill(); }
+  }
+  ctx.restore();
+}
+// 小手（食指指尖在 x, y），和遊戲小屋的圖解是同一隻
+function howHand(g, x, y, press, size = 1) {
+  const s = size * (1 - press * 0.1);
+  g.save(); g.translate(x, y); g.rotate(-0.42); g.scale(s, s);
+  g.lineJoin = 'round'; g.lineCap = 'round'; g.lineWidth = 2.2; g.strokeStyle = '#4a3426'; g.fillStyle = '#fff6ec';
+  const r2 = (x0, y0, w, h, r) => { g.beginPath(); g.moveTo(x0 + r, y0); g.arcTo(x0 + w, y0, x0 + w, y0 + h, r); g.arcTo(x0 + w, y0 + h, x0, y0 + h, r); g.arcTo(x0, y0 + h, x0, y0, r); g.arcTo(x0, y0, x0 + w, y0, r); g.closePath(); };
+  r2(-4.5, 0, 9, 22, 4.5); g.fill(); g.stroke();
+  r2(-6, 13, 22, 20, 8); g.fill(); g.stroke();
+  g.beginPath(); g.ellipse(-6.5, 22, 4.2, 7, -0.5, 0, 7); g.fill(); g.stroke();
+  r2(-4.5, 0, 9, 16, 4.5); g.fill();
+  g.beginPath(); g.moveTo(-4.5, 14); g.lineTo(-4.5, 4.5); g.arcTo(-4.5, 0, 0, 0, 4.5); g.arcTo(4.5, 0, 4.5, 4.5, 4.5); g.lineTo(4.5, 14); g.stroke();
+  g.lineWidth = 1.6; g.beginPath(); for (const fx2 of [9.5, 14]) { g.moveTo(fx2 - 4.5, 15.5); g.quadraticCurveTo(fx2, 12, fx2 + 1.5, 17); } g.stroke();
+  g.fillStyle = 'rgba(255,170,150,.5)'; g.beginPath(); g.ellipse(0, 3.2, 2.4, 1.6, 0, 0, 7); g.fill();
+  g.restore();
+}
+// 箭頭圖示（◀ ▶ ⤒ ← → ↻ 都用畫的，不用字）
+function howGlyph(g, kind, x, y, s, col) {
+  g.save(); g.translate(x, y); g.scale(s, s); g.fillStyle = col; g.strokeStyle = col; g.lineCap = 'round'; g.lineJoin = 'round';
+  if (kind === 'tri') { g.beginPath(); g.moveTo(-4, -6); g.lineTo(6, 0); g.lineTo(-4, 6); g.closePath(); g.fill(); }
+  else if (kind === 'arrow') { g.lineWidth = 2.6; g.beginPath(); g.moveTo(-6, 0); g.lineTo(5, 0); g.stroke(); g.beginPath(); g.moveTo(7, 0); g.lineTo(1, -5); g.lineTo(1, 5); g.closePath(); g.fill(); }
+  else if (kind === 'up') { g.lineWidth = 2.6; g.beginPath(); g.moveTo(-6, -8); g.lineTo(6, -8); g.moveTo(0, 7); g.lineTo(0, -1); g.stroke(); g.beginPath(); g.moveTo(0, -5); g.lineTo(-5.5, 1); g.lineTo(5.5, 1); g.closePath(); g.fill(); }
+  else if (kind === 'redo') { g.lineWidth = 2.6; g.beginPath(); g.arc(0, 1, 6.5, -0.9, Math.PI * 1.45); g.stroke(); g.beginPath(); g.moveTo(6.5, -6.5); g.lineTo(7, 1.5); g.lineTo(-0.5, -2.5); g.closePath(); g.fill(); }
+  g.restore();
+}
+// 要按的鍵（畫在小地圖下面那一條，不會蓋到地圖）：電腦畫鍵盤上的鍵，觸控裝置畫螢幕上的按鈕（和真的一樣：左邊 ◀ ▶、右邊 ⤒，↻ 是右上角的重來鈕）
+function howKeys(S) {
+  const touch = document.body.classList.contains('touch');
+  const g = ctx;
+  g.fillStyle = touch ? '#6e7e9f' : '#f3ecdc'; g.fillRect(0, 100, 100, HOW_H - 100);   // 觸控：深一點的底，白色按鈕才看得清楚
+  g.fillStyle = 'rgba(138,90,54,.35)'; g.fillRect(0, 100, 100, 1.5);
+  for (const k of S.keys) {
+    let x, y, w, h, hx, hy;
+    const dn = k.down ? 1 : 0;
+    if (k.name === 'restart') {
+      x = 74; y = 103; w = 19; h = 19;
+      g.fillStyle = 'rgba(43,35,64,.28)'; rr(g, x, y + 2, w, h, 6); g.fill();
+      g.fillStyle = k.down ? '#fff3c4' : 'rgba(255,255,255,.92)'; rr(g, x, y + dn * 1.5, w, h, 6); g.fill();
+      howGlyph(g, 'redo', x + 10, y + 10 + dn * 1.5, 0.95, '#2b2340'); hx = x + 15; hy = y + 16;
+    } else if (touch) {
+      if (k.name === 'jump') {
+        x = 83; y = 113; const r = 11;
+        g.fillStyle = 'rgba(43,35,64,.25)'; g.beginPath(); g.arc(x, y + 2, r, 0, 7); g.fill();
+        g.fillStyle = k.down ? 'rgba(239,75,63,.95)' : 'rgba(239,75,63,.75)'; g.beginPath(); g.arc(x, y + dn * 1.5, r, 0, 7); g.fill();
+        g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 1.6; g.stroke();
+        howGlyph(g, 'up', x, y + 1 + dn * 1.5, 0.85, '#fff'); hx = x + 6; hy = y + 7;
+      } else {
+        w = 19; h = 19; x = k.name === 'left' ? 5 : 27; y = 103;
+        g.fillStyle = 'rgba(43,35,64,.25)'; rr(g, x, y + 2, w, h, 6); g.fill();
+        g.fillStyle = k.down ? 'rgba(255,255,255,.97)' : 'rgba(255,255,255,.72)'; rr(g, x, y + dn * 1.5, w, h, 6); g.fill();
+        g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 1.4; g.stroke();
+        g.save(); g.translate(x + w / 2, y + h / 2 + dn * 1.5); if (k.name === 'left') g.scale(-1, 1); howGlyph(g, 'tri', 0, 0, 0.8, '#2b2340'); g.restore();
+        hx = x + w * 0.74; hy = y + h * 0.8;
+      }
+    } else {
+      // 鍵盤：← → 是小方鍵，跳是長長的空白鍵
+      if (k.name === 'jump') { w = 38; h = 15; x = 57; y = 105; } else { w = 17; h = 16; x = k.name === 'left' ? 5 : 25; y = 104; }
+      g.fillStyle = '#5c5672'; rr(g, x, y + 2.5, w, h, 4); g.fill();
+      g.fillStyle = k.down ? '#ffd88a' : '#f4f1fa'; rr(g, x, y + dn * 2, w, h, 4); g.fill();
+      g.strokeStyle = 'rgba(43,35,64,.5)'; g.lineWidth = 1; g.stroke();
+      if (k.name !== 'jump') { g.save(); g.translate(x + w / 2, y + h / 2 + dn * 2); if (k.name === 'left') g.scale(-1, 1); howGlyph(g, 'arrow', 0, 0, 0.72, '#2b2340'); g.restore(); }
+      else { g.strokeStyle = 'rgba(43,35,64,.55)'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(x + 12, y + 6 + dn * 2); g.lineTo(x + 12, y + 9.5 + dn * 2); g.lineTo(x + w - 12, y + 9.5 + dn * 2); g.lineTo(x + w - 12, y + 6 + dn * 2); g.stroke(); }
+      hx = x + w * (k.name === 'jump' ? 0.62 : 0.76); hy = y + h * 0.8;
+    }
+    if (k.down) {
+      if (k.hold && !S.still) {
+        // 按住：手旁邊的圈圈慢慢畫滿
+        const r0 = k.rs.find(([a, b]) => S.p >= a && S.p < b), f = r0 ? (S.p - r0[0]) / (r0[1] - r0[0]) : 1;
+        g.strokeStyle = '#ff8a1c'; g.lineWidth = 2.5; g.beginPath(); g.arc(hx - 1, hy - 3, 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); g.stroke();
+      } else if (k.hold) { g.strokeStyle = '#ff8a1c'; g.lineWidth = 2.5; g.beginPath(); g.arc(hx - 1, hy - 3, 10, 0, 7); g.stroke(); }
+      howHand(g, hx, hy, 1, 0.62);
+    }
+  }
+}
+function howMarks(S) {
+  for (const m of S.marks) {
+    if (m.a <= 0) continue;
+    const g = ctx, x = 87, y = 13, r = 10 * (0.6 + 0.4 * m.a);
+    g.save(); g.globalAlpha = m.a;
+    g.fillStyle = 'rgba(30,20,50,.3)'; g.beginPath(); g.arc(x, y + 1.5, r + 1.5, 0, 7); g.fill();
+    g.fillStyle = m.kind === 'good' ? '#2fbf71' : '#ef4b3f'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke();
+    g.lineWidth = 3.2; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath();
+    if (m.kind === 'good') { g.moveTo(x - r * 0.45, y + r * 0.02); g.lineTo(x - r * 0.1, y + r * 0.38); g.lineTo(x + r * 0.5, y - r * 0.35); }
+    else { const d = r * 0.38; g.moveTo(x - d, y - d); g.lineTo(x + d, y + d); g.moveTo(x + d, y - d); g.lineTo(x - d, y + d); }
+    g.stroke(); g.restore();
+  }
+}
+// 最後一格：過關的大星星
+function howEndStar(p, still) {
+  const g = ctx;
+  const bgr = g.createLinearGradient(0, 0, 0, HOW_H); bgr.addColorStop(0, '#fff8dc'); bgr.addColorStop(1, '#ffe7a6');
+  g.fillStyle = bgr; g.fillRect(0, 0, 100, HOW_H);
+  g.translate(0, (HOW_H - 100) / 2);
+  const k = still ? 1 : 0.92 + Math.sin(p * Math.PI * 2) * 0.08;
+  const gl = g.createRadialGradient(50, 52, 4, 50, 52, 46); gl.addColorStop(0, 'rgba(255,240,140,.9)'); gl.addColorStop(1, 'rgba(255,240,140,0)');
+  g.fillStyle = gl; g.fillRect(0, 0, 100, 100);
+  const gr = g.createLinearGradient(0, 22, 0, 82); gr.addColorStop(0, '#fff3a0'); gr.addColorStop(1, '#ffb800');
+  g.fillStyle = gr; g.strokeStyle = '#d18a00'; g.lineWidth = 3; g.lineJoin = 'round';
+  star5(g, 50, 53, 30 * k, 14 * k, still ? 0 : Math.sin(p * Math.PI * 2) * 0.12); g.fill(); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.ellipse(42, 42, 6, 3.4, -0.6, 0, 7); g.fill();
+  g.fillStyle = '#fff'; for (const [x, y, d] of [[16, 20, 0], [84, 24, 0.3], [82, 82, 0.6], [18, 80, 0.45]]) { g.globalAlpha = still ? 1 : 0.35 + 0.65 * Math.abs(Math.sin((p + d) * Math.PI * 2)); star5(g, x, y, 7, 2.8); g.fill(); }
+  g.globalAlpha = 1;
+}
+// 畫一格（在 x, y，邊長 size）；name 是 HOW 的名字或 '⭐'
+function howPanel(name, x, y, size, p, still) {
+  const g = ctx;
+  if (still) p = 0.62;   // 靜止圖永遠畫同一個時間點
+  g.save(); g.translate(x, y); g.scale(size / 100, size / 100);
+  g.fillStyle = 'rgba(30,20,60,.16)'; rr(g, 1.5, 3, 100, HOW_H, 14); g.fill();
+  g.save(); rr(g, 0, 0, 100, HOW_H, 14); g.clip();
+  const keepL = L, keepCam = cam.y;
+  try {
+    if (name === '⭐' || !HOW[name]) howEndStar(p, still);
+    else {
+      const sc = HOW[name], th = THEMES[keepL.theme] || THEMES.grass;
+      const sky = g.createLinearGradient(0, 0, 0, 100); sky.addColorStop(0, th.sky[0]); sky.addColorStop(0.6, th.sky[1]); sky.addColorStop(1, th.sky[2]);
+      g.fillStyle = sky; g.fillRect(0, 0, 100, 100);
+      const M = buildLevel(-1, { map: sc.map, world: keepL.def.world || 0, timer: sc.timer });
+      const t = p * HOW_P;
+      M.t = t; M.timerMax = sc.timer || M.timerMax;
+      for (const f of M.fans) f.spin = t * 18;
+      for (const b of M.bars) b.ang += b.spd * t;
+      for (const c of M.checks) { c.on = true; c.raise = 1; }
+      if (M.door) M.door.open = M.rings.length ? 0 : 1;
+      const S = howKit(M, p, still);
+      L = M; cam.y = 0;
+      sc.run(S);
+      const s = 100 / (Math.max(M.w, M.h) * T), ox = (100 - M.w * T * s) / 2, oy = 100 - M.h * T * s;
+      g.save(); g.translate(ox, oy); g.scale(s, s);
+      // 地圖下面（洞）是深色的
+      g.fillStyle = 'rgba(20,10,40,.35)'; for (let c = 0; c < M.w; c++) if (M.grid[M.h - 1][c] === '.' && !M.water[(M.h - 1) * M.w + c] && !M.lava[(M.h - 1) * M.w + c]) g.fillRect(c * T, (M.h - 0.4) * T, T + 0.5, 0.4 * T);
+      drawWorld(th, t, 0, M.w - 1, 0, M.h - 1, () => true);
+      for (const bl of S.balls) howDrawBall(bl, p, still);
+      drawLiquids(th, 0, M.w - 1, 0, M.h - 1, t);
+      if (M.timer > 0) for (let r = 0; r < M.h; r++) for (let c = 0; c < M.w; c++) if (M.grid[r][c] === '}' && (r === 0 || M.grid[r - 1][c] !== '}')) drawClock(c * T + 20, r * T - 14, 11, M.timer / M.timerMax, Math.ceil(M.timer));
+      for (const e of S.fx) howFx(S, e);
+      g.restore();
+      howKeys(S); howMarks(S);
+    }
+  } catch (e) { if (!howWarned) { howWarned = true; console.error(e); } }
+  finally { L = keepL; cam.y = keepCam; }
+  g.restore();
+  g.strokeStyle = 'rgba(232,192,138,.95)'; g.lineWidth = 3; rr(g, 0, 0, 100, HOW_H, 14); g.stroke();
+  g.restore();
+}
+
 let bubbleCache = { text: '', lines: [], w: 0 };
-function drawBubble(x, y, text, view) {
+// 告示牌說明框：有圖解（pics）時，圖放在最上面，文字在下面
+function drawBubble(x, y, text, view, pics) {
   ctx.font = `700 16px ${FONT}`;
   if (bubbleCache.text !== text) {
     const maxW = 300, lines = []; let cur = '';
@@ -1498,15 +1741,43 @@ function drawBubble(x, y, text, view) {
     bubbleCache = { text, lines, w: Math.max(...lines.map(l => ctx.measureText(l).width)) };
   }
   const { lines } = bubbleCache;
-  const w = bubbleCache.w + 30, h = lines.length * 23 + 20;
-  const bx = Math.max(view.x + 8, Math.min(view.x + view.w - w - 8, x - w / 2));
-  const by2 = Math.max(view.y + 62, y - h - 14);
+  const n = pics ? pics.length : 0;
+  let px = HOW_PX, gap = HOW_GAP;
+  if (n) { const room = view.w - 46, need = n * px + (n - 1) * gap; if (need > room) { const k = room / need; px *= k; gap *= k; } }
+  const stripW = n ? n * px + (n - 1) * gap : 0, stripH = n ? px * HOW_H / 100 + 12 : 0;
+  const w = Math.max(bubbleCache.w, stripW) + 30, h = lines.length * 23 + 20 + stripH;
+  let bx = Math.max(view.x + 8, Math.min(view.x + view.w - w - 8, x - w / 2));
+  let by2 = Math.max(view.y + 62, y - h - 14), side = 0;
+  // 矮螢幕（手機橫放）上面放不下：改放在告示牌旁邊，才不會蓋住球
+  if (y - h - 14 < view.y + 62 && n) {
+    side = x + 44 + w <= view.x + view.w - 8 ? 1 : -1;
+    bx = side > 0 ? x + 44 : Math.max(view.x + 8, x - 44 - w);
+    by2 = Math.max(view.y + 62, Math.min(view.y + view.h - h - 8, y + 20 - h / 2));
+  }
   ctx.fillStyle = 'rgba(30,20,60,.18)'; rr(ctx, bx + 2, by2 + 4, w, h, 14); ctx.fill();
   ctx.fillStyle = '#fffdf5'; rr(ctx, bx, by2, w, h, 14); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(x - 9, by2 + h - 1); ctx.lineTo(x, by2 + h + 11); ctx.lineTo(x + 9, by2 + h - 1); ctx.fill();
+  ctx.beginPath();
+  if (!side) { ctx.moveTo(x - 9, by2 + h - 1); ctx.lineTo(x, by2 + h + 11); ctx.lineTo(x + 9, by2 + h - 1); }
+  else { const ex = side > 0 ? bx + 1 : bx + w - 1, py = Math.max(by2 + 16, Math.min(by2 + h - 16, y + 20)); ctx.moveTo(ex, py - 9); ctx.lineTo(ex - side * 12, py); ctx.lineTo(ex, py + 9); }
+  ctx.fill();
   ctx.strokeStyle = '#e8c08a'; ctx.lineWidth = 2; rr(ctx, bx, by2, w, h, 14); ctx.stroke();
+  if (n) {
+    const still = howStill(), p = (howT / HOW_P) % 1;
+    const sx = bx + (w - stripW) / 2, sy = by2 + 12;
+    pics.forEach((nm, i) => {
+      const x0 = sx + i * (px + gap);
+      howPanel(nm, x0, sy, px, p, still);
+      if (i) {
+        // 格子中間的橘色箭頭
+        ctx.save(); ctx.translate(x0 - gap / 2, sy + px / 2); const s = gap / 22;
+        ctx.fillStyle = '#f08a1c'; ctx.beginPath(); ctx.moveTo(-7 * s, -4 * s); ctx.lineTo(1 * s, -4 * s); ctx.lineTo(1 * s, -9 * s); ctx.lineTo(9 * s, 0); ctx.lineTo(1 * s, 9 * s); ctx.lineTo(1 * s, 4 * s); ctx.lineTo(-7 * s, 4 * s); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    });
+  }
+  ctx.font = `700 16px ${FONT}`;
   ctx.fillStyle = '#2b2340'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-  lines.forEach((l, i) => ctx.fillText(l, bx + 15, by2 + 11 + i * 23));
+  lines.forEach((l, i) => ctx.fillText(l, bx + 15, by2 + 11 + stripH + i * 23));
 }
 
 function render(dt) {
@@ -1543,6 +1814,69 @@ function render(dt) {
     for (let c = c0; c <= c1; c++) if (L.grid[L.h - 1][c] === '.' && !L.water[(L.h - 1) * L.w + c] && !L.lava[(L.h - 1) * L.w + c]) ctx.fillRect(c * T, gy, T + 0.5, 90);
   }
 
+  drawWorld(th, t, c0, c1, r0, r1, vis);
+  // 球
+  if (B && !B.dead && state !== 'menu') {
+    ballShadow();
+    B.blink = (B.blink + 1) % 400;
+    drawBall(B.x, B.y, B.h, B.size === 'b', B.sq, B.angle, B.face, B.blink < 8 ? 0.15 : 1);
+  }
+  drawLiquids(th, c0, c1, r0, r1, t);
+  // 倒數：柵欄上面和球的頭上都看得到
+  if (L.timer > 0 && state !== 'menu') {
+    const frac = L.timer / L.timerMax, lab = Math.ceil(L.timer);
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++)
+      if (L.grid[r][c] === '}' && (r === 0 || L.grid[r - 1][c] !== '}')) drawClock(c * T + 20, r * T - 14, 11, frac, lab);
+    if (B && !B.dead) drawClock(B.x, B.y - B.h - 22, 10, frac, lab);
+  }
+  // 粒子
+  for (const p of L.particles) {
+    ctx.globalAlpha = Math.max(0, 1 - p.t / p.life);
+    ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // 洞窟：黑暗，只有球附近亮
+  if (th.dark && B && state !== 'menu') {
+    const gr = ctx.createRadialGradient(B.x, B.y, 90, B.x, B.y, 420);
+    gr.addColorStop(0, 'rgba(8,4,24,0)'); gr.addColorStop(1, 'rgba(8,4,24,.6)');
+    ctx.fillStyle = gr; ctx.fillRect(cx, cy, viewW, viewH);
+  }
+  // 飄字
+  ctx.font = `900 18px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of L.floats) {
+    ctx.globalAlpha = Math.max(0, Math.min(1, 2.5 - f.t * 1.8));
+    ctx.lineWidth = 5; ctx.strokeStyle = '#fff'; ctx.strokeText(f.text, f.x, f.y - f.t * 30);
+    ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y - f.t * 30);
+  }
+  ctx.globalAlpha = 1; ctx.textAlign = 'left';
+  // 告示牌說明
+  if (state === 'play' && B && !B.dead) {
+    let near = null;
+    for (const sg of L.signs) {
+      if (Math.abs(B.x - (sg.x + 20)) < 46 && Math.abs(B.y - (sg.y + 20)) < 70 && sg.text) { near = sg; break; }
+    }
+    // 圖解的動畫從說明框出現時開始算
+    if (near !== howSign) { howSign = near; howT = 0; } else howT += dt;
+  } else howSign = null;
+  if (th.rain) drawRain(view, t, true);
+  if (howSign) drawBubble(howSign.x + 20, howSign.y - 6, howSign.text, view, howSign.pics);   // 說明框畫在雨的上面，圖才看得清楚
+  // 畫面四周暗角＋轉場
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (th.rain) {
+    // 閃電的白光：關卡裡的閃電打下來時，或遠方偶爾打雷
+    const k = Math.max(L.flash || 0, skyFlash(t));
+    if (k > 0.01) { ctx.fillStyle = `rgba(220,235,255,${0.32 * k})`; ctx.fillRect(0, 0, cv.width, cv.height); }
+  }
+  if (th.vignette) {
+    const vg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, Math.min(cv.width, cv.height) * 0.45, cv.width / 2, cv.height / 2, Math.max(cv.width, cv.height) * 0.75);
+    vg.addColorStop(0, 'rgba(20,10,40,0)'); vg.addColorStop(1, `rgba(20,10,40,${th.vignette})`);
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, cv.width, cv.height);
+  }
+  drawIris(dt, s, cx, cy);
+}
+
+// 地圖上的東西（風、告示牌、旗子、門、格子、機關、怪獸、圈圈、星星）；告示牌圖解的小地圖也用這個畫
+function drawWorld(th, t, c0, c1, r0, r1, vis) {
   // 風柱
   for (const f of L.fans) {
     if (!vis(f.x)) continue;
@@ -1758,60 +2092,6 @@ function render(dt) {
     star5(ctx, st.x, y, 15, 7, Math.sin(t * 2 + st.ph) * 0.15); ctx.fill(); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.ellipse(st.x - 4, y - 5, 3, 1.8, -0.6, 0, 7); ctx.fill();
   }
-  // 球
-  if (B && !B.dead && state !== 'menu') {
-    ballShadow();
-    B.blink = (B.blink + 1) % 400;
-    drawBall(B.x, B.y, B.h, B.size === 'b', B.sq, B.angle, B.face, B.blink < 8 ? 0.15 : 1);
-  }
-  drawLiquids(th, c0, c1, r0, r1, t);
-  // 倒數：柵欄上面和球的頭上都看得到
-  if (L.timer > 0 && state !== 'menu') {
-    const frac = L.timer / L.timerMax, lab = Math.ceil(L.timer);
-    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++)
-      if (L.grid[r][c] === '}' && (r === 0 || L.grid[r - 1][c] !== '}')) drawClock(c * T + 20, r * T - 14, 11, frac, lab);
-    if (B && !B.dead) drawClock(B.x, B.y - B.h - 22, 10, frac, lab);
-  }
-  // 粒子
-  for (const p of L.particles) {
-    ctx.globalAlpha = Math.max(0, 1 - p.t / p.life);
-    ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  // 洞窟：黑暗，只有球附近亮
-  if (th.dark && B && state !== 'menu') {
-    const gr = ctx.createRadialGradient(B.x, B.y, 90, B.x, B.y, 420);
-    gr.addColorStop(0, 'rgba(8,4,24,0)'); gr.addColorStop(1, 'rgba(8,4,24,.6)');
-    ctx.fillStyle = gr; ctx.fillRect(cx, cy, viewW, viewH);
-  }
-  // 飄字
-  ctx.font = `900 18px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  for (const f of L.floats) {
-    ctx.globalAlpha = Math.max(0, Math.min(1, 2.5 - f.t * 1.8));
-    ctx.lineWidth = 5; ctx.strokeStyle = '#fff'; ctx.strokeText(f.text, f.x, f.y - f.t * 30);
-    ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y - f.t * 30);
-  }
-  ctx.globalAlpha = 1; ctx.textAlign = 'left';
-  // 告示牌說明
-  if (state === 'play' && B && !B.dead) {
-    for (const sg of L.signs) {
-      if (Math.abs(B.x - (sg.x + 20)) < 46 && Math.abs(B.y - (sg.y + 20)) < 70 && sg.text) { drawBubble(sg.x + 20, sg.y - 6, sg.text, view); break; }
-    }
-  }
-  if (th.rain) drawRain(view, t, true);
-  // 畫面四周暗角＋轉場
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (th.rain) {
-    // 閃電的白光：關卡裡的閃電打下來時，或遠方偶爾打雷
-    const k = Math.max(L.flash || 0, skyFlash(t));
-    if (k > 0.01) { ctx.fillStyle = `rgba(220,235,255,${0.32 * k})`; ctx.fillRect(0, 0, cv.width, cv.height); }
-  }
-  if (th.vignette) {
-    const vg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, Math.min(cv.width, cv.height) * 0.45, cv.width / 2, cv.height / 2, Math.max(cv.width, cv.height) * 0.75);
-    vg.addColorStop(0, 'rgba(20,10,40,0)'); vg.addColorStop(1, `rgba(20,10,40,${th.vignette})`);
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, cv.width, cv.height);
-  }
-  drawIris(dt, s, cx, cy);
 }
 
 function drawLiquids(th, c0, c1, r0, r1, t) {
@@ -2032,7 +2312,7 @@ function restore(s) {
   if (s.bolts) s.bolts.forEach((h, k) => { L.bolts[k].hit = h; });
 }
 window.__bounce = {
-  get L() { return L; }, get B() { return B; }, get state() { return state; }, keys, start: startLevel,
+  get L() { return L; }, get B() { return B; }, get state() { return state; }, get cam() { return cam; }, keys, start: startLevel,
   step: n => { for (let i = 0; i < n; i++) step(STEP); }, jump: jumpPress, save,
   set hold(v) { testHold = v; }, set fast(v) { FAST = v; }, snap: () => snapCam(), snapshot, restore, STEP,
 };
