@@ -7,7 +7,7 @@
   const btn = document.getElementById('saveBtn');
   if (!btn) return;
   const META = 'mw-save';
-  const SKIP = k => k === META || /offline/i.test(k);   // 離線狀態是每台裝置自己的，不備份
+  const SKIP = k => k === META || k === 'mw-visit' || /offline/i.test(k);   // 離線狀態、使用紀錄的裝置代號是每台裝置自己的，不備份
   const AUTO_GAP = 5 * 60e3;
   const OK = 'CompressionStream' in window && 'DecompressionStream' in window;
   const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } } };

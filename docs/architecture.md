@@ -25,6 +25,7 @@
 | `POST /api/tutor` | `tutor.js` | 學習遊戲答錯時的 AI 家教一句話提示（math、zhuyin 中文；abc 簡單英文）；`game:'go'`＝圍棋覆盤「講解這一手」（`table/go.html` 送勝率、較好的下法、引擎算好的事實短句，Claude 只講成 1～3 句白話，不自己讀盤） |
 | `POST /api/save`、`GET/PUT/DELETE /api/save/<代碼>` | `save.js` | 跨裝置進度備份（大廳「💾 進度備份」，前端 `helper/save.js`） |
 | `/api/ricochet/levels[/<id>[/like\|play\|report\|mydel]]`、`/api/ricochet/daily/<日期>`、`/api/ricochet/admin/levels[/<id>]` | `ricochet.js` | 反彈神射手：玩家關卡集（上傳、列表、精選、我上傳的、按讚、檢舉 3 次自動隱藏、刪自己的）、每日挑戰排行榜、管理員（`ricochet/admin.html`）。一關第一次被檢舉、或被檢舉到自動隱藏時，用 `GITHUB_TOKEN` 開 issue 通知 MK（同一關之後在同一個 issue 留言，標 `triaged` 讓排程略過；全站每天最多 10 個 issue、30 則留言）。說明寫在檔案開頭 |
+| `POST /api/visit`、`GET /api/admin/visits?days=7&did=…`、`POST /api/admin/devices/<代號>` | `visit.js` | 大廳簡易後台 `/admin/`：使用紀錄。`offline/offline.js` 每次打開大廳或遊戲送一次（同一頁 30 分鐘內一次，裝置代號存 localStorage `mw-visit`，不備份）。記時間、哪一頁、城市／地區／國家（`request.cf`）、裝置種類／系統／瀏覽器（User-Agent＋前端提示，Android 型號用 `userAgentData`）、是否從主畫面打開。**不存 IP、不存完整 UA**，90 天自動刪。管理密碼 `HALL_ADMIN`（沒設就用 `RICO_ADMIN`），裝置可以在後台取名字 |
 
 ### Durable Objects（`wrangler.jsonc`）
 | binding | class | migration | 用途 |
@@ -35,6 +36,7 @@
 | `LINK_ROOMS` | `LinkRoom` | v4 | 連線一起玩房間 |
 | `SAVE_BOX` | `SaveBox` | v5 | 進度備份，一個代碼一個物件；一年沒更新自動刪除 |
 | `RICO_BOARD` | `RicoBoard` | v6 | 反彈神射手（SQLite）：`gallery` 一個物件放玩家關卡；`daily:<日期>` 每天一個排行榜，40 天後自動刪除 |
+| `VISIT_LOG` | `VisitLog` | v7 | 大廳簡易後台的使用紀錄（SQLite），全站一個物件 `main`；每天 alarm 刪 90 天前的紀錄 |
 
 新增 DO 類別 → 加 binding、export class、**新的 migration tag（v7…）**。不要改舊的 migration。
 
@@ -43,6 +45,7 @@
 - tts：每 IP 每小時 80 句新句子、全站每天 15,000 字（Azure F0 每月 50 萬字）。超過回 429，前端改用瀏覽器語音。
 - tutor：每 IP 每小時 300 句、全站每天 4,000 句（圍棋講解共用這個額度）。
 - save：每 IP 每天建立 10 份、每小時寫入 120 次、讀取 40 次（防猜代碼）；壓縮後最大 4 MB。
+- visit：每 IP 每小時 200 次、全站每天 30,000 筆（在 VisitLog 裡數）。
 - ricochet：每 IP 每天上傳 5 關、全站每天 300 關；每 IP 每小時讀 240 次、按讚／玩過／檢舉 200 次、送成績 30 次。名字和暱稱最多 10～12 字，含網址、@、長數字的直接換成預設名，髒話換成＊。伺服器 CPU 不夠跑解題器，「打得完」由前端（編輯器）檢查。
 
 ### Secrets 與變數（Cloudflare 後台 → littleland → Settings → Variables and Secrets）
@@ -55,6 +58,7 @@
 | `TUTOR_MODEL` | var（可不設） | 家教模型，預設同上 |
 | `AZURE_TTS_VOICE`, `AZURE_TTS_RATE` | var（可不設） | 預設 `zh-TW-YunJheNeural`、`+15%` |
 | `RICO_ADMIN` | secret（MK 2026-12-11 已設） | 反彈神射手管理密碼：`/ricochet/admin.html`（隱藏／恢復、精選、清檢舉、刪除），API 帶標頭 `x-admin`。同一個 IP 一小時錯 10 次就鎖一小時（連對的也不收） |
+| `HALL_ADMIN` | secret（可不設） | 大廳簡易後台 `/admin/` 的密碼，API 帶標頭 `x-admin`；沒設就沿用 `RICO_ADMIN`。同一個 IP 一小時錯 10 次就鎖一小時 |
 
 沒設 secret 時 API 回 503 和友善訊息，網站其他部分照常。
 本機測試用 `.dev.vars`（已 gitignore）：可設 `ANTHROPIC_API_URL`、`GITHUB_API_URL`、`AZURE_TTS_URL` 指到假伺服器（見 testing.md）。
