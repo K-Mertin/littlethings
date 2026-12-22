@@ -86,15 +86,23 @@ function drawKeyHint(c) {
 function drawTutorial(c, top) {
   const T = W.tut, done = T.step >= TUT.length, L = done ? null : TUT[T.step];
   const dev = isTouch ? 'touch' : lastDevice === 'pad' ? 'pad' : 'kb';
-  const w = Math.min(560, Wv - 40), x = (Wv - w) / 2, y = top + (W.players.length > 1 ? 76 : 80), h = 74;
+  // 每一步左邊有一格會動的圖解（要按的鍵＋角色做給你看），給還不認字的孩子
+  const how = !done && typeof HOW_TUT !== 'undefined' && HOW_TUT[L.t], ph = how ? 104 : 0, pw = ph * 100 / 126;
+  const w = Math.min(560, Wv - 40), x = (Wv - w) / 2, y = top + (W.players.length > 1 ? 76 : 80), h = how ? ph + 12 : 74;
   c.fillStyle = 'rgba(28,26,46,.88)'; c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, 16) : c.rect(x, y, w, h); c.fill();
   c.strokeStyle = '#ffcc33'; c.lineWidth = 3; c.stroke();
+  const tx = x + 16 + (how ? pw + 6 : 0), ty = y + (how ? (h - 74) / 2 : 0);
+  if (how) {
+    if (T.howStep !== T.step) { T.howStep = T.step; T.howT0 = W.t; }   // 換到下一步：動畫從頭開始
+    const p = ((W.t - T.howT0) % HOW_F) / HOW_F;
+    howTile(c, how, x + 8, y + 6, pw, p, howReduce(), dev, W.player && Object.keys(CHARS).find(k => CHARS[k] === W.player.def));
+  }
   c.textAlign = 'left'; c.textBaseline = 'alphabetic';
   c.fillStyle = '#ffcc33'; c.font = '900 18px "Noto Sans TC",sans-serif';
-  c.fillText(done ? '練習完成！' : `練習 ${T.step + 1} / ${TUT.length}：${L.t}`, x + 16, y + 28);
+  c.fillText(done ? '練習完成！' : `練習 ${T.step + 1} / ${TUT.length}：${L.t}`, tx, ty + 28, x + w - tx - 16 - TUT.length * 14);
   c.fillStyle = '#fff6e6'; c.font = '700 15px "Noto Sans TC",sans-serif';
   const msg = done ? '想練什麼就練什麼。按右上角的暫停可以回到選單。' : (L[dev] || L.kb);
-  c.fillText(msg, x + 16, y + 56, w - 32);
+  c.fillText(msg, tx, ty + 56, x + w - tx - 16);
   for (let i = 0; i < TUT.length; i++) { c.fillStyle = i < T.step ? '#38d39f' : i === T.step ? '#ffcc33' : 'rgba(255,255,255,.25)'; c.beginPath(); c.arc(x + w - 16 - (TUT.length - 1 - i) * 14, y + 22, 5, 0, TAU); c.fill(); }
 }
 /* 大絕招 cut-in: the screen darkens and the hero's face slides in with the move's name */
