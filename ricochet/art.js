@@ -169,6 +169,25 @@
     }
     return cv;
   };
+  // 圖解用：只畫場地的一小塊（win = [x, y, 邊長] 的正方形，世界座標），地板、牆、海綿、岩漿、鏡子、藤蔓，預先畫成一張小畫布
+  Art.patch = function (def, world, key, win, px, seed) {
+    const T = THEMES[key] || THEMES.camp, [wx, wy, ws] = win, k = px / ws;
+    const cv = document.createElement('canvas'); cv.width = px; cv.height = px;
+    const c = cv.getContext('2d'); c.scale(k, k); c.translate(-wx, -wy);
+    const R = rng(seed || 1);
+    c.save(); c.beginPath(); c.rect(wx, wy, ws, ws); c.clip();
+    FLOORS[T.floor](c, R);
+    c.fillStyle = 'rgba(20,10,30,.28)';
+    for (const p of world.polys) { c.save(); c.translate(7, 9); path(c, p.pts); c.fill(); c.restore(); }
+    for (const v of world.vines || []) vine(c, v);
+    for (const p of world.polys) {
+      if (p.kind === 'wall') WALLS[key](c, box(p.pts), T, R);
+      else if (p.kind === 'soft') (p.lava ? lavaPool : sponge)(c, box(p.pts), R);
+      else if (p.kind === 'mirror') mirror(c, p.pts);
+    }
+    c.restore();
+    return cv;
+  };
   function path(c, P) { c.beginPath(); c.moveTo(P[0][0], P[0][1]); for (let i = 1; i < P.length; i++) c.lineTo(P[i][0], P[i][1]); c.closePath(); }
   function box(P) { const xs = P.map(p => p[0]), ys = P.map(p => p[1]); const x = Math.min(...xs), y = Math.min(...ys); return [x, y, Math.max(...xs) - x, Math.max(...ys) - y]; }
 
@@ -1374,7 +1393,7 @@
       }
       // 「救命」泡泡（一陣一陣出現）
       const ph = (t % 4) / 4;
-      if (!st.happy && !hurt && ph < 0.45) {
+      if (!st.happy && !hurt && !st.quiet && ph < 0.45) {      // quiet：圖解裡不冒字
         const a = ph < 0.08 ? ph / 0.08 : ph > 0.37 ? (0.45 - ph) / 0.08 : 1;
         ctx.globalAlpha = a; ctx.translate(16, -R - 24);
         ctx.fillStyle = '#fff'; rr(ctx, -20, -11, 40, 20, 9); ctx.fill(); ctx.strokeStyle = '#2b2340'; ctx.lineWidth = 1.5; ctx.stroke();
