@@ -978,6 +978,33 @@
   GAMES.push({
     id: 'board', name: '動物大富翁', icon: '🎲', col: LIME, bg: '#7cc35a', kind: 'vs', players: '1–6 人',
     blurb: '輪流擲骰子，爬梯子、溜滑梯，先到城堡的人贏！',
+    // 圖解：輪到你就按手機擲骰子 → 動物照點數一格一格往前跳 → 爬梯子往上，先到城堡的人贏
+    how: [
+      (g, H) => {
+        H.bg('#bfe9ff', '#9de27a');
+        const k = H.k(0.4, 0.8), y = 30 - (H.still ? 0 : Math.sin(k * Math.PI) * 10);
+        drawDie(g, 50, y, 15, H.still ? mm(TILT, FACE_R[3]) : dieMatrix(3, 5, 4, 3, k));
+        H.padTap(50, 78, { btn: '🎲', btnOnly: true, at: 0.35, w: 40 });
+      },
+      (g, H) => {
+        H.bg('#9de27a');
+        const cols = ['#fff7d6', '#ffe066', '#c4a5ff', '#ffe8ee', '#8be27f'];
+        for (let i = 0; i < 5; i++) { g.fillStyle = 'rgba(0,0,0,.15)'; g.beginPath(); g.roundRect(4 + i * 19, 58, 16, 16, 4); g.fill(); g.fillStyle = cols[i]; g.beginPath(); g.roundRect(4 + i * 19, 55, 16, 16, 4); g.fill(); }
+        const k = H.still ? 1 : H.k(0.1, 0.85) * 3, i = Math.min(3, Math.floor(k)), f = k - i;
+        const x = 12 + (i + (i < 3 ? f : 0)) * 19, hop = i < 3 ? Math.sin(f * Math.PI) * 12 : 0;
+        H.critter(x, 58, 9, 0, 0, { face: 0, hop, happy: k >= 3 });
+        drawDie(g, 82, 22, 11, mm(TILT, FACE_R[3]));
+        for (let j = 1; j <= Math.min(3, Math.ceil(k)); j++) { g.fillStyle = '#ff8a1c'; g.beginPath(); g.arc(12 + j * 19, 82, 2.5, 0, TAU); g.fill(); }
+      },
+      (g, H) => {
+        H.bg('#bfe9ff', '#9de27a'); H.emoji('🏰', 74, 18, 24);
+        g.strokeStyle = '#7a4a26'; g.lineWidth = 2.5; for (const s of [-5, 5]) { g.beginPath(); g.moveTo(40 + s, 84); g.lineTo(60 + s, 30); g.stroke(); }
+        g.lineWidth = 2; for (let t = 0.12; t < 1; t += 0.17) { g.beginPath(); g.moveTo(35 + t * 20, 84 - t * 54); g.lineTo(45 + t * 20, 84 - t * 54); g.stroke(); }
+        const k = H.k(0.1, 0.8); H.critter(40 + k * 22, 80 - k * 56, 9, 0, 0, { face: -0.6, happy: k >= 1 });
+        if (k >= 1) H.star(30, 20, 7);
+      },
+      '🏆'
+    ],
     btn: { label: '擲骰子', icon: '🎲' },
     rules: kid => kid
       ? ['輪到你的時候，按手機擲骰子', '動物會一格一格往前跳', '⭐ 拿星星、🪜 爬梯子往上、❓ 抽事件卡', '先到城堡的人贏！別人擲骰子時可以按手機幫忙加油']

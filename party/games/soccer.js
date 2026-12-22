@@ -858,6 +858,26 @@
   GAMES.push({
     id: 'soccer', name: '動物足球', icon: '🥅', col: ACC, bg: '#1d3346', kind: 'vs', teams: true, forceTeams: true, players: '1–6 人',
     blurb: '☀️ 太陽隊對 🌙 月亮隊，把球踢進對方的球門！',
+    // 圖解：推搖桿走到球旁邊，球黏在腳前 → 按「踢球」踢進球門 → 獎盃
+    how: [
+      (g, H) => {
+        for (let i = 0; i < 5; i++) { g.fillStyle = i % 2 ? '#5cbf5a' : '#52b450'; g.fillRect(i * 20, 0, 20, 100); }
+        const k = H.k(0.1, 0.7), x = 14 + k * 40;
+        H.critter(x, 36, 11, 0, 0, { face: 0, walk: k > 0 && k < 1 });
+        const bx = Math.max(x + 13, 56); g.fillStyle = 'rgba(10,40,10,.28)'; g.beginPath(); g.ellipse(bx, 45, 5, 2, 0, 0, TAU); g.fill(); ballArt(g, bx, 40, 5, k * 4);
+        H.padStick(50, 82, [1, 0], { btn: '🦶', a: 0.08, b: 0.2, release: 0.85 });
+      },
+      (g, H) => {
+        for (let i = 0; i < 5; i++) { g.fillStyle = i % 2 ? '#5cbf5a' : '#52b450'; g.fillRect(i * 20, 0, 20, 100); }
+        g.fillStyle = 'rgba(91,91,214,.3)'; g.fillRect(86, 16, 14, 42); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 0.8; g.beginPath(); for (let y = 20; y < 58; y += 5) { g.moveTo(86, y); g.lineTo(100, y); } g.stroke();
+        g.strokeStyle = '#fff'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(86, 16); g.lineTo(86, 58); g.stroke();
+        H.critter(24, 38, 11, 0, 0, { face: 0, happy: H.p > 0.6 });
+        const k = H.k(0.38, 0.62); ballArt(g, 37 + k * 55, 42 - Math.sin(k * Math.PI) * 6, 5, k * 8);
+        if (k >= 1) for (const [x, y, d] of [[76, 14, 0], [94, 64, 0.2], [70, 60, 0.1]]) H.spark(x, y, 5, H.still ? 1 : Math.max(0, 1 - (H.p - 0.62 - d) * 3));
+        H.padTap(50, 82, { btn: '🦶', at: 0.38 });
+      },
+      '🏆'
+    ],
     btn: { label: '踢球', icon: '🦶' },
     rules: kid => kid
       ? ['走過去碰到球，球就會黏在你腳前，帶著球跑', '腳下的箭頭指著球會飛去的地方；箭頭變大、出現「按！」就按「踢球」', '☀️ 太陽隊往右踢、🌙 月亮隊往左踢；一個人玩就是射門練習', '90 秒後，進球多的隊伍贏！']

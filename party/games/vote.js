@@ -213,6 +213,32 @@
   GAMES.push({
     id: 'vote', name: '大家來投票', icon: '🗳️', col: COL, bg: '#3b1450', kind: 'vs', teams: true, cat: 'brain', players: '1–6 人',
     blurb: '猜猜大家會選哪一個？選一樣的就得分！',
+    // 圖解：大螢幕問「比較喜歡哪個？」→ 在手機上偷偷選一個 → 選到最多人選的那一邊，就拿到星星
+    how: [
+      (g, H) => {
+        H.bg('#3b1450', '#7a1f5c');
+        const sc = H.tv(50, 46, 86, 62);
+        for (const [x, c, e] of [[30, '#ff6b6b', '🍦'], [70, '#4dabf7', '🍰']]) { g.fillStyle = c; g.beginPath(); g.roundRect(x - 17, sc.y + 8, 34, 42, 6); g.fill(); H.emoji(e, x, sc.y + 29, 20); }
+        g.fillStyle = '#2b2340'; g.font = '900 13px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 50, sc.y + 29);
+      },
+      (g, H) => {
+        H.bg('#3b1450', '#7a1f5c');
+        const sc = H.tall(50, 50, { w: 40 }), at = 0.4, done = H.still || H.p > at + 0.05;
+        [['#ff6b6b', '🍦'], ['#4dabf7', '🍰']].forEach(([c, e], i) => {
+          const x = sc.x + 3, y = sc.y + 8 + i * (sc.h / 2 - 2), w = sc.w - 6, h = sc.h / 2 - 10;
+          g.globalAlpha = done && i ? 0.35 : 1; g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, 5); g.fill(); H.emoji(e, x + w / 2, y + h / 2, 15); g.globalAlpha = 1;
+        });
+        H.tap(50 + 4, sc.y + 8 + (sc.h / 2 - 10) / 2 + 5, { at, size: 0.75 });
+      },
+      (g, H) => {
+        H.bg('#3b1450', '#7a1f5c');
+        for (const [x, c, e] of [[28, '#ff6b6b', '🍦'], [72, '#4dabf7', '🍰']]) { g.fillStyle = c; g.beginPath(); g.roundRect(x - 18, 10, 36, 28, 6); g.fill(); H.emoji(e, x, 24, 16); }
+        const k = H.k(0.1, 0.5);
+        [[18, 0, 0], [30, 1, 2], [40, 3, 5]].forEach(([x, c, a], i) => H.critter(x, 62 - (k >= 1 && !H.still ? Math.abs(Math.sin((H.p * 2 + i * 0.3) * Math.PI)) * 4 : 0), 8, c, a, { happy: k >= 1 }));
+        H.critter(72, 62, 8, 4, 4, {});
+        if (k > 0) for (const x of [18, 30, 40]) H.star(x, 82 - k * 4, 5 * k);
+      }
+    ],
     btn: { label: '選', icon: '🗳️' },
     rules: kid => kid
       ? ['大螢幕出一個題目，例如「你比較喜歡冰淇淋還是蛋糕？」', '在手機上偷偷選一個，猜猜大家會選哪個', '公布的時候，選最多人的那一邊每個人得一顆星星 ⭐', '一共 8 題，星星最多的人贏']

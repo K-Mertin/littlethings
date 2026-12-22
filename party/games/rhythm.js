@@ -573,9 +573,34 @@
     }
   }
 
+  /* 圖解用的軌道、小鼓和鼓點（和縮圖一樣） */
+  function lane(g, y) {
+    g.fillStyle = 'rgba(16,8,36,.65)'; g.beginPath(); g.roundRect(2, y - 10, 96, 20, 10); g.fill();
+    g.fillStyle = '#ff4f58'; g.beginPath(); g.arc(28, y, 8, 0, TAU); g.fill(); g.fillStyle = '#f6ecff'; g.beginPath(); g.arc(28, y, 6, 0, TAU); g.fill();
+  }
+  function dot(g, x, y) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 6.5, 0, TAU); g.fill(); g.fillStyle = '#ff4f58'; g.beginPath(); g.arc(x, y, 5, 0, TAU); g.fill(); }
   GAMES.push({
     id: 'rhythm', name: '節奏拍拍', icon: '🥁', col: COL, bg: '#140b2e', kind: 'vs', teams: true, players: '1–6 人',
     blurb: '跟著音樂打拍子，鼓點碰到小鼓就拍！',
+    // 圖解：圓圓的鼓點往小鼓滑過來 → 碰到小鼓的時候按手機上的「拍」→ 星星
+    how: [
+      (g, H) => {
+        H.bg('#1a0f40', '#7b2fb0'); lane(g, 34);
+        const k = H.still ? 0.5 : H.p;
+        for (const d of [0, 0.5]) { const t = (k + d) % 1; dot(g, 96 - t * 58, 34); }
+        H.arrow(84, 52, 40, 52, { head: 5, width: 2.5, color: '#ffd23f' });
+        H.critter(10, 36, 8, 0, 0, { face: 0 });
+      },
+      (g, H) => {
+        H.bg('#1a0f40', '#7b2fb0'); lane(g, 34);
+        const k = H.k(0.05, 0.45), hit = H.still || H.p > 0.45 && H.p < 0.9;
+        if (!hit) dot(g, 90 - k * 62, 34);
+        else for (let i = 0; i < 8; i++) { const a = i * TAU / 8, t = H.still ? 0.4 : (H.p - 0.45) * 2.5; H.spark(28 + Math.cos(a) * (8 + t * 12), 34 + Math.sin(a) * (8 + t * 12), 3.5, 1 - t * 0.6); }
+        H.critter(10, 36, 8, 0, 0, { face: 0, happy: hit, hop: hit && !H.still ? 3 : 0 });
+        H.padTap(50, 80, { btn: '🥁', btnOnly: true, at: 0.45, w: 40 });
+      },
+      '⭐'
+    ],
     btn: { label: '拍', icon: '🥁' },
     rules: kid => kid
       ? ['先跟著拍子拍 4 下熱身', '圓圓的鼓點會往小鼓滑過來', '鼓點碰到小鼓時，按手機上的「拍」', '越準越高分：完美、很好、好！']

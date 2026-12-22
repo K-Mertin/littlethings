@@ -898,6 +898,33 @@
   GAMES.push({
     id: 'quiz', name: '快問快答', icon: '🧠', col: SKY, bg: '#120c2c', kind: 'vs', teams: true, players: '1–6 人',
     blurb: '咕咕博士出題，用手機搶答，越快答對分數越高！',
+    // 圖解：大螢幕出題（數一數有幾顆蘋果）→ 在手機上按顏色和形狀一樣的那個答案 → 獎盃
+    how: [
+      (g, H) => {
+        H.bg('#140c34', '#3b2a8c');
+        const sc = H.tv(50, 44, 88, 70, { screen: '#fffaf0' });
+        for (let i = 0; i < 3; i++) H.scaled(30 + i * 20, 28, 0.42, g => { g.font = `30px ${'"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🍎', 0, 0); });
+        OPT.forEach((O, i) => {
+          const x = sc.x + 4 + i * 20.5, y = 46;
+          g.fillStyle = O.c; g.beginPath(); g.roundRect(x, y, 18, 26, 4); g.fill(); mark(g, O.k, x + 9, y + 6, 3.5, '#fff');
+          const n = i + 2; g.fillStyle = '#fff'; for (let j = 0; j < n; j++) { g.beginPath(); g.arc(x + 4.5 + (j % 3) * 4.5, y + 15 + (j / 3 | 0) * 5, 1.6, 0, TAU); g.fill(); }
+        });
+        if (H.still || H.p > 0.5) { g.strokeStyle = '#ffd23f'; g.lineWidth = 2; g.beginPath(); g.roundRect(sc.x + 4 + 20.5 - 1.5, 44.5, 21, 29, 5); g.stroke(); }
+      },
+      (g, H) => {
+        H.bg('#140c34', '#3b2a8c');
+        const sc = H.tall(50, 50, { w: 50 });
+        const at = 0.4, done = H.still || H.p > at + 0.05;
+        OPT.forEach((O, i) => {
+          const x = sc.x + 3 + (i % 2) * (sc.w / 2 - 1), y = sc.y + 10 + (i / 2 | 0) * (sc.h / 2 - 6), w = sc.w / 2 - 5, h = sc.h / 2 - 12;
+          g.globalAlpha = done && i !== 1 ? 0.35 : 1; g.fillStyle = O.c; g.beginPath(); g.roundRect(x, y, w, h, 4); g.fill(); mark(g, O.k, x + w / 2, y + h / 2, 7, '#fff'); g.globalAlpha = 1;
+        });
+        const bx = sc.x + 3 + sc.w / 2 - 1 + (sc.w / 2 - 5) / 2, by = sc.y + 10 + (sc.h / 2 - 12) / 2;
+        if (done) H.mark(bx + 8, by - 9, true, 6);
+        H.tap(bx + 3, by + 4, { at, size: 0.75 });
+      },
+      '🏆'
+    ],
     btn: { label: '搶答', icon: '🔔' },
     rules: kid => kid
       ? ['看大螢幕的圖：數一數、猜影子、誰在叫…', '手機會變成彩色按鈕，按跟答案一樣的那一個', '答對得 100 分，越快答對加越多分', '答錯不扣分！一共 8 題，分數最多的人贏']

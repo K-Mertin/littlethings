@@ -586,6 +586,34 @@
   GAMES.push({
     id: 'draw', name: '你畫我猜', icon: '✏️', col: ORANGE, bg: '#e9b981', kind: 'vs', players: '2–6 人',
     blurb: '輪流在手機上畫畫，大家在大螢幕猜！',
+    // 圖解：手機偷偷告訴畫家要畫什麼，在手機上畫，大螢幕就出現 → 其他人在手機上點答案 → 獎盃
+    how: [
+      (g, H) => {
+        H.bg('#fde2b4');
+        const sc = H.tall(27, 54, { w: 34 });
+        H.emoji('🐱', sc.x + sc.w / 2, sc.y + 7, 8);
+        const tv = H.tv(73, 36, 46, 38);
+        const k = H.still ? 1 : H.k(0.1, 0.8), cat = (cx, cy, s) => [...Array(33)].map((_, i) => { const a = -Math.PI / 2 + i / 32 * TAU; return [cx + Math.cos(a) * 9 * s, cy + Math.sin(a) * 8 * s]; });
+        const ear = (cx, cy, s) => [[cx - 7 * s, cy - 4 * s], [cx - 6 * s, cy - 13 * s], [cx - 1 * s, cy - 8 * s], [cx + 1 * s, cy - 8 * s], [cx + 6 * s, cy - 13 * s], [cx + 7 * s, cy - 4 * s]];
+        const tip = H.line(cat(27, 62, 1), k * 1.5); if (k > 0.66) H.line(ear(27, 62, 1), (k - 0.66) * 3);
+        H.line(cat(73, 40, 1), k * 1.5, { width: 1.8 }); if (k > 0.66) H.line(ear(73, 40, 1), (k - 0.66) * 3, { width: 1.8 });
+        H.arrow(46, 50, 56, 50, { head: 4, width: 2 });
+        const p2 = k > 0.66 ? H.along(ear(27, 62, 1), Math.min(1, (k - 0.66) * 3)) : tip;
+        H.hand(p2.x, p2.y, { size: 0.6, press: 1, alpha: H.still ? 1 : Math.min(1, Math.min(H.p, 1 - H.p) / 0.08) });
+      },
+      (g, H) => {
+        H.bg('#fde2b4');
+        const sc = H.tall(50, 50, { w: 50 }), at = 0.4, done = H.still || H.p > at + 0.05;
+        ['🐶', '🐱', '🐰', '🐻'].forEach((e, i) => {
+          const x = sc.x + 3 + (i % 2) * (sc.w / 2 - 1), y = sc.y + 10 + (i / 2 | 0) * (sc.h / 2 - 6), w = sc.w / 2 - 5, h = sc.h / 2 - 12;
+          g.globalAlpha = done && i !== 1 ? 0.35 : 1; g.fillStyle = OPT_COLS[i]; g.beginPath(); g.roundRect(x, y, w, h, 4); g.fill(); H.emoji(e, x + w / 2, y + h / 2, 11); g.globalAlpha = 1;
+        });
+        const bx = sc.x + 3 + sc.w / 2 - 1 + (sc.w / 2 - 5) / 2, by = sc.y + 10 + (sc.h / 2 - 12) / 2;
+        if (done) H.mark(bx + 8, by - 9, true, 6);
+        H.tap(bx + 3, by + 4, { at, size: 0.75 });
+      },
+      '🏆'
+    ],
     btn: { label: '猜', icon: '✏️' },
     rules: kid => kid
       ? ['輪流當畫家：手機會偷偷告訴你要畫什麼', '你畫的每一筆，都會出現在大螢幕上', '其他人在手機點答案，越快猜對分數越多', '有人猜中，畫家也得分！所以要畫清楚喔']

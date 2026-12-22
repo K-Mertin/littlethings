@@ -627,6 +627,25 @@
   GAMES.push({
     id: 'paint', name: '塗塗樂', icon: '🎨', col: '#9b5cff', bg: '#d9b98a', kind: 'vs', teams: true, players: '1–6 人',
     blurb: '走到哪塗到哪，顏色最多的人贏！',
+    // 圖解：推搖桿走路，走過的地方變成自己的顏色 → 按「噴漆」噴一大片 → 獎盃
+    how: [
+      (g, H) => {
+        H.bg('#e9cf9f'); g.fillStyle = 'rgba(150,100,40,.12)'; for (let y = 8; y < 64; y += 10) g.fillRect(0, y, 100, 1.2);
+        g.fillStyle = '#2f8cff'; for (const [x, y, r] of [[82, 18, 10], [90, 30, 8]]) { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
+        const k = H.k(0.15, 0.78), x = 18 + k * 56;
+        g.strokeStyle = '#ff4f58'; g.lineWidth = 14; g.lineCap = 'round'; g.beginPath(); g.moveTo(18, 40); g.lineTo(x, 40); g.stroke();
+        H.critter(x, 34, 11, 0, 0, { face: 0, walk: k > 0 && k < 1 });
+        H.padStick(50, 82, [1, 0], { btn: '💦', a: 0.1, b: 0.22, release: 0.85 });
+      },
+      (g, H) => {
+        H.bg('#e9cf9f'); g.fillStyle = 'rgba(150,100,40,.12)'; for (let y = 8; y < 64; y += 10) g.fillRect(0, y, 100, 1.2);
+        const k = H.k(0.4, 0.6);
+        if (k > 0) { g.fillStyle = '#ff4f58'; g.beginPath(); g.arc(50, 36, 6 + k * 22, 0, TAU); g.fill(); for (let i = 0; i < 8; i++) { const a = i * TAU / 8 + 0.3; g.beginPath(); g.arc(50 + Math.cos(a) * (10 + k * 22), 36 + Math.sin(a) * (8 + k * 18), 2.5 + k * 2.5, 0, TAU); g.fill(); } }
+        H.critter(50, 32, 11, 0, 0, { happy: k >= 1 });
+        H.padTap(50, 82, { btn: '💦', at: 0.4 });
+      },
+      '🏆'
+    ],
     btn: { label: '噴漆', icon: '💦' },
     rules: kid => kid
       ? ['走過的地方會塗上你的顏色', '按「噴漆」可以一次噴一大片', '撿到🪣大刷子會塗得更大片，👟快跑鞋跑得更快', '60 秒後，顏色最多的人贏']

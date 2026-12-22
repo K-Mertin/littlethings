@@ -744,9 +744,34 @@
       };
     }
   }
+  /* 圖解用的小房子，fire = 火有多大（0 就是滅了，冒一點煙） */
+  function howHouse(g, x, y, fire) {
+    g.fillStyle = '#fff3dc'; g.fillRect(x - 16, y - 6, 32, 24); g.fillStyle = '#ff6b5e'; g.beginPath(); g.moveTo(x - 20, y - 4); g.lineTo(x, y - 20); g.lineTo(x + 20, y - 4); g.fill();
+    g.fillStyle = '#8a5a2b'; g.fillRect(x - 4, y + 6, 8, 12); g.fillStyle = '#7fd0ff'; g.fillRect(x + 7, y + 1, 6, 6); g.fillRect(x - 13, y + 1, 6, 6);
+    if (fire > 0.05) for (let k = 0; k < 3; k++) { const fx = x - 10 + k * 10, h = (14 + (k % 2) * 6) * fire; g.fillStyle = '#ff5a1f'; g.beginPath(); g.moveTo(fx - 6 * fire, y - 6); g.quadraticCurveTo(fx, y - 6 - h, fx, y - 10 - h); g.quadraticCurveTo(fx, y - 6 - h, fx + 6 * fire, y - 6); g.fill(); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(fx, y - 9, 3 * fire, 0, TAU); g.fill(); }
+    else { g.fillStyle = 'rgba(160,160,170,.6)'; for (const [dx, dy, r] of [[-4, -24, 4], [2, -30, 5], [-2, -38, 4]]) { g.beginPath(); g.arc(x + dx, y + dy, r, 0, TAU); g.fill(); } }
+  }
   GAMES.push({
     id: 'fire', name: '一起救火', icon: '🚒', col: '#ff4f2e', bg: '#7cc565', kind: 'team', players: '1–6 人',
     blurb: '大家合作，房子著火了快去滅火！',
+    // 圖解：跟著箭頭跑到著火的房子 → 按住「噴水」把火澆熄 → 大家一起成功
+    how: [
+      (g, H) => {
+        H.bg('#8fd27a'); howHouse(g, 72, 34, 1);
+        const k = H.k(0.12, 0.75); H.critter(14 + k * 32, 42, 10, 0, 0, { face: 0, walk: k > 0 && k < 1 });
+        H.arrow(22, 60, 54, 60, { head: 5, width: 2.5 });
+        H.padStick(50, 84, [1, 0], { btn: '💦', a: 0.08, b: 0.2, release: 0.85 });
+      },
+      (g, H) => {
+        H.bg('#8fd27a');
+        const hold = H.still ? 0.8 : H.k(0.25, 0.85), on = H.still || H.p > 0.2 && H.p < 0.88;
+        howHouse(g, 72, 34, 1 - hold);
+        H.critter(24, 42, 10, 0, 0, { face: 0, happy: hold >= 1 });
+        if (on) { g.strokeStyle = '#5fc3ff'; g.lineWidth = 3.5; g.lineCap = 'round'; g.beginPath(); g.moveTo(32, 40); g.quadraticCurveTo(48, 16, 66, 24); g.stroke(); for (let i = 0; i < 3; i++) { const t = H.still ? i / 3 : (H.p * 4 + i / 3) % 1; g.fillStyle = '#bfe8ff'; g.beginPath(); g.arc(66 + Math.cos(i * 2) * 5 * t, 24 + t * 6, 1.5, 0, TAU); g.fill(); } }
+        H.padTap(50, 84, { btn: '💦', hold: [0.2, 0.88] });
+      },
+      '😀'
+    ],
     btn: { label: '按住噴水', icon: '💦' },
     rules: kid => kid
       ? ['房子會著火，跟著橘色箭頭跑到著火的房子旁邊', '按住「噴水」不放，水管會自己對準火', '房子下面的紅條滿了，房子就會燒掉', '90 秒內燒掉不到 4 間就成功']

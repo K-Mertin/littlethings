@@ -171,9 +171,39 @@
       return { ...team, rows: this.es.slice().sort((a, b) => b.score - a.score).map(e => ({ p: e.p, key: e.score, line: `${e.score} 分・` + (e.best ? `最大 ${e.best} 公分・破了 ${e.pops} 次` : '每次都吹破了！') })) };
     }
   }
+  /* 圖解用的氣球（和縮圖一樣），線拉到 ground 那個高度 */
+  function balloonArt(g, x, y, r, c, ground) {
+    g.strokeStyle = '#555'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x, y + r); g.lineTo(x, ground); g.stroke();
+    g.fillStyle = c; g.beginPath(); g.ellipse(x, y, r * 0.9, r, 0, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.ellipse(x - r * 0.35, y - r * 0.4, r * 0.15, r * 0.25, -0.5, 0, TAU); g.fill();
+    g.fillStyle = c; g.beginPath(); g.moveTo(x, y + r - 1); g.lineTo(x + r * 0.16, y + r + r * 0.18); g.lineTo(x - r * 0.16, y + r + r * 0.18); g.closePath(); g.fill();   // 綁起來的結
+  }
   GAMES.push({
     id: 'balloon', name: '吹氣球', icon: '🎈', col: COL, bg: '#ffc58f', kind: 'vs', teams: true, players: '1–6 人',
     blurb: '按住打氣，放開就綁起來——吹太大會破！',
+    // 圖解：按住按鈕，氣球變大 → 放開手，氣球綁起來 → 大大的綁好了很棒，吹太大會破掉
+    how: [
+      (g, H) => {
+        H.bg('#ffd9a8'); g.fillStyle = '#8c5a3c'; g.fillRect(0, 92, 100, 8);
+        const hold = H.still ? 0.8 : H.k(0.15, 0.85), r = 6 + hold * 13;
+        balloonArt(g, 50, 36 - hold * 4, r, '#ff5a6e', 46);
+        H.padTap(50, 76, { btn: '🎈', btnOnly: true, hold: [0.12, 0.9], w: 40 });
+      },
+      (g, H) => {
+        H.bg('#ffd9a8'); g.fillStyle = '#8c5a3c'; g.fillRect(0, 92, 100, 8);
+        const up = H.k(0.2, 0.9);
+        balloonArt(g, 50, 34 - up * 6, 19, '#ff5a6e', 72);
+        H.critter(50, 80, 11, 0, 0, { happy: true });
+        if (up > 0.3) H.star(80, 22, 7);
+      },
+      (g, H) => {
+        H.bg('#ffd9a8'); g.fillStyle = '#8c5a3c'; g.fillRect(0, 92, 100, 8);
+        balloonArt(g, 27, 34, 17, '#ff5a6e', 80); H.mark(27, 72, true, 8);
+        const s = H.still ? 1 : H.k(0.3, 0.5), sh = s < 1 && !H.still ? Math.sin(H.t * 60) * 1.5 : 0;
+        if (s < 1) balloonArt(g, 73 + sh, 32, 19 + s * 4, s > 0.4 ? '#ff2a3e' : '#ffd43b', 80);
+        else { H.emoji('💥', 73, 32, 26); g.strokeStyle = '#555'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(73, 50); g.lineTo(73, 80); g.stroke(); H.mark(73, 72, false, 8); }
+      }
+    ],
     btn: { label: '按住打氣', icon: '🎈' },
     rules: kid => kid
       ? ['按住手機的按鈕，氣球就會變大', '放開手，氣球就綁起來，越大分數越多', '吹太大會「砰！」破掉；快破的時候氣球會發抖變紅', '一共 5 回合，破掉也有 3 分']
