@@ -58,7 +58,7 @@
 | `TUTOR_MODEL` | var（可不設） | 家教模型，預設同上 |
 | `AZURE_TTS_VOICE`, `AZURE_TTS_RATE` | var（可不設） | 預設 `zh-TW-YunJheNeural`、`+15%` |
 | `RICO_ADMIN` | secret（MK 2026-12-11 已設） | 反彈神射手管理密碼：`/ricochet/admin.html`（隱藏／恢復、精選、清檢舉、刪除），API 帶標頭 `x-admin`。同一個 IP 一小時錯 10 次就鎖一小時（連對的也不收） |
-| `HALL_ADMIN` | secret（可不設） | 大廳簡易後台 `/admin/` 的密碼，API 帶標頭 `x-admin`；沒設就沿用 `RICO_ADMIN`。同一個 IP 一小時錯 10 次就鎖一小時 |
+| `HALL_ADMIN` | secret（可不設） | 大廳簡易後台 `/admin/` 的密碼，API 帶標頭 `x-admin`；沒設就沿用 `RICO_ADMIN`。同一個 IP 錯 10 次就鎖 15 分鐘（從第一次錯起算，存在 CHAT_GUARD 的 `hlock:<IP>`） |
 
 沒設 secret 時 API 回 503 和友善訊息，網站其他部分照常。
 本機測試用 `.dev.vars`（已 gitignore）：可設 `ANTHROPIC_API_URL`、`GITHUB_API_URL`、`AZURE_TTS_URL` 指到假伺服器（見 testing.md）。
