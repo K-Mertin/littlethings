@@ -576,6 +576,26 @@
   GAMES.push({
     id: 'snow', name: '雪球大戰', icon: '⛄', col: '#2f8cff', bg: '#cfe6f7', kind: 'vs', teams: true, players: '1–6 人',
     blurb: '丟雪球打中別人和雪人，打中最多的人贏！',
+    // 圖解：推搖桿走路、轉方向 → 按「丟雪球」打中雪人或別人 → 獎盃
+    how: [
+      (g, H) => {
+        H.bg('#f4f9ff', '#dcecfa');
+        const k = H.k(0.15, 0.75); H.critter(20 + k * 30, 38, 11, 0, 0, { face: 0, walk: k > 0 && k < 1 });
+        g.strokeStyle = 'rgba(47,140,255,.55)'; g.lineWidth = 2; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(34 + k * 30, 38); g.lineTo(48 + k * 30, 38); g.stroke(); g.setLineDash([]);
+        H.padStick(50, 82, [1, 0], { btn: '❄️', a: 0.1, b: 0.22, release: 0.85 });
+      },
+      (g, H) => {
+        H.bg('#f4f9ff', '#dcecfa');
+        H.critter(18, 38, 11, 0, 0, { face: 0, happy: H.p > 0.6 });
+        g.fillStyle = '#fff'; g.strokeStyle = '#b7d3ee'; g.lineWidth = 1.5; g.beginPath(); g.arc(82, 46, 10, 0, TAU); g.arc(82, 31, 7.5, 0, TAU); g.fill(); g.stroke();
+        H.scaled(82, 26, 0.36, g => drawHat(g, 1, '#ff4f58', 0, 0)); g.fillStyle = '#2b2340'; g.beginPath(); g.arc(79.5, 30, 1, 0, TAU); g.arc(84.5, 30, 1, 0, TAU); g.fill(); g.fillStyle = '#ff8a1c'; g.beginPath(); g.moveTo(82, 32); g.lineTo(87, 33); g.lineTo(82, 34); g.fill();
+        const k = H.k(0.38, 0.62), hit = k >= 1;
+        if (!hit) { g.fillStyle = '#fff'; g.strokeStyle = '#9fc3e6'; g.lineWidth = 1.2; g.beginPath(); g.arc(30 + k * 44, 36 - Math.sin(k * Math.PI) * 8, 3.5, 0, TAU); g.fill(); g.stroke(); }
+        else { for (let i = 0; i < 6; i++) { const a = i * TAU / 6; g.fillStyle = '#fff'; g.beginPath(); g.arc(76 + Math.cos(a) * 6, 34 + Math.sin(a) * 6, 2, 0, TAU); g.fill(); } H.star(70, 16, 6); }
+        H.padTap(50, 82, { btn: '❄️', at: 0.38 });
+      },
+      '🏆'
+    ],
     btn: { label: '丟雪球', icon: '❄️' },
     rules: kid => kid
       ? ['搖桿走路，箭頭指的方向就是雪球飛去的方向', '按「丟雪球」，打中別人或雪人都得 1 分', '雪球會自己稍微轉向最近的目標', '60 秒後，打中最多的人贏']

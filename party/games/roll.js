@@ -311,9 +311,34 @@
       return { ...team, rows: this.es.slice().sort((a, b) => b.stars - a.stars).map(e => ({ p: e.p, key: e.stars, line: `⭐ ${e.stars} 顆` + (e.golds ? `・🌟 ${e.golds}` : '') + (this.kid ? '' : `・掉下去 ${e.falls} 次`) })) };
     }
   }
+  /* 圖解用的透明球球（和縮圖一樣：小動物在裡面） */
+  function rollBall(g, x, y, r, c, a, spin, happy) {
+    const R = 40, s = r * 0.6 / R; g.save(); g.translate(x, y + 1); g.scale(s, s); drawCritter(g, 0, 0, R, c, a, { noShadow: true, still: true, happy }); g.restore();
+    g.fillStyle = 'rgba(255,255,255,.2)'; g.strokeStyle = PARTY_COLORS[c].c; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(x - r * 0.36 + Math.sin(spin || 0) * 1.5, y - r * 0.45, r * 0.22, r * 0.13, -0.6, 0, TAU); g.fill();
+  }
   GAMES.push({
     id: 'roll', name: '滾滾球', icon: '🔮', col: COL, bg: '#2f8fd0', kind: 'vs', teams: true, players: '1–6 人',
     blurb: '斜斜手機滾球球，撿最多星星！三關不同地圖',
+    // 圖解：把手機平放，往哪邊斜，透明球球就往哪邊滾 → 滾過去撿星星 → 獎盃
+    how: [
+      (g, H) => {
+        H.bg('#4fb6ec'); g.fillStyle = '#7fcf5e'; g.beginPath(); g.ellipse(50, 32, 46, 26, 0, 0, TAU); g.fill();
+        const k = H.k(0.15, 0.7);
+        rollBall(g, 24 + k * 50, 32, 9, 0, 0, k * 6);
+        const a = (H.still ? 1 : H.kk(0.05, 0.25, 0.8, 0.95)) * 0.38;
+        g.save(); g.translate(50, 80); g.rotate(a); H.tall(0, 0, { w: 18 }); g.restore();
+        H.arrow(30, 70, 34, 92, { bend: 10, head: 4, width: 2, color: '#fff' }); H.arrow(70, 92, 74, 70, { bend: 10, head: 4, width: 2, color: '#fff' });
+      },
+      (g, H) => {
+        H.bg('#4fb6ec'); g.fillStyle = '#7fcf5e'; g.beginPath(); g.ellipse(50, 50, 46, 38, 0, 0, TAU); g.fill();
+        const k = H.k(0.1, 0.55), got = k >= 1;
+        if (!got) H.star(72, 50, 8); else for (const [x, y, d] of [[66, 30, 0], [84, 46, 0.15], [70, 66, 0.3]]) H.spark(x, y, 5, H.still ? 1 : Math.max(0, 1 - (H.p - 0.55 - d) * 2));
+        H.star(34, 24, 6); H.star(26, 74, 6);
+        rollBall(g, 24 + k * 48, 50, 10, 0, 0, k * 6, got);
+      },
+      '🏆'
+    ],
     btn: { label: '衝', icon: '💨' },
     rules: kid => kid
       ? ['你在透明的大球球裡！把手機平放，往哪邊斜球就往哪邊滾', '（沒有感應的手機會出現搖桿）', '撿星星 ⭐，金色大星星 🌟 一次 3 顆', '三關：草地、冰湖（很滑！）、彈珠台；旁邊有圍欄不會掉下去']

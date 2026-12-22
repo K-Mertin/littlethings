@@ -271,9 +271,36 @@
     const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16), m = (s) => Math.round(((A >> s) & 255) + (((B >> s) & 255) - ((A >> s) & 255)) * k);
     return `rgb(${m(16)},${m(8)},${m(0)})`;
   }
+  /* 圖解用的方塊（和縮圖一樣：圓角方塊＋三個窗戶），y 是方塊的上緣 */
+  function blockArt(g, x, y, w, c) {
+    g.fillStyle = c; g.beginPath(); g.roundRect(x - w / 2, y, w, 10, 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.7)'; for (let k = -1; k <= 1; k++) g.fillRect(x + k * w * 0.27 - 2.5, y + 3, 5, 4.5);
+  }
   GAMES.push({
     id: 'tower', name: '疊疊高塔', icon: '🏗️', col: COL, bg: '#8fd3ff', kind: 'team', players: '1–6 人',
     blurb: '輪流放下方塊，大家一起蓋最高的塔！',
+    // 圖解：吊車晃到塔的正上方時按「放！」→ 方塊疊上去，塔越蓋越高 → 大家一起成功
+    how: [
+      (g, H) => {
+        H.bg('#7cc8ff', '#d8f1ff'); g.fillStyle = '#6bbf4e'; g.fillRect(0, 62, 100, 38);
+        g.fillStyle = '#ffb400'; g.fillRect(0, 6, 100, 3);
+        const sw = H.still ? 0 : Math.sin(H.p * TAU) * 22, x = 50 + sw;
+        g.strokeStyle = '#333'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 9); g.lineTo(x, 16); g.stroke();
+        blockArt(g, x, 16, 30, '#b197fc'); blockArt(g, 50, 52, 34, '#ff6b6b'); blockArt(g, 50, 42, 32, '#4dabf7');
+        H.padTap(50, 84, { btn: '⬇️', btnOnly: true, at: 0.5, w: 40 });
+        g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 1.5; g.setLineDash([2, 2]); g.beginPath(); g.moveTo(50, 28); g.lineTo(50, 40); g.stroke(); g.setLineDash([]);
+      },
+      (g, H) => {
+        H.bg('#7cc8ff', '#d8f1ff'); g.fillStyle = '#6bbf4e'; g.fillRect(0, 62, 100, 38);
+        const k = H.k(0.05, 0.3);
+        blockArt(g, 50, 52, 34, '#ff6b6b'); blockArt(g, 50, 42, 32, '#4dabf7'); blockArt(g, 50, 10 + k * 22, 30, '#b197fc');
+        if (k >= 1) for (const [x, y, d] of [[30, 30, 0], [70, 28, 0.15]]) H.spark(x, y, 5, H.still ? 1 : Math.max(0, 1 - (H.p - 0.3 - d) * 2.5));
+        const j = i => H.still ? 0 : Math.abs(Math.sin((H.p * 2 + i * 0.4) * Math.PI)) * 5;
+        H.critter(18, 76, 10, 0, 0, { happy: true, hop: j(0) }); H.critter(82, 76, 10, 1, 4, { happy: true, hop: j(1) });
+        H.arrow(50, 26, 50, 6, { head: 5, width: 2.5, color: '#fff' });
+      },
+      '😀'
+    ],
     btn: { label: '放！', icon: '⬇️' },
     rules: kid => kid
       ? ['吊車會把方塊晃來晃去，輪到你的時候按「放！」', '方塊要疊在塔的上面，歪太多會掉下去、少一顆愛心', '沒輪到的人按「加油！」幫忙', '一起蓋到 12 層就成功！每 5 層有金色方塊，放得完美可以拿回愛心']

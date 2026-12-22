@@ -908,6 +908,27 @@
   GAMES.push({
     id: 'cake', name: '保護蛋糕', icon: '🎂', col: '#f472b6', bg: '#79c35f', kind: 'team', players: '1–6 人',
     blurb: '大家合作，別讓螞蟻偷吃生日蛋糕！',
+    // 圖解：螞蟻從箭頭那邊跑來偷吃蛋糕 → 按「跺腳」，圈圈裡的螞蟻暈頭轉向跑走 → 大家一起成功
+    how: [
+      (g, H) => {
+        ensureArt(); H.bg('#8fd474');
+        H.scaled(66, 46, 0.16, g => drawWholeCake(g));
+        g.fillStyle = '#ff3b4a'; g.beginPath(); g.moveTo(4, 14); g.lineTo(16, 8); g.lineTo(16, 20); g.closePath(); g.fill();
+        const k = H.still ? 0.6 : H.p;
+        for (const [d, y] of [[0, 18], [0.3, 30]]) { const t = (k + d) % 1; g.save(); g.translate(14 + t * 34, y + t * 10); g.rotate(0.3); g.drawImage(BUGS[0][(H.t * 8 | 0) % 4], -7, -7, 14, 14); g.restore(); }
+        H.critter(30, 66, 10, 0, 0, { face: -0.8, stun: false });
+      },
+      (g, H) => {
+        ensureArt(); H.bg('#8fd474');
+        const st = H.k(0.38, 0.5), run = H.k(0.5, 0.95);
+        H.critter(44, 34, 11, 0, 0, { squash: st > 0 && st < 1 ? 0.15 : 0, happy: run > 0 });
+        if (st > 0) { g.save(); g.globalAlpha = 1 - run * 0.7; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.ellipse(44, 42, 8 + st * 16, 3 + st * 7, 0, 0, TAU); g.stroke(); g.restore(); }
+        for (const [x, y, a] of [[62, 30, 0], [58, 48, 0.6], [26, 46, 2.6]]) { const dx = x - 44, dy = y - 38, L = Math.hypot(dx, dy); g.save(); g.translate(x + dx / L * run * 26, y + dy / L * run * 20); g.rotate(Math.atan2(dy, dx) + (run > 0 ? H.t * 6 : a) * (run > 0 ? 1 : 0)); g.drawImage(BUGS[0][1], -6, -6, 12, 12); g.restore(); }
+        if (run > 0) H.emoji('💫', 64, 20, 8);
+        H.padTap(50, 84, { btn: '👣', at: 0.38 });
+      },
+      '😀'
+    ],
     btn: { label: '跺腳', icon: '👣' },
     rules: kid => kid
       ? ['螞蟻要來偷吃蛋糕！紅箭頭是牠們來的地方', '按「跺腳」踩一下，圈圈裡的螞蟻會暈頭轉向跑走', '走路碰到螞蟻，牠也會嚇得掉頭', '撐過 90 秒、蛋糕還在就成功！']

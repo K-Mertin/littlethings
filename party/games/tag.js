@@ -662,6 +662,26 @@
   GAMES.push({
     id: 'tag', name: '鬼抓人', icon: '👻', col: '#8f5cff', bg: '#3f7442', kind: 'vs', players: '1–6 人',
     blurb: '被鬼碰到就換你當鬼，當鬼最短的人贏！',
+    // 圖解：頭上有 👻 的是鬼，推搖桿快跑開 → 鬼碰到誰，誰就變成鬼 → 獎盃
+    how: [
+      (g, H) => {
+        H.bg('#9fd27f', '#6fae5f');
+        const k = H.k(0.15, 0.8);
+        H.critter(20 + k * 22, 40, 11, 4, 3, { face: 0, walk: k > 0 && k < 1 }); H.scaled(20 + k * 22, 40, 11 / 40, g => ghostHood(g, 0, 0, 40, 0, 0, H.t)); H.emoji('👻', 20 + k * 22, 18, 10);
+        H.critter(62 + k * 22, 38, 11, 0, 0, { face: 0, walk: k > 0 && k < 1 });
+        H.padStick(50, 82, [1, 0], { btn: '💨', a: 0.1, b: 0.22, release: 0.85 });
+      },
+      (g, H) => {
+        H.bg('#9fd27f', '#6fae5f');
+        const k = H.k(0.1, 0.4), tag = H.p > 0.45 || H.still;
+        const gx = 22 + k * 30;
+        H.critter(gx, 52, 12, 4, 3, { face: 0, happy: tag }); if (!tag) { H.scaled(gx, 52, 12 / 40, g => ghostHood(g, 0, 0, 40, 0, 0, H.t)); H.emoji('👻', gx, 28, 11); }
+        H.critter(68, 50, 12, 1, 3, { face: Math.PI, stun: tag }); if (tag) { H.scaled(68, 50, 12 / 40, g => ghostHood(g, 0, 0, 40, 0, 0, H.t)); H.emoji('👻', 68, 26, 11); }
+        if (tag) for (const [x, y] of [[54, 40], [56, 56], [52, 48]]) H.spark(x, y, 4, H.still ? 1 : Math.max(0, 1 - (H.p - 0.45) * 2));
+        if (tag) H.arrow(30, 80, 66, 80, { bend: -8, head: 5, width: 2.5, color: '#8f5cff' });
+      },
+      '🏆'
+    ],
     btn: { label: '衝刺', icon: '💨' },
     rules: kid => kid
       ? ['披著白床單、頭上有 👻 的人是鬼，鬼碰到誰，誰就變成鬼', '新的鬼要先數 3、2、1 才能動，快跑開！', '按「衝刺」跑一下下很快，躲進高高的草叢比較不會被看到', '60 秒後，當鬼時間最短的人贏']

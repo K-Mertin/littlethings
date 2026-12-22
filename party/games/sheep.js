@@ -862,9 +862,46 @@
       };
     }
   }
+  /* 圖解用的小羊（和縮圖一樣：白白的羊毛＋黑臉）和羊圈 */
+  function sheepArt(g, x, y) {
+    g.fillStyle = 'rgba(40,60,30,.2)'; g.beginPath(); g.ellipse(x, y + 7, 8, 2.5, 0, 0, TAU); g.fill();
+    g.fillStyle = '#fff'; for (const [dx, dy, r] of [[0, 0, 6.5], [-4.5, -1.5, 4.5], [4.5, -1.5, 4.5], [0, -4.5, 4.5]]) { g.beginPath(); g.arc(x + dx, y + dy, r, 0, TAU); g.fill(); }
+    g.strokeStyle = 'rgba(120,120,140,.35)'; g.lineWidth = 0.6; g.beginPath(); g.arc(x, y, 6.5, 0.3, 2.8); g.stroke();
+    g.fillStyle = '#3a3346'; g.beginPath(); g.ellipse(x + 6, y - 1, 3.5, 4, 0, 0, TAU); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.arc(x + 7, y - 2, 0.8, 0, TAU); g.fill();
+  }
+  function pen(g, x, y, w = 28, h = 46) {
+    g.fillStyle = '#ecd59b'; g.fillRect(x, y, w, h); g.strokeStyle = '#a8703c'; g.lineWidth = 2.5; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x, y + h * 0.3); g.lineTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w, y + h); g.lineTo(x, y + h); g.lineTo(x, y + h * 0.7); g.stroke();
+  }
   GAMES.push({
     id: 'sheep', name: '趕羊羊', icon: '🐑', col: '#2fae5f', bg: '#74c35a', kind: 'team', players: '1–6 人',
     blurb: '大家合作，把羊羊趕回家！',
+    // 圖解：大家從羊羊後面慢慢推，羊羊會往前跑 → 叫一聲，羊羊嚇一跳跑開 → 羊羊都回家了！
+    how: [
+      (g, H) => {
+        H.bg('#a6e389'); pen(g, 72, 18);
+        const k = H.k(0.12, 0.8);
+        sheepArt(g, 46 + k * 28, 36); H.critter(22 + k * 28, 38, 10, 0, 0, { face: 0, walk: k > 0 && k < 1 });
+        H.padStick(50, 82, [1, 0], { btn: '📢', a: 0.08, b: 0.2, release: 0.85 });
+      },
+      (g, H) => {
+        H.bg('#a6e389');
+        const k = H.k(0.4, 0.7);
+        H.critter(30, 40, 11, 0, 0, { face: 0, happy: k > 0 });
+        if (k > 0 && k < 1 || H.still) { g.strokeStyle = '#ff8a1c'; g.lineWidth = 2; g.lineCap = 'round'; for (const r of [6, 11]) { g.beginPath(); g.arc(42, 38, r, -0.6, 0.6); g.stroke(); } }
+        sheepArt(g, 58 + k * 22, 30 - Math.sin(k * Math.PI) * 8); sheepArt(g, 60 + k * 20, 52 - Math.sin(k * Math.PI) * 6);
+        H.padTap(50, 82, { btn: '📢', at: 0.4 });
+      },
+      (g, H) => {
+        H.bg('#a6e389'); pen(g, 30, 14, 44, 46);
+        const j = i => H.still ? 0 : Math.abs(Math.sin((H.p * 2 + i * 0.3) * Math.PI)) * 3;
+        sheepArt(g, 44, 38 - j(0)); sheepArt(g, 60, 34 - j(1)); sheepArt(g, 54, 52 - j(2));
+        H.critter(16, 80, 10, 0, 0, { happy: true, hop: j(0) * 2 }); H.critter(84, 80, 10, 3, 5, { happy: true, hop: j(1) * 2 });
+        H.star(50, 84, 7);
+      },
+      '😀'
+    ],
     btn: (p) => ({ label: '叫一聲', icon: PARTY_ANIMALS[p.animal].say }),
     rules: kid => kid
       ? ['大家一起把羊羊趕回右邊的「羊羊的家」', '羊羊會躲開你腳下的圓圈，從羊羊後面慢慢推', '按按鈕叫一聲，附近的羊羊會嚇一跳跑開', '2 分半內全部趕回家就成功']

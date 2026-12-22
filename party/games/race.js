@@ -852,9 +852,41 @@
     }
   }
 
+  /* 圖解用的小賽車（和縮圖一樣），a = 車頭方向 */
+  function kartArt(g, x, y, a, col, an) {
+    g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#2b2340';
+    for (const [tx, ty] of [[-5, -5.5], [-5, 5.5], [5, -5.5], [5, 5.5]]) g.fillRect(tx - 2.5, ty - 1.5, 5, 3);
+    g.fillStyle = PARTY_COLORS[col].c; g.beginPath(); g.roundRect(-8, -4.5, 16.5, 9, 3); g.fill(); g.restore();
+    const R = 40, s = 5.5 / R; g.save(); g.translate(x, y - 3); g.scale(s, s); drawCritter(g, 0, 0, R, col, an, { face: a, noShadow: true, still: true }); g.restore();
+  }
   GAMES.push({
     id: 'race', name: '跑跑賽道', icon: '🏁', col: '#f59e0b', bg: GRASS, kind: 'vs', teams: true, players: '1–6 人',
     blurb: '開小賽車繞賽道，加速衝第一！',
+    // 圖解：搖桿推向哪裡，小車就往哪裡開 → 吃到星星再按「加速」衝出去 → 獎盃
+    how: [
+      (g, H) => {
+        H.bg(GRASS); g.lineJoin = 'round'; const path = () => { g.beginPath(); g.roundRect(10, 8, 80, 54, 27); };
+        path(); g.strokeStyle = '#fff'; g.lineWidth = 17; g.stroke(); path(); g.strokeStyle = '#5b5d70'; g.lineWidth = 14; g.stroke();
+        g.setLineDash([4, 5]); path(); g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 1; g.stroke(); g.setLineDash([]);
+        const k = H.still ? 0.35 : H.p, L = 2 * (26 + 0) + 2 * Math.PI * 27, d = k * (2 * 26 + 2 * Math.PI * 27);
+        // 沿著跑道（兩段直線＋兩個半圓）
+        let x, y, a; const s1 = 26, c = Math.PI * 27;
+        if (d < s1) { x = 37 + d; y = 62; a = 0; } else if (d < s1 + c) { const t = (d - s1) / 27; x = 63 + Math.sin(t) * 27; y = 35 + Math.cos(t) * 27; a = -t; }
+        else if (d < 2 * s1 + c) { x = 63 - (d - s1 - c); y = 8; a = Math.PI; } else { const t = (d - 2 * s1 - c) / 27; x = 37 - Math.sin(t) * 27; y = 35 - Math.cos(t) * 27; a = Math.PI - t; }
+        void L; kartArt(g, x, y, a, 0, 0);
+        H.padStick(50, 84, [Math.cos(a), Math.sin(a)], { btn: '🔥', a: 0, b: 0.05, release: 2 });
+      },
+      (g, H) => {
+        H.bg(GRASS); g.fillStyle = '#5b5d70'; g.fillRect(0, 26, 100, 26); g.fillStyle = '#fff'; g.fillRect(0, 24, 100, 2); g.fillRect(0, 52, 100, 2);
+        const st = H.k(0.05, 0.25), boost = H.k(0.45, 0.8);
+        const x = 14 + st * 20 + boost * 50;
+        if (st < 1) { g.save(); g.translate(38, 39); starPath(g, 0, 0, 6, 2.7); g.fillStyle = '#ffd23f'; g.fill(); g.restore(); }
+        if (boost > 0 && boost < 1 || H.still) { g.fillStyle = '#ffb21f'; for (let i = 0; i < 4; i++) { g.globalAlpha = 0.8 - i * 0.18; g.beginPath(); g.arc(x - 12 - i * 6, 40 + (i % 2) * 2, 4 - i * 0.6, 0, TAU); g.fill(); } g.globalAlpha = 1; }
+        kartArt(g, x, 39, 0, 0, 0);
+        H.padTap(50, 82, { btn: '🔥', at: 0.45 });
+      },
+      '🏆'
+    ],
     btn: { label: '加速', icon: '🔥' },
     rules: kid => kid
       ? ['搖桿推向哪裡，小車就往哪裡開', '跟著地上的箭頭繞圈，跑完 3 圈就到終點', '吃到 ⭐ 會充電，按「加速」咻一下衝出去', '開太遠會有雲朵把你送回賽道，不用怕']

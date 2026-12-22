@@ -818,6 +818,9 @@ function renderIntro() {
   $('inIcon').textContent = d.icon; $('inName').textContent = d.name;
   $('inMode').textContent = (Party.night ? `🎉 派對之夜 第 ${Party.night.i + 1} / ${Party.night.n} 場・` : '') + (kid ? '🧒 小朋友模式' : '🧑 大人模式') + (Party.game && Party.game.teams ? '・☀️ 太陽隊 對 🌙 月亮隊' : '');
   $('inRules').innerHTML = d.rules(kid).map(r => `<li>${esc(r)}</li>`).join('');
+  // 圖解：遊戲有 how 就在規則上面畫一排小圖（每次打開都重畫；說明畫面關掉就停）
+  $('inHow').innerHTML = d.how ? PartyHow.html(d.how, d.name + '怎麼玩的圖解') : '';
+  if (d.how) PartyHow.start($('inHow').querySelector('.how'), d.how, { kid, alive: () => !$('intro').hidden && !$('stage').hidden });
   const b = Party.btnFor(Party.players[0] || { animal: 1 });
   $('inBtn').innerHTML = `手機上的大按鈕：<b>${esc(b.icon)} ${esc(b.label)}</b>　・　鍵盤 A：WASD＋空白鍵　鍵盤 B：方向鍵＋/`;
   $('inCount').textContent = '';

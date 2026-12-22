@@ -283,6 +283,29 @@
   GAMES.push({
     id: 'tug', name: '拔河比賽', icon: '🪢', col: COL, bg: '#5aa346', kind: 'vs', teams: true, forceTeams: true, players: '1–6 人',
     blurb: '☀️ 對 🌙 一起拉繩子，把紅布條拉過來！',
+    // 圖解：手機變成一顆大按鈕，一直按 → 大家一起把紅布條拉過自己的白線 → 獎盃
+    how: [
+      (g, H) => {
+        H.bg('#9fdcff', '#bfe8ff');
+        H.padTap(50, 52, { btn: '💪', btnOnly: true, mash: 5, w: 64, size: 0.75 });
+        if (!H.still) for (let i = 0; i < 3; i++) { const t = (H.p * 5 + i / 3) % 1; g.globalAlpha = 1 - t; H.emoji('💪', 18 + i * 32, 18 - t * 10, 9); g.globalAlpha = 1; }
+        else for (const x of [18, 50, 82]) H.emoji('💪', x, 14, 9);
+      },
+      (g, H) => {
+        g.fillStyle = '#9fdcff'; g.fillRect(0, 0, 100, 30); g.fillStyle = '#6bbf4e'; g.fillRect(0, 28, 100, 72);
+        g.strokeStyle = '#fff'; g.lineWidth = 2; for (const x of [38, 62]) { g.beginPath(); g.moveTo(x, 34); g.lineTo(x, 82); g.stroke(); }
+        const k = H.k(0.1, 0.75), off = -k * 17, o2 = off * 0.25;
+        g.strokeStyle = '#a0712f'; g.lineWidth = 3.5; g.lineCap = 'round'; g.beginPath(); g.moveTo(12 + o2, 56); g.lineTo(92 + o2, 56); g.stroke();
+        const w = H.still ? 0 : Math.sin(H.p * TAU * 4) * 0.08;
+        H.critter(31 + o2, 56, 10, 0, 0, { face: Math.PI, rot: -0.35 + w, happy: k >= 1 }); H.critter(17 + o2, 56, 10, 2, 1, { face: Math.PI, rot: -0.35 - w, happy: k >= 1 });
+        H.critter(71 + o2, 56, 10, 1, 3, { face: 0, rot: 0.3 + w }); H.critter(85 + o2, 56, 10, 4, 5, { face: 0, rot: 0.3 - w });
+        g.fillStyle = '#ff3b4a'; g.strokeStyle = '#fff'; g.lineWidth = 1; g.beginPath(); g.moveTo(48 + off, 56); g.lineTo(52 + off, 56); g.lineTo(54 + off, 68); g.lineTo(46 + off, 68); g.fill(); g.stroke();
+        H.arrow(62, 88, 38, 88, { head: 5, width: 2.5, color: '#fff' });
+        H.emoji('☀️', 14, 14, 12); H.emoji('🌙', 86, 14, 12);
+        if (k >= 1) H.star(30, 18, 7);
+      },
+      '🏆'
+    ],
     btn: { label: '拉！', icon: '💪' },
     rules: kid => kid
       ? ['分成 ☀️ 太陽隊和 🌙 月亮隊，一起拉一條大繩子', '手機變成一個大按鈕，一直按就是用力拉', '把中間的紅布條拉過自己這邊的白線就贏這回合', '先贏 2 回合的隊伍獲勝；中途有「⚡ 大力時間」，每下算兩倍']

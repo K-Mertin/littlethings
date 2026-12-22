@@ -617,6 +617,26 @@
   GAMES.push({
     id: 'fruit', name: '搶果果', icon: '🍎', col: '#ff5a3d', bg: '#6dbd52', kind: 'vs', teams: true, players: '1–6 人',
     blurb: '水果從天上掉下來，搶最多的人贏！',
+    // 圖解：看地上的影子，推搖桿走過去 → 水果掉進頭上的籃子 → 獎盃
+    how: [
+      (g, H) => {
+        H.bg('#9be07a'); g.fillStyle = '#a6e687'; for (let x = 0; x < 100; x += 20) g.fillRect(x, 0, 10, 100);
+        const f = H.k(0.05, 0.6);
+        g.fillStyle = 'rgba(30,60,20,.28)'; g.beginPath(); g.ellipse(72, 46, 6 + f * 3, 2.2 + f, 0, 0, TAU); g.fill();
+        drawFruit(g, 'apple', 72, 6 + f * 30, 0.5);
+        const k = H.k(0.15, 0.7); H.critter(20 + k * 46, 42, 11, 0, 0, { face: 0, walk: k > 0 && k < 1 });
+        H.padStick(50, 82, [1, 0], { btn: '⚡', a: 0.1, b: 0.22, release: 0.85 });
+      },
+      (g, H) => {
+        H.bg('#9be07a'); g.fillStyle = '#a6e687'; for (let x = 0; x < 100; x += 20) g.fillRect(x, 0, 10, 100);
+        const f = H.k(0.1, 0.5), inb = f >= 1;
+        H.critter(50, 66, 18, 0, 0, { happy: inb, hop: inb && !H.still ? Math.max(0, Math.sin((H.p - 0.5) * 12)) * 4 : 0 });
+        drawBasket(g, 50, 36, inb ? ['orange', 'grape', 'apple'] : ['orange', 'grape'], 0, 0.62);
+        if (!inb) drawFruit(g, 'apple', 50, 4 + f * 30, 0.55);
+        if (inb) for (const [x, y, d] of [[28, 26, 0], [72, 24, 0.2], [50, 12, 0.4]]) H.spark(x, y, 5, H.still ? 1 : Math.max(0, 1 - (H.p - 0.5 - d * 0.2) * 2));
+      },
+      '🏆'
+    ],
     btn: { label: '衝刺', icon: '⚡' },
     rules: kid => kid
       ? ['果樹會把水果丟到草地上，看地上的影子就知道掉在哪', '走過去就撿起來，放進頭上的籃子，金色星星果 3 分', '按「衝刺」跑得更快，「水果雨」來了要快搶！', '60 秒後，撿最多的人贏']

@@ -779,6 +779,31 @@
   GAMES.push({
     id: 'chairs', name: '搶椅子', icon: '🪑', col: '#e879f9', bg: '#c98f5a', kind: 'vs', players: '1–6 人',
     blurb: '音樂一停，快搶坐墊坐下！',
+    // 圖解：音樂響的時候推搖桿繞著坐墊走 → 音樂一停，快去坐空的坐墊 → 拿到星星
+    how: [
+      (g, H) => {
+        H.bg('#e9b981'); g.fillStyle = '#c084fc'; g.beginPath(); g.ellipse(50, 36, 40, 24, 0, 0, TAU); g.fill(); g.fillStyle = '#f5d0fe'; g.beginPath(); g.ellipse(50, 36, 37, 21, 0, 0, TAU); g.fill();
+        H.scaled(50, 36, 0.2, g => { drawCushion(g, -70, 0, 0, 0); drawCushion(g, 70, 0, 2, 0); });
+        const a = (H.still ? 0.3 : H.p) * TAU;
+        H.critter(50 + Math.cos(a) * 30, 36 + Math.sin(a) * 16 - 4, 9, 0, 0, { face: a + Math.PI / 2, walk: true });
+        H.critter(50 + Math.cos(a + Math.PI) * 30, 36 + Math.sin(a + Math.PI) * 16 - 4, 9, 1, 3, { face: a + Math.PI * 1.5, walk: true });
+        const n = H.still ? 0 : H.p * 3 % 1;
+        g.fillStyle = '#a21caf'; g.font = '900 11px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('♪', 12, 10 - n * 4); g.fillText('♫', 88, 12 - (n + 0.5) % 1 * 4);
+        H.padStick(50, 82, [0.7, -0.7], { btn: '💨', a: 0.05, b: 0.15, release: 0.9 });
+      },
+      (g, H) => {
+        H.bg('#e9b981'); g.fillStyle = '#c084fc'; g.beginPath(); g.ellipse(50, 50, 40, 26, 0, 0, TAU); g.fill(); g.fillStyle = '#f5d0fe'; g.beginPath(); g.ellipse(50, 50, 37, 23, 0, 0, TAU); g.fill();
+        H.scaled(50, 52, 0.24, g => drawCushion(g, 0, 0, 1, 0));
+        // 音樂停了：音符打叉
+        g.fillStyle = '#a21caf'; g.font = '900 13px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('♪', 16, 14);
+        g.strokeStyle = '#ff3b4a'; g.lineWidth = 2.5; g.lineCap = 'round'; g.beginPath(); g.moveTo(9, 7); g.lineTo(23, 21); g.stroke();
+        const k = H.k(0.15, 0.55), sat = k >= 1;
+        H.critter(16 + k * 34, 64 - k * 18 - (sat ? 0 : Math.sin(k * Math.PI) * 8), 11, 0, 0, { face: -0.4, happy: sat, squash: sat ? 0.1 : 0 });
+        if (sat) H.star(50, 18 - H.k(0.55, 0.8) * 4, 8);
+        H.arrow(22, 84, 42, 62, { head: 5, width: 2.5, dash: [3, 3] });
+      },
+      '⭐'
+    ],
     btn: { label: '衝刺', icon: '💨' },
     rules: kid => kid
       ? ['音樂響的時候，跟著箭頭繞著坐墊走', '音樂一停，快跑去坐空的坐墊！發光的箭頭會帶路', '坐到就得到一顆 ⭐，沒坐到也不會出局', '玩 6 輪，⭐ 最多的人贏']

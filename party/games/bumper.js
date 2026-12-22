@@ -35,6 +35,12 @@
     g.fillStyle = col; g.fillRect(-lx + lr * 0.8, ly - r * 0.035, (lx - lr * 0.8) * 2, r * 0.07);
     g.restore();
   }
+  /* 圖解用的小島（和遊戲裡一樣：沙灘一圈＋草地） */
+  function isle(g, x, y, rx, ry) {
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.ellipse(x, y + 3, rx + 4, ry + 4, 0, 0, TAU); g.fill();
+    g.fillStyle = '#ffe3a1'; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, TAU); g.fill();
+    g.fillStyle = '#74cf5c'; g.beginPath(); g.ellipse(x, y - 1, rx * 0.9, ry * 0.86, 0, 0, TAU); g.fill();
+  }
   /* a swimming ring in the player's colour with white stripes */
   function floatRing(g, x, y, rx, ry, col, front) {
     g.lineWidth = ry * 0.62; g.strokeStyle = col; g.beginPath();
@@ -452,6 +458,34 @@
   GAMES.push({
     id: 'bumper', name: '碰碰島', icon: '💥', col: '#ff7a45', bg: '#45bde8', kind: 'vs', teams: true, players: '1–6 人',
     blurb: '用力衝撞，把大家擠下小島！',
+    // 圖解：推搖桿走路 → 按「衝！」撞人 → 對方掉進水裡（套游泳圈）→ 獎盃
+    how: [
+      (g, H) => {
+        H.bg('#45bde8'); isle(g, 50, 34, 46, 26);
+        const k = H.k(0.15, 0.75); H.critter(26 + k * 40, 32, 12, 0, 0, { face: 0, walk: k > 0 && k < 1 });
+        H.arrow(30, 52, 70, 52, { head: 5, width: 2.5, color: '#fff' });
+        H.padStick(50, 82, [1, 0], { btn: '💨', a: 0.1, b: 0.25, release: 0.85 });
+      },
+      (g, H) => {
+        H.bg('#45bde8'); isle(g, 50, 34, 46, 26);
+        const k = H.k(0.35, 0.55), hit = k >= 1;
+        if (k > 0 && !hit || H.still) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2; g.lineCap = 'round'; for (const [dy, l] of [[-6, 9], [2, 12], [9, 8]]) { g.beginPath(); g.moveTo(14 + k * 24 - l, 34 + dy); g.lineTo(14 + k * 24, 34 + dy); g.stroke(); } }
+        H.critter(28 + k * 24, 34, 12, 0, 0, { face: 0, squash: hit ? 0.12 : -0.06 });
+        const fly = H.k(0.55, 0.9);
+        H.critter(70 + fly * 18, 30 - Math.sin(fly * Math.PI) * 14, 12, 1, 3, { face: Math.PI, stun: hit, rot: fly * 1.2 });
+        if (hit) for (const [x, y] of [[64, 26], [62, 40], [66, 33]]) H.spark(x, y, 4, 1 - fly * 0.6);
+        H.padTap(50, 82, { btn: '💨', at: 0.38 });
+      },
+      (g, H) => {
+        H.bg('#45bde8'); isle(g, 34, 46, 34, 30);
+        const s = H.still ? 0 : Math.sin(H.p * Math.PI * 4);
+        floatRing(g, 78, 66 + s, 13, 5, '#ff5a5f', false); H.critter(78, 58 + s, 10, 1, 3, { stun: H.p < 0.5, happy: H.p >= 0.5 }); floatRing(g, 78, 66 + s, 13, 5, '#ff5a5f', true);
+        g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.5; for (const r of [17, 22]) { g.beginPath(); g.ellipse(78, 67, r, r * 0.35, 0, 0, TAU); g.stroke(); }
+        H.critter(34, 44, 12, 0, 0, { happy: true, hop: H.still ? 4 : Math.abs(Math.sin(H.p * TAU)) * 6 });
+        H.star(34, 16 - H.k(0.1, 0.4) * 4, 8);
+      },
+      '🏆'
+    ],
     btn: { label: '衝！', icon: '💨' },
     rules: kid => kid
       ? ['左手搖桿走路，右手按「衝！」往前撞', '自己走不會掉下去，只有被撞才會飛出去', '把別人撞下水就得 1 分，掉下水會套游泳圈游回來', '60 秒後，撞下最多人的贏']

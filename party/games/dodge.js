@@ -63,6 +63,8 @@
     }
     g.drawImage(self.bgCv, 0, 0, W, H);
   }
+  /* 圖解用的小球（和縮圖一樣：一顆圓球＋反光） */
+  function howBall(g, x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.arc(x - r * 0.35, y - r * 0.35, r * 0.22, 0, TAU); g.fill(); }
   function heart(g, x, y, s) {
     g.beginPath(); g.moveTo(x, y + s * 0.35);
     g.bezierCurveTo(x - s * 0.1, y + s * 0.2, x - s * 0.55, y - s * 0.05, x - s * 0.5, y - s * 0.3);
@@ -429,6 +431,27 @@
   GAMES.push({
     id: 'dodge', name: '躲躲球', icon: '⚽', col: '#ff9a1f', bg: '#d9bb93', kind: 'vs', teams: true, players: '1–6 人',
     blurb: '彈來彈去的球越來越多，快躲開！',
+    // 圖解：球沿著虛線飛過來，推搖桿跑開 → 按「閃開」衝過去，球打不到 → 獎盃
+    how: [
+      (g, H) => {
+        H.bg('#f2c48a'); g.strokeStyle = 'rgba(150,90,40,.22)'; g.lineWidth = 0.8; for (let y = 6; y < 70; y += 8) { g.beginPath(); g.moveTo(0, y); g.lineTo(100, y); g.stroke(); }
+        g.strokeStyle = '#3d9bff'; g.lineWidth = 2; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(100, 30); g.lineTo(0, 30); g.stroke(); g.setLineDash([]);
+        const b = H.still ? 0.3 : H.k(0.2, 0.85), k = H.k(0.1, 0.45);
+        H.critter(46, 30 + k * 22, 11, 0, 0, { face: Math.PI / 2, walk: k > 0 && k < 1 });
+        howBall(g, 96 - b * 96, 30, 6, '#3d9bff');
+        H.padStick(50, 82, [0, 1], { btn: '💨', a: 0.05, b: 0.18, release: 0.6 });
+      },
+      (g, H) => {
+        H.bg('#f2c48a'); g.strokeStyle = 'rgba(150,90,40,.22)'; g.lineWidth = 0.8; for (let y = 6; y < 70; y += 8) { g.beginPath(); g.moveTo(0, y); g.lineTo(100, y); g.stroke(); }
+        const k = H.k(0.35, 0.6), b = H.still ? 0.5 : H.p;
+        howBall(g, 60, 14 + b * 60, 6, '#ff5a5f');
+        if (k > 0 && k < 1 || H.still) { g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 2; g.lineCap = 'round'; for (const dy of [-6, 1, 8]) { g.beginPath(); g.moveTo(10 + k * 60 - 12, 40 + dy); g.lineTo(10 + k * 60 - 2, 40 + dy); g.stroke(); } }
+        H.critter(16 + k * 66, 40, 11, 0, 0, { face: 0, happy: k >= 1, alpha: k > 0 && k < 1 ? 0.75 : 1 });
+        if (k >= 1 && !H.still) H.spark(60, 40, 7, Math.max(0, 1 - (H.p - 0.6) * 3));
+        H.padTap(50, 82, { btn: '💨', at: 0.36 });
+      },
+      '🏆'
+    ],
     btn: { label: '閃開', icon: '💨' },
     rules: kid => kid
       ? ['球會從旁邊飛進來，虛線就是它要走的路，看到「!」要小心', '用搖桿跑開，不要被球打到', '按「閃開」衝一下，衝的時候球打不到你，穿過球還會「閃！」', '60 秒後，被打到最少的人贏']

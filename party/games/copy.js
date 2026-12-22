@@ -240,9 +240,36 @@
       return { ...team, rows: this.es.slice().sort((a, b) => b.score - a.score).map(e => ({ p: e.p, key: e.score, line: `${e.score} 分・平均 ${Math.round(e.sum / Math.max(1, this.ri))}%・最高 ${e.best}%` })) };
     }
   }
+  /* 圖解用的星星外框（一圈的點），wob = 手畫的歪歪感 */
+  function starPts(x, y, r, wob = 0) {
+    const o = []; for (let i = 0; i <= 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5 + wob, rr = (i % 2 ? r * 0.42 : r) * (1 + Math.sin(i * 3) * wob * 1.5); o.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]); }
+    return o;
+  }
   GAMES.push({
     id: 'copy', name: '照著畫', icon: '🖍️', col: COL, bg: '#f6e7c8', kind: 'vs', teams: true, cat: 'brain', players: '1–6 人',
     blurb: '看大螢幕的形狀，在手機上畫一樣的！',
+    // 圖解：大螢幕的鉛筆先畫一個形狀 → 在手機上用手指畫一樣的 → 越像星星越多
+    how: [
+      (g, H) => {
+        H.bg('#c99a62');
+        const sc = H.tv(50, 46, 80, 64);
+        const k = H.still ? 1 : H.k(0.1, 0.8), tip = H.line(starPts(50, 46, 20), k, { width: 2.5 });
+        H.scaled(tip.x, tip.y, 0.25, g => { g.save(); g.rotate(-0.9); g.fillStyle = '#ffc81f'; g.fillRect(4, -5, 34, 10); g.fillStyle = '#f5d0a0'; g.beginPath(); g.moveTo(0, 0); g.lineTo(6, -5); g.lineTo(6, 5); g.closePath(); g.fill(); g.restore(); });
+        void sc;
+      },
+      (g, H) => {
+        H.bg('#c99a62');
+        const sc = H.tall(50, 50, { w: 52, screen: '#fff' }); void sc;
+        g.save(); g.globalAlpha = 0.25; H.line(starPts(50, 50, 20), 1, { width: 2, dash: [2, 2] }); g.restore();
+        const k = H.still ? 1 : H.k(0.1, 0.8), tip = H.line(starPts(51, 51, 19, 0.06), k, { color: '#ff4f58', width: 2.8 });
+        H.hand(tip.x, tip.y, { size: 0.6, press: 1, alpha: H.still ? 1 : Math.min(1, Math.min(H.p, 1 - H.p) / 0.08) });
+      },
+      (g, H) => {
+        H.bg('#fff8dc', '#ffefb8');
+        H.line(starPts(50, 42, 24), 1, { width: 3 }); H.line(starPts(51, 43, 22, 0.08), 1, { color: '#ff4f58', width: 3 });
+        const k = H.k(0.1, 0.6); for (let i = 0; i < 3; i++) { const t = Math.max(0, Math.min(1, k * 3 - i)); if (t > 0) H.star(28 + i * 22, 84, 8 * t); }
+      }
+    ],
     btn: { label: '畫', icon: '🖍️' },
     rules: kid => kid
       ? ['大螢幕上的鉛筆會先畫一個形狀給你看', '在手機上用手指畫一樣的形狀，畫大一點', '畫完會比一比「像不像」，越像分數越高', '最像的人再加 20 分！一共 5 題']
