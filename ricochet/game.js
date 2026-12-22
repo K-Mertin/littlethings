@@ -127,15 +127,21 @@
     if (i === -2) $('lvName').innerHTML = galleryId ? `<span class="t">🌍 ${esc(galleryAuthor)}</span>${esc(def.name || '玩家關卡')}` : `<span class="t">🛠 自訂</span>${esc(def.name || '自訂關卡')}`;
     else if (i < 0) $('lvName').innerHTML = `<span class="t">📅 ${def.daily.slice(5).replace('-', '/')}</span>${def.name}`;
     else { const w = worldOf(i); $('lvName').innerHTML = `<span class="t">${w + 1}-${i - WORLDS[w].from + 1}</span>${def.name}`; }
-    showTip(def.tip);
+    showTip(def.tip, 0, def.how);
     refresh();
   }
   let tipTimer = 0;
-  function showTip(t, ms) {
+  // 進關提示：how 是圖解的名字（levels.js），有的話文字上面加一排會動的小圖，多留久一點
+  function showTip(t, ms, how) {
     const el = $('tip'); clearTimeout(tipTimer);
     if (!t) { el.hidden = true; return; }
-    el.textContent = t; el.hidden = false; el.classList.remove('fade');
-    tipTimer = setTimeout(() => { el.classList.add('fade'); tipTimer = setTimeout(() => (el.hidden = true), 500); }, ms || 5000);
+    const pic = how && window.RicoHow ? RicoHow.strip(how) : null;
+    el.textContent = '';
+    if (pic) el.appendChild(pic);
+    el.appendChild(document.createTextNode(t));
+    el.classList.toggle('pics', !!pic); el.hidden = false; el.classList.remove('fade');
+    if (pic) HowStrip.wake();
+    tipTimer = setTimeout(() => { el.classList.add('fade'); tipTimer = setTimeout(() => (el.hidden = true), 500); }, ms || (pic ? 12000 : 5000));
   }
   function refresh() {
     if (!def) return;
@@ -518,6 +524,7 @@
 
   // ── 選關畫面 ──
   function unlocked(i) { return i === 0 || (save.best[i - 1] || 0) > 0; }
+  { const hm = $('howMenu'), pic = hm && window.RicoHow ? RicoHow.strip('shot') : null; if (pic) { pic.id = 'howMenu'; pic.hidden = true; hm.replaceWith(pic); } }
   function showMenu() {
     phase = 'menu'; bullet = null;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#f6efe0'; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -542,6 +549,8 @@
       }
     });
     $('menu').hidden = false;
+    // 選關上面的圖解（拖曳瞄準 → 按發射 → 反彈打中）：剛開始玩（星星還不到 6 顆）時才顯示
+    const hm = $('howMenu'); if (hm) { hm.hidden = totalStars() >= 6; if (window.HowStrip) HowStrip.wake(); }
     dailyLabel();
     $('mMute').textContent = muted ? '🔇 聲音關' : '🔊 聲音開';
     // 捲到下一關
@@ -607,9 +616,10 @@
   cv.addEventListener('pointerdown', e => {
     if (phase !== 'aim') return;
     dragging = true; cv.setPointerCapture(e.pointerId); aimAt(e.clientX, e.clientY);
+    $('tip').classList.add('dim');      // 瞄準時提示變淡，看得到下面的場地
   });
   cv.addEventListener('pointermove', e => { if (dragging && phase === 'aim') aimAt(e.clientX, e.clientY); });
-  const endDrag = () => { dragging = false; };
+  const endDrag = () => { dragging = false; $('tip').classList.remove('dim'); };
   cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
 
   // 微調按鈕：點一下 0.2°，按住越轉越快
