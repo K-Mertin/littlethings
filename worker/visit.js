@@ -6,7 +6,7 @@
 //        **不存 IP**、不存完整 User-Agent。紀錄 90 天後自動刪除。
 //   GET  /api/admin/visits?days=7&did=…   管理員：最近的紀錄（最多 500 筆）＋這段期間每台裝置的統計
 //   POST /api/admin/devices/<代號>  { label }  管理員：幫裝置取名字（例如「客廳 iPad」），空字串＝清掉
-//   管理密碼：標頭 x-admin = env.HALL_ADMIN；沒設的話沿用反彈神射手的 env.RICO_ADMIN。同一個 IP 一小時錯 10 次就鎖一小時。
+//   管理密碼：標頭 x-admin = env.HALL_ADMIN；沒設的話沿用反彈神射手的 env.RICO_ADMIN。同一個 IP 錯 10 次就鎖 15 分鐘（從第一次錯起算）。
 // 資料放在 Durable Object VisitLog（SQLite），全站一個物件 'main'。
 
 const DID_RE = /^[a-z2-7]{16}$/;
@@ -100,16 +100,18 @@ export class VisitLog {
   }
 }
 
-// 管理員密碼比對（固定時間比較）；同一個 IP 一小時錯 10 次就先鎖住
+// 管理員密碼比對（固定時間比較）；同一個 IP 15 分鐘內錯 10 次就先鎖住，從第一次錯起算 15 分鐘解開
+// key 前綴在 2026-12-22 從 hadmin: 換成 hlock:，上線時順便清掉當時一小時的舊鎖
+const LOCK_MS = 15 * 60e3;
 // 回 'ok'、'bad'（密碼不對）或 'locked'（錯太多次，先鎖住）
 async function isAdmin(request, secret, ip, allow) {
-  const key = 'hadmin:' + ip;
-  if (!await allow(key, 9, 3600e3, 0)) return 'locked';
+  const key = 'hlock:' + ip;
+  if (!await allow(key, 9, LOCK_MS, 0)) return 'locked';
   const enc = new TextEncoder(), dig = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
   const a = await dig(request.headers.get('x-admin') || ''), b = await dig(secret);
   let diff = 0; for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
   if (diff === 0) return 'ok';
-  await allow(key, 1e6, 3600e3, 1);
+  await allow(key, 1e6, LOCK_MS, 1);
   return 'bad';
 }
 
@@ -131,7 +133,7 @@ export async function handleVisit(request, env, path, allow) {
   const secret = env.HALL_ADMIN || env.RICO_ADMIN;
   if (!secret) return json({ error: '還沒設定管理密碼（HALL_ADMIN）' }, 503);
   const who = await isAdmin(request, secret, ip, allow);
-  if (who === 'locked') return json({ error: '錯太多次了，先鎖一小時', locked: true }, 403);
+  if (who === 'locked') return json({ error: '錯太多次了，先鎖 15 分鐘', locked: true }, 403);
   if (who !== 'ok') return json({ error: '密碼不對' }, 403);
   if (path === '/api/admin/visits' && request.method === 'GET') {
     const u = new URL(request.url);
