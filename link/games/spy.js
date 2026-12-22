@@ -47,6 +47,32 @@
   LGAMES.push({
     id: 'spy', name: '誰是臥底', icon: '🕵️', col: '#6c5ce7', cat: 'party',
     blurb: '大家拿到一樣的詞，只有臥底不一樣', players: [3, 6],
+    // 圖解：每支手機偷偷看一張圖，有一個人的不一樣 → 輪流用說的描述，不能說名字 → 大家投票找出臥底
+    how: [
+      (g, H) => {
+        H.bg('#f1efff');
+        [['🍎', 0, 0], ['🍎', 1, 3], ['🍐', 3, 5]].forEach(([e, c, a], i) => {
+          const x = 20 + i * 30, sc = H.tall(x, 48, { w: 24, screen: '#fff' });
+          H.emoji(e, x, sc.y + 14, 12); H.critter(x, sc.y + sc.h - 6, 4.5, c, a, {});
+        });
+        H.emoji('🤫', 50, 10, 12);
+      },
+      (g, H) => {
+        H.bg('#f1efff');
+        const t = H.still ? 0 : Math.floor(H.p * 3);
+        [[20, 0, 0], [50, 1, 3], [80, 3, 5]].forEach(([x, c, a], i) => {
+          H.critter(x, 74, 11, c, a, { happy: i === t });
+          if (i === t || H.still) { H.box(x - 13, 26, 26, 22, 8, '#fff', '#6c5ce7', 1.5); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(x - 3, 47); g.lineTo(x, 54); g.lineTo(x + 4, 47); g.fill(); H.emoji(['🔴', '🌳', '🟢'][i], x - 4, 37, 8); H.emoji('💬', x + 6, 37, 8); }
+        });
+      },
+      (g, H) => {
+        H.bg('#f1efff');
+        const at = 0.4, done = H.still || H.p > at + 0.05;
+        [[22, 0, 0], [50, 1, 3], [78, 3, 5]].forEach(([x, c, a], i) => { H.box(x - 12, 30, 24, 30, 6, done && i === 2 ? '#ffe3e3' : '#fff', done && i === 2 ? '#e5304f' : '#d9d4ff', 1.5); H.critter(x, 47, 8, c, a, { stun: done && i === 2 }); });
+        if (done) { H.emoji('🕵️', 78, 20, 13); H.mark(90, 34, true, 6); }
+        H.tap(84, 57, { at, size: 0.7 });
+      }
+    ],
     opts: kid => kid ? [
       { k: 'r', n: '最多幾輪', o: [[2, '2 輪'], [3, '3 輪'], [4, '4 輪']], d: 3 },
       { k: 'talk', n: '每人說話', o: [[30, '30 秒'], [45, '45 秒']], d: 30 }

@@ -120,6 +120,46 @@
   LGAMES.push({
     id: 'telephone', name: '傳畫接龍', icon: '🎨', col: '#ff7a45', cat: 'party',
     blurb: '畫畫傳下去、猜猜傳下去，最後一起看歪成什麼樣', players: [3, 6],
+    // 圖解：先偷偷選一張圖 → 手機傳給下一個人，把看到的畫出來 → 再下一個人看圖猜是什麼 → 最後一起看
+    how: [
+      (g, H) => {
+        H.bg('#fff8f2');
+        const at = 0.35, done = H.still || H.p > at + 0.05;
+        ['🐱', '🚗', '🌳'].forEach((e, i) => { const y = 14 + i * 26; H.box(26, y, 48, 22, 6, done && i === 0 ? '#dcf7e7' : '#fff', done && i === 0 ? '#22c26a' : '#ffd9c2', 2); H.emoji(e, 50, y + 11, 15); });
+        H.emoji('🤫', 86, 12, 11);
+        H.tap(54, 27, { at, size: 0.75 });
+      },
+      (g, H) => {
+        H.bg('#fff8f2');
+        const sc = H.tall(50, 52, { w: 50, screen: '#fff' }); void sc;
+        const k = H.still ? 1 : H.k(0.1, 0.85);
+        const circ = [...Array(33)].map((_, i) => { const a = -Math.PI / 2 + i / 32 * Math.PI * 2; return [50 + Math.cos(a) * 13, 58 + Math.sin(a) * 11]; });
+        const ears = [[38, 54], [40, 40], [46, 47], [54, 47], [60, 40], [62, 54]];
+        let tip = H.line(circ, k * 1.5, { color: '#ff7a45', width: 2.5 });
+        if (k > 0.66) tip = H.line(ears, (k - 0.66) * 3, { color: '#ff7a45', width: 2.5 });
+        H.hand(tip.x, tip.y, { size: 0.6, press: 1, alpha: H.still ? 1 : Math.min(1, Math.min(H.p, 1 - H.p) / 0.08) });
+        H.critter(18, 88, 7, 1, 3, {});
+      },
+      (g, H) => {
+        H.bg('#fff8f2');
+        const at = 0.4, done = H.still || H.p > at + 0.05;
+        ['🐶', '🐱', '🐰', '🐻'].forEach((e, i) => { const x = 10 + (i % 2) * 42, y = 14 + (i >> 1) * 38; g.globalAlpha = done && i !== 1 ? 0.4 : 1; H.box(x, y, 38, 32, 7, '#fff', '#ffd9c2', 2); H.emoji(e, x + 19, y + 16, 18); g.globalAlpha = 1; });
+        if (done) H.mark(87, 16, true, 6);
+        H.tap(74, 34, { at, size: 0.75 });
+        H.critter(18, 90, 7, 3, 5, {});
+      },
+      (g, H) => {
+        H.bg('#fff8f2');
+        ['🐱', '', '🐱'].forEach((e, i) => {
+          const x = 18 + i * 32; H.box(x - 13, 20, 26, 26, 6, '#fff', '#ffd9c2', 1.5); if (i < 2) H.arrow(x + 14, 33, x + 19, 33, { head: 3.5, width: 1.5 });
+          if (e) H.emoji(e, x, 33, 14);
+          else { g.strokeStyle = '#ff7a45'; g.lineWidth = 1.6; g.lineJoin = 'round'; g.beginPath(); g.ellipse(x, 35, 7, 6, 0, 0, Math.PI * 2); g.moveTo(x - 6, 32); g.lineTo(x - 5, 25); g.lineTo(x - 2, 29.5); g.moveTo(x + 2, 29.5); g.lineTo(x + 5, 25); g.lineTo(x + 6, 32); g.stroke(); }   // 畫出來的貓
+        });
+        const j = i => H.still ? 0 : Math.abs(Math.sin((H.p * 2 + i * 0.3) * Math.PI)) * 5;
+        H.critter(26, 76, 10, 0, 0, { happy: true, hop: j(0) }); H.critter(50, 76, 10, 1, 3, { happy: true, hop: j(1) }); H.critter(74, 76, 10, 3, 5, { happy: true, hop: j(2) });
+        H.emoji('🎉', 88, 56, 12);
+      }
+    ],
     opts: kid => [{ k: 'draw', n: '畫畫時間', o: kid ? [[60, '60 秒'], [90, '90 秒'], [120, '120 秒']] : [[45, '45 秒'], [70, '70 秒'], [100, '100 秒']], d: kid ? 90 : 70 }],
     rules: kid => kid ? [
       '先選一張圖，偷偷不要說出來 🤫',

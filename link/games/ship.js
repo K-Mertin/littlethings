@@ -310,6 +310,34 @@
   LGAMES.push({
     id: 'ship', name: '太空船大作戰', icon: '🚀', col: '#5b5bf7',
     blurb: '指令在你手機，按鈕在別人手機——大聲喊！', players: [2, 6],
+    // 圖解：大圖告訴你要按哪個，可是按鈕常常在別人的手機上 → 大聲喊，有的人快按 → 太空船往前飛到月球
+    how: [
+      (g, H) => {
+        H.bg('#1b1f4a', '#2f2a7a');
+        const sc = H.tall(30, 52, { w: 38, screen: '#f4f5ff' });
+        H.box(sc.x + 3, sc.y + 4, sc.w - 6, 22, 5, '#fff', '#5b5bf7', 1.5); H.emoji('🐸', 30, sc.y + 15, 14);
+        H.box(sc.x + 3, sc.y + 32, (sc.w - 9) / 2, 14, 4, '#ffd166'); H.emoji('🍩', sc.x + 3 + (sc.w - 9) / 4, sc.y + 39, 9);
+        H.box(sc.x + 6 + (sc.w - 9) / 2, sc.y + 32, (sc.w - 9) / 2, 14, 4, '#ffd166'); H.emoji('⭐', sc.x + 6 + (sc.w - 9) * 0.75, sc.y + 39, 9);
+        const s = H.still ? 1 : 0.8 + Math.abs(Math.sin(H.p * Math.PI * 4)) * 0.4;
+        H.emoji('📣', 66, 30, 14); H.box(60, 42, 34, 22, 8, '#fff'); H.emoji('🐸', 72, 53, 12 * s); H.emoji('❓', 85, 53, 9);
+      },
+      (g, H) => {
+        H.bg('#1b1f4a', '#2f2a7a');
+        const sc = H.tall(70, 52, { w: 38, screen: '#f4f5ff' }), at = 0.4, done = H.still || H.p > at + 0.05;
+        H.box(sc.x + 3, sc.y + 6, sc.w - 6, 20, 5, done ? '#dcfce7' : '#ffd166', done ? '#22c26a' : null, 1.5); H.emoji('🐸', 70, sc.y + 16, 13);
+        H.box(sc.x + 3, sc.y + 32, sc.w - 6, 14, 4, '#ffd166'); H.emoji('🚿', 70, sc.y + 39, 9);
+        H.critter(24, 60, 11, 1, 3, { happy: done });
+        if (done) H.mark(84, sc.y + 6, true, 6);
+        H.tap(73, sc.y + 19, { at, size: 0.75 });
+      },
+      (g, H) => {
+        H.bg('#1b1f4a', '#2f2a7a');
+        for (const [x, y] of [[12, 20], [30, 80], [60, 12], [86, 70], [46, 52]]) { g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.arc(x, y, 1, 0, Math.PI * 2); g.fill(); }
+        H.emoji('🌕', 82, 22, 22);
+        const k = H.k(0.05, 0.8); H.emoji('🚀', 18 + k * 50, 78 - k * 46, 20);
+      },
+      '😀'
+    ],
     opts: kid => [{ k: 'diff', n: '難度', o: [['easy', '輕鬆'], ['std', '標準'], ['hard', '困難']], d: 'std' }],
     rules: kid => kid ? [
       '🚀 每個人的手機上都有不一樣的按鈕和拉桿',

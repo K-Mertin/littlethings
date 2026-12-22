@@ -367,6 +367,26 @@
 
   LGAMES.push({
     id: 'race', name: '腦力快手', icon: '⚡', col: '#ff7a45', blurb: '同一題同時出現在每支手機，比誰又快又對', players: [1, 6],
+    // 圖解：大家的手機同時出現同一題（例如找不一樣的）→ 快點對的那一個 → 又快又對分數最多
+    how: [
+      (g, H) => {
+        H.bg('#fff4ec');
+        for (const [x, c, a] of [[28, 0, 0], [72, 1, 3]]) {
+          const sc = H.tall(x, 50, { w: 34, screen: '#fff' });
+          ['🍎', '🍎', '🍏', '🍎'].forEach((e, i) => H.emoji(e, sc.x + sc.w * (0.3 + (i % 2) * 0.4), sc.y + 11 + (i >> 1) * 13, 10));
+          H.critter(x, sc.y + sc.h - 7, 5, c, a, {});
+        }
+        H.emoji('⚡', 50, 12, 12);
+      },
+      (g, H) => {
+        H.bg('#fff4ec');
+        const at = 0.35, done = H.still || H.p > at + 0.05;
+        ['🍎', '🍎', '🍏', '🍎'].forEach((e, i) => { const x = 30 + (i % 2) * 40, y = 30 + (i >> 1) * 36; H.box(x - 16, y - 16, 32, 32, 8, done && i === 2 ? '#dcfce7' : '#fff', done && i === 2 ? '#22c26a' : '#e3e7f5', 2); H.emoji(e, x, y, 20); });
+        if (done) H.mark(44, 52, true, 7);
+        H.tap(32, 68, { at, size: 0.8 });
+      },
+      '🏆'
+    ],
     opts: kid => [{ k: 'n', n: '題數', o: kid ? [[5, '5 題'], [8, '8 題'], [12, '12 題']] : [[6, '6 題'], [10, '10 題'], [15, '15 題']], d: kid ? 8 : 10 }],
     rules: kid => kid ? [
       '👀 每一題大家的手機會同時出現',

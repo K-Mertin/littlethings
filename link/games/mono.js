@@ -34,6 +34,38 @@
   LGAMES.push({
     id: 'mono', name: '大富翁小鎮', icon: '🎲', col: '#f59e0b', cat: 'table',
     blurb: '擲骰子逛小鎮、買地收過路費，祕密機會卡只有自己看得到', players: [2, 6],
+    // 圖解：按「擲骰子」→ 走到沒人買的店，點一下買下來 → 別人走到你的店，要付你錢 → 錢最多的人贏
+    how: [
+      (g, H) => {
+        H.bg('#fff6e3', '#ffe9d2');
+        const k = H.k(0.4, 0.75), r = H.still ? 0 : (1 - k) * 6;
+        g.save(); g.translate(50, 34 - Math.sin(k * Math.PI) * 10); g.rotate(r);
+        H.box(-13, -13, 26, 26, 6, '#fff', '#c98a3a', 2); if (k > 0.5 || H.still) H.pips(0, 0, 4, 5.5, '#2b2340'); else H.pips(0, 0, 1 + (H.t * 20 | 0) % 6, 5.5, '#2b2340');
+        g.restore();
+        H.box(30, 66, 40, 22, 11, '#f59e0b', '#b45309', 2); H.emoji('🎲', 50, 77, 13);
+        H.tap(54, 80, { at: 0.3, size: 0.8 });
+      },
+      (g, H) => {
+        H.bg('#fff6e3', '#ffe9d2');
+        for (let i = 0; i < 5; i++) H.box(4 + i * 19, 56, 17, 17, 4, i === 4 ? '#ffe2b8' : '#fff', '#e0c08a');
+        H.emoji('🏠', 87.5, 64.5, 11);
+        const k = H.k(0.05, 0.5) * 4, i = Math.min(4, Math.floor(k)), f = k - i;
+        H.critter(12.5 + (i + (i < 4 ? f : 0)) * 19, 50, 8, 0, 0, { hop: i < 4 ? Math.sin(f * Math.PI) * 10 : 0, face: 0 });
+        const bought = H.still || H.p > 0.75;
+        if (bought) { g.fillStyle = PARTY_COLORS[0].c; g.beginPath(); g.moveTo(94, 38); g.lineTo(94, 26); g.lineTo(84, 30); g.lineTo(94, 34); g.fill(); g.fillRect(93.3, 26, 1.4, 22); }
+        H.box(32, 80, 36, 15, 7, '#22c26a', '#127a40'); H.emoji('🏠', 44, 87.5, 9); H.emoji('🪙', 57, 87.5, 9);
+        H.tap(52, 88, { at: 0.68, size: 0.7 });
+      },
+      (g, H) => {
+        H.bg('#fff6e3', '#ffe9d2');
+        H.box(56, 50, 30, 30, 6, '#ffe2b8', '#e0c08a'); H.emoji('🏠', 71, 62, 18); g.fillStyle = PARTY_COLORS[0].c; g.beginPath(); g.moveTo(84, 38); g.lineTo(84, 28); g.lineTo(74, 33); g.fill(); g.fillRect(83.3, 28, 1.4, 22);
+        H.critter(70, 74, 9, 1, 3, { stun: true });
+        H.critter(22, 40, 12, 0, 0, { happy: true });
+        const k = H.still ? [0.6] : [0, 0.33, 0.66].map(d => (H.p + d) % 1);
+        for (const t of k) { g.globalAlpha = Math.min(1, (1 - t) * 3); H.emoji('🪙', 64 - t * 40, 62 - t * 28 - Math.sin(t * Math.PI) * 12, 10); g.globalAlpha = 1; }
+      },
+      '🏆'
+    ],
     opts: kid => [
       { k: 'r', n: '回合數', o: kid ? [[6, '6 輪'], [10, '10 輪'], [14, '14 輪']] : [[8, '8 輪'], [12, '12 輪'], [16, '16 輪']], d: kid ? 8 : 12 },
       { k: 'cash', n: '起始金錢', o: kid ? [[300, '$300'], [500, '$500']] : [[800, '$800'], [1200, '$1200']], d: kid ? 500 : 1200 }

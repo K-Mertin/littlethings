@@ -29,9 +29,33 @@
   };
   const BEST_BONUS = kid => kid ? 2 : 3;
 
+  /* 圖解用的小島：沙灘上 4×4 的格子 */
+  function howIsle(g, x, y) {
+    g.fillStyle = 'rgba(255,255,255,.4)'; g.beginPath(); g.ellipse(x, y + 2, 44, 36, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffe3a1'; g.beginPath(); g.ellipse(x, y, 41, 33, 0, 0, Math.PI * 2); g.fill();
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#f4d27e' : '#f8dc92'; g.beginPath(); g.roundRect(x - 24 + i * 12, y - 22 + j * 11, 11, 10, 2); g.fill(); }
+  }
   LGAMES.push({
     id: 'treasure', name: '藏寶島', icon: '🏝️', col: '#1fa6d8', cat: 'party',
     blurb: '偷偷藏寶，再去挖別人的小島', players: [2, 6],
+    // 圖解：先把寶物偷偷藏在自己的小島 → 輪到你就點別人的島挖一格（🌊 沒有、🔥 很近、✨ 挖到）→ 星星
+    how: [
+      (g, H) => {
+        H.bg('#7fd3f5'); howIsle(g, 50, 46);
+        const q = H.drag([[86, 86], [60, 56]], { a: 0.15, b: 0.6, noHand: false, size: 0.75 });
+        H.emoji('💎', q.x, q.y - 2, 12);
+        H.emoji('🤫', 16, 14, 14);
+      },
+      (g, H) => {
+        H.bg('#7fd3f5'); howIsle(g, 50, 46);
+        const a = H.still || H.p > 0.3, b = H.still || H.p > 0.7;
+        if (a) H.emoji('🌊', 36, 36, 10);
+        if (H.still || H.p >= 0.5) H.tap(60, 58, { at: 0.7, size: 0.75 }); else H.tap(36, 38, { at: 0.2, size: 0.75 });
+        if (b) { H.emoji('✨', 58, 50, 14); H.emoji('💎', 58, 50, 11); }   // 蓋在手指上面才看得到
+        H.emoji('⛏️', 84, 16, 14);
+      },
+      '⭐'
+    ],
     opts: kid => [{ k: 'tt', n: '每回合', o: kid ? [[20, '20 秒'], [30, '30 秒'], [45, '45 秒']] : [[12, '12 秒'], [20, '20 秒'], [30, '30 秒']], d: kid ? 30 : 20 }],
     rules: kid => kid ? [
       '每個人都有一座小島 🏝️，先偷偷把 🍪💎👑 藏好（別讓別人看到！）',

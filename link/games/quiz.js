@@ -278,6 +278,25 @@ AED 是什麼設備？|自動體外心臟電擊去顫器|血壓計|呼吸器|血
   LGAMES.push({
     id: 'quiz', name: '快問快答', icon: '❓', col: '#14b8a6', cat: 'brain',
     blurb: '大家同時作答，答對又快的分數最高！輪流選題目類別', players: [1, 6],
+    // 圖解：不會看字就按喇叭，手機會唸題目 → 按你覺得對的答案 → 答對又快分數最高
+    how: [
+      (g, H) => {
+        H.bg('#e6fbf7');
+        H.box(10, 10, 80, 34, 8, '#fff', '#14b8a6', 2); H.emoji('🐶', 50, 27, 18); H.emoji('❓', 72, 27, 12);
+        H.box(36, 56, 28, 26, 13, '#14b8a6', '#0f766e', 2); H.emoji('🔊', 50, 69, 14);
+        if (H.still || H.p > 0.35) { g.strokeStyle = '#14b8a6'; g.lineWidth = 2; g.lineCap = 'round'; for (const r of [6, 11]) { g.beginPath(); g.arc(66, 69, r, -0.7, 0.7); g.stroke(); } }
+        H.tap(54, 72, { at: 0.3, size: 0.8 });
+      },
+      (g, H) => {
+        H.bg('#e6fbf7');
+        H.box(10, 6, 80, 22, 6, '#fff', '#14b8a6', 1.5); H.emoji('🐶', 44, 17, 12); H.emoji('❓', 58, 17, 9);
+        const at = 0.4, done = H.still || H.p > at + 0.05, C = ['#ff6b7d', '#5cb0ff', '#ffd166', '#55dd8f'], E = ['🐱', '🐶', '🐰', '🐻'];
+        E.forEach((e, i) => { const x = 10 + (i % 2) * 41, y = 34 + (i >> 1) * 32; g.globalAlpha = done && i !== 1 ? 0.4 : 1; H.box(x, y, 38, 28, 6, C[i]); H.emoji(e, x + 19, y + 14, 16); g.globalAlpha = 1; });
+        if (done) H.mark(86, 38, true, 6.5);
+        H.tap(74, 52, { at, size: 0.8 });
+      },
+      '🏆'
+    ],
     opts: kid => [
       { k: 'n', n: '題數', o: [[6, '6 題'], [10, '10 題'], [15, '15 題']], d: kid ? 6 : 10 },
       { k: 'pick', n: '類別', o: [['turn', '輪流挑'], ['mix', '隨機混合']], d: 'turn' },
