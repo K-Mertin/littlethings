@@ -159,16 +159,18 @@ function buildBg(G) {
   if (!bg) bg = document.createElement('canvas');
   bg.width = W * ts * dpr; bg.height = H * ts * dpr;
   const b = bg.getContext('2d'), P = PAL[G.world]; b.setTransform(dpr, 0, 0, dpr, 0, 0);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const px = x * ts, py = y * ts, g = G.grid[y * W + x];
-    b.fillStyle = (x + y) & 1 ? P.f1 : P.f2; b.fillRect(px, py, ts, ts);
-    if (g === C.HARD) {
-      b.fillStyle = P.sh; b.beginPath(); b.roundRect(px + .5, py + .5, ts - 1, ts - 1, ts * .16); b.fill();
-      b.fillStyle = P.hard; b.beginPath(); b.roundRect(px + .5, py + .5, ts - 1, ts * .84, ts * .16); b.fill();
-      b.fillStyle = P.top; b.beginPath(); b.roundRect(px + ts * .12, py + ts * .1, ts * .76, ts * .56, ts * .12); b.fill();
-    } else if (G.grid[(y - 1) * W + x] === C.HARD) { b.fillStyle = 'rgba(0,0,0,.1)'; b.fillRect(px, py, ts, ts * .14); }
-  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) paintTile(b, x, y, ts, P, G.grid[y * W + x] === C.HARD, G.grid[(y - 1) * W + x] === C.HARD);
   bgDirty = false;
+}
+// 一格地板或石柱（場地背景和圖解共用）；under = 正上方是石柱（畫一點影子）
+function paintTile(b, x, y, s, P, hard, under) {
+  const px = x * s, py = y * s;
+  b.fillStyle = (x + y) & 1 ? P.f1 : P.f2; b.fillRect(px, py, s, s);
+  if (hard) {
+    b.fillStyle = P.sh; b.beginPath(); b.roundRect(px + .5, py + .5, s - 1, s - 1, s * .16); b.fill();
+    b.fillStyle = P.hard; b.beginPath(); b.roundRect(px + .5, py + .5, s - 1, s * .84, s * .16); b.fill();
+    b.fillStyle = P.top; b.beginPath(); b.roundRect(px + s * .12, py + s * .1, s * .76, s * .56, s * .12); b.fill();
+  } else if (under) { b.fillStyle = 'rgba(0,0,0,.1)'; b.fillRect(px, py, s, s * .14); }
 }
 
 // ───────── 畫東西 ─────────
@@ -588,7 +590,7 @@ function applyInput(G) {
 }
 
 // ───────── 流程 ─────────
-function show(id) { for (const s of document.querySelectorAll('.scr')) s.hidden = s.id !== id; }
+function show(id) { for (const s of document.querySelectorAll('.scr')) s.hidden = s.id !== id; if (window.HowStrip) HowStrip.wake(); }
 function dlg(title, body, btns) {
   $('dT').textContent = title; $('dB').innerHTML = body || ''; const box = $('dBtn'); box.innerHTML = '';
   for (const b of btns) { const el = document.createElement('button'); el.className = 'big' + (b.pri ? ' pri' : ''); const lab = () => typeof b.label === 'function' ? b.label() : b.label;
@@ -749,6 +751,8 @@ function renderStages() {
     b.onclick = () => { sfx.ui(); startStage(i); }; g.appendChild(b);
   }
   $('starTotal').textContent = '★ ' + starTotal() + ' / ' + C.STAGES.length * 3;
+  // 選關上面的小圖解：剛開始玩（前三關還沒全過）或開著小朋友模式時才顯示
+  const hs = $('howStage'); if (hs) { hs.hidden = !(save.kid || !(save.stars[2] > 0)); if (window.HowStrip) HowStrip.wake(); }
 }
 function seg(id, key, after) {
   const el = $(id);
@@ -864,6 +868,331 @@ function nextAch() {
   setTimeout(() => { el.classList.remove('on'); setTimeout(nextAch, 350); }, 2600);
 }
 achReady = true;
+// ───────── 圖解（給還不認字的孩子看怎麼玩；一排會動的小圖，引擎在 how.js） ─────────
+// 每一格用遊戲自己的畫法（drawBuddy、drawBomb、drawCrate、drawMon…）在 100×100 的小畫布上畫一個小場地。
+// map：字串陣列，一列一個字串，'.' 地板、'#' 石柱；格子大小 = 100 ÷ 欄數。畫完把 c、ts、ox、oy、tNow 換回來。
+const HOW_ID = { slime: 1 };
+function howScene(g, H, map, fn, world) {
+  const keep = [c, ts, ox, oy, tNow, S.G], rnd = Math.random, P = PAL[world || 'grass'], cols = map[0].length;
+  c = g; ts = 100 / cols; ox = 0; oy = 0; tNow = H.still ? 1.15 : H.t; S.G = null;
+  if (H.still) Math.random = () => .5;      // 靜止圖每次都一樣
+  try {
+    c.fillStyle = P.f2; c.fillRect(0, 0, 100, 100);
+    map.forEach((row, y) => { for (let x = 0; x < cols; x++) paintTile(c, x, y, ts, P, row[x] === '#', y > 0 && map[y - 1][x] === '#'); });
+    fn(P);
+  } finally { [c, ts, ox, oy, tNow, S.G] = keep; Math.random = rnd; }
+}
+const hc = v => (v + .5) * ts;      // 第幾格的中心（圖解小畫布上的座標）
+function howBud(x, y, o) { drawBuddy(Object.assign({ id: 0, x, y, fx: 0, fy: 1, alive: true, moving: false, inv: 0, deadT: 0 }, o || {})); }
+function howBomb(x, y, urg) { drawBomb({ tx: x, ty: y, ox: 0, oy: 0, t: C.FUSE * (1 - (urg || 0)), born: 0, owner: 0 }); }
+function howMon(type, x, y, o) { drawMon(Object.assign({ type, x, y, dx: -1, dy: 0, alive: true, inv: 0, id: HOW_ID.slime, hp: 1, maxHp: 1, tele: 0, bombT: 9, deadT: 0 }, o || {})); }
+function howCrate(x, y, P, burn) { if (burn !== 0) drawCrate(x * ts, y * ts, P, 'grass', burn > 0 ? burn * C.BURN_T : 0); }   // burn：undefined 好好的、1→0 燒掉中、0 不見了
+// 十字火焰：從 (x, y) 往四個方向 r 格，碰到石柱停、碰到 stop 裡的格子（木箱）停在那一格；回傳 [[x, y, 方向]]（1 橫、2 直）
+function howCross(map, x, y, r, stop) {
+  const out = [[x, y, 3]], rows = map.length, cols = map[0].length;
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let k = 1; k <= r; k++) {
+    const X = x + dx * k, Y = y + dy * k; if (X < 0 || Y < 0 || X >= cols || Y >= rows || map[Y][X] === '#') break;
+    out.push([X, Y, dx ? 1 : 2]); if (stop && stop.some(q => q[0] === X && q[1] === Y)) break;
+  }
+  return out;
+}
+const howIn = (cells, x, y) => cells.some(q => q[0] === x && q[1] === y);
+function howFlames(cells, k) {      // 跟 drawFlames 一樣的三層火焰；k = 火有多大（0～1）
+  if (k <= 0) return;
+  const s = ts, on = (x, y, bit) => cells.some(q => q[0] === x && q[1] === y && (q[2] & bit));
+  for (const [col, wd] of [['#ff6a1a', .78], ['#ffc23d', .5], ['#fff6c8', .24]]) {
+    c.fillStyle = col;
+    for (const [x, y, d] of cells) {
+      const th = s * wd * (.35 + .65 * k) * (1 + Math.sin(tNow * 30 + x * 3 + y) * .06), px = x * s, py = y * s, cx = px + s / 2, cy = py + s / 2;
+      if (d & 1) { const l = on(x - 1, y, 1) ? 0 : s * .14, r = on(x + 1, y, 1) ? 0 : s * .14; rr(px + l - .5, cy - th / 2, s - l - r + 1, th, [l ? th / 2 : 0, r ? th / 2 : 0, r ? th / 2 : 0, l ? th / 2 : 0]); c.fill(); }
+      if (d & 2) { const u = on(x, y - 1, 2) ? 0 : s * .14, dn = on(x, y + 1, 2) ? 0 : s * .14; rr(cx - th / 2, py + u - .5, th, s - u - dn + 1, [u ? th / 2 : 0, u ? th / 2 : 0, dn ? th / 2 : 0, dn ? th / 2 : 0]); c.fill(); }
+    }
+  }
+}
+// 觸控的 💣 按鈕（右下角）和浮動搖桿（左下角，dx、dy = 往哪邊推，-1～1）
+function howBombBtn(x, y, r, press) {
+  c.save(); c.translate(x, y + (press ? r * .08 : 0));
+  c.fillStyle = 'rgba(43,35,64,.35)'; c.beginPath(); c.arc(0, r * .14, r, 0, 7); c.fill();
+  const gr = c.createRadialGradient(-r * .3, -r * .4, 1, 0, 0, r); gr.addColorStop(0, '#5b5670'); gr.addColorStop(.7, '#2b2340');
+  c.fillStyle = gr; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill(); c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = r * .16; c.stroke();
+  c.font = `${Math.round(r * 1.05)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#000'; c.fillText('💣', 0, r * .06);
+  c.restore();
+}
+function howStick(x, y, r, dx, dy) {
+  c.save(); c.fillStyle = 'rgba(255,255,255,.6)'; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.strokeStyle = 'rgba(43,35,64,.3)'; c.lineWidth = r * .14; c.stroke();
+  const kx = x + dx * r * .55, ky = y + dy * r * .55;
+  c.fillStyle = 'rgba(0,0,0,.18)'; c.beginPath(); c.arc(kx, ky + r * .1, r * .45, 0, 7); c.fill();
+  c.fillStyle = 'rgba(43,35,64,.85)'; c.beginPath(); c.arc(kx, ky, r * .45, 0, 7); c.fill();
+  c.restore();
+  return [kx, ky];
+}
+function howHeart(x, y, k, H) {      // 角色 (x, y) 頭上冒出 💔（k 0→1）
+  if (k <= 0) return; H.emoji(k < .25 ? '❤️' : '💔', x, y - 15 - Math.min(1, k) * 6, 14 + Math.min(1, k * 4) * 4);
+}
+// 靜止圖（減少動態）用：沿著格子路線畫一條虛線箭頭，代替會動的角色
+function howPath(H, pts) {
+  if (!H.still) return;
+  const P2 = pts.map(q => [hc(q[0]), hc(q[1])]), n = P2.length;
+  c.save(); c.strokeStyle = '#ff8a1c'; c.lineWidth = 3; c.setLineDash([1, 6]); c.lineCap = 'round'; c.beginPath(); P2.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke(); c.restore();
+  H.arrow(P2[n - 2][0] + (P2[n - 1][0] - P2[n - 2][0]) * .5, P2[n - 2][1] + (P2[n - 1][1] - P2[n - 2][1]) * .5, P2[n - 1][0], P2[n - 1][1], { head: 7, width: 3 });
+}
+// 沿著格子路線走：pts = [[x, y], …]，k = 0～1；回傳 { x, y, fx, fy }
+function howWalk(pts, k) {
+  const q = howAlong(pts, k), a = pts[Math.min(q.i, pts.length - 2)], b = pts[Math.min(q.i + 1, pts.length - 1)];
+  return { x: q.x, y: q.y, fx: Math.sign(b[0] - a[0]), fy: b[0] === a[0] ? Math.sign(b[1] - a[1]) : 0, moving: k > 0 && k < 1 };
+}
+function howAlong(pts, k) {
+  let tot = 0; const seg = []; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); tot += l; }
+  let d = k * tot, i = 0; while (i < seg.length - 1 && d > seg[i]) { d -= seg[i]; i++; }
+  const f = seg[i] ? Math.min(1, d / seg[i]) : 0; return { x: pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, y: pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f, i };
+}
+// 搖桿和按著它的手：dx、dy = 往哪邊推
+function howStickHand(H, sx, sy, sr, dx, dy) {
+  const [kx, ky] = howStick(sx, sy, sr, dx, dy);
+  H.hand(kx, ky, { press: 1, size: .8, alpha: H.still ? 1 : Math.min(1, Math.min(H.p / .08, (1 - H.p) / .08)) });
+}
+// 走路的小圖共用：角色沿著格子路線走，搖桿往走的方向推；靜止圖多畫一條虛線箭頭
+function howStickWalk(H, pts, k, sx, sy, sr) {
+  const w = howWalk(pts, k), n = pts.length;
+  if (H.still) {
+    howPath(H, pts);
+    howStickHand(H, sx, sy, sr, Math.sign(pts[n - 1][0] - pts[n - 2][0]), Math.sign(pts[n - 1][1] - pts[n - 2][1]));
+  } else howStickHand(H, sx, sy, sr, w.moving ? w.fx : 0, w.moving ? w.fy : 0);
+  return w;
+}
+const HOW_MAP = ['....', '....', '#.#.', '....'];     // 放炸彈的三格都用這張小地圖：炸彈在 (1,1)、木箱 (1,3)、史萊姆 (3,1)
+// 1. 按 💣：炸彈放在腳下
+function howTapBomb(g, H) {
+  howScene(g, H, HOW_MAP, P => {
+    const at = .35, put = H.still || H.p > at, hop = put ? H.k(at + .05, at + .3) * .5 : 0;
+    howCrate(1, 3, P); howMon('slime', 3, 1, { dx: -1 });
+    if (put) howBomb(1, 1, .1);
+    howBud(1 + hop, 1, { fx: hop ? 1 : 0, fy: hop ? 0 : 1, moving: hop > 0 && hop < .5 });
+    howBombBtn(84, 84, 12, !H.still && H.p > at - .02 && H.p < at + .14);
+    H.tap(84, 84, { at, size: .8 });
+  });
+}
+// 2. 走開，躲到轉角
+function howRunAway(g, H, noBomb) {
+  howScene(g, H, HOW_MAP, P => {
+    howCrate(1, 3, P); howMon('slime', 3, 1, { dx: -1 });
+    if (!noBomb) howBomb(1, 1, .2 + .6 * (H.still ? 1 : H.p));
+    const pts = noBomb ? [[1, 1], [2, 1], [2, 0]] : [[1, 1], [1, 0], [0, 0]];
+    const w = howStickWalk(H, pts, H.k(.15, .7), 16, 84, 13);
+    howBud(w.x, w.y, { fx: w.fx, fy: w.moving ? w.fy : 1, moving: w.moving });
+  });
+}
+// 3. 砰！十字火焰：炸掉木箱、打倒史萊姆，躲起來的人沒事
+function howBoom(g, H) {
+  howScene(g, H, HOW_MAP, P => {
+    const cells = howCross(HOW_MAP, 1, 1, 2, [[1, 3]]), go = H.still ? .45 : H.p;
+    const fire = H.still ? 1 : go < .08 ? 0 : go < .6 ? 1 : Math.max(0, 1 - (go - .6) / .2);
+    howCrate(1, 3, P, go < .08 ? undefined : go < .5 ? 1 - (go - .08) / .42 : 0);
+    if (go < .08) howBomb(1, 1, .95);
+    const dead = go >= .1, dT = H.still ? .12 : (go - .1) * .9;
+    if (!dead || dT < .4) howMon('slime', 3, 1, { alive: !dead, deadT: dT, inv: dead ? 1 : 0 });
+    howFlames(cells, fire);
+    howBud(0, 0, { fy: 1 });
+    if (dead && !H.still) H.spark(hc(3), hc(1), 9 * (1 - Math.min(1, dT * 2)), 1 - Math.min(1, dT * 2));
+  });
+}
+// 不行：站在炸彈旁邊不動 → 被火燒到；被怪物碰到也會少一顆心
+function howStay(g, H) {
+  howScene(g, H, HOW_MAP, () => { howBomb(1, 1, H.still ? .8 : .3 + .65 * H.p); howBud(2, 1, { fx: -1, fy: 0 }); });
+}
+function howBurnt(g, H) {
+  howScene(g, H, HOW_MAP, () => {
+    const cells = howCross(HOW_MAP, 1, 1, 2), go = H.still ? .5 : H.p, fire = go < .08 ? 0 : go < .55 ? 1 : Math.max(0, 1 - (go - .55) / .2);
+    if (go < .08) howBomb(1, 1, .95);
+    howFlames(cells, fire);
+    const hit = go >= .12, dT = H.still ? .3 : Math.min(.55, (go - .12) * 1.2);
+    howBud(2, 1, hit ? { alive: false, deadT: dT, fx: -1, fy: 0 } : { fx: -1, fy: 0 });
+    if (hit) howHeart(hc(2), hc(1), H.still ? .6 : (go - .12) * 1.6, H);
+    H.no(84, 84, (go - .3) * 3);
+  });
+}
+function howBumped(g, H) {
+  howScene(g, H, HOW_MAP, () => {
+    const k = H.k(.1, .45), hit = H.still || H.p > .45, mx = 3 - k * 1.25;
+    howBud(1, 1, hit ? { alive: false, deadT: H.still ? .3 : Math.min(.55, (H.p - .45) * 1.2), fx: 1, fy: 0 } : { fx: 1, fy: 0 });
+    howMon('slime', mx, 1, { dx: -1 });
+    if (hit) howHeart(hc(1), hc(1), H.still ? .6 : (H.p - .45) * 1.6, H);
+    H.no(84, 84, (H.p - .55) * 3);
+  });
+}
+// 闖關：炸掉全部怪物 → 閃閃的木箱底下有出口 → 走進去 → 三顆星
+function howAllMonsters(g, H) {
+  howScene(g, H, HOW_MAP, () => {
+    const cells = howCross(HOW_MAP, 1, 1, 2), go = H.still ? .45 : H.p, fire = H.still ? 1 : go < .3 ? 0 : go < .7 ? 1 : Math.max(0, 1 - (go - .7) / .2);
+    if (go < .3) howBomb(1, 1, .4 + go * 1.8);
+    const dead = go >= .32, dT = H.still ? .12 : (go - .32) * .9;
+    for (const [x, y, dx, dy] of [[3, 1, -1, 0], [1, 3, 0, -1]]) if (!dead || dT < .4) howMon('slime', x, y, { dx, dy, alive: !dead, deadT: dT, inv: dead ? 1 : 0 });
+    howFlames(cells, fire);
+    howBud(3, 3, { fx: -1, fy: 0 });
+  });
+}
+function howFindDoor(g, H) {
+  howScene(g, H, HOW_MAP, P => {
+    const cells = howCross(HOW_MAP, 1, 1, 1, [[2, 1]]), go = H.still ? .62 : H.p, fire = H.still ? .5 : go < .25 ? 0 : go < .6 ? 1 : Math.max(0, 1 - (go - .6) / .2);
+    if (go >= .25) drawDoor(2 * ts, 1 * ts, true);
+    howCrate(2, 1, P, go < .25 ? undefined : go < .55 ? 1 - (go - .25) / .3 : 0);
+    if (go < .25) { howBomb(1, 1, .4 + go * 2); if (Math.floor(tNow * 4) % 2 || H.still) H.emoji('✨', hc(2) + 8, hc(1) - 9, 13); }
+    howFlames(cells, fire);
+    howBud(0, 0, { fy: 1 });
+  });
+}
+function howIntoDoor(g, H) {
+  howScene(g, H, ['....', '....', '#.#.', '....'], () => {
+    drawDoor(2 * ts, 1 * ts, true);
+    const k = H.k(.12, .6), pts = [[0, 1], [2, 1]], w = howWalk(pts, k), into = H.still ? .5 : H.k(.6, .8);
+    howPath(H, [[0, 1], [1.45, 1]]);
+    c.save(); const cx = hc(w.x), cy = hc(w.y); c.translate(cx, cy); c.scale(1 - into * .7, 1 - into * .7); c.globalAlpha = 1 - into * .8; c.translate(-cx, -cy);
+    howBud(w.x, w.y, { fx: 1, fy: 0, moving: w.moving });
+    c.restore();
+    if (into > 0) for (let i = 0; i < 4; i++) { const a = i * 1.57 + tNow * 3; H.spark(hc(2) + Math.cos(a) * 14, hc(1) + Math.sin(a) * 14, 5, into); }
+    howStickHand(H, 16, 84, 13, k > 0 && k < 1 || H.still ? 1 : 0, 0);
+  });
+}
+function howThreeStars(g, H) {
+  H.bg('#fff8dc', '#ffefb8');
+  [[22, 58, .1], [50, 46, .3], [78, 58, .5]].forEach(([x, y, a], i) => { const k = H.k(a, a + .15); if (k > 0) H.star(x, y - (i === 1 ? 4 : 0), (i === 1 ? 19 : 15) * (k < 1 ? .6 + .5 * k : 1 + (H.still ? 0 : Math.sin((H.p + i * .2) * 6.28) * .05))); });
+  for (const [x, y, d] of [[12, 20, 0], [88, 22, .3], [50, 88, .6]]) H.spark(x, y, 6, H.still ? 1 : .4 + .6 * Math.abs(Math.sin((H.p + d) * 6.28)));
+}
+// 道具：木箱炸開掉出 🔥 → 走過去撿 → 火焰變長
+function howItemOut(g, H) {
+  const map = ['....', '....', '#.#.', '....'];
+  howScene(g, H, map, P => {
+    const cells = howCross(map, 0, 1, 2, [[2, 1]]), go = H.still ? .7 : H.p, fire = H.still ? .15 : go < .2 ? 0 : go < .55 ? 1 : Math.max(0, 1 - (go - .55) / .2);
+    if (go >= .45) drawItem(2 * ts, 1 * ts, IT.F, 0);
+    howCrate(2, 1, P, go < .2 ? undefined : go < .45 ? 1 - (go - .2) / .25 : 0);
+    if (go < .2) howBomb(0, 1, .5 + go * 2);
+    howFlames(cells, fire);
+    howBud(0, 3, { fy: 1 });
+  });
+}
+function howPickUp(g, H) {
+  howScene(g, H, ['....', '....', '#.#.', '....'], () => {
+    const k = H.k(.12, .55), got = H.still || k >= 1, w = howWalk([[0, 1], [2, 1]], k);
+    howPath(H, [[0, 1], [1.5, 1]]);
+    if (!got) drawItem(2 * ts, 1 * ts, IT.F, 0);
+    howBud(w.x, w.y, { fx: 1, fy: 0, moving: w.moving });
+    if (got) { const u = H.still ? .35 : H.k(.55, .9); H.emoji('🔥', hc(2), hc(1) - 14 - u * 12, 16); if (!H.still) H.spark(hc(2), hc(1), 12 * (1 - u), 1 - u); }
+    howStickHand(H, 16, 84, 13, k > 0 && k < 1 || H.still ? 1 : 0, 0);
+  });
+}
+function howLongFire(g, H) {
+  const map = ['.....', '.#.#.', '.....', '.#.#.', '.....'];
+  howScene(g, H, map, () => {
+    const cells = howCross(map, 2, 2, 2), go = H.still ? .5 : H.p, fire = H.still ? 1 : go < .25 ? 0 : go < .75 ? 1 : Math.max(0, 1 - (go - .75) / .2);
+    if (go < .25) howBomb(2, 2, .5 + go * 2);
+    howFlames(cells, fire);
+    howBud(0, 0, { fy: 1 });
+    if (fire > 0) for (const [x, y, a] of [[95, hc(2), 0], [5, hc(2), Math.PI], [hc(2), 5, -Math.PI / 2], [hc(2), 95, Math.PI / 2]]) H.arrow(x - Math.cos(a) * 10, y - Math.sin(a) * 10, x, y, { color: '#ef4b3f', head: 6, width: 3, alpha: fire });
+  });
+}
+// 機關：傳送門（走進粉紅色的門，從另一個粉紅色的門出來）、地洞（冒「!」就快走開，接著會噴火）
+function howPortalIn(g, H) {
+  howScene(g, H, ['....', '....', '.#.#', '....'], () => {
+    drawPortal(0, 1 * ts, 1); drawPortal(3 * ts, 3 * ts, 1);
+    const k = H.k(.1, .6), w = howWalk([[2, 1], [0, 1]], k), into = H.still ? .5 : H.k(.6, .8);
+    howPath(H, [[2.6, 1], [.6, 1]]);
+    c.save(); const cx = hc(w.x), cy = hc(w.y); c.translate(cx, cy); c.scale(1 - into * .8, 1 - into * .8); c.globalAlpha = 1 - into; c.translate(-cx, -cy);
+    howBud(w.x, w.y, { fx: -1, fy: 0, moving: w.moving }); c.restore();
+    howStickHand(H, 84, 62, 12, k > 0 && k < 1 || H.still ? -1 : 0, 0);
+  });
+}
+function howPortalOut(g, H) {
+  howScene(g, H, ['....', '....', '.#.#', '....'], () => {
+    drawPortal(0, 1 * ts, 1); drawPortal(3 * ts, 3 * ts, 1);
+    const a = H.k(.05, .45); if (a > 0) H.arrow(hc(0) + 4, hc(1) + 8, hc(3) - 6, hc(3) - 8, { color: '#ff7ac8', dash: [4, 5], width: 3, head: 7, bend: -18, alpha: Math.min(1, a * 1.5) });
+    const out = H.still ? 1 : H.k(.4, .65);
+    if (out > 0) { c.save(); const cx = hc(3), cy = hc(3); c.translate(cx, cy); c.scale(.2 + out * .8, .2 + out * .8); c.globalAlpha = out; c.translate(-cx, -cy); howBud(3, 3, { fx: 0, fy: 1 }); c.restore(); }
+  });
+}
+function howVentWarn(g, H) {
+  howScene(g, H, ['....', '....', '#...', '....'], () => {
+    drawVent({ i: 1 * W + 1, t: H.still ? .5 : 1.25 - H.p });
+    const k = H.k(.3, .7), w = howWalk([[2, 1], [2, 0]], k);
+    howPath(H, [[2, 1.6], [2, .45]]);
+    howBud(w.x, w.y, { fx: 0, fy: w.moving ? -1 : 1, moving: w.moving });
+    howStickHand(H, 16, 84, 13, 0, k > 0 && k < 1 || H.still ? -1 : 0);
+  });
+}
+function howVentFire(g, H) {
+  howScene(g, H, ['....', '....', '#...', '....'], () => {
+    drawVent({ i: 1 * W + 1, t: 5 });
+    const go = H.still ? .4 : H.p, fire = H.still ? 1 : go < .1 ? 0 : go < .6 ? 1 : Math.max(0, 1 - (go - .6) / .2);
+    howFlames(howCross(['....', '....', '#...', '....'], 1, 1, 1), fire);
+    howBud(2, 0, { fy: 1 });
+    H.ok(84, 84, (go - .3) * 3);
+  });
+}
+// 對戰：炸彈把別人炸出局，最後還站著的人贏
+function howBattle(g, H) {
+  const map = ['....', '....', '....', '....'];
+  howScene(g, H, map, () => {
+    const go = H.still ? .5 : H.p, fire = H.still ? 1 : go < .3 ? 0 : go < .7 ? 1 : Math.max(0, 1 - (go - .7) / .2);
+    const cells = howCross(map, 3, 1, 2).concat(howCross(map, 2, 3, 2));
+    if (go < .3) { howBomb(3, 1, .5 + go * 1.5); howBomb(2, 3, .5 + go * 1.5); }
+    howFlames(cells, fire);
+    [[0, 0, 0], [3, 0, 1], [0, 3, 2], [3, 3, 3]].forEach(([x, y, id]) => {
+      const hit = id && go >= .33, dT = H.still ? .35 : (go - .33) * 1.4;
+      if (hit && dT >= 1) return;
+      howBud(x, y, hit ? { id, alive: false, deadT: dT } : { id, fy: 1 });
+    });
+  });
+}
+function howWinner(g, H) {
+  howScene(g, H, ['..', '..'], () => {
+    const j = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 4)) * .12;
+    howBud(.5, .55 - j, { fy: 1, moving: true });
+    H.emoji('🏆', 50, 16, 20);
+    for (const [x, y, d] of [[14, 24, 0], [86, 26, .3], [12, 80, .6], [88, 78, .45]]) H.spark(x, y, 7, H.still ? 1 : .4 + .6 * Math.abs(Math.sin((H.p + d) * 6.28)));
+  });
+}
+// 鍵盤：方向鍵走路、空白鍵放炸彈
+function howKey(x, y, w, h, on, glyph) {
+  c.save(); c.translate(0, on ? 2 : 0);
+  c.fillStyle = 'rgba(43,35,64,.3)'; rr(x, y + 3 - (on ? 2 : 0), w, h, 5); c.fill();
+  c.fillStyle = on ? '#ffd88a' : '#fff'; c.strokeStyle = 'rgba(43,35,64,.45)'; c.lineWidth = 1.5; rr(x, y, w, h, 5); c.fill(); c.stroke();
+  if (glyph != null) { c.fillStyle = '#2b2340'; c.save(); c.translate(x + w / 2, y + h / 2); c.rotate(glyph); c.beginPath(); c.moveTo(5, 0); c.lineTo(-3, -5); c.lineTo(-3, 5); c.closePath(); c.fill(); c.restore(); }
+  c.restore();
+}
+function howKeysWalk(g, H) {
+  howScene(g, H, ['....', '....'], () => {
+    c.fillStyle = '#f6efe0'; c.fillRect(0, 50, 100, 50);
+    const k = H.k(.25, .7), w = howWalk([[0, .5], [3, .5]], k), on = H.still || (H.p > .2 && H.p < .72);
+    howBud(w.x, w.y, { fx: 1, fy: 0, moving: w.moving });
+    howKey(41, 56, 18, 16, false, -Math.PI / 2);
+    howKey(21, 76, 18, 16, false, Math.PI); howKey(41, 76, 18, 16, false, Math.PI / 2); howKey(61, 76, 18, 16, on, 0);
+    if (H.still) H.hand(70, 84, { press: 1, size: .7 }); else H.hand(70 + (on ? 0 : 6), 84 + (on ? 0 : 8), { press: on ? 1 : 0, size: .7, alpha: Math.min(1, Math.min(H.p / .08, (1 - H.p) / .08)) });
+  });
+}
+function howKeysBomb(g, H) {
+  howScene(g, H, ['....', '....'], () => {
+    c.fillStyle = '#f6efe0'; c.fillRect(0, 50, 100, 50);
+    const at = .35, put = H.still || H.p > at, hop = put ? H.k(at + .05, at + .3) * .6 : 0;
+    if (put) howBomb(1, .5, .2);
+    howBud(1 + hop, .5, { fx: hop ? 1 : 0, fy: hop ? 0 : 1, moving: hop > 0 && hop < .6 });
+    const on = H.still || (H.p > at - .03 && H.p < at + .14);
+    howKey(14, 68, 72, 18, on, null);
+    H.tap(50, 77, { at, size: .7 });
+  });
+}
+// 哪一段說明放哪一排圖解（help 頁上 data-how 的位置）
+const HOW_STRIPS = {
+  bomb: [[howTapBomb, howRunAway, howBoom, '⭐'], '圖解：按炸彈鈕放炸彈，走開躲到轉角，炸彈爆炸成十字形，炸掉木箱和怪物'],
+  danger: [[howStay, howBurnt, '|', howBumped], '圖解：站在炸彈旁邊會被火燒到，被怪物碰到也會少一顆心'],
+  adv: [[howAllMonsters, howFindDoor, howIntoDoor, howThreeStars], '圖解：炸掉全部怪物，炸開閃閃的木箱找到出口，走進出口過關拿星星'],
+  item: [[howItemOut, howPickUp, howLongFire], '圖解：木箱炸開會掉出道具，走過去撿起來，火焰就變長'],
+  portal: [[howPortalIn, howPortalOut], '圖解：走進粉紅色的傳送門，會從另一個粉紅色的門出來'],
+  vent: [[howVentWarn, howVentFire], '圖解：地洞冒出驚嘆號就快走開，接著會噴出十字形的火'],
+  battle: [[howBattle, howWinner], '圖解：用炸彈把別人炸出局，最後還站著的人贏'],
+  keys: [[howKeysWalk, howKeysBomb], '圖解：按方向鍵走路，按空白鍵放炸彈'],
+  touch: [[(g, H) => howRunAway(g, H, true), howTapBomb], '圖解：在畫面左半邊滑動走路，按右下角的炸彈鈕放炸彈'],
+  stage: [[howTapBomb, howBoom, howIntoDoor, '⭐'], '圖解：放炸彈、炸掉怪物，走進出口過關'],
+};
+if (window.HowStrip) for (const el of document.querySelectorAll('[data-how]')) { const h = HOW_STRIPS[el.dataset.how]; if (!h) continue; const st = HowStrip.make(h[0], h[1]); st.dataset.how = el.dataset.how; if (el.id) st.id = el.id; st.hidden = el.hidden; el.replaceWith(st); }
 $('mBook').onclick = () => { sfx.ui(); show('sBook'); renderBook(); };
 $('mLook').onclick = () => { sfx.ui(); show('sLook'); renderLook(); };
 $('mBat').onclick = () => { sfx.ui(); show('sBattle'); };
