@@ -117,9 +117,35 @@
     SPR.ok = true; return SPR;
   }
 
+  /* 圖解用的小蛇：頭在 (x, y)、朝 a 的方向，n 節身體（顏色和遊戲一樣一深一淺） */
+  function howSnake(g, x, y, a, n, col) {
+    const C = PARTY_COLORS[col], light = mixCol(C.c, 0.35);
+    for (let j = n; j >= 0; j--) {
+      const px = x - Math.cos(a) * j * 5, py = y - Math.sin(a) * j * 5, r = j ? 4.4 : 5.4;
+      g.fillStyle = C.d; g.beginPath(); g.arc(px, py, r, 0, TAU); g.fill();
+      g.fillStyle = (j >> 1) % 2 ? light : C.c; g.beginPath(); g.arc(px - r * 0.08, py - r * 0.1, r * 0.85, 0, TAU); g.fill();
+    }
+    for (const s of [-1, 1]) { const ex = x + Math.cos(a + s * 0.6) * 2.6, ey = y + Math.sin(a + s * 0.6) * 2.6; g.fillStyle = '#fff'; g.beginPath(); g.arc(ex, ey, 1.6, 0, TAU); g.fill(); g.fillStyle = '#2b2340'; g.beginPath(); g.arc(ex + Math.cos(a) * 0.6, ey + Math.sin(a) * 0.6, 0.9, 0, TAU); g.fill(); }
+  }
   LGAMES.push({
     id: 'snake', name: '貪食蛇大戰', icon: '🐍', col: '#22c26a',
     blurb: '每人一條小蛇，吃光點點變超長！', players: [1, 6],
+    // 圖解：手指按住螢幕拖一拖，小蛇就往那邊爬 → 吃亮亮的點點變長 → 最長的小蛇贏
+    how: [
+      (g, H) => {
+        H.bg('#a8dd88', '#8fcf6f');
+        const k = H.k(0.15, 0.7), hx = 26 + k * 30, hy = 62 - k * 30;
+        howSnake(g, hx, hy, -Math.PI / 4, 7, 0);
+        H.drag([[58, 84], [84, 58]], { a: 0.15, b: 0.7, size: 0.8 });
+      },
+      (g, H) => {
+        H.bg('#a8dd88', '#8fcf6f');
+        const k = H.still ? 1 : H.p, n = 5 + Math.min(3, Math.floor(k * 4)), hx = 18 + k * 50;
+        for (let i = 0; i < 3; i++) { const x = 44 + i * 14; if (x > hx + 2) { g.fillStyle = 'rgba(255,240,150,.6)'; g.beginPath(); g.arc(x, 50, 7, 0, Math.PI * 2); g.fill(); g.fillStyle = ['#ff6b7d', '#ffd166', '#5cb0ff'][i]; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.beginPath(); g.arc(x, 50, 4.5, 0, Math.PI * 2); g.fill(); g.stroke(); } }
+        howSnake(g, hx, 50, 0, n, 0);
+      },
+      '🏆'
+    ],
     opts: kid => [{ k: 'time', n: '時間', o: kid ? [[60, '1 分鐘'], [120, '2 分鐘'], [180, '3 分鐘']] : [[90, '1.5 分鐘'], [150, '2.5 分鐘'], [240, '4 分鐘']], d: kid ? 120 : 150 }],
     rules: kid => kid ? [
       '👆 手指按住螢幕拖一拖，小蛇就往那邊爬',

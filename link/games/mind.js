@@ -12,6 +12,30 @@
   LGAMES.push({
     id: 'mind', name: '心有靈犀', icon: '🔮', col: '#9b5cff', cat: 'coop',
     blurb: '手上的數字不能說！大家憑默契由小到大出牌', players: [2, 6],
+    // 圖解：每個人的數字都是祕密，不能說 → 大家從小到大一張一張出到中間 → 大家一起過關
+    how: [
+      (g, H) => {
+        H.bg('#2a1f5a', '#4b2c8a');
+        for (const [x, n, c, a] of [[28, 12, 0, 0], [72, 57, 1, 3]]) {
+          const sc = H.tall(x, 48, { w: 32, screen: '#fff' });
+          H.box(sc.x + 4, sc.y + 8, sc.w - 8, sc.h - 24, 4, '#ffd166', '#c98a00');
+          g.fillStyle = '#2b2340'; g.font = '900 13px Fredoka,system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), x, sc.y + 8 + (sc.h - 24) / 2);
+          H.critter(x, sc.y + sc.h - 6, 5, c, a, {});
+        }
+        H.emoji('🤫', 50, 12, 14);
+      },
+      (g, H) => {
+        H.bg('#2a1f5a', '#4b2c8a');
+        const a = H.k(0.1, 0.35), b = H.k(0.5, 0.75);
+        const card = (x, y, n) => { H.box(x - 11, y - 15, 22, 30, 4, '#ffd166', '#c98a00', 1.5); g.fillStyle = '#2b2340'; g.font = '900 11px Fredoka,system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), x, y); };
+        H.critter(18, 86, 9, 0, 0, { happy: b >= 1 }); H.critter(82, 86, 9, 1, 3, { happy: b >= 1 });
+        card(18 + a * 22, 66 - a * 30, 12);
+        card(82 - b * 34, 66 - b * 26, 57);
+        if (b >= 1) H.mark(80, 18, true, 7);
+        H.arrow(30, 14, 64, 14, { head: 4, width: 2, color: '#ffd166' });
+      },
+      '😀'
+    ],
     opts: kid => kid ? [
       { k: 'n', n: '數字範圍', o: [[30, '1–30'], [50, '1–50']], d: 30 },
       { k: 'lv', n: '關卡', o: [[4, '4 關'], [6, '6 關'], [8, '8 關']], d: 6 },

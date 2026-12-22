@@ -27,9 +27,44 @@
     return `<div class="ht-card ${cls || ''}" style="--sc:${S[1]}"><span class="ht-ix">${RANK[c.r]}<small>${S[0]}</small></span>${mid}<span class="ht-ix b">${RANK[c.r]}<small>${S[0]}</small></span></div>`;
   }
 
+  /* 圖解用的牌：蓋著的一疊、翻開的牌（n 顆愛心）；k 是翻過來的進度 */
+  function howBack(g, x, y) {
+    g.save(); g.translate(x, y); g.fillStyle = '#c21d3c'; g.beginPath(); g.roundRect(-12, -16, 24, 32, 4); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(-9, -13, 18, 26, 3); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.5)'; g.font = '12px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('♥', 0, 1); g.restore();
+  }
+  function howHeart(g, x, y, n, k) {
+    g.save(); g.translate(x, y); g.scale(Math.max(0.05, Math.abs(Math.cos((1 - Math.min(1, k)) * Math.PI / 2))), 1);
+    g.fillStyle = '#fff'; g.strokeStyle = '#e5304f'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(-12, -16, 24, 32, 4); g.fill(); g.stroke();
+    g.fillStyle = '#e5304f'; g.font = '8px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) g.fillText('♥', 0, (i - (n - 1) / 2) * 8);
+    g.restore();
+  }
   LGAMES.push({
     id: 'heart', name: '心臟病', icon: '💓', col: '#e5304f', cat: 'table',
     blurb: '輪流翻牌一起數數，數到一樣快拍手機！最慢的收牌', players: [2, 6],
+    // 圖解：輪到你就按「翻牌」→ 牌上的點點和大家數到的一樣，就快拍手機 → 牌先出完的人贏
+    how: [
+      (g, H) => {
+        H.bg('#fff1f3', '#ffe0e6');
+        const k = H.k(0.4, 0.7);
+        howBack(g, 26, 62); if (H.p < 0.4 && !H.still) howBack(g, 26, 60);
+        if (H.p >= 0.4 || H.still) howHeart(g, 26 + k * 44, 60 - k * 30, 2, k);
+        H.tap(26, 64, { at: 0.3, size: 0.8 });
+      },
+      (g, H) => {
+        H.bg('#fff1f3', '#ffe0e6');
+        // 大家一起數：泡泡裡的點點
+        H.box(8, 6, 40, 20, 8, '#fff', '#e5304f'); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(18, 25); g.lineTo(14, 32); g.lineTo(26, 25); g.fill();
+        H.pips(28, 16, 3, 5, '#e5304f');
+        howHeart(g, 74, 22, 3, 1);
+        const hit = H.still || H.p > 0.45;
+        H.box(26, 54, 48, 38, 19, hit ? '#ff5a72' : '#e5304f', '#a1122c', 2); H.emoji('✋', 50, 73, 22);
+        if (hit) for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3, t = H.still ? 0.4 : Math.min(1, (H.p - 0.45) * 3); H.spark(50 + Math.cos(a) * (26 + t * 8), 73 + Math.sin(a) * (20 + t * 6), 4, 1 - t * 0.5); }
+        H.tap(54, 76, { at: 0.42, size: 0.8 });
+      },
+      '🏆'
+    ],
     opts: kid => [
       { k: 'rule', n: '要拍的時候', o: kid ? [['num', '數到一樣'], ['pair', '＋兩張一樣']] : [['num', '數到一樣'], ['pair', '＋兩張一樣'], ['all', '＋夾心、加起來 10']], d: kid ? 'num' : 'pair' },
       { k: 'spd', n: '翻牌速度', o: [['slow', '慢慢來'], ['mid', '普通'], ['fast', '超快']], d: kid ? 'slow' : 'mid' },

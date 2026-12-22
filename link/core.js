@@ -5,7 +5,7 @@
    itself. A room can also have big screens ("table" seats) that get the public view of the game.
 
    Game definition (games/*.js push into LGAMES):
-     { id, name, icon, col, blurb, players:[min,max], cat, rules(kid) → [lines],
+     { id, name, icon, col, blurb, players:[min,max], cat, rules(kid) → [lines], how? → 圖解（見 how.js）,
        opts?(kid) → [{ k, n:'label', o:[[value,'label'],…], d:default }]   lobby settings the leader may change,
        host(ctx)   → runs on the host only: { view(id), msg(id, d), tick?(dt), rate?, over, results(), leave?(id), back?(id) }
                      view(null) is the public view (big screen / watchers) and must never contain secrets.
@@ -576,15 +576,25 @@ const App = {
   drawIntro(prev) {
     const R = this.R, def = LGAMES.find(g => g.id === R.game); if (!def) return;
     const playing = R.inGame.includes(this.id) && !this.table;
+    const keepHow = !!prev && prev.state === 'intro' && prev.game === R.game && !!this.howEl;
+    if (keepHow) this.howEl.remove();   // 先拿下來，下面重寫 innerHTML 時才不會被丟掉
     if (!prev || prev.state !== 'intro') Sfx.play('go');
     else if (R.intro <= 3 && R.intro > 0) Sfx.play('tick');
     $('introBox').innerHTML = `<div class="big">${def.icon}</div><h2>${esc(def.name)}</h2>
       <div class="pp" style="color:var(--pri);font-weight:900">${R.kid ? '🧒 小朋友模式' : '🧑 大人模式'}${playing ? '' : '　·　這局你在旁邊看'}</div>
       ${this.optText(def, R).length ? `<div class="optChips">${this.optText(def, R).map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
+      ${def.how ? '<div id="howSlot"></div>' : ''}
       <ul class="rules">${(def.rules(R.kid) || []).map(l => `<li>${esc(l)}</li>`).join('')}</ul>
       <div class="count">${R.intro}</div>
       ${this.isLeader() ? '<button class="btn acc" id="skipBtn">準備好了，開始！</button>' : ''}`;
     $('intro').hidden = false;
+    // 圖解：倒數每秒都會重畫這張說明，同一局就把原本那排小圖搬回來（動畫不會從頭開始）；換遊戲或模式才重做
+    const slot = $('howSlot');
+    if (slot) {
+      const key = def.id + '|' + R.kid;
+      if (!this.howEl || this.howKey !== key || !keepHow) { this.howKey = key; slot.innerHTML = LinkHow.html(def.how, def.name + '怎麼玩的圖解'); this.howEl = slot.firstChild; LinkHow.start(this.howEl, def.how, { kid: R.kid, alive: () => !$('intro').hidden }); }
+      else slot.replaceWith(this.howEl);
+    } else this.howEl = null;
     const sk = $('skipBtn'); if (sk) sk.onclick = () => this.send({ k: 'skip' });
   },
 

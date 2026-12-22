@@ -413,9 +413,35 @@
     }
   }
 
+  /* 圖解用的迷霧：整片暗暗的，只有 (x, y) 燈籠照到的一圈是亮的（地板和遊戲一樣是石磚）；under() 畫地上的東西 */
+  function howDark(g, x, y, r, under) {
+    g.fillStyle = '#d8c7a3'; g.fillRect(0, 0, 100, 100);
+    g.strokeStyle = 'rgba(120,90,60,.25)'; g.lineWidth = 0.8; for (let i = 0; i < 100; i += 12) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 100); g.moveTo(0, i); g.lineTo(100, i); g.stroke(); }
+    if (under) under();   // 地上的東西：在燈光外面就看不到
+    const gr = g.createRadialGradient(x, y, r * 0.55, x, y, r);
+    gr.addColorStop(0, 'rgba(24,18,32,0)'); gr.addColorStop(1, 'rgba(24,18,32,.94)');
+    g.fillStyle = gr; g.fillRect(0, 0, 100, 100);
+  }
   LGAMES.push({
     id: 'fog', name: '迷霧尋寶', icon: '🔦', col: '#f2a93b',
     blurb: '每人只看得到燈籠照亮的一小圈，摸黑找寶石！', players: [1, 6],
+    // 圖解：手指按住拖一拖，小探險家就會走，燈籠只照亮身邊一小圈 → 撿寶石 → 寶石最多的人贏
+    how: [
+      (g, H) => {
+        const k = H.k(0.15, 0.7), x = 24 + k * 34, y = 46;
+        howDark(g, x, y, 22);
+        H.critter(x, y, 9, 0, 0, { face: 0, walk: k > 0 && k < 1 });
+        H.emoji('🏮', x + 9, y - 6, 8);
+        H.drag([[56, 86], [82, 86]], { a: 0.15, b: 0.7, size: 0.75 });
+      },
+      (g, H) => {
+        const k = H.k(0.1, 0.5), x = 30 + k * 22, got = k >= 1;
+        howDark(g, x, 46, 26, () => { if (!got) H.emoji('💎', 62, 46, 14); });
+        H.critter(x, 46, 9, 0, 0, { face: 0, happy: got, walk: k > 0 && !got });
+        if (got) for (const [dx, dy, d] of [[-10, -14, 0], [12, -12, 0.15], [14, 6, 0.3]]) H.spark(x + dx, 46 + dy, 4.5, H.still ? 1 : Math.max(0, 1 - (H.p - 0.5 - d) * 2));
+      },
+      '🏆'
+    ],
     opts: kid => [{ k: 'time', n: '時間', o: kid ? [[90, '1.5 分鐘'], [120, '2 分鐘'], [180, '3 分鐘']] : [[120, '2 分鐘'], [180, '3 分鐘'], [240, '4 分鐘']], d: kid ? 120 : 180 }],
     rules: kid => kid ? [
       '👆 手指按住螢幕拖一拖，小探險家就會走',

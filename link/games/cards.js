@@ -269,8 +269,48 @@
   const colChip = (col, kid) => { const C = CD_COLS[col] || CD_COLS[0]; return `<span class="cd-colchip" style="--cc:${C.b};--cd:${C.b}"><span class="e">${kid ? C.k : C.s}</span>${C.n}</span>`; };
   const rotOf = i => ((i * 37) % 21) - 10;
 
+  /* 圖解用的牌：c = 顏色（CD_COLS），n = 幾點；glow 會發亮翹起來（可以出），dim 是不能出的 */
+  function howCard(g, x, y, c, n, o) {
+    const C = CD_COLS[c], w = 20, h = 28;
+    g.save(); g.translate(x, y - (o.glow ? 3 : 0)); if (o.tilt) g.rotate(o.tilt); if (o.dim) g.globalAlpha *= 0.55;
+    if (o.glow) { g.shadowColor = '#ffe066'; g.shadowBlur = 8; }
+    g.fillStyle = C.b; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 3.5); g.fill(); g.shadowBlur = 0;
+    g.fillStyle = C.a; g.beginPath(); g.roundRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 2.5); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(0, 0, w * 0.36, h * 0.36, 0.4, 0, Math.PI * 2); g.fill();
+    const P = { 1: [[0, 0]], 2: [[0, -4], [0, 4]], 3: [[-3, -4], [0, 0], [3, 4]], 4: [[-3, -4], [3, -4], [-3, 4], [3, 4]], 5: [[-3, -4], [3, -4], [0, 0], [-3, 4], [3, 4]] }[n] || [];
+    g.fillStyle = C.b; for (const [a, b] of P) { g.beginPath(); g.arc(a, b, 1.7, 0, Math.PI * 2); g.fill(); }
+    if (o.glow) { g.strokeStyle = '#ffd23f'; g.lineWidth = 1.6; g.beginPath(); g.roundRect(-w / 2 - 1, -h / 2 - 1, w + 2, h + 2, 4); g.stroke(); }
+    g.restore();
+  }
+  /* 牌的背面（抽牌堆） */
+  function howBack(g, x, y) {
+    g.save(); g.translate(x, y); g.fillStyle = '#2b2340'; g.beginPath(); g.roundRect(-10, -14, 20, 28, 3.5); g.fill();
+    const cs = CD_COLS.map(C => C.a); cs.forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(-4 + (i % 2) * 8, -5 + (i >> 1) * 10, 3, 0, Math.PI * 2); g.fill(); });
+    g.restore();
+  }
   LGAMES.push({
     id: 'cards', name: '彩虹牌', icon: '🃏', col: '#ff4d6a', blurb: '配顏色、配數字，先把手牌出完的人贏', players: [2, 6],
+    // 圖解：點一張會發亮、跟中間一樣顏色的牌出出去 → 沒有牌可以出就抽一張 → 手牌先出完的人贏
+    how: [
+      (g, H) => {
+        H.bg('#eaf7ef', '#d6efe0');
+        const k = H.k(0.4, 0.7), out = H.still || H.p > 0.4;
+        howCard(g, 50, 26, 0, 3, {});
+        if (out) howCard(g, 50 + (1 - k) * 0, 26 + (1 - k) * 44, 0, 5, { tilt: (1 - k) * 0.3 });
+        howCard(g, 22, 72, 3, 2, { dim: true }); howCard(g, 78, 72, 2, 4, { dim: true });
+        if (!out) howCard(g, 50, 66, 0, 5, { glow: true });
+        H.tap(50, 68, { at: 0.3, size: 0.8 });
+      },
+      (g, H) => {
+        H.bg('#eaf7ef', '#d6efe0');
+        howCard(g, 30, 26, 0, 3, {}); howBack(g, 70, 26);
+        const k = H.k(0.4, 0.75);
+        howCard(g, 22, 72, 3, 2, { dim: true }); howCard(g, 44, 72, 2, 4, { dim: true });
+        if (H.p > 0.38 || H.still) howCard(g, 70 - k * 2, 26 + k * 46, 0, 1, { glow: k >= 1 });
+        H.tap(70, 28, { at: 0.3, size: 0.8 });
+      },
+      '🏆'
+    ],
     opts: kid => [
       { k: 'hand', n: '一開始的手牌', o: kid ? [[4, '4 張'], [5, '5 張'], [7, '7 張']] : [[5, '5 張'], [7, '7 張'], [10, '10 張']], d: kid ? 5 : 7 },
       { k: 'tt', n: '每回合', o: kid ? [[30, '30 秒'], [45, '45 秒'], [60, '60 秒']] : [[15, '15 秒'], [22, '22 秒'], [35, '35 秒']], d: kid ? 45 : 22 }

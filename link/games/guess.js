@@ -75,6 +75,29 @@
   LGAMES.push({
     id: 'guess', name: '你畫我猜', icon: '✏️', col: '#2f8cff', cat: 'draw',
     blurb: '輪流畫畫，大家在自己手機上搶答猜猜看', players: [2, 6],
+    // 圖解：輪到你就選一張圖，用手指畫出來 → 其他人手機上一筆一筆出現，點你覺得是的那張 → 越快猜對分數越多
+    how: [
+      (g, H) => {
+        H.bg('#eef5ff');
+        const sc = H.tall(50, 52, { w: 50, screen: '#fff' });
+        H.emoji('🐟', sc.x + sc.w - 8, sc.y + 7, 9);
+        const k = H.still ? 1 : H.k(0.1, 0.85);
+        const body = [...Array(33)].map((_, i) => { const a = Math.PI + i / 32 * Math.PI * 2; return [48 + Math.cos(a) * 13, 56 + Math.sin(a) * 8]; });
+        const tail = [[61, 56], [70, 49], [70, 63], [61, 56]];
+        let tip = H.line(body, k * 1.5, { color: '#2f8cff', width: 2.5 });
+        if (k > 0.66) tip = H.line(tail, (k - 0.66) * 3, { color: '#2f8cff', width: 2.5 });
+        H.hand(tip.x, tip.y, { size: 0.6, press: 1, alpha: H.still ? 1 : Math.min(1, Math.min(H.p, 1 - H.p) / 0.08) });
+      },
+      (g, H) => {
+        H.bg('#eef5ff');
+        g.strokeStyle = '#2f8cff'; g.lineWidth = 1.8; g.beginPath(); g.ellipse(46, 20, 11, 7, 0, 0, Math.PI * 2); g.moveTo(57, 20); g.lineTo(64, 14); g.lineTo(64, 26); g.closePath(); g.stroke();
+        const at = 0.45, done = H.still || H.p > at + 0.05;
+        ['🐱', '🐟', '🚗', '🌳', '🐦', '🍎'].forEach((e, i) => { const x = 8 + (i % 3) * 29, y = 38 + (i / 3 | 0) * 28; g.globalAlpha = done && i !== 1 ? 0.4 : 1; H.box(x, y, 26, 24, 5, done && i === 1 ? '#dcfce7' : '#fff', done && i === 1 ? '#22c26a' : '#cfe0ff', 1.5); H.emoji(e, x + 13, y + 12, 13); g.globalAlpha = 1; });
+        if (done) H.mark(60, 40, true, 6);
+        H.tap(52, 54, { at, size: 0.75 });
+      },
+      '⭐'
+    ],
     opts: kid => [
       { k: 'r', n: '每人畫幾次', o: [[1, '1 次'], [2, '2 次'], [3, '3 次']], d: 1 },
       { k: 't', n: '畫畫時間', o: kid ? [[60, '60 秒'], [90, '90 秒']] : [[45, '45 秒'], [70, '70 秒'], [90, '90 秒']], d: kid ? 90 : 70 }
