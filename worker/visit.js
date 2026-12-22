@@ -101,15 +101,16 @@ export class VisitLog {
 }
 
 // 管理員密碼比對（固定時間比較）；同一個 IP 一小時錯 10 次就先鎖住
+// 回 'ok'、'bad'（密碼不對）或 'locked'（錯太多次，先鎖住）
 async function isAdmin(request, secret, ip, allow) {
   const key = 'hadmin:' + ip;
-  if (!await allow(key, 9, 3600e3, 0)) return false;
+  if (!await allow(key, 9, 3600e3, 0)) return 'locked';
   const enc = new TextEncoder(), dig = async s => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)));
   const a = await dig(request.headers.get('x-admin') || ''), b = await dig(secret);
   let diff = 0; for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  if (diff === 0) return true;
+  if (diff === 0) return 'ok';
   await allow(key, 1e6, 3600e3, 1);
-  return false;
+  return 'bad';
 }
 
 export async function handleVisit(request, env, path, allow) {
@@ -129,7 +130,9 @@ export async function handleVisit(request, env, path, allow) {
 
   const secret = env.HALL_ADMIN || env.RICO_ADMIN;
   if (!secret) return json({ error: '還沒設定管理密碼（HALL_ADMIN）' }, 503);
-  if (!await isAdmin(request, secret, ip, allow)) return json({ error: '密碼不對，或錯太多次先鎖一小時' }, 403);
+  const who = await isAdmin(request, secret, ip, allow);
+  if (who === 'locked') return json({ error: '錯太多次了，先鎖一小時', locked: true }, 403);
+  if (who !== 'ok') return json({ error: '密碼不對' }, 403);
   if (path === '/api/admin/visits' && request.method === 'GET') {
     const u = new URL(request.url);
     const days = Math.max(1, Math.min(90, parseInt(u.searchParams.get('days')) || 7));
