@@ -31,7 +31,8 @@ index.html           遊戲大廳（卡片、版本號、離線按鈕、需求�
 helper/              大廳小幫手（聊天＋朗讀＋語音輸入），只在大廳載入
 sw.js, offline/      全站離線：service worker＋下載離線包
 tools/               部署時跑的 offline-manifest.mjs（產生 offline/manifest.json、offline/packs/）
-worker/              Cloudflare Worker：/api/chat、/api/issue、/api/tts、/api/tutor、/api/outpost/room、/api/link/room
+worker/              Cloudflare Worker：/api/chat、/api/issue、/api/tts、/api/tutor、/api/outpost/room、/api/link/room、/api/visit
+admin/               大廳簡易後台（使用紀錄：城市、裝置種類），要管理密碼
 wrangler.jsonc       Cloudflare 設定（Durable Objects、migrations、build.command）
 .assetsignore        不上傳到 Cloudflare 的檔案（*.md、**/tools/、worker/ …）
 docs/                給 agent 的交接文件（就是這些）

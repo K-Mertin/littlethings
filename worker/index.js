@@ -6,6 +6,7 @@
 //   /api/ricochet/…        →  反彈神射手：玩家關卡集、每日挑戰排行榜 (worker/ricochet.js)
 //   /api/outpost/room/ABCD?role=host|guest  →  Crystal Outpost 1 vs 1 relay (one Durable Object per room)
 //   /api/link/room/ABCDE?role=host|guest&id=…  →  連線一起玩 room relay (worker/link.js)
+//   /api/visit, /api/admin/…  →  使用紀錄與大廳簡易後台 /admin/ (worker/visit.js)
 // Only /api/* reaches this script (assets.run_worker_first); every other path is a plain static file.
 
 import { handleChat, ChatGuard, allow } from './chat.js';
@@ -14,7 +15,8 @@ import { handleTutor } from './tutor.js';
 import { LinkRoom } from './link.js';
 import { handleSave, SaveBox } from './save.js';
 import { handleRicochet, RicoBoard } from './ricochet.js';
-export { ChatGuard, TtsCache, LinkRoom, SaveBox, RicoBoard };
+import { handleVisit, VisitLog } from './visit.js';
+export { ChatGuard, TtsCache, LinkRoom, SaveBox, RicoBoard, VisitLog };
 
 export class OutpostRoom {
   constructor(ctx, env) { this.ctx = ctx; }
@@ -67,6 +69,7 @@ export default {
     if (url.pathname === '/api/tutor') return handleTutor(request, env, (k, l, t, a) => allow(env, k, l, t, a));
     if (url.pathname === '/api/save' || url.pathname.startsWith('/api/save/')) return handleSave(request, env, url.pathname, (k, l, t, a) => allow(env, k, l, t, a));
     if (url.pathname.startsWith('/api/ricochet/')) return handleRicochet(request, env, url.pathname, (k, l, t, a) => allow(env, k, l, t, a), ctx);
+    if (url.pathname === '/api/visit' || url.pathname.startsWith('/api/admin/')) return handleVisit(request, env, url.pathname, (k, l, t, a) => allow(env, k, l, t, a));
     if (url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
     return env.ASSETS.fetch(request);
   },

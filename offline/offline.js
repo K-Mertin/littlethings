@@ -122,6 +122,29 @@
   }
 
   window.MWOffline = { supported: OK, manifest, status, sync, remove };
+
+  // 使用紀錄（給 MK 的大廳簡易後台 /admin/ 看）：每台裝置一個隨機代號（mw-visit，不備份），同一頁 30 分鐘內只記一次。
+  // 只送代號、哪一頁、螢幕和觸控提示（分辨 iPad）；位置由伺服器依連線粗估到城市，不存 IP。送失敗（沒網路）下次再送。
+  (function visit() {
+    if (!PAGE || !/^[a-z0-9-]{1,20}$/.test(PAGE) || !/^https?:$/.test(location.protocol) || navigator.webdriver) return;
+    const K = 'mw-visit', GAP = 30 * 60e3, now = Date.now();
+    let v; try { v = JSON.parse(localStorage.getItem(K)) || {}; } catch (e) { v = {}; }
+    if (!/^[a-z2-7]{16}$/.test(v.id || '')) v.id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('');
+    const t = {}; for (const [k, x] of Object.entries(v.t || {})) if (now - x < GAP) t[k] = x;   // 舊的時間戳順手清掉
+    v.t = t;
+    const save = () => { try { localStorage.setItem(K, JSON.stringify(v)); } catch (e) { } };
+    save();
+    if (t[PAGE]) return;
+    let app = navigator.standalone === true; try { app = app || matchMedia('(display-mode: standalone)').matches; } catch (e) { }
+    const body = { id: v.id, page: PAGE, mtp: navigator.maxTouchPoints || 0, sw: screen.width, sh: screen.height, app };
+    const send = () => fetch('/api/visit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true })
+      .then(r => { if (r.ok) { v.t[PAGE] = now; save(); } }).catch(() => { });
+    const uad = navigator.userAgentData;   // Chrome 系：Android 型號、系統版本（不用權限）
+    if (uad && uad.getHighEntropyValues) uad.getHighEntropyValues(['model', 'platformVersion'])
+      .then(h => Object.assign(body, { model: h.model || '', pv: h.platformVersion || '', plat: h.platform || uad.platform || '', mob: !!uad.mobile }), () => { })
+      .then(send);
+    else send();
+  })();
   if (!OK) return;
   navigator.serviceWorker.register('/sw.js').catch(() => { });
 
