@@ -6,6 +6,8 @@ import { afterImage } from 'three/addons/tsl/display/AfterImageNode.js';
 import { Stars } from './stars.js';
 import { Orbits } from './orbits.js';
 import { PRESETS, MISSIONS, INFO, INFO_ORDER } from './data.js';
+import { Lesson, openGuide, guideOpen, tapHand, dragHand } from '../../kit/guide.js';
+import { cell, pick, ROWS } from './howto.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -59,11 +61,11 @@ let mission = null, tries = 0, missionIdx = 0;
 // ---------------------------------------------------------------- 工具列
 function dockGalaxy() {
   const d = $('dock'); d.innerHTML = '';
-  const add = (html, title, on, fn, cls = 'db') => { const b = document.createElement('button'); b.className = cls + (on ? ' on' : ''); b.innerHTML = html; b.title = title; b.onclick = fn; d.appendChild(b); return b; };
+  const add = (html, title, on, fn, cls = 'db') => { const b = document.createElement('button'); b.className = cls + (on ? ' on' : ''); b.innerHTML = html; b.title = title; b.dataset.t = title; b.onclick = fn; d.appendChild(b); return b; };
   const sep = () => { const s = document.createElement('span'); s.className = 'sep'; d.appendChild(s); };
   PRESETS.forEach((p) => add(`<b>${p.icon}</b>${p.short || p.name}`, p.name, false, () => runPreset(p)));
   sep();
-  for (const [id, ic, nm] of [['look', '👆', '轉視角'], ['galaxy', '🌀', '放星系'], ['hole', '🕳️', '放黑洞']]) add(`<b>${ic}</b>${nm}`, nm, tool === id, () => { tool = id; dockGalaxy(); if (id !== 'look') toast(isTouch ? '在畫面上按住、拖一下決定方向和速度' : '在畫面上按住、拖一下決定方向和速度（右鍵拖曳轉視角）'); });
+  for (const [id, ic, nm] of [['look', '👆', '轉視角'], ['galaxy', '🌀', '放星系'], ['hole', '🕳️', '放黑洞']]) add(`<b>${ic}</b>${nm}`, nm, tool === id, () => { tool = id; dockGalaxy(); if (id !== 'look' && !Lesson.on) toast(isTouch ? '在畫面上按住、拖一下決定方向和速度' : '在畫面上按住、拖一下決定方向和速度（右鍵拖曳轉視角）'); });
   sep();
   for (const s of [0.5, 1, 2, 4]) add(`<b>${s === 0.5 ? '½' : s}×</b>速度`, '時間速度', speed === s, () => { speed = s; save.speed = s; persist(); dockGalaxy(); });
   add(`<b>✨</b>拖尾`, '星星拖尾', trailsOn, () => { trailsOn = !trailsOn; save.trails = trailsOn; persist(); buildPipe(); dockGalaxy(); });
@@ -81,11 +83,12 @@ function dockOrbit() {
 let tipT;
 function tip(t, ms = 9000) { const el = $('tip'); el.textContent = t; el.classList.remove('hidden'); el.style.opacity = 1; clearTimeout(tipT); tipT = setTimeout(() => { el.style.opacity = 0; }, ms); }
 let toastT;
-function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
+function toast(t, ms = 2200) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), ms); }
 
 // ---------------------------------------------------------------- 模式
 function setMode(m) {
-  mode = m;
+  mode = m; stopTeach();
+  if (m === 'orbit') paused = false;   // 軌道任務沒有「繼續」鈕：在沙盒按了暫停再進來，不能一直停著
   for (const b of $('modeSeg').children) b.classList.toggle('on', b.dataset.v === m);
   stars.mesh.visible = stars.group.visible = stars.gas.visible = stars.dust.visible = m === 'galaxy';
   orbits.group.visible = m === 'orbit';
@@ -99,10 +102,48 @@ $('modeSeg').onclick = (e) => {
   if (v === 'orbit') showMissions(); else { closeAll(); setMode('galaxy'); }
 };
 function runPreset(p) {
+  presetN++;
   stars.clear(); p.run(stars);
   cam.dist = p.cam.dist; cam.pitch = p.cam.pitch; cam.target.set(0, 0, 0); cam.tgtSmooth.set(0, 0, 0);
   tip(`${p.icon} ${p.name}：${p.tip}`);
 }
+
+// ---------------------------------------------------------------- 看圖就會玩：❓ 圖解面板、第一次用手指玩的示範（../../kit/lesson.js）
+// 沙盒（存檔 taught）：轉視角 → 💥 星系相撞 → 放一個星系；第一次進任務 1（存檔 taughtOrbit）：從行星往後拉、放開
+let presetN = 0;
+function stopTeach() { Lesson.stop(); document.body.classList.remove('teaching'); }
+const quiet = () => !guideOpen() && !document.hidden && ['missionPick', 'result', 'info'].every((id) => $(id).classList.contains('hidden'));
+function teach() {
+  if (mode !== 'galaxy') setMode('galaxy');
+  const btn = (t) => document.querySelector(`#dock [data-t="${t}"]`), show = (t) => () => btn(t).scrollIntoView({ block: 'nearest', inline: 'center' });
+  const mid = (t) => { const r = btn(t).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const spot = () => [innerWidth / 2, innerHeight * (innerHeight < 460 ? 0.6 : 0.5)];
+  let yaw = 0, n0 = 0, b0 = 0;
+  document.body.classList.add('teaching');
+  Lesson.start({
+    when: () => mode === 'galaxy' && quiet(),
+    end: () => { stopTeach(); save.taught = 1; persist(); tool = 'look'; dockGalaxy(); },
+    steps: [
+      { id: 'look', label: '拖一拖，從不同的方向看星系', pics: [cell.look], begin: () => { tool = 'look'; dockGalaxy(); yaw = cam.yaw; }, marks: () => [], hands: [{ size: 200, at: spot, cell: dragHand(28, 6) }], ok: () => { if (!drag) yaw = cam.yaw; return !!drag && drag.kind === 'look' && Math.abs(cam.yaw - yaw) > 0.25; }, max: 10 },
+      { id: 'collide', label: '按這顆，讓兩個星系撞在一起', pics: [pick.collide, cell.collide], begin: () => { show('兩個星系相撞')(); n0 = presetN; }, marks: () => [btn('兩個星系相撞')], hands: [{ size: 150, at: () => mid('兩個星系相撞'), cell: tapHand }], ok: () => presetN > n0, max: 12 },
+      { id: 'place', label: '選放星系，按住拖一下再放開', pics: [pick.place, cell.place], begin: () => { show('放星系')(); b0 = placedN; }, marks: () => (tool === 'galaxy' ? [] : [btn('放星系')]), hands: [{ size: 190, at: () => (tool === 'galaxy' ? spot() : mid('放星系')), cell: (g, H) => (tool === 'galaxy' ? dragHand(24, -12) : tapHand)(g, H) }], ok: () => placedN > b0, max: 16 },
+    ],
+  });
+}
+function teachOrbit() {
+  // 照著拉到這裡剛好繞一圈：圓形軌道的速度 √(gm / r)，發射速度 = 拉的距離 × 0.32
+  const p = orbits.p.clone(), len = Math.sqrt(mission.bodies[0].gm / p.length()) / 0.32, v = new THREE.Vector3();
+  const scr = (z) => { v.set(p.x, 0, p.z + z).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
+  const k = () => { const q = (performance.now() / 2400) % 1, u = Math.min(1, Math.max(0, (q - 0.15) / 0.45)); return u * u * (3 - 2 * u); };
+  document.body.classList.add('teaching');
+  Lesson.start({
+    when: () => mode === 'orbit' && quiet(),
+    end: () => { stopTeach(); save.taughtOrbit = 1; persist(); },
+    steps: [{ id: 'sling', label: '按住行星往後拉、放開，像彈弓一樣', pics: [cell.sling], marks: () => { const [x, y] = scr(0), [x1, y1] = scr(len); return [{ x, y, r: 16 }, { x: x1, y: y1, r: 8 }]; },
+      hands: [{ size: 170, at: () => scr(len * k()), cell: (g, H) => H.hand(40, 30, { press: 1, size: 0.85 }) }], ok: () => orbits.phase !== 'aim', max: 25 }],
+  });
+}
+$('howBtn').onclick = () => { stopTeach(); openGuide({ title: '🌌 怎麼蓋星系', rows: ROWS, replay: isTouch ? () => { closeAll(); if (mode === 'orbit' && missionIdx === 0) { orbits.reset(); teachOrbit(); } else teach(); } : null }); };
 
 // ---------------------------------------------------------------- 任務
 function showMissions() {
@@ -119,13 +160,14 @@ function startMission(i) {
   setMode('orbit'); orbits.load(mission); oc.follow = null; oc.zt = oc.z = 1; oc.c.set(VIEW[mission.id][0], 0, VIEW[mission.id][1]);
   $('mTitle').textContent = `${mission.icon} 任務 ${i + 1}：${mission.name}`; $('mGoal').textContent = mission.goal;
   updMHud();
+  if (isTouch && !save.taughtOrbit && i === 0) teachOrbit();
 }
 function updMHud() {
   $('mTries').textContent = mission && mission.sandbox ? `穩定繞了一圈以上的行星：${orbits.stable()} 顆${orbits.lost ? ` · 掉進太陽或飛走：${orbits.lost} 顆` : ''}`
     : mission && mission.multi ? `第 ${Math.min(orbits.k + 1, mission.multi.length)} / ${mission.multi.length} 顆 · 發射了 ${tries} 次` : `發射了 ${tries} 次`;
   $('mTime').textContent = mission && mission.time && orbits.phase === 'fly' ? `${Math.max(0, Math.ceil(mission.time - orbits.t))} 秒` : '';
 }
-$('mHint').onclick = () => toast(mission.hint);
+$('mHint').onclick = () => toast(mission.hint, 6000);
 $('mReset').onclick = () => { orbits.reset(); updMHud(); };
 $('mList').onclick = showMissions;
 $('rRetry').onclick = () => { closeAll(); orbits.reset(); updMHud(); };
@@ -145,7 +187,7 @@ function finish(res) {
   setTimeout(() => $('result').classList.remove('hidden'), ok ? 700 : 500);
 }
 function closeAll() { for (const id of ['missionPick', 'result', 'info']) $(id).classList.add('hidden'); }
-document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => { closeAll(); if (b.closest('#missionPick') && mode !== 'orbit') setMode('galaxy'); }; });
+document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => { closeAll(); if (b.closest('#missionPick')) setMode('galaxy'); }; });   // 這顆寫「回星系沙盒」：從任務裡打開清單時也要真的回去
 $('infoBtn').onclick = () => {
   $('infoList').innerHTML = INFO_ORDER.map((k) => { const x = INFO[k]; return `<div class="card"><div class="h"><span>${x.e}</span>${x.t}</div><p>${x.d}</p></div>`; }).join('');
   $('info').classList.remove('hidden');
@@ -154,7 +196,7 @@ $('infoBtn').onclick = () => {
 // ---------------------------------------------------------------- 指標：轉視角、放東西、拉彈弓
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ndc = new THREE.Vector2();
 const ptrs = new Map();
-let drag = null;
+let drag = null, placedN = 0;
 const arrow = (() => {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
   const l = new THREE.Line(g, new THREE.LineBasicNodeMaterial({ color: 0xffd447 })); l.visible = false; l.frustumCulled = false; scene.add(l); return l;
@@ -206,7 +248,7 @@ const endPtr = (e) => {
   ptrs.delete(e.pointerId);
   if (!drag) return;
   if (drag.kind === 'place') {
-    arrow.visible = false;
+    arrow.visible = false; placedN++;
     const v = drag.p1.clone().sub(drag.p0).multiplyScalar(0.08); if (v.length() > 7) v.setLength(7);
     const p0 = drag.p0.clone();
     if (tool === 'galaxy') {
@@ -302,6 +344,7 @@ step(1, '完成');
 $('loading').style.opacity = 0; setTimeout(() => $('loading').classList.add('hidden'), 600);
 if (!params.has('paused')) renderer.setAnimationLoop(frame);
 tip(`${PRESETS[0].icon} ${PRESETS[0].name}：${PRESETS[0].tip} 下面的按鈕可以換場景，或用 🌀 自己放星系。`, 12000);
+if (isTouch && !save.taught && !params.has('paused')) setTimeout(teach, 900);
 
 // 背景：程式畫的星空（等距長方投影貼圖）
 function starfield() {
@@ -354,7 +397,7 @@ function starfield() {
 }
 
 // 自動測試用
-window.__gal = { oc, focusAt: (x, z) => focusAt(new THREE.Vector3(x, 0, z)), orbitsObj: () => orbits,
+window.__gal = { Lesson, save, oc, focusAt: (x, z) => focusAt(new THREE.Vector3(x, 0, z)), orbitsObj: () => orbits,
   stars, orbits, renderer, cam, WEBGPU, HIGH, N, MISSIONS, PRESETS,
   get mode() { return mode; }, runPreset: (i) => runPreset(PRESETS[i]), startMission, setMode,
   sim(sec) { for (let i = 0; i < sec * 30; i++) update(1 / 30); },
