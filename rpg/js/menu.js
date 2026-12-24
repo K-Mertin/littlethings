@@ -44,7 +44,7 @@ async function fieldMenu() {
   const pp = partyPanel();
   let idx = 0;
   for (;;) {
-    const items = [{ t: '道具' }, { t: '法術' }, { t: '裝備' }, { t: '狀態' }, { t: '隊伍' }, { t: '手冊' }, { t: '設定' }];
+    const items = [{ t: '道具' }, { t: '法術' }, { t: '裝備' }, { t: '狀態' }, { t: '隊伍' }, { t: '手冊' }, { t: '設定' }, { t: '❓怎麼玩' }];
     if (G.party.length < 2) items[4].dis = true;
     const i = await UI.menu({ items, pos: mpos(), index: idx, keep: true, keepCursor: true });
     if (i < 0) break;
@@ -56,6 +56,7 @@ async function fieldMenu() {
     if (i === 3) await statusMenu();
     if (i === 4) await orderMenu();
     if (i === 5) { const j = await UI.menu({ items: [{ t: '冒險筆記' }, { t: '怪物圖鑑', r: Extra.bookCount() + '' }, { t: '成就', r: Object.keys(G.ach).length + '/' + ACHS.length }], title: '冒險手冊', pos: mpos(L.FS * 5.5, L.FS * 4) }); if (j === 0) await notebook(); if (j === 1) await bookMenu(); if (j === 2) await achMenu(); }
+    if (i === 7) await HowPics.open();
     if (i === 6) { const r = await settingsMenu(); if (r === 'title') { UI.clearGhosts(); UI.remove(gp); Game.toTitle(); return; } }
     UI.clearGhosts();
     UI.push(pp);
