@@ -89,7 +89,12 @@
     const MG = Art.MARGIN;                                  // 外框寬度也要放得下
     const ww = (portrait ? C.H : C.W) + MG * 2, wh = (portrait ? C.W : C.H) + MG * 2;
     s = Math.min(aw / ww, ah / wh);
-    ox = (vw - ww * s) / 2 + MG * s; oy = TOP + (ah - wh * s) / 2 + MG * s;
+    const free = ah - wh * s, tipped = portrait && def && def.tip && def.how;   // 直拿而且這關有圖解：場地往下靠，圖解放在上面空出來的地方，不會蓋住敵人
+    ox = (vw - ww * s) / 2 + MG * s; oy = TOP + (tipped ? free : free / 2) + MG * s;
+    const side = Math.floor(ox - MG * s) - 16;                // 橫拿的手機：場地左邊夠寬，提示放在左邊，不要蓋住場地
+    $('tip').classList.toggle('side', !portrait && vh < 560 && side >= 150);
+    $('tip').classList.toggle('tight', !!tipped && free < 130);   // 螢幕比較短的手機：上面空間不夠，圖解縮小、早一點收起來
+    document.documentElement.style.setProperty('--side', side + 'px');
   }
   function setWorldTransform(ex, ey) {
     ex = ex || 0; ey = ey || 0;
@@ -127,7 +132,7 @@
     if (i === -2) $('lvName').innerHTML = galleryId ? `<span class="t">🌍 ${esc(galleryAuthor)}</span>${esc(def.name || '玩家關卡')}` : `<span class="t">🛠 自訂</span>${esc(def.name || '自訂關卡')}`;
     else if (i < 0) $('lvName').innerHTML = `<span class="t">📅 ${def.daily.slice(5).replace('-', '/')}</span>${def.name}`;
     else { const w = worldOf(i); $('lvName').innerHTML = `<span class="t">${w + 1}-${i - WORLDS[w].from + 1}</span>${def.name}`; }
-    showTip(def.tip, 0, def.how);
+    layout(); showTip(def.tip, 0, def.how);
     refresh();
   }
   let tipTimer = 0;
@@ -141,7 +146,7 @@
     el.appendChild(document.createTextNode(t));
     el.classList.toggle('pics', !!pic); el.hidden = false; el.classList.remove('fade');
     if (pic) HowStrip.wake();
-    tipTimer = setTimeout(() => { el.classList.add('fade'); tipTimer = setTimeout(() => (el.hidden = true), 500); }, ms || (pic ? 12000 : 5000));
+    tipTimer = setTimeout(() => { el.classList.add('fade'); tipTimer = setTimeout(() => (el.hidden = true), 500); }, ms || (pic ? (el.classList.contains('tight') ? 7000 : 12000) : 5000));
   }
   function refresh() {
     if (!def) return;
@@ -555,7 +560,8 @@
     $('mMute').textContent = muted ? '🔇 聲音關' : '🔊 聲音開';
     // 捲到下一關
     const nx = g.querySelector('.next');
-    if (nx && nx.scrollIntoView) setTimeout(() => nx.scrollIntoView({ block: 'center' }), 0);
+    // 捲到下一關；剛開始玩（星星還不到 6 顆）停在最上面，標題下的圖解才看得到
+    if (totalStars() < 6) $('menu').scrollTop = 0; else if (nx && nx.scrollIntoView) setTimeout(() => nx.scrollIntoView({ block: 'center' }), 0);
   }
 
   // ── 衣櫃 ──
