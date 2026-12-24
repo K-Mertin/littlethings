@@ -691,7 +691,7 @@ function bigTree(g, B, spots, night) {
 // =====================================================================
 // HUD bits: step chips, pops, puffs, hint hand, water stream
 // =====================================================================
-const ICON = { alarm: '🔔', drive: '🚒', spray: '🔥', hydrant: '💧', wash: '🧽', camp: '🏕️', boat: '🚤', drill: '📋', station: '🏠', dress: '👢', pump: '🌊', heli: '🚁', safety: '🧯' };
+const ICON = { map: '🗺️', alarm: '🔔', drive: '🚒', spray: '🔥', hydrant: '💧', wash: '🧽', camp: '🏕️', boat: '🚤', drill: '📋', station: '🏠', dress: '👢', pump: '🌊', heli: '🚁', safety: '🧯' };
 const stepIcon = st => st[0] === 'boat' && (st[1] || {}).harbour ? '⚓' : st[0] === 'ladder' ? ({ tree: '🐱', roof: '🐦', window: '🙋', balloon: '🎈' }[(st[1] || {}).at] || '🐱') : ICON[st[0]];
 function drawChips() {
   if (!LV || LV.free) return;
@@ -2588,6 +2588,293 @@ T.safety = {
 };
 
 // =====================================================================
+// 🗺️ map：從上面看的小鎮地圖；點箭頭（或滑一下、方向鍵）從一個路口開到下一個路口，
+// 繞過 🚧 三角錐、等 🦆 小鴨過馬路，順路接朋友、到消防栓加水，最後開到 📍
+// (第 42 關起的新玩法；地圖用格子點表示路口：c = 第幾條直路、r = 第幾條橫路，0 在左上；直式手機會把地圖轉成直的)
+// =====================================================================
+const MAPS = [
+  // 0 看地圖出動：直直開過去就到了
+  { w: 4, h: 3, s: [0, 2], goals: [[3, 0]] },
+  // 1 三角錐：直直開會被擋住，要繞一下（三角錐的位置是用程式找的：每一段都到得了、要多繞幾格才到）
+  { w: 5, h: 3, s: [0, 2], goals: [[4, 0]], cones: [[2, 0, 3, 0], [1, 1, 2, 1], [1, 2, 2, 2]] },
+  // 2 小鴨過馬路：最近的路上有小鴨，等一等（或繞路）
+  { w: 5, h: 3, s: [0, 1], goals: [[4, 1]], ducks: [[1, 1, 2, 1]], cones: [[3, 0, 3, 1]] },
+  // 3 順路接朋友：先接 ⭐ 小熊，再去 📍
+  { w: 5, h: 4, s: [0, 3], goals: [[2, 0, 'friend', 'bear'], [4, 3]], cones: [[0, 1, 0, 2], [1, 1, 1, 2], [2, 1, 2, 2], [2, 3, 3, 3]] },
+  // 4 先去加水：消防栓 💧 在路上
+  { w: 5, h: 4, s: [0, 0], goals: [[4, 0, 'hydrant'], [1, 3]], cones: [[2, 0, 3, 0], [3, 0, 3, 1], [4, 1, 4, 2], [0, 2, 1, 2]], ducks: [[4, 2, 4, 3]] },
+  // 5 晚上的地圖
+  { w: 5, h: 4, s: [0, 3], goals: [[4, 0]], cones: [[2, 0, 3, 0], [2, 1, 3, 1], [1, 2, 2, 2], [1, 3, 2, 3]], ducks: [[3, 0, 4, 0]] },
+  // 6 大大的城市：6×4，接小兔，路上有小鴨和很多三角錐
+  { w: 6, h: 4, s: [0, 3], goals: [[3, 1, 'friend', 'bunny'], [5, 0]], cones: [[3, 0, 4, 0], [3, 1, 4, 1], [1, 2, 1, 3], [3, 2, 3, 3], [4, 2, 4, 3], [2, 3, 3, 3]], ducks: [[1, 1, 2, 1], [5, 1, 5, 2]] },
+  // 7 地圖大冒險：接小貓、加水，再去 📍
+  { w: 6, h: 4, s: [0, 0], goals: [[2, 3, 'friend', 'cat'], [5, 3, 'hydrant'], [5, 0]], cones: [[2, 0, 2, 1], [2, 1, 3, 1], [0, 2, 1, 2], [0, 3, 1, 3], [2, 3, 3, 3]], ducks: [[3, 2, 3, 3], [5, 2, 5, 1]] },
+];
+// 小小的三角錐（地圖上的施工）
+function cone(g, cx, by, s) {
+  g.lineJoin = 'round';
+  g.fillStyle = 'rgba(30,30,50,.18)'; ell(g, cx, by, s * 0.3, s * 0.07); g.fill();
+  g.beginPath(); g.moveTo(cx - s * 0.08, by - s * 0.66); g.lineTo(cx + s * 0.08, by - s * 0.66); g.lineTo(cx + s * 0.22, by - s * 0.05); g.lineTo(cx - s * 0.22, by - s * 0.05); g.closePath(); fs(g, lg(g, cx - s * 0.22, 0, cx + s * 0.22, 0, ['#ffa24a', '#f0661e']), '#a8400e', Math.max(1, s * 0.05));
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(cx - s * 0.125, by - s * 0.44); g.lineTo(cx + s * 0.125, by - s * 0.44); g.lineTo(cx + s * 0.16, by - s * 0.3); g.lineTo(cx - s * 0.16, by - s * 0.3); g.closePath(); g.fill();
+  rrect(g, cx - s * 0.28, by - s * 0.07, s * 0.56, s * 0.08, s * 0.03); fs(g, '#f0661e', '#a8400e', Math.max(1, s * 0.04));
+}
+// 一小段施工圍欄：兩個三角錐中間一條黃黑條紋帶子，橫在路上（a → b 是路的方向）
+function roadBlock(g, ax, ay, bx, by, cell) {
+  const mx = (ax + bx) / 2, my = (ay + by) / 2, L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L, ny = (bx - ax) / L, w = cell * 0.2, s = cell * 0.3;
+  const p0 = { x: mx - nx * w, y: my - ny * w }, p1 = { x: mx + nx * w, y: my + ny * w }, top = s * 0.48;
+  g.save(); g.lineCap = 'butt';
+  g.strokeStyle = '#3a3a48'; g.lineWidth = s * 0.17; g.beginPath(); g.moveTo(p0.x, p0.y - top); g.lineTo(p1.x, p1.y - top); g.stroke();
+  g.strokeStyle = '#ffd23f'; g.lineWidth = s * 0.17; g.setLineDash([s * 0.12, s * 0.12]); g.beginPath(); g.moveTo(p0.x, p0.y - top); g.lineTo(p1.x, p1.y - top); g.stroke(); g.setLineDash([]);
+  g.restore();
+  for (const p of (p0.y < p1.y ? [p0, p1] : [p1, p0])) cone(g, p.x, p.y, s);
+}
+T.map = {
+  init(S, o) {
+    const M = MAPS[o.m || 0]; S.M = M; S.mood = o.night ? 'night' : 'day';
+    S.C = M.w; S.R = M.h; const id = (c, r) => r * S.C + c, ek = (a, b) => a < b ? a + '-' + b : b + '-' + a;
+    S.id = id; S.ek = ek;
+    S.cone = new Set((M.cones || []).map(([c1, r1, c2, r2]) => ek(id(c1, r1), id(c2, r2))));
+    S.ducks = (M.ducks || []).map(([c1, r1, c2, r2], i) => ({ a: id(c1, r1), b: id(c2, r2), st: 'sit', k: 0, wait: 0, ph: i * 1.7 }));
+    S.goals = M.goals.map(([c, r, k = 'end', who0]) => ({ n: id(c, r), k, who: who0 || 'bear', got: false, k2: 0 }));
+    S.gi = 0; S.at = id(M.s[0], M.s[1]); S.mv = null; S.face = 1; S.roll = 0; S.wait = 0; S.riders = []; S.tank = S.goals.some(g => g.k === 'hydrant') ? 0.15 : null;
+    S.shake = 0; S.still = 0; S.dn = null; S.age = 0;
+    // 看終點下一步要做什麼，就畫什麼（著火的房子、樹上的小貓……）
+    const nx = LV.steps[si + 1]; S.endK = !nx ? 'pin' : nx[0] === 'spray' ? 'fire' : nx[0] === 'ladder' && (nx[1] || {}).at === 'tree' ? 'cat' : nx[0] === 'ladder' ? 'window' : 'pin';
+    S.endIcon = nx ? stepIcon(nx) : '🏁';
+  },
+  lay(S) {
+    const top = clamp(14 * U, 13, 24) * 2 + 18 * U, bot = 12 * U, side = 8 * U;
+    S.land = land; const sc = land ? S.C : S.R, sr = land ? S.R : S.C;
+    S.cell = Math.min((W - side * 2) / (sc - 1 + 0.9), (H - top - bot) / (sr - 1 + 0.95));
+    S.ox = (W - (sc - 1) * S.cell) / 2; S.oy = top + ((H - top - bot) - (sr - 1) * S.cell) / 2 + S.cell * 0.2;
+    // 每個路口在畫面上的位置（直式：地圖轉成直的，起點還是在左下）
+    S.P = [];
+    for (let r = 0; r < S.R; r++) for (let c = 0; c < S.C; c++) S.P[S.id(c, r)] = land ? { x: S.ox + c * S.cell, y: S.oy + r * S.cell } : { x: S.ox + (S.R - 1 - r) * S.cell, y: S.oy + (S.C - 1 - c) * S.cell };
+    S.ts = S.cell * 0.7 / 220; S.br = Math.max(S.cell * 0.16, 21 * U, 20);
+    // 每一塊空地（四個路口中間）放什麼：消防局、終點、路上的朋友，其他的是房子和樹
+    S.blk = this.blocks(S);
+  },
+  // 和路口 n 相鄰的一塊空地（盡量不要和別人重複）
+  blockOf(S, n, used) {
+    const c = n % S.C, r = (n / S.C) | 0, cand = [];
+    for (const [dc, dr] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) { const bc = c + dc, br = r + dr; if (bc >= 0 && br >= 0 && bc < S.C - 1 && br < S.R - 1) cand.push(bc + ',' + br); }
+    return cand.find(k => !used.has(k)) || cand[0];
+  },
+  blocks(S) {
+    const used = new Map(), mark = (k, v) => { if (!used.has(k)) used.set(k, v); };
+    mark(this.blockOf(S, S.at, used), { k: 'station' });
+    S.goals.forEach((g, i) => { const b = this.blockOf(S, g.n, used); g.blk = b; mark(b, { k: 'goal', i }); });
+    return used;
+  },
+  bpos(S, key) { const [bc, br] = key.split(',').map(Number), a = S.P[S.id(bc, br)], b = S.P[S.id(bc + 1, br + 1)]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; },
+  nbrs(S, n) { const c = n % S.C, r = (n / S.C) | 0, o = []; for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const c2 = c + dc, r2 = r + dr; if (c2 >= 0 && r2 >= 0 && c2 < S.C && r2 < S.R) o.push(S.id(c2, r2)); } return o; },
+  duckOn(S, a, b) { return S.ducks.find(d => d.st !== 'gone' && ((d.a === a && d.b === b) || (d.a === b && d.b === a))); },
+  open(S, a, b) { return !S.cone.has(S.ek(a, b)) && !this.duckOn(S, a, b); },
+  // 最短的路（小鴨的路也算，因為等一下牠們就走了）；回傳下一個路口
+  next(S) {
+    const g = S.goals[S.gi]; if (!g) return null;
+    const prev = new Map([[S.at, -1]]), q = [S.at];
+    while (q.length) { const n = q.shift(); if (n === g.n) break; for (const m of this.nbrs(S, n)) if (!prev.has(m) && !S.cone.has(S.ek(n, m))) { prev.set(m, n); q.push(m); } }
+    if (!prev.has(g.n) || g.n === S.at) return null;
+    let n = g.n; while (prev.get(n) !== S.at) n = prev.get(n);
+    return n;
+  },
+  // 從現在的路口往畫面上 (dx, dy) 那個方向的鄰居
+  dirN(S, dx, dy) {
+    const p = S.P[S.at]; let best = null, bd = 0.7;
+    for (const m of this.nbrs(S, S.at)) { const q = S.P[m], L = Math.hypot(q.x - p.x, q.y - p.y), d = ((q.x - p.x) * dx + (q.y - p.y) * dy) / L / (Math.hypot(dx, dy) || 1); if (d > bd) { bd = d; best = m; } }
+    return best;
+  },
+  btn(S, m) { const p = S.P[S.at], q = S.P[m], k = p.y === q.y ? 0.6 : 0.5; return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k }; },
+  // 往 m 那個方向開；far = 點的是更遠的路口，就一直開到那裡（中間被擋住或到了目標就停）
+  go(S, m, far = null) {
+    if (S.mv || S.wait > 0 || S.done) return false;
+    if (S.cone.has(S.ek(S.at, m))) { this.nope(S, '🚧'); return false; }
+    const dk = this.duckOn(S, S.at, m); if (dk) { this.nope(S, '🦆'); if (dk.st === 'sit') dk.wait = Math.max(dk.wait, 0.5); return false; }
+    const path = [S.at, m], p0 = S.P[S.at], p1 = S.P[m], dx = Math.sign(Math.round(p1.x - p0.x)), dy = Math.sign(Math.round(p1.y - p0.y));
+    if (far != null && far !== m) {
+      let cur = m;
+      while (cur !== far && S.goals[S.gi].n !== cur) {
+        const nx = this.nbrs(S, cur).find(q => Math.sign(Math.round(S.P[q].x - S.P[cur].x)) === dx && Math.sign(Math.round(S.P[q].y - S.P[cur].y)) === dy);
+        if (nx == null || !this.open(S, cur, nx)) break;
+        path.push(nx); cur = nx;
+      }
+    }
+    if (dx) S.face = dx;
+    S.mv = { path, i: 0, k: 0 }; idle = 0; snd('engine', 300); return true;
+  },
+  nope(S, why) { S.shake = 0.4; snd('brake', 300); snd('honk', 500); const p = S.P[S.at]; pop(p.x, p.y - S.cell * 0.55, why === '🦆' ? 'Wait! 🦆' : 'Oops! 🚧', '#ff7a00', 0.9, 18); },
+  down(S, p) { S.dn = { x: p.x, y: p.y }; },
+  move(S, p) {
+    if (!S.dn) return;
+    const dx = p.x - S.dn.x, dy = p.y - S.dn.y;
+    if (Math.hypot(dx, dy) > Math.max(S.cell * 0.3, 26 * U)) { const m = this.dirN(S, dx, dy); S.dn = null; if (m != null) this.go(S, m); }
+  },
+  up(S, p) {
+    if (!S.dn) return; S.dn = null;
+    // 先看是不是點到箭頭
+    { let bm = null, bd = S.br * 1.5; for (const m of this.nbrs(S, S.at)) { const b = this.btn(S, m), d0 = dist(p.x, p.y, b.x, b.y); if (d0 < bd) { bd = d0; bm = m; } } if (bm != null) { this.go(S, bm); return; } }
+    const t0 = S.P[S.at];
+    if (dist(p.x, p.y, t0.x, t0.y - S.cell * 0.15) < S.cell * 0.3) { snd('honk', 400); S.shake = 0.25; return; }
+    // 點路口或路：往那個方向開，點多遠就開多遠
+    let tn = null, td = S.cell * 0.5; for (let i = 0; i < S.P.length; i++) { const d = dist(p.x, p.y, S.P[i].x, S.P[i].y); if (d < td) { td = d; tn = i; } }
+    const dx = p.x - t0.x, dy = p.y - t0.y, ax = Math.abs(dx) > Math.abs(dy);
+    const tries = [ax ? [Math.sign(dx), 0] : [0, Math.sign(dy)], ax ? [0, Math.sign(dy)] : [Math.sign(dx), 0]].filter(([a, b]) => (a && Math.abs(dx) > S.cell * 0.3) || (b && Math.abs(dy) > S.cell * 0.3));
+    for (const [a, b] of tries) { const m = this.dirN(S, a, b); if (m != null && this.open(S, S.at, m)) { const lined = tn != null && (Math.abs(S.P[tn].x - t0.x) < 2 || Math.abs(S.P[tn].y - t0.y) < 2) ? tn : null; this.go(S, m, lined); return; } }
+    if (tries.length) { const m = this.dirN(S, tries[0][0], tries[0][1]); if (m != null) this.go(S, m); }
+  },
+  key(S, k) {
+    const D = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k]; if (!D) return false;
+    const m = this.dirN(S, D[0], D[1]); if (m != null) this.go(S, m); else { S.shake = 0.25; snd('brake', 300); }
+    return true;
+  },
+  arrive(S) {
+    const g = S.goals[S.gi]; if (!g || g.n !== S.at) return;
+    g.got = true; g.k2 = 0; S.gi++;
+    const p = S.P[S.at];
+    if (g.k === 'friend') { S.riders.push(g.who); S.wait = 0.9; snd(g.who === 'cat' ? 'meow' : 'boing'); MG.sfx('good'); pop(p.x, p.y - S.cell * 0.6, 'Hop on! 💗', '#ff5a8a', 1.1, 20); }
+    else if (g.k === 'hydrant') { S.wait = 1.3; S.fillT = 1.3; snd('splash'); snd('gurgle', 380); MG.sfx('good'); pop(p.x, p.y - S.cell * 0.6, MG.WORDS.full + ' 💧', '#2e78d8', 1.1, 20); }
+    else { snd('honk'); stepDone('Here! 🚒'); }
+  },
+  update(S, dt) {
+    S.age += dt; S.shake = Math.max(0, S.shake - dt); S.wait = Math.max(0, S.wait - dt);
+    if (S.fillT > 0) { S.fillT -= dt; S.tank = Math.min(1, (S.tank || 0) + dt / 1.1); }
+    if (S.mv) {
+      const a = S.P[S.mv.path[S.mv.i]], b = S.P[S.mv.path[S.mv.i + 1]];
+      S.mv.k += dt * 2.1; S.roll += dt * 2.1 * S.cell / (17 * S.ts) * 0.5; snd('motor', 230);
+      if (S.mv.k >= 1) {
+        S.mv.k = 0; S.mv.i++; S.at = S.mv.path[S.mv.i];
+        if (S.mv.i >= S.mv.path.length - 1) { S.mv = null; snd('brake', 300); }
+        const g = S.goals[S.gi]; if (g && g.n === S.at) { S.mv = null; this.arrive(S); }
+      }
+      void a; void b;
+    }
+    // 小鴨：消防車停在旁邊的路口一下子，牠們就排隊走到草地上
+    for (const d of S.ducks) {
+      if (d.st === 'sit') { if (!S.mv && (S.at === d.a || S.at === d.b)) d.wait += dt; else d.wait = Math.max(0, d.wait - dt * 0.5); if (d.wait > 0.9) { d.st = 'go'; d.k = 0; snd('quack', 300); } }
+      else if (d.st === 'go') { d.k += dt / 2.2; if (d.k >= 1) { d.st = 'gone'; snd('quack', 300); const p = this.mid(S, d); pop(p.x, p.y - S.cell * 0.3, 'Thank you! 🦆', '#e08a00', 1, 18); MG.sfx('good'); } }
+    }
+    for (const g of S.goals) if (g.got) g.k2 += dt;
+  },
+  mid(S, d) { const a = S.P[d.a], b = S.P[d.b]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; },
+  tpos(S) {
+    if (!S.mv) return S.P[S.at];
+    const a = S.P[S.mv.path[S.mv.i]], b = S.P[S.mv.path[S.mv.i + 1]], k = S.mv.k; return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) };
+  },
+  bg(g, S) {
+    const night = S.mood === 'night', cell = S.cell;
+    g.fillStyle = lg(g, 0, 0, 0, H, night ? ['#2e5a48', '#244a3c'] : ['#b4e98e', '#8fd46e']); g.fillRect(0, 0, W, H);
+    grassTufts(g, 0, H, 90, night);
+    // 地圖外面的草地：樹和花叢（不要擋到地圖）
+    { const P0 = S.P, xs = P0.map(p => p.x), ys = P0.map(p => p.y), L = Math.min(...xs) - cell * 0.42, R = Math.max(...xs) + cell * 0.42, T0 = Math.min(...ys) - cell * 0.42, B = Math.max(...ys) + cell * 0.42, top = clamp(14 * U, 13, 24) * 2 + 20 * U;
+      seed(S.C * 7 + S.R * 13 + 5);
+      for (let i = 0; i < 60; i++) { const tx = srnd() * W, ty = top + srnd() * (H - top), s0 = cell * (0.0028 + srnd() * 0.0016), rr = 130 * s0; if (tx > L - rr * 0.5 && tx < R + rr * 0.5 && ty > T0 - 10 * U && ty < B + rr * 1.1) continue; if (srnd() < 0.6) drawTree(g, tx, ty, s0, night); else bush(g, tx, ty, s0 * 60, night); } }
+    // 空地：一塊塊淺淺的人行道，上面有小房子和樹
+    seed(S.C * 31 + S.R * 7 + (S.M.s[0] + 1) * 3);
+    for (let bc = 0; bc < S.C - 1; bc++) for (let br = 0; br < S.R - 1; br++) {
+      const key = bc + ',' + br, c = this.bpos(S, key), bw = cell * 0.78;
+      rrect(g, c.x - bw / 2, c.y - bw / 2, bw, bw, cell * 0.1); fs(g, night ? '#8d92a8' : '#efe9dc', night ? '#6c7088' : '#d6ccb6', 2 * U);
+      rrect(g, c.x - bw / 2 + cell * 0.05, c.y - bw / 2 + cell * 0.05, bw - cell * 0.1, bw - cell * 0.1, cell * 0.07); g.fillStyle = night ? '#3f7a52' : '#a4e07e'; g.fill();
+      const use = S.blk.get(key);
+      if (use) continue;
+      const v = Math.floor(srnd() * 6), k = srnd();
+      if (k < 0.62) { const hw = cell * 0.34, hh = hw * 1.05; townHouse(g, c.x - hw * 0.95, c.y + cell * 0.22, hw, hh, v, night); drawTree(g, c.x + cell * 0.2, c.y + cell * 0.26, cell * 0.0042, night); }
+      else if (k < 0.8) { for (const [dx, dy] of [[-0.18, 0.18], [0.16, 0.24], [0, -0.02]]) drawTree(g, c.x + dx * cell, c.y + dy * cell, cell * 0.0036, night); }
+      else { ell(g, c.x, c.y + cell * 0.06, cell * 0.25, cell * 0.15); fs(g, lg(g, 0, c.y - cell * 0.1, 0, c.y + cell * 0.2, ['#8fd2ff', '#3a92f0']), '#2a6fc8', 2 * U); g.fillStyle = 'rgba(255,255,255,.6)'; ell(g, c.x - cell * 0.08, c.y + cell * 0.02, cell * 0.07, cell * 0.025); g.fill(); critter(g, 'duck', c.x + cell * 0.1, c.y + cell * 0.12, cell * 0.16, { noShadow: true }); }
+    }
+    // 路：灰色的大路、白色虛線、路口
+    const P = S.P, rw = cell * 0.3; g.lineCap = 'round';
+    const edges = []; for (let n = 0; n < P.length; n++) for (const m of this.nbrs(S, n)) if (m > n) edges.push([n, m]);
+    for (const [w, c] of [[rw + 5 * U, night ? '#6c7088' : '#c9c1ae'], [rw, night ? '#4a4f63' : '#7d8496']]) { g.strokeStyle = c; g.lineWidth = w; for (const [a, b] of edges) { g.beginPath(); g.moveTo(P[a].x, P[a].y); g.lineTo(P[b].x, P[b].y); g.stroke(); } }
+    g.strokeStyle = night ? 'rgba(255,240,170,.55)' : 'rgba(255,255,255,.8)'; g.lineWidth = Math.max(1.5, 2.4 * U); g.setLineDash([cell * 0.08, cell * 0.08]);
+    for (const [a, b] of edges) { const A = P[a], B = P[b], ux = (B.x - A.x) / cell, uy = (B.y - A.y) / cell; g.beginPath(); g.moveTo(A.x + ux * rw * 0.6, A.y + uy * rw * 0.6); g.lineTo(B.x - ux * rw * 0.6, B.y - uy * rw * 0.6); g.stroke(); }
+    g.setLineDash([]);
+    if (night) for (const p of P) { g.fillStyle = rg(g, p.x, p.y, 2, cell * 0.4, ['rgba(255,236,150,.35)', 'rgba(255,236,150,0)']); circ(g, p.x, p.y, cell * 0.4); g.fill(); }
+    // 施工的三角錐
+    for (const k of S.cone) { const [a, b] = k.split('-').map(Number); roadBlock(g, P[a].x, P[a].y, P[b].x, P[b].y, cell); }
+    // 消防局
+    for (const [key, u] of S.blk) if (u.k === 'station') {
+      const c = this.bpos(S, key), w = cell * 0.56, h = cell * 0.42, x0 = c.x - w / 2, y0 = c.y - h * 0.35;
+      g.lineJoin = 'round';
+      rrect(g, x0, y0, w, h, 4 * U); fs(g, lg(g, 0, y0, 0, y0 + h, TRK), '#8e1f1c', 2 * U);
+      g.beginPath(); g.moveTo(x0 - 4 * U, y0 + 2 * U); g.lineTo(c.x, y0 - h * 0.42); g.lineTo(x0 + w + 4 * U, y0 + 2 * U); g.closePath(); fs(g, '#c42620', '#8e1f1c', 2 * U);
+      rrect(g, c.x - w * 0.3, y0 + h * 0.32, w * 0.6, h * 0.68, [3 * U, 3 * U, 0, 0]); fs(g, '#eef1f6', '#8a92a4', 1.5 * U);
+      g.strokeStyle = '#b8c0cc'; g.lineWidth = 1.2 * U; for (let yy = y0 + h * 0.42; yy < y0 + h; yy += h * 0.12) { g.beginPath(); g.moveTo(c.x - w * 0.28, yy); g.lineTo(c.x + w * 0.28, yy); g.stroke(); }
+      badge(g, c.x, y0 - h * 0.08, h * 0.13);
+    }
+  },
+  drawGoal(S, i) {
+    const G = S.goals[i], c = this.bpos(S, G.blk), p = S.P[G.n], cell = S.cell, cur = i === S.gi, night = S.mood === 'night';
+    x.save(); if (!cur && !G.got) x.globalAlpha = 0.6;
+    // 空地上的東西
+    if (G.k === 'friend') {
+      if (!G.got) { who(x, G.who, lerp(c.x, p.x, 0.45), lerp(c.y, p.y, 0.45) + cell * 0.05, cell * 0.36, { wave: true, mood: cur ? 'wow' : 'happy', ph: i }); }
+      else { const k = clamp(G.k2 / 0.6, 0, 1); if (k < 1) who(x, G.who, lerp(lerp(c.x, p.x, 0.45), p.x, k), lerp(lerp(c.y, p.y, 0.45) + cell * 0.05, p.y - cell * 0.25, k) - Math.sin(k * Math.PI) * cell * 0.3, cell * 0.36, { mood: 'yay' }); }
+    } else if (G.k === 'hydrant') {
+      drawHydrant(x, lerp(c.x, p.x, 0.4), lerp(c.y, p.y, 0.4) + cell * 0.12, cell * 0.36, G.got ? G.k2 * 6 : 0, G.got);
+    } else {
+      const k = S.endK, hw = cell * 0.42;
+      if (k === 'cat') { drawTree(x, c.x, c.y + cell * 0.3, cell * 0.0062, night); if (!S.done) critter(x, 'cat', c.x - cell * 0.1, c.y - cell * 0.18, cell * 0.22, { mood: 'wow', wave: true, noShadow: true }); }
+      else if (k === 'fire' || k === 'window') {
+        townHouse(x, c.x - hw / 2, c.y + cell * 0.26, hw, hw * 1.1, i + 1, night);
+        if (k === 'fire') { if (!S.done) flame(x, c.x + hw * 0.1, c.y - cell * 0.1, cell * 0.26, { smoke: true, ph: i }); else steamPuff(x, c.x, c.y - cell * 0.2 - S.done * 10 * U, cell * 0.16, clamp(1 - S.done, 0, 1)); }
+        else who(x, 'pink', c.x - hw * 0.22, c.y + cell * 0.02, cell * 0.2, { wave: true, mood: 'wow', noShadow: true });
+      }
+    }
+    x.restore();
+    if (G.got && G.k !== 'end') return;
+    // 路口上的目標：一閃一閃的圈圈和一根大頭針
+    const pin = { x: p.x, y: p.y - cell * 0.42 + Math.sin(t * 4 + i) * 3 * U }, pr = Math.max(cell * 0.14, 15 * U);
+    if (cur && !S.done) { x.strokeStyle = `rgba(255,236,110,${0.6 + Math.sin(t * 6) * 0.3})`; x.lineWidth = 5 * U; circ(x, p.x, p.y, cell * (0.22 + Math.sin(t * 6) * 0.03)); x.stroke(); }
+    if (!cur && !G.got) x.globalAlpha = 0.55;
+    x.beginPath(); x.moveTo(pin.x - pr * 0.55, pin.y + pr * 0.6); x.lineTo(pin.x, pin.y + pr * 1.6); x.lineTo(pin.x + pr * 0.55, pin.y + pr * 0.6); x.closePath(); fs(x, '#e8352b', '#8e1f1c', 1.6 * U);
+    circ(x, pin.x, pin.y, pr); fs(x, '#fff', '#e8352b', 3 * U);
+    x.font = FE(pr * 1.15); x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(G.k === 'friend' ? '⭐' : G.k === 'hydrant' ? '💧' : S.endIcon, pin.x, pin.y + pr * 0.05);
+    x.globalAlpha = 1;
+  },
+  draw(S) {
+    blit(cached('map' + level + '.' + si + S.mood, g => this.bg(g, S)));
+    const cell = S.cell;
+    for (let i = S.goals.length - 1; i >= 0; i--) this.drawGoal(S, i);
+    // 小鴨一家：坐在路上；走的時候排隊走到旁邊的草地
+    for (const d of S.ducks) {
+      if (d.st === 'gone') continue;
+      const m = this.mid(S, d), A = S.P[d.a], B = S.P[d.b], L = Math.hypot(B.x - A.x, B.y - A.y), nx = -(B.y - A.y) / L, ny = (B.x - A.x) / L, sgn = ny > 0 || (ny === 0 && nx > 0) ? 1 : -1;
+      for (let i = 0; i < 3; i++) {
+        const k = d.st === 'go' ? clamp(d.k * 1.3 - i * 0.12, 0, 1) : 0, off = (i - 1) * cell * 0.14 - k * cell * 0.62;
+        const px = m.x + nx * off * sgn, py = m.y + ny * off * sgn + (A.y === B.y ? (i - 1) * cell * 0.0 : 0);
+        x.globalAlpha = clamp((1 - k) * 2.2, 0, 1);
+        critter(x, 'duck', px + Math.sin(t * 9 + i + d.ph) * 1.5 * U, py + cell * 0.08 - (d.st === 'go' ? Math.abs(Math.sin(t * 10 + i)) * 3 * U : 0), i === 1 ? cell * 0.24 : cell * 0.17, { ph: i + d.ph, noShadow: false, mood: d.st === 'go' ? 'yay' : 'happy' });
+      }
+      x.globalAlpha = 1;
+    }
+    // 消防車（往左開就轉過來）
+    const tp = this.tpos(S), sh = S.shake > 0 ? Math.sin(S.shake * 50) * 3 * U : 0, mov = !!S.mv;
+    x.save(); x.translate(tp.x + sh, tp.y + cell * 0.12); x.scale(S.face, 1);
+    drawTruck(x, 0, 0, S.ts, { hero: true, lights: true, roll: S.roll, tank: S.tank, bounce: mov ? Math.sin(t * 22) * 0.8 : 0, mood: S.done ? 'love' : 'happy', beam: S.mood === 'night' });
+    S.riders.forEach((k, i) => who(x, k, (-60 + i * 40) * S.ts, -104 * S.ts, 72 * S.ts, { mood: 'yay', wave: true, noShadow: true, hop: Math.abs(Math.sin(t * 6 + i)) * 4 * S.ts }));
+    x.restore();
+    if (mov) for (let i = 0; i < 3; i++) { const k = ((t * 3 + i / 3) % 1); x.fillStyle = `rgba(230,232,240,${0.6 * (1 - k)})`; circ(x, tp.x - S.face * (cell * 0.32 + k * cell * 0.2), tp.y + cell * 0.04 - k * cell * 0.1, (3 + k * 6) * U); x.fill(); }
+    // 箭頭按鈕：可以開的方向是綠色的；三角錐是灰的；小鴨在過馬路就畫一隻小鴨
+    if (!S.mv && !S.done && S.wait <= 0) {
+      const nx = this.next(S);
+      for (const m of this.nbrs(S, S.at)) {
+        const b = this.btn(S, m), q = S.P[m], p = S.P[S.at], a = Math.atan2(q.y - p.y, q.x - p.x), cone0 = S.cone.has(S.ek(S.at, m)), dk = this.duckOn(S, S.at, m), r = S.br * (m === nx && idle > 3 ? 1 + Math.sin(t * 6) * 0.08 : 1);
+        if (cone0) continue;
+        x.fillStyle = 'rgba(30,40,60,.25)'; circ(x, b.x, b.y + 3 * U, r); x.fill();
+        circ(x, b.x, b.y, r); fs(x, dk ? '#fff3c8' : rg(x, b.x - r * 0.3, b.y - r * 0.3, 2, r * 1.2, ['#b8ffc8', '#4cd277', '#28a650']), '#fff', 3 * U);
+        if (dk) { x.font = FE(r * 1.1); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('⏳', b.x, b.y + r * 0.05); continue; }
+        x.save(); x.translate(b.x, b.y); x.rotate(a); x.fillStyle = '#fff'; x.beginPath(); x.moveTo(r * 0.5, 0); x.lineTo(-r * 0.3, -r * 0.45); x.lineTo(-r * 0.3, r * 0.45); x.closePath(); x.fill(); x.strokeStyle = 'rgba(40,140,70,.5)'; x.lineWidth = 1.5 * U; x.stroke(); x.restore();
+      }
+    }
+  },
+  hint(S) { if (S.mv || S.wait > 0) return null; const m = this.next(S); if (m == null || this.duckOn(S, S.at, m)) return null; return this.btn(S, m); },
+  targets(S) { if (S.mv || S.wait > 0 || S.done) return []; const m = this.next(S); return m == null || this.duckOn(S, S.at, m) ? [] : [this.btn(S, m)]; },
+  solve(S) { S.mv = null; S.wait = 0; for (const g of S.goals) { if (g.k === 'friend') S.riders.push(g.who); if (g.k === 'hydrant') S.tank = 1; g.got = true; } S.gi = S.goals.length; S.at = S.goals[S.goals.length - 1].n; if (!S.done) stepDone('Here! 🚒'); },
+};
+
+// =====================================================================
 // levels (append only: progress is stored by level number)
 // =====================================================================
 const LEVELS = [
@@ -2633,7 +2920,18 @@ const LEVELS = [
   { nm: '廚房安全', mk: '🍳', steps: [['safety', { room: 'kitchen', n: 4 }]] },
   { nm: '港口大救援', mk: '⚓', steps: [['alarm'], ['dress', { n: 5, order: true }], ['boat', { n: 3, harbour: true, fires: 3 }], ['pump', { n: 3, deep: 1 }]] },
   { nm: '消防英雄日', mk: '🏆', steps: [['dress', { n: 5, order: true }], ['safety', { room: 'kitchen', n: 5 }], ['heli', { n: 4, big: 2, camp: true }], ['pump', { n: 5, deep: 2, rain: true }], ['ladder', { at: 'tree', who: ['cat', 'bird', 'cat'] }]] },
+  // 42–49：🗺️ 看地圖出動（點箭頭從一個路口開到下一個路口，繞過 🚧、等 🦆、順路接朋友和加水）
+  { nm: '看地圖出動', mk: '🗺️', steps: [['map', { m: 0 }], ['spray', { sc: 'house', n: 3 }]] },
+  { nm: '繞過三角錐', mk: '🚧', steps: [['map', { m: 1 }], ['ladder', { at: 'tree', who: ['cat'] }]] },
+  { nm: '小鴨過馬路', mk: '🦆', steps: [['alarm'], ['map', { m: 2 }], ['spray', { sc: 'shop', n: 4 }]] },
+  { nm: '順路接小熊', mk: '🐻', steps: [['map', { m: 3 }], ['ladder', { at: 'window', who: ['pink', 'blue'] }]] },
+  { nm: '先去加水', mk: '💧', steps: [['map', { m: 4 }], ['spray', { sc: 'farm', n: 5, big: 1 }]] },
+  { nm: '晚上的地圖', mk: '🌙', steps: [['alarm', { night: true }], ['map', { m: 5, night: true }], ['spray', { sc: 'house', n: 4, night: true }]] },
+  { nm: '大大的城市', mk: '🏙️', steps: [['dress', { n: 4, order: true }], ['map', { m: 6 }], ['ladder', { at: 'window', who: ['pink', 'blue', 'yellow'] }]] },
+  { nm: '地圖大冒險', mk: '🗺️', steps: [['alarm'], ['map', { m: 7 }], ['spray', { sc: 'tower', n: 6, move: true }], ['ladder', { at: 'roof', who: ['bird', 'bird'] }]] },
 ];
+// 第 42 關起是新關卡：還沒玩過的有 🆕 小紅點
+const NEW_FROM = 42;
 // the first time a new kind of step shows up, a panel explains it once
 const NEWS = {
   spray: ['🔥 噴水滅火', '手指<b>按住、拖一拖</b>，水管就會噴水！對準可愛的小火苗噴一噴，它會變成白白的煙「Pssh!」飄走。'],
@@ -2654,8 +2952,439 @@ const NEWS = {
   heli: ['🚁 直升機灑水', '手指按住哪裡，直升機就飛到哪裡！先飛低到<b>湖面</b>讓水桶裝滿水，再飛到<b>小火苗上面</b>，水就會嘩啦灑下去。'],
   safety: ['🧯 找找危險', '家裡有東西不安全！<b>點一下</b>危險的東西（點著的蠟燭、亂丟的火柴、插太多的插頭……），噗噗會把它變安全。上面的紅圈圈是還要找幾個。'],
   harbour: ['⚓ 港口消防船', '把消防船開到<b>著火的小船旁邊</b>，就會自動噴水！救起水上的朋友、撲滅小火苗，最後開回碼頭。'],
+  map: ['🗺️ 看地圖出動', '這是小鎮的地圖！<b>點消防車旁邊的綠色箭頭</b>（或往那邊滑一下），消防車就開到下一個路口。有 🚧 <b>三角錐</b>的路不能走，要繞過去，開到 📍 那裡！'],
+  mapduck: ['🦆 小鴨過馬路', '小鴨一家坐在路上，箭頭變成 ⏳。消防車<b>停在旁邊等一下</b>，小鴨就會排隊走到草地上，路就通了（也可以繞路喔）。'],
+  mapstop: ['⭐ 順路去一下', '先開到 ⭐ 接朋友上車、或開到 💧 消防栓加滿水（會一閃一閃的是現在要去的地方），最後再開到 📍。'],
   station: ['🏠 消防局自由玩', '選下面的工具：🧽 抹肥皂、🚿 沖水、✨ 擦亮亮，再擦得亮晶晶！還可以敲 🔔、開 🚨，按 🌧️ 把車子再弄髒。'],
 };
+
+// =====================================================================
+// 🖼️ 圖解：開始畫面和新玩法說明的小圖（用遊戲自己的畫法畫在 100×100 的格子裡，給還不認字的孩子看）
+// =====================================================================
+// 暫時把畫面大小、時間和大小單位換成小格子的：遊戲的畫圖函式用 t 做動畫、用 U 決定線條粗細
+function hd(g, hp, fn) {
+  const t0 = t, U0 = U, W0 = W, H0 = H;
+  t = hp.t; U = 0.24; W = 100; H = 100;
+  // 小手畫小一點，才不會把要點的東西整個蓋住
+  if (!hp.small) { const hand0 = hp.hand; hp.hand = (hx, hy, o = {}) => hand0(hx, hy, o.size == null ? { ...o, size: 0.85 } : o); hp.small = true; }
+  try { g.lineCap = 'round'; g.lineJoin = 'round'; fn(); } finally { t = t0; U = U0; W = W0; H = H0; }
+}
+// 沿著幾個點走到 k（0→1）的位置
+function hAt(pts, k) {
+  const seg = []; let tot = 0;
+  for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); tot += l; }
+  let d = clamp(k, 0, 1) * tot, i = 0; while (i < seg.length - 1 && d > seg[i]) { d -= seg[i]; i++; }
+  const f = seg[i] ? d / seg[i] : 0; return { x: pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, y: pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f };
+}
+const hAlong = (hp, pts, a, b) => hAt(pts, hp.k(a, b));
+// 按住拖：a～b 之間沿著這些點走，一直按到 hold 才放開（最後畫，手在最上面）
+function hHold(hp, pts, a, b, hold) {
+  if (hp.still) { hp.drag(pts); return; }
+  const g = hp.g, p = hp.p, q = hAlong(hp, pts, a, b), on = p > a - 0.04 && p < hold;
+  if (on && p > a) { g.save(); g.strokeStyle = '#ff8a1c'; g.globalAlpha = 0.4; g.lineWidth = 5; g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); g.lineTo(q.x, q.y); g.stroke(); g.restore(); }
+  const lift = on ? 0 : p < a ? 1 - clamp(p / Math.max(0.01, a - 0.04), 0, 1) : clamp((p - hold) / 0.12, 0, 1);
+  hp.hand(q.x + lift * 8, q.y + lift * 10, { press: on ? 1 : 0, alpha: clamp(Math.min(p / 0.06, (1 - p) / 0.08), 0, 1) });
+}
+// 依序點好幾個地方（times = 每一下按的時間）
+function hTaps(hp, pts, times) {
+  const g = hp.g, p = hp.p;
+  if (hp.still) { pts.slice(0, -1).forEach(([px, py]) => { g.strokeStyle = 'rgba(255,138,28,.7)'; g.lineWidth = 2.5; circ(g, px, py, 7); g.stroke(); }); const [lx, ly] = pts[pts.length - 1]; hp.tap(lx, ly); return; }
+  times.forEach((ti, i) => { const k = (p - ti) / 0.4; if (k > 0 && k < 1) { g.save(); g.globalAlpha = 1 - k; g.strokeStyle = '#ff8a1c'; g.lineWidth = 3; circ(g, pts[i][0], pts[i][1], 4 + k * 14); g.stroke(); g.restore(); } });
+  let i = times.findIndex(ti => p < ti + 0.08); if (i < 0) i = times.length - 1;
+  let x0, y0;
+  if (i === 0 || p >= times[i] - 0.06) { [x0, y0] = pts[i]; }
+  else { const a = times[i - 1] + 0.08, b = times[i] - 0.06, k = ease(clamp((p - a) / (b - a), 0, 1)); x0 = lerp(pts[i - 1][0], pts[i][0], k); y0 = lerp(pts[i - 1][1], pts[i][1], k); }
+  const press = times.some(ti => Math.abs(p - ti) < 0.045), first = clamp((p - (times[0] - 0.2)) / 0.14, 0, 1);
+  const lift = (press ? 0 : 1) * (p < times[0] ? 1 - first * 0.6 : 0.6);
+  hp.hand(x0 + lift * 9, y0 + lift * 11, { press: press ? 1 : 0, alpha: clamp(Math.min(p / 0.06, (1 - p) / 0.08), 0, 1) });
+}
+// 小場景：天空＋人行道＋馬路
+function hStreet(g, gy, mood = 'day', road = true) {
+  const C = { day: ['#76c4ff', '#cfeeff'], night: ['#1e2a5a', '#4a5090'], dusk: ['#5464c0', '#ffc890'] }[mood];
+  g.fillStyle = lg(g, 0, 0, 0, gy, C); g.fillRect(0, 0, 100, gy);
+  g.fillStyle = mood === 'night' ? '#8d92a8' : '#e9e4d8'; g.fillRect(0, gy, 100, 4);
+  g.fillStyle = road ? (mood === 'night' ? '#4a4f63' : '#7d8496') : (mood === 'night' ? '#3f7a52' : '#9ad874'); g.fillRect(0, gy + 4, 100, 100 - gy);
+  if (road) { g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 1.6; g.setLineDash([7, 6]); g.beginPath(); g.moveTo(0, gy + 4 + (100 - gy) * 0.5); g.lineTo(100, gy + 4 + (100 - gy) * 0.5); g.stroke(); g.setLineDash([]); }
+}
+// 水管噴出來的水（從 a 到 b）
+function hWater(g, ax, ay, bx, by, w = 3.2) {
+  const cx = (ax + bx) / 2, cy = Math.min(ay, by) - Math.hypot(bx - ax, by - ay) * 0.2;
+  g.save(); g.lineCap = 'round';
+  for (const [c, lw] of [['rgba(92,168,255,.7)', w * 1.6], ['rgba(190,230,255,.95)', w], ['#fff', w * 0.35]]) { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.moveTo(ax, ay); g.quadraticCurveTo(cx, cy, bx, by); g.stroke(); }
+  g.fillStyle = 'rgba(220,240,255,.9)'; for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i - 2) * 0.5 + Math.sin(t * 17 + i) * 0.15; circ(g, bx + Math.cos(a) * 5, by + Math.sin(a) * 4, 1.1); g.fill(); }
+  g.restore();
+}
+// 拿著水管的噗噗（腳在 (cx, fy)），回傳噴嘴的位置
+function hHose(g, cx, fy, r, ax, ay, mood = 'happy') {
+  hero(g, cx, fy, r, mood, { look: 0.6 });
+  const a = Math.atan2(ay - (fy - r), ax - cx), nx = cx + Math.cos(a) * r * 1.2, ny = fy - r * 0.8 + Math.sin(a) * r * 0.4;
+  g.strokeStyle = '#8a6400'; g.lineWidth = r * 0.34; g.beginPath(); g.moveTo(cx + Math.cos(a) * r * 0.4, fy - r * 0.8); g.lineTo(nx, ny); g.stroke();
+  g.strokeStyle = '#f0b830'; g.lineWidth = r * 0.22; g.stroke();
+  return { x: nx, y: ny };
+}
+// 一根小火苗和它熄掉的白煙；k = 還剩多少（1 → 0）
+function hFlame(g, fx, fy, s, k, o = {}) {
+  if (k > 0.04) flame(g, fx, fy, s * (0.4 + 0.6 * k), { ph: o.ph || 0, hit: o.hit, smoke: o.smoke });
+  else if (o.puff != null) steamPuff(g, fx, fy - s * 0.4 - o.puff * 12, s * 0.42, 1 - o.puff);
+}
+// 救生艇（從上面看）
+function hBoat(g, bx, by, a, L, col = ['#ff8a5a', '#ef4a2a', '#c8301c']) {
+  const Wd = L * 0.5; g.save(); g.translate(bx, by); g.rotate(a);
+  const hull = k => { g.beginPath(); g.moveTo(L * 0.52 * k, 0); g.bezierCurveTo(L * 0.3 * k, -Wd * 0.62 * k, -L * 0.2 * k, -Wd * 0.52 * k, -L * 0.46 * k, -Wd * 0.44 * k); g.lineTo(-L * 0.46 * k, Wd * 0.44 * k); g.bezierCurveTo(-L * 0.2 * k, Wd * 0.52 * k, L * 0.3 * k, Wd * 0.62 * k, L * 0.52 * k, 0); g.closePath(); };
+  g.fillStyle = 'rgba(20,60,120,.22)'; ell(g, 2, 3, L * 0.52, Wd * 0.55); g.fill();
+  hull(1); fs(g, lg(g, 0, -Wd, 0, Wd, col), '#8e1f1c', 1.2); hull(0.76); fs(g, '#fff3dc', 'rgba(140,60,30,.4)', 0.6);
+  g.restore();
+}
+// 救生圈上的小動物
+function hRing(g, rx, ry, k, s) {
+  g.fillStyle = 'rgba(255,255,255,.35)'; ell(g, rx, ry + 1, s * 0.55, s * 0.18); g.fill();
+  ell(g, rx, ry, s * 0.45, s * 0.16); g.strokeStyle = '#ff5a5a'; g.lineWidth = s * 0.12; g.stroke(); g.strokeStyle = '#fff'; g.setLineDash([s * 0.18, s * 0.18]); g.stroke(); g.setLineDash([]);
+  critter(g, k, rx, ry + s * 0.05, s, { noShadow: true, mood: 'wow', wave: true });
+}
+// 小地圖：三條直路 × 兩條橫路
+const HM = { xs: [12, 50, 88], ys: [36, 78] };
+function hMapBG(g, o = {}) {
+  g.fillStyle = lg(g, 0, 0, 0, 100, ['#b4e98e', '#8fd46e']); g.fillRect(0, 0, 100, 100);
+  for (let i = 0; i < 2; i++) { const cx = (HM.xs[i] + HM.xs[i + 1]) / 2, cy = (HM.ys[0] + HM.ys[1]) / 2; rrect(g, cx - 15, cy - 16, 30, 32, 3); fs(g, '#efe9dc', '#d6ccb6', 0.8); rrect(g, cx - 13, cy - 14, 26, 28, 2); g.fillStyle = '#a4e07e'; g.fill(); }
+  if (!o.noHouse) townHouse(g, 61, 68, 16, 17, 3, false);
+  drawTree(g, 31, 70, 0.13, false);
+  g.lineCap = 'round';
+  for (const [w, c] of [[10.5, '#c9c1ae'], [9, '#7d8496']]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (const y of HM.ys) { g.moveTo(HM.xs[0], y); g.lineTo(HM.xs[2], y); } for (const xx of HM.xs) { g.moveTo(xx, HM.ys[0]); g.lineTo(xx, HM.ys[1]); } g.stroke(); }
+  g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 0.9; g.setLineDash([2.5, 2.5]); g.beginPath(); for (const y of HM.ys) { g.moveTo(HM.xs[0] + 5, y); g.lineTo(HM.xs[2] - 5, y); } g.stroke(); g.setLineDash([]);
+}
+function hPin(g, px, py, icon) {
+  const r = 7, y = py - 15 + Math.sin(t * 4) * 1;
+  g.beginPath(); g.moveTo(px - 4, y + 4.5); g.lineTo(px, y + 11); g.lineTo(px + 4, y + 4.5); g.closePath(); fs(g, '#e8352b', '#8e1f1c', 0.8);
+  circ(g, px, y, r); fs(g, '#fff', '#e8352b', 1.6); g.font = FE(8); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(icon, px, y + 0.5);
+}
+function hArrowBtn(g, bx, by, a, wait = false) {
+  g.fillStyle = 'rgba(30,40,60,.25)'; circ(g, bx, by + 1.2, 6); g.fill();
+  circ(g, bx, by, 6); fs(g, wait ? '#fff3c8' : rg(g, bx - 2, by - 2, 1, 7, ['#b8ffc8', '#4cd277', '#28a650']), '#fff', 1.3);
+  if (wait) { g.font = FE(7); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('⏳', bx, by + 0.4); return; }
+  g.save(); g.translate(bx, by); g.rotate(a); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(3, 0); g.lineTo(-1.8, -2.8); g.lineTo(-1.8, 2.8); g.closePath(); g.fill(); g.restore();
+}
+function hTruck(g, X, Y, o = {}) { g.save(); g.translate(X, Y); g.scale(o.face || 1, 1); drawTruck(g, 0, 0, o.s || 0.12, { hero: true, lights: true, roll: o.roll || 0, t, tank: o.tank }); g.restore(); }
+// 小鎮地圖上開車：pts = 經過的路口，ks = 每一段什麼時候開（[a, b]）
+function hDrive(hp, pts, ks) {
+  let p = { x: pts[0][0], y: pts[0][1] }, face = 1;
+  ks.forEach(([a, b], i) => { if (hp.still || hp.p >= a) { const k = hp.k(a, b); p = { x: lerp(pts[i][0], pts[i + 1][0], k), y: lerp(pts[i][1], pts[i + 1][1], k) }; if (pts[i + 1][0] !== pts[i][0]) face = Math.sign(pts[i + 1][0] - pts[i][0]); } });
+  return { ...p, face };
+}
+const HOWP = {
+  // 🔥 按住拖到火苗上噴水 ➜ 變成白煙
+  spray: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 70); townHouse(g, 46, 72, 44, 46, 0, false);
+    const k = 1 - hp.k(0.34, 0.8), on = hp.still ? false : hp.p > 0.3 && hp.p < 0.82, aim = hAlong(hp, [[36, 74], [68, 48]], 0.08, 0.3);
+    hFlame(g, 68, 56, 18, hp.still ? 0 : k, { hit: on, puff: hp.still ? 0.3 : clamp((hp.p - 0.8) / 0.2, 0, 1) });
+    const nz = hHose(g, 20, 93, 9, 68, 48, on ? 'wow' : hp.p > 0.8 ? 'love' : 'happy');
+    if (on) hWater(g, nz.x, nz.y, aim.x, aim.y);
+    hHold(hp, [[36, 74], [68, 48]], 0.08, 0.3, 0.82);
+  }),
+  // 🚒 按住綠色按鈕 ➜ 消防車往前開
+  drive: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 50); for (let i = 0; i < 3; i++) townHouse(g, 4 + i * 34, 50, 22, 22, i + 1, false);
+    g.fillStyle = '#9ad874'; g.fillRect(0, 82, 100, 18);
+    const k = hp.k(0.2, 0.85); hTruck(g, 22 + 48 * k, 76, { s: 0.15, roll: k * 14 });
+    const hold = !hp.still && hp.p > 0.15 && hp.p < 0.88;
+    circ(g, 78, 90 + (hold ? 1 : 0), 7.5); fs(g, rg(g, 75, 87, 1, 9, ['#b8ffc8', '#4cd277', '#28a650']), '#fff', 1.4);
+    g.fillStyle = '#fff'; g.beginPath(); g.moveTo(76, 86.5 + (hold ? 1 : 0)); g.lineTo(81.5, 90 + (hold ? 1 : 0)); g.lineTo(76, 93.5 + (hold ? 1 : 0)); g.closePath(); g.fill();
+    if (hp.still) hp.tap(78, 90); else { const lift = hold ? 0 : 1; hp.hand(78 + lift * 8, 90 + lift * 8, { press: hold ? 1 : 0, alpha: clamp(Math.min(hp.p / 0.06, (1 - hp.p) / 0.08), 0, 1) }); }
+  }),
+  // 🚦 紅燈：放開等一等 ➜ 綠燈再按住開
+  light: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 50); g.fillStyle = '#9ad874'; g.fillRect(0, 82, 100, 18);
+    const green = hp.still ? true : hp.p > 0.5, k = hp.k(0.6, 0.95);
+    g.fillStyle = 'rgba(255,255,255,.85)'; for (let yy = 56; yy < 80; yy += 6) { rrect(g, 64, yy, 10, 3, 1); g.fill(); }
+    g.strokeStyle = '#4a5268'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(60, 54); g.lineTo(60, 30); g.stroke();
+    rrect(g, 55, 8, 10, 24, 3); fs(g, '#3a4256', '#20263a', 0.8);
+    ['#ff4a3a', '#ffc82a', '#3ad26a'].forEach((c, i) => { const on = green ? i === 2 : i === 0; if (on) { g.fillStyle = rg(g, 60, 12.5 + i * 7.5, 1, 9, [c + 'aa', c + '00']); circ(g, 60, 12.5 + i * 7.5, 9); g.fill(); } circ(g, 60, 12.5 + i * 7.5, 2.8); fs(g, on ? c : '#5a6070', '#20263a', 0.5); });
+    hTruck(g, 30 + 50 * k, 76, { s: 0.15, roll: k * 14 });
+    const hold = green && hp.p > 0.55 && hp.p < 0.95;
+    circ(g, 78, 90, 7.5); fs(g, rg(g, 75, 87, 1, 9, ['#b8ffc8', '#4cd277', '#28a650']), '#fff', 1.4); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(76, 86.5); g.lineTo(81.5, 90); g.lineTo(76, 93.5); g.closePath(); g.fill();
+    if (!hp.still) hp.hand(78 + (hold ? 0 : 8), 90 + (hold ? 0 : 9), { press: hold ? 1 : 0, alpha: clamp(Math.min(hp.p / 0.06, (1 - hp.p) / 0.08), 0, 1) });
+    else { g.strokeStyle = '#ff8a1c'; g.lineWidth = 2; g.setLineDash([2, 3]); circ(g, 78, 90, 10); g.stroke(); g.setLineDash([]); hp.hand(86, 99, {}); }
+  }),
+  // 🪜 拖雲梯的籃子到小貓旁邊 ➜ 小貓跳進籃子
+  ladder: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 86, 'day', false); drawTree(g, 76, 90, 0.62, false);
+    const tip = hAlong(hp, [[36, 70], [58, 46]], 0.12, 0.55), got = hp.still || hp.p > 0.6, base = { x: 14, y: 78 };
+    if (!got) critter(g, 'cat', 64, 40, 15, { mood: 'wow', wave: true, noShadow: true });
+    drawTruck(g, 18, 96, 0.13, { noLadder: true, lights: true, t });
+    const a = Math.atan2(tip.y - base.y, tip.x - base.x), nx = -Math.sin(a), ny = Math.cos(a);
+    for (const sd of [-1, 1]) { g.strokeStyle = '#6f788a'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(base.x + nx * 2.2 * sd, base.y + ny * 2.2 * sd); g.lineTo(tip.x + nx * 2.2 * sd, tip.y + ny * 2.2 * sd); g.stroke(); }
+    g.strokeStyle = '#9aa3b4'; g.lineWidth = 0.8; const L = Math.hypot(tip.x - base.x, tip.y - base.y); for (let d = 3; d < L - 2; d += 3.5) { const px = base.x + Math.cos(a) * d, py = base.y + Math.sin(a) * d; g.beginPath(); g.moveTo(px + nx * 2.2, py + ny * 2.2); g.lineTo(px - nx * 2.2, py - ny * 2.2); g.stroke(); }
+    if (got) critter(g, 'cat', tip.x + 3, tip.y + 2, 12, { mood: 'yay', wave: true, noShadow: true });
+    rrect(g, tip.x - 7, tip.y + 1, 14, 6, 1.5); fs(g, lg(g, 0, tip.y, 0, tip.y + 7, TRK), '#8e1f1c', 0.8);
+    if (got && !hp.still) { const k = (hp.p - 0.6) / 0.4; g.globalAlpha = clamp(1 - k, 0, 1); g.font = FE(7); g.textAlign = 'center'; g.fillText('💗', tip.x + 8, tip.y - 12 - k * 8); g.globalAlpha = 1; }
+    hHold(hp, [[36, 70], [58, 46]], 0.12, 0.55, 0.62);
+  }),
+  // 🔔 鈴響了，點一下噗噗 ➜ 噗噗醒來
+  alarm1: (g, hp) => hd(g, hp, () => {
+    g.fillStyle = '#ffe9cc'; g.fillRect(0, 0, 100, 100); g.fillStyle = 'rgba(255,200,150,.35)'; for (let i = 0; i < 100; i += 10) g.fillRect(i, 0, 5, 78);
+    g.fillStyle = '#c8945a'; g.fillRect(0, 78, 100, 22);
+    rrect(g, 8, 64, 46, 9, 3); fs(g, '#5aa8f0', '#2a6ab8', 0.8); rrect(g, 6, 56, 4, 22, 1.5); fs(g, '#a8703a', '#5a3a1e', 0.6); rrect(g, 52, 60, 4, 18, 1.5); fs(g, '#a8703a', '#5a3a1e', 0.6);
+    const awake = hp.still || hp.p > 0.38, hop = awake && !hp.still ? Math.abs(Math.sin(hp.p * 20)) * 4 * (1 - hp.p) : 0;
+    hero(g, 28, 66, 10, awake ? 'wow' : 'sleep', { noHelmet: true, sq: awake ? 0 : 0.12, hop });
+    if (!awake) { g.font = F(6); g.fillStyle = '#5a6aa8'; g.textAlign = 'center'; g.fillText('z', 40, 48 - hp.p * 6); g.fillText('Z', 45, 42 - hp.p * 6); }
+    const sw = Math.sin(t * 30) * 0.25;
+    g.save(); g.translate(80, 26); g.rotate(sw); g.beginPath(); g.moveTo(-9, 8); g.quadraticCurveTo(-8, -8, 0, -9); g.quadraticCurveTo(8, -8, 9, 8); g.closePath(); fs(g, lg(g, -9, 0, 9, 0, ['#fff3a0', '#ffc61a', '#d89a00']), '#a87400', 1); circ(g, 0, 10, 2.2); fs(g, '#a87400'); g.restore();
+    g.strokeStyle = 'rgba(255,140,40,.8)'; g.lineWidth = 1.4; for (const sd of [-1, 1]) for (const r of [13, 17]) { g.beginPath(); g.arc(80, 26, r, sd < 0 ? Math.PI * 0.8 : -Math.PI * 0.2, sd < 0 ? Math.PI * 1.2 : Math.PI * 0.2); g.stroke(); }
+    hp.tap(30, 56, { at: 0.35 });
+  }),
+  // 往下滑 ➜ 噗噗溜下滑桿、跳上消防車
+  alarm2: (g, hp) => hd(g, hp, () => {
+    g.fillStyle = '#ffe9cc'; g.fillRect(0, 0, 100, 30); g.fillStyle = '#c8945a'; g.fillRect(0, 26, 100, 6);
+    g.fillStyle = '#c0503a'; g.fillRect(0, 32, 100, 68); g.fillStyle = 'rgba(255,255,255,.12)'; for (let yy = 36; yy < 100; yy += 6) for (let xx = (yy / 6) % 2 * 6; xx < 100; xx += 12) g.fillRect(xx, yy, 10, 4);
+    g.fillStyle = '#3a2a20'; ell(g, 44, 29, 7, 2); g.fill();
+    g.strokeStyle = '#d8a020'; g.lineWidth = 2.6; g.beginPath(); g.moveTo(44, 4); g.lineTo(44, 96); g.stroke(); g.strokeStyle = '#fff3a0'; g.lineWidth = 0.8; g.stroke();
+    drawTruck(g, 82, 99, 0.14, { lights: true, t });
+    const k = hp.k(0.25, 0.7); hero(g, 44 - 4, lerp(26, 95, k), 8, k > 0.95 ? 'yay' : 'wow', { arms: 'up' });
+    hp.swipe(58, 30, 58, 82);
+  }),
+  // 💧 水管拖到消防栓 ➜ 轉圈圈 ➜ 水箱滿了
+  hydrant: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 62, 'day', true);
+    const out = { x: 78 - 0.48 * 30, y: 90 - 0.5 * 30 }, valve = { x: 78, y: 90 - 1.12 * 30 }, p = hp.p;
+    const E = hp.still ? out : hAlong(hp, [[36, 72], [out.x, out.y]], 0.08, 0.36), ang = hp.still ? TAU : clamp((p - 0.45) / 0.33, 0, 1) * TAU * 1.1, fill = hp.still ? 1 : hp.k(0.76, 0.95);
+    drawTruck(g, 22, 94, 0.15, { tank: fill, lights: fill > 0.05, t });
+    drawHydrant(g, 78, 90, 30, ang, fill > 0.1);
+    const R = { x: 22 - 82 * 0.15, y: 94 - 69 * 0.15 };
+    g.strokeStyle = '#a8865a'; g.lineWidth = 2.6; g.beginPath(); g.moveTo(R.x, R.y); g.bezierCurveTo(R.x - 3, 97, E.x - 22, 97, E.x, E.y); g.stroke(); g.strokeStyle = '#f3e3c0'; g.lineWidth = 1.6; g.stroke();
+    rrect(g, E.x - 3, E.y - 2.5, 5, 5, 1); fs(g, '#ffd25a', '#8a6400', 0.6);
+    if (hp.still || (p > 0.4 && p < 0.8)) { g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 2; circ(g, valve.x, valve.y, 10); g.stroke(); g.strokeStyle = '#4cd277'; g.beginPath(); g.arc(valve.x, valve.y, 10, -Math.PI / 2, -Math.PI / 2 + Math.min(ang, TAU)); g.stroke(); }
+    if (hp.still) { hp.arrow(valve.x + 10, valve.y - 4, valve.x + 4, valve.y - 11, { bend: 3, head: 4, width: 2, color: '#4cd277' }); hp.drag([[36, 72], [out.x, out.y]]); return; }
+    if (p < 0.42) hHold(hp, [[36, 72], [out.x, out.y]], 0.08, 0.36, 0.4);
+    else if (p < 0.8) { const a = -Math.PI / 2 + ang; hp.hand(valve.x + Math.cos(a) * 10, valve.y + Math.sin(a) * 10, { press: 1 }); }
+  }),
+  // 🧽 用水沖掉泥巴 ➜ 亮晶晶
+  wash: (g, hp) => hd(g, hp, () => {
+    g.fillStyle = '#7d8496'; g.fillRect(0, 0, 100, 100); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1.6; g.setLineDash([7, 6]); g.beginPath(); g.moveTo(0, 52); g.lineTo(100, 52); g.stroke(); g.setLineDash([]);
+    const pts = [[18, 36], [50, 64], [82, 36]], k = hp.still ? 1 : hp.k(0.1, 0.8), q = hAt(pts, k), B = [[26, 40], [50, 64], [76, 40]];
+    B.forEach(([bx, by], i) => { const m = hp.still ? 0 : clamp(1 - (k - (i * 0.36 + 0.06)) * 4, 0, 1); dirtBlob(g, { x: bx, y: by, r: 10, mud: m, soap: 0, sh: [1, 0.9, 1.08, 0.95, 1.1, 0.88, 1, 1.05, 0.92, 1.1, 0.96, 1] }); if (m < 0.5) sparkle(g, bx + 4, by - 4, 4 * Math.sin((1 - m) * Math.PI) + 1.5, 1); });
+    hero(g, 10, 96, 7, 'happy', { look: 0.6 });
+    if (!hp.still && hp.p > 0.08 && hp.p < 0.82) hWater(g, 15, 88, q.x, q.y, 2.6);
+    hHold(hp, pts, 0.1, 0.8, 0.82);
+  }),
+  // 🏕️ 水桶拖到營火 ➜ 熄掉
+  camp: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 42, 'dusk', false); g.fillStyle = '#7aa860'; g.fillRect(0, 46, 100, 54);
+    for (let i = 0; i < 10; i++) { const a = i * TAU / 10; ell(g, 62 + Math.cos(a) * 13, 76 + Math.sin(a) * 4.5, 3.4, 2.4); fs(g, '#9aa0ac', '#5a6070', 0.5); }
+    for (const sd of [-1, 1]) { g.save(); g.translate(62, 75); g.rotate(sd * 0.35); rrect(g, -9, -1.5, 18, 3, 1.5); fs(g, '#8a5a34', '#4a2a14', 0.6); g.restore(); }
+    const pour = hp.still ? 1 : hp.k(0.46, 0.62), out = hp.still ? 1 : hp.k(0.5, 0.78);
+    hFlame(g, 62, 76, 22, 1 - out, { puff: hp.still ? 0.3 : clamp((hp.p - 0.78) / 0.22, 0, 1) });
+    critter(g, 'bunny', 86, 62, 16, { mood: out > 0.9 ? 'yay' : 'wow', wave: out > 0.9 }); hero(g, 12, 96, 8, out > 0.9 ? 'love' : 'happy');
+    const b = hp.still ? { x: 54, y: 62 } : hAlong(hp, [[22, 92], [54, 62]], 0.1, 0.42);
+    if (pour > 0 && pour < 1 && !hp.still) { g.fillStyle = 'rgba(90,170,255,.9)'; for (let i = 0; i < 5; i++) { const ph = (hp.p * 8 + i / 5) % 1; ell(g, b.x + 6 + ph * 3, b.y - 2 + ph * 12, 1.2, 1.8); g.fill(); } }
+    pail(g, b.x, b.y + 6, 13, -pour * 1.1, pour < 0.9);
+    hHold(hp, [[22, 92], [54, 58]], 0.1, 0.42, 0.62);
+  }),
+  // ⭐ 安全徽章拖給小朋友
+  camp2: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 42, 'dusk', false); g.fillStyle = '#7aa860'; g.fillRect(0, 46, 100, 54);
+    rrect(g, 56, 72, 30, 5, 2.5); fs(g, '#a8703a', '#5a3a1e', 0.6);
+    const got = hp.still || hp.p > 0.58;
+    critter(g, 'bunny', 71, 74, 26, { mood: got ? 'yay' : 'happy', wave: got, badge: got });
+    rrect(g, 6, 82, 30, 14, 4); fs(g, 'rgba(255,255,255,.85)', '#d8a040', 0.8);
+    const b = hp.still ? null : hAlong(hp, [[18, 89], [70, 58]], 0.12, 0.52);
+    if (!got && b) badge(g, b.x, b.y, 6);
+    if (got && !hp.still) { const k = (hp.p - 0.58) / 0.42; g.globalAlpha = clamp(1 - k, 0, 1); for (let i = 0; i < 3; i++) sparkle(g, 64 + i * 8, 40 - k * 10 + (i % 2) * 4, 3, 1); g.globalAlpha = 1; }
+    hHold(hp, [[18, 89], [70, 58]], 0.12, 0.52, 0.56);
+  }),
+  // 🚤 按住哪裡救生艇就開到哪裡 ➜ 接小動物
+  boat: (g, hp) => hd(g, hp, () => {
+    g.fillStyle = lg(g, 0, 0, 0, 100, ['#5ab0f0', '#2a78d0']); g.fillRect(0, 0, 100, 100);
+    g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 0.8; for (let i = 0; i < 8; i++) { const wx = (i * 37) % 100, wy = (i * 23) % 90 + 5; g.beginPath(); g.arc(wx, wy, 3, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
+    rrect(g, 4, 80, 22, 10, 1.5); fs(g, '#b07a46', '#6e4626', 0.8); for (let i = 1; i < 4; i++) { g.strokeStyle = 'rgba(110,70,38,.6)'; g.lineWidth = 0.5; g.beginPath(); g.moveTo(4 + i * 5.5, 80); g.lineTo(4 + i * 5.5, 90); g.stroke(); }
+    const got = hp.still || hp.p > 0.72, b = hp.still ? { x: 64, y: 44 } : hAlong(hp, [[22, 72], [64, 44]], 0.15, 0.7), a = Math.atan2(44 - 72, 64 - 22);
+    if (!got) hRing(g, 74, 38, 'bunny', 15);
+    hBoat(g, b.x, b.y, a, 26); hero(g, b.x - 4, b.y + 3, 5, 'happy', { look: 0.6 });
+    if (got) critter(g, 'bunny', b.x + 5, b.y + 2, 12, { mood: 'yay', noShadow: true, wave: true });
+    hHold(hp, [[30, 70], [66, 40]], 0.15, 0.7, 0.75);
+  }),
+  // 📋 點窗戶裡的朋友 ➜ 跑到集合點
+  drill: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 76, 'day', false); rrect(g, 8, 10, 84, 68, 2); fs(g, '#ffe9b8', '#c8945a', 0.8);
+    for (const [wx, i] of [[28, 0], [72, 1]]) { rrect(g, wx - 12, 22, 24, 22, 2); fs(g, '#bfe6ff', '#fff', 1.4); }
+    const k = hp.still ? 1 : hp.k(0.38, 0.7);
+    who(g, 'blue', 72, 42, 18, { mood: 'happy' });
+    if (k < 1) { const px = lerp(28, 30, k), py = lerp(42, 92, k) - Math.sin(k * Math.PI) * 10; who(g, 'pink', px, py, 18, { mood: 'wow', wave: true }); }
+    g.strokeStyle = '#6a5a4a'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(88, 96); g.lineTo(88, 78); g.stroke(); g.fillStyle = '#4cd277'; g.beginPath(); g.moveTo(88, 78); g.lineTo(98, 81); g.lineTo(88, 85); g.closePath(); g.fill();
+    if (k >= 1) who(g, 'pink', 32, 94, 18, { mood: 'yay', wave: true, arms: 'up' });
+    hp.tap(28, 34, { at: 0.32 });
+  }),
+  // 點每一位數一數 1、2、3
+  drill2: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 50, 'day', false);
+    const P = [[22, 84], [50, 84], [78, 84]], T0 = [0.22, 0.48, 0.74];
+    ['pink', 'blue', 'yellow'].forEach((c, i) => { const on = hp.still || hp.p > T0[i]; who(g, c, P[i][0], P[i][1], 22, { mood: on ? 'yay' : 'happy', arms: on ? 'up' : false }); if (on) { circ(g, P[i][0], 46, 7); fs(g, '#fff', '#ffb02e', 1.5); g.font = F(9); g.fillStyle = '#ff7a00'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), P[i][0], 46.5); } });
+    hTaps(hp, P.map(([px, py]) => [px, py - 10]), T0);
+  }),
+  // 🔥 調皮的火苗跳來跳去 ➜ 追著它噴
+  move: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 70); townHouse(g, 30, 72, 60, 46, 4, false);
+    const j = hp.still ? 1 : hp.k(0.12, 0.36), fx = lerp(44, 76, j), fy = 56 - Math.sin(j * Math.PI) * 16, k = 1 - hp.k(0.5, 0.85), on = !hp.still && hp.p > 0.42 && hp.p < 0.86;
+    hFlame(g, fx, fy, 16, hp.still ? 0 : k, { hit: on, puff: hp.still ? 0.3 : clamp((hp.p - 0.85) / 0.15, 0, 1) });
+    if (!hp.still && j > 0 && j < 1) hp.arrow(44, 40, 74, 40, { bend: 10, head: 5, width: 2, dash: [2, 3] });
+    const aim = hAlong(hp, [[46, 50], [76, 48]], 0.3, 0.48), nz = hHose(g, 14, 93, 8, aim.x, aim.y, on ? 'wow' : 'happy');
+    if (on) hWater(g, nz.x, nz.y, aim.x, aim.y);
+    hHold(hp, [[46, 50], [76, 48]], 0.3, 0.48, 0.86);
+  }),
+  // 🔥 沒噴到的火苗會長大 ➜ 一直噴到變白煙
+  regrow: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 70); townHouse(g, 44, 72, 44, 46, 2, false);
+    const grow = hp.still ? 1 : hp.k(0.02, 0.36), k = 1 - hp.k(0.5, 0.88), on = !hp.still && hp.p > 0.46 && hp.p < 0.9;
+    hFlame(g, 66, 58, 10 + 10 * grow, hp.still ? 0 : k, { hit: on, puff: hp.still ? 0.3 : clamp((hp.p - 0.88) / 0.12, 0, 1) });
+    if (!hp.still && hp.p < 0.42) { g.fillStyle = '#ff7a2a'; for (let i = 0; i < 2; i++) { const ax = 54 + i * 24, ay = 44 - ((hp.p * 3) % 1) * 6; g.beginPath(); g.moveTo(ax, ay - 4); g.lineTo(ax - 3, ay); g.lineTo(ax + 3, ay); g.closePath(); g.fill(); } }
+    const nz = hHose(g, 18, 93, 9, 66, 48, on ? 'wow' : 'happy');
+    if (on) hWater(g, nz.x, nz.y, 66, 50);
+    hHold(hp, [[36, 72], [66, 50]], 0.36, 0.46, 0.9);
+  }),
+  // 🔥 大火苗要噴久一點
+  big: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 70); townHouse(g, 40, 72, 50, 50, 5, false);
+    const k = 1 - hp.k(0.18, 0.9), on = !hp.still && hp.p > 0.14 && hp.p < 0.92;
+    hFlame(g, 65, 62, 30, hp.still ? 0 : k, { hit: on, puff: hp.still ? 0.3 : clamp((hp.p - 0.9) / 0.1, 0, 1), smoke: true });
+    if (!hp.still) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2.4; g.beginPath(); g.arc(88, 14, 7, -Math.PI / 2, -Math.PI / 2 + TAU * hp.k(0.18, 0.9)); g.stroke(); g.font = FE(7); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('⏳', 88, 14.5); }
+    const nz = hHose(g, 16, 93, 9, 65, 46, on ? 'wow' : 'happy');
+    if (on) hWater(g, nz.x, nz.y, 65, 50);
+    hHold(hp, [[34, 72], [65, 50]], 0.06, 0.16, 0.92);
+  }),
+  // 👢 把靴子拖到噗噗身上
+  dress: (g, hp) => hd(g, hp, () => {
+    g.fillStyle = '#ffe9cc'; g.fillRect(0, 0, 100, 100); for (let i = 0; i < 5; i++) { rrect(g, i * 20 + 1, 14, 18, 66, 2); fs(g, lg(g, 0, 14, 0, 80, ['#ff6d5a', '#c22620']), '#8e1f1c', 0.6); }
+    g.fillStyle = '#c8945a'; g.fillRect(0, 80, 100, 20);
+    const on = hp.still || hp.p > 0.55, b = hAlong(hp, [[82, 84], [36, 92]], 0.12, 0.5);
+    dressedHero(g, 36, 94, 15, on ? 'love' : 'happy', { boots: on });
+    rrect(g, 70, 70, 24, 22, 4); fs(g, 'rgba(255,255,255,.9)', '#d8a040', 0.8);
+    if (!on) drawGear(g, 'boots', b.x, b.y - 8, 16);
+    hHold(hp, [[82, 82], [38, 90]], 0.12, 0.5, 0.54);
+  }),
+  // 📋 照 1、2、3 的順序穿：靴子 ➜ 外套 ➜ 頭盔
+  order: (g, hp) => hd(g, hp, () => {
+    g.fillStyle = '#ffe9cc'; g.fillRect(0, 0, 100, 100); g.fillStyle = '#c8945a'; g.fillRect(0, 80, 100, 20);
+    const T0 = [0.2, 0.45, 0.7], ids = ['boots', 'coat', 'helmet'], wear = ids.map((_, i) => hp.still || hp.p > T0[i] + 0.04);
+    ids.forEach((id, i) => {
+      const cx = 22 + i * 28; rrect(g, cx - 11, 6, 22, 24, 4); fs(g, wear[i] ? 'rgba(200,240,210,.9)' : '#fff', wear[i] ? '#4cd277' : '#d8a040', 1);
+      if (!wear[i]) drawGear(g, id, cx, 18, 15); else { g.strokeStyle = '#2a9a4a'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx - 4, 18); g.lineTo(cx - 1, 21); g.lineTo(cx + 5, 14); g.stroke(); }
+      circ(g, cx - 10, 7, 4); fs(g, '#ff7a00', '#fff', 0.8); g.font = F(5); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), cx - 10, 7.4);
+    });
+    dressedHero(g, 50, 92, 16, wear[2] ? 'love' : 'happy', { boots: wear[0], coat: wear[1], helmet: wear[2] });
+    hTaps(hp, [[22, 20], [50, 20], [78, 20]], T0);
+  }),
+  // 🌊 抽水頭拖進水窪 ➜ 水吸乾、玩具回來
+  pump: (g, hp) => hd(g, hp, () => {
+    hStreet(g, 46); const k = hp.still ? 1 : hp.k(0.42, 0.85), head = hp.still ? { x: 60, y: 66 } : hAlong(hp, [[30, 60], [60, 66]], 0.1, 0.38);
+    if (k < 1) { ell(g, 62, 72, 26 * (1 - k * 0.92), 10 * (1 - k * 0.92)); fs(g, 'rgba(120,190,255,.85)', 'rgba(60,130,220,.8)', 0.8); }
+    toy(g, 'duck', 70, 76, 12, k > 0.9 ? 'yay' : 'wow');
+    drawTruck(g, 14, 96, 0.13, { lights: true, t });
+    g.strokeStyle = '#2a4a9a'; g.lineWidth = 2.6; g.beginPath(); g.moveTo(4, 86); g.quadraticCurveTo(24, 96, head.x, head.y); g.stroke(); g.strokeStyle = '#5a8ae8'; g.lineWidth = 1.4; g.stroke();
+    if (!hp.still && hp.p > 0.4 && k < 1) { g.fillStyle = 'rgba(255,255,255,.9)'; for (let i = 0; i < 3; i++) { const ph = (hp.p * 4 + i / 3) % 1, q = hAt([[head.x, head.y], [24, 92], [4, 86]], ph); circ(g, q.x, q.y, 0.9); g.fill(); } }
+    rrect(g, head.x - 4, head.y - 3, 8, 6, 2); fs(g, '#ffd23f', '#a87400', 0.8);
+    hHold(hp, [[30, 60], [60, 66]], 0.1, 0.38, 0.86);
+  }),
+  // 🚁 飛到湖面裝水 ➜ 飛到火苗上面灑水
+  heli: (g, hp) => hd(g, hp, () => {
+    g.fillStyle = lg(g, 0, 0, 0, 80, ['#76c4ff', '#d8f0ff']); g.fillRect(0, 0, 100, 100); g.fillStyle = '#9ad874'; g.fillRect(0, 80, 100, 20);
+    ell(g, 22, 90, 24, 8); fs(g, lg(g, 0, 82, 0, 98, ['#8fd2ff', '#3a92f0']), '#2a6fc8', 0.8);
+    pine(g, 80, 92, 34, false);
+    const pts = [[22, 22], [22, 58], [22, 58], [72, 30], [72, 30]], k = hp.still ? 1 : hp.k(0.06, 0.66), pos = hp.still ? { x: 72, y: 30 } : hAt(pts, k);
+    const full = !hp.still && hp.p > 0.32 && hp.p < 0.7, pour = !hp.still && hp.p > 0.66 && hp.p < 0.86, out = hp.still ? 1 : hp.k(0.7, 0.86);
+    hFlame(g, 80, 66, 16, 1 - out, { puff: hp.still ? 0.3 : clamp((hp.p - 0.86) / 0.14, 0, 1) });
+    g.strokeStyle = '#6a5a4a'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(pos.x, pos.y + 5); g.lineTo(pos.x, pos.y + 16); g.stroke();
+    heliBucket(g, pos.x, pos.y + 23, 8, pour ? 0.6 : 0, full);
+    if (pour) { g.fillStyle = 'rgba(90,170,255,.9)'; for (let i = 0; i < 7; i++) { const ph = (hp.p * 9 + i / 7) % 1; ell(g, pos.x + 3 + (i % 3 - 1) * 2, pos.y + 24 + ph * 22, 1, 1.6); g.fill(); } }
+    drawHeli(g, pos.x, pos.y, 0.11, { hero: true, t });
+    hHold(hp, pts.map(([a, b]) => [a + 2, b + 12]), 0.06, 0.66, 0.86);
+  }),
+  // 🧯 點一下危險的東西 ➜ 變安全 ✅
+  safety: (g, hp) => hd(g, hp, () => {
+    g.fillStyle = '#f6efe6'; g.fillRect(0, 0, 100, 72); g.fillStyle = '#e8c89a'; g.fillRect(0, 72, 100, 28);
+    rrect(g, 34, 70, 32, 4, 1); fs(g, '#a8703a', '#5a3a1e', 0.6); for (const lx of [38, 62]) { g.fillStyle = '#a8703a'; g.fillRect(lx - 1, 74, 2, 18); }
+    const fixed = hp.still || hp.p > 0.4, fixT = hp.still ? 0 : clamp(1 - (hp.p - 0.4) * 3, 0, 1);
+    hazDraw(g, { id: 'candle', x: 50, y: 70, bad: true, fixed, fixT: fixed ? fixT : 0, wig: 0, ph: 0 }, 44);
+    if (!fixed) { g.fillStyle = `rgba(255,90,70,${0.18 + Math.sin(t * 5) * 0.08})`; circ(g, 50, 56, 22); g.fill(); circ(g, 66, 40, 5); fs(g, '#ff5a3c', '#fff', 1.2); outText(g, '!', 66, 40.5, 6, '#fff', '#ff5a3c'); }
+    else { circ(g, 66, 42, 5); fs(g, '#5ad27a', '#fff', 1.2); g.strokeStyle = '#fff'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(63.5, 42); g.lineTo(65.5, 44); g.lineTo(68.5, 40); g.stroke(); }
+    hero(g, 14, 96, 8, fixed ? 'love' : 'happy', { look: 0.6 });
+    hp.tap(50, 52, { at: 0.35 });
+  }),
+  // ⚓ 消防船開到著火的小船旁邊 ➜ 自動噴水
+  harbour: (g, hp) => hd(g, hp, () => {
+    g.fillStyle = lg(g, 0, 0, 0, 100, ['#4a9ae8', '#1e5ab8']); g.fillRect(0, 0, 100, 100); g.fillStyle = '#9aa0ac'; g.fillRect(0, 0, 100, 8); g.fillStyle = '#6a7080'; g.fillRect(0, 8, 100, 2);
+    const b = hp.still ? { x: 48, y: 56 } : hAlong(hp, [[22, 84], [48, 56]], 0.1, 0.45), on = !hp.still && hp.p > 0.48 && hp.p < 0.82, out = hp.still ? 1 : hp.k(0.5, 0.8);
+    hBoat(g, 74, 34, -0.3, 24, ['#ffe066', '#ffd23f', '#c89a20']);
+    if (out < 1) flame(g, 76, 34, 14 * (1 - out * 0.6), { hit: on }); else jelly(g, 'pink', 76, 36, 5, 'love', { arms: 'up' });
+    if (hp.p > 0.8 && !hp.still && out >= 1) steamPuff(g, 76, 22 - (hp.p - 0.8) * 30, 6, 1 - (hp.p - 0.8) * 5);
+    hBoat(g, b.x, b.y, -0.8, 28); hero(g, b.x - 3, b.y + 3, 5, on ? 'wow' : 'happy', { look: 0.6 });
+    if (on) hWater(g, b.x + 6, b.y - 6, 75, 28, 2.4);
+    hHold(hp, [[30, 82], [50, 58]], 0.1, 0.45, 0.48);
+  }),
+  // 🏠 抹肥皂、沖水、擦亮亮
+  station: (g, hp) => hd(g, hp, () => {
+    g.fillStyle = '#ffe9cc'; g.fillRect(0, 0, 100, 100); g.fillStyle = '#c0c4cc'; g.fillRect(0, 84, 100, 16);
+    const k = hp.still ? 1 : hp.k(0.1, 0.78), pts = [[22, 58], [50, 66], [78, 58], [50, 66], [26, 60]], q = hAt(pts, k);
+    const D = [[-70, -60], [-10, -70], [50, -50]].map(([dx, dy], i) => ({ x: dx, y: dy, r: 18, mud: hp.still ? 0 : clamp(1 - (k - i * 0.22) * 2.2, 0, 1), soap: hp.still ? 0 : clamp(Math.sin(clamp((k - i * 0.22) * 2.2, 0, 1) * Math.PI) * 1.2, 0, 1), sh: [1, 0.9, 1.08, 0.95, 1.1, 0.88, 1, 1.05, 0.92, 1.1, 0.96, 1] }));
+    drawTruck(g, 50, 92, 0.34, { dirt: D, shine: hp.still ? 1 : hp.k(0.78, 0.95), t });
+    ['🧽', '🚿', '✨'].forEach((e, i) => { const sel = hp.still ? i === 2 : Math.min(2, Math.floor(k * 3)) === i; rrect(g, 20 + i * 24, 4, 16, 14, 3); fs(g, sel ? '#fff6c8' : '#fff', sel ? '#ffb02e' : '#c8d0dc', sel ? 1.4 : 0.8); g.font = FE(9); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(e, 28 + i * 24, 11.5); });
+    if (!hp.still && hp.p > 0.1 && hp.p < 0.8) { g.fillStyle = 'rgba(255,255,255,.9)'; for (let i = 0; i < 3; i++) circ(g, q.x - 4 + i * 3, q.y - 3 - ((hp.p * 5 + i / 3) % 1) * 6, 1.4), g.fill(); }
+    hHold(hp, pts, 0.1, 0.78, 0.8);
+  }),
+  // 🗺️ 點綠色箭頭 ➜ 消防車開到下一個路口
+  map: (g, hp) => hd(g, hp, () => {
+    const [L, M, R] = HM.xs, [T0, B] = HM.ys;
+    hMapBG(g); hPin(g, R, T0, '🔥');
+    const k = hp.still ? 0 : hp.k(0.4, 0.68), back = !hp.still && hp.p > 0.92;
+    if (hp.still || hp.p < 0.38) { hArrowBtn(g, L + 12, B, 0); hArrowBtn(g, L, B - 11, -Math.PI / 2); }
+    hTruck(g, back ? L : lerp(L, M, k), B + 3, { s: 0.11, roll: k * 10 });
+    if (!hp.still && hp.p > 0.7 && hp.p < 0.92) { hArrowBtn(g, M + 12, B, 0); hArrowBtn(g, M, B - 11, -Math.PI / 2); hArrowBtn(g, M - 12, B, Math.PI); }
+    hp.tap(L + 12, B, { at: 0.3 });
+  }),
+  // 🚧 這條路擋住了 ➜ 繞過去
+  mapcone: (g, hp) => hd(g, hp, () => {
+    const [L, M, R] = HM.xs, [T0, B] = HM.ys;
+    hMapBG(g, { noHouse: true }); hPin(g, R, T0, '🔥');
+    roadBlock(g, L, B, M, B, 30);
+    const P = hDrive(hp, [[L, B], [L, T0], [R, T0]], [[0.22, 0.4], [0.58, 0.88]]);
+    if (hp.still || hp.p < 0.2) hArrowBtn(g, L, B - 11, -Math.PI / 2);
+    if (!hp.still && hp.p > 0.4 && hp.p < 0.56) { hArrowBtn(g, L + 12, T0, 0); hArrowBtn(g, L, T0 + 11, Math.PI / 2); }
+    hTruck(g, P.x, P.y + 3, { s: 0.11, face: P.face, roll: hp.p * 20 });
+    hTaps(hp, [[L, B - 11], [L + 12, T0]], [0.16, 0.52]);
+  }),
+  // 🦆 小鴨在路上 ➜ 停在旁邊等一等，牠們走到草地 ➜ 再開
+  mapduck: (g, hp) => hd(g, hp, () => {
+    const [L, M, R] = HM.xs, [T0, B] = HM.ys;
+    hMapBG(g); hPin(g, R, B, '🔥');
+    const go = hp.still ? 1 : hp.k(0.12, 0.58), k = hp.still ? 0 : hp.k(0.74, 0.96);
+    for (let i = 0; i < 3; i++) { const kk = clamp(go * 1.3 - i * 0.12, 0, 1); if (kk >= 1) continue; g.globalAlpha = clamp((1 - kk) * 2.2, 0, 1); critter(g, 'duck', 72 + i * 6, B + 3 + kk * 18 - (go > 0 ? Math.abs(Math.sin(t * 10 + i)) * 1.2 : 0), i === 1 ? 9 : 7, { ph: i, mood: go > 0 ? 'yay' : 'happy' }); g.globalAlpha = 1; }
+    if (k <= 0) hArrowBtn(g, M + 12, B - 0, 0, go < 0.98 && !hp.still);
+    hTruck(g, lerp(M, R, k), B + 3, { s: 0.11, roll: k * 10 });
+    if (hp.still) { hp.tap(M + 12, B); return; }
+    if (hp.p > 0.6) hp.tap(M + 12, B, { at: 0.7 });
+  }),
+  // ⭐ 先去接朋友 ➜ 再去 📍
+  mapstop: (g, hp) => hd(g, hp, () => {
+    const [L, M, R] = HM.xs, [T0, B] = HM.ys;
+    hMapBG(g, { noHouse: true }); hPin(g, R, T0, '🔥');
+    const got = hp.still || hp.p > 0.36;
+    if (!got) { critter(g, 'bear', M + 7, B - 7, 13, { wave: true, mood: 'wow' }); hPin(g, M, B, '⭐'); }
+    const P = hDrive(hp, [[L, B], [M, B], [M, T0], [R, T0]], [[0.12, 0.32], [0.58, 0.72], [0.74, 0.92]]);
+    if (hp.still || hp.p < 0.1) hArrowBtn(g, L + 12, B, 0);
+    if (!hp.still && hp.p > 0.38 && hp.p < 0.58) hArrowBtn(g, M, B - 11, -Math.PI / 2);
+    g.save(); g.translate(P.x, P.y + 3); g.scale(P.face, 1); drawTruck(g, 0, 0, 0.11, { hero: true, lights: true, roll: hp.p * 20, t }); if (got) who(g, 'bear', -5, -11, 8, { mood: 'yay', noShadow: true, wave: true }); g.restore();
+    hTaps(hp, [[L + 12, B], [M, B - 11]], [0.08, 0.54]);
+  }),
+};
+// 開始畫面：噴水 ➜ 開車 ➜ 雲梯 ➜ ⭐
+const HOW_START = [HOWP.spray, HOWP.drive, HOWP.ladder, '⭐'];
+// 新玩法說明：一種新玩法就畫它自己的圖（有的兩格）；同時好幾種新玩法，每種畫一格；最後一格是 ⭐
+const HOW_NEWS = { alarm: ['alarm1', 'alarm2'], drive: ['drive', 'light'], camp: ['camp', 'camp2'], drill: ['drill', 'drill2'], map: ['map', 'mapcone'] };
+function newsHow(keys) {
+  const ks = keys.filter(k => HOWP[k] || HOW_NEWS[k]); if (!ks.length) return null;
+  const list = k => (HOW_NEWS[k] || [k]).map(n => HOWP[n]);
+  if (ks.length === 1) return [...list(ks[0]), '⭐'];
+  // 好幾種一起來：新的小變化放前面，基本玩法（第一個）放後面
+  const order = ks.slice(1).concat(ks[0]);
+  return order.slice(0, 3).map(k => list(k)[0]).concat('⭐');
+}
 
 // =====================================================================
 // flow
@@ -2674,10 +3403,10 @@ function beginStep() {
 }
 function intro() {
   if (state !== 'play' || !S) return;
-  const o = S.o || {}, keys = [S.ty, ...['move', 'regrow', 'big'].filter(k => S.ty === 'spray' && o[k]), ...(S.ty === 'dress' && o.order ? ['order'] : []), ...(S.ty === 'boat' && o.harbour ? ['harbour'] : [])].filter(k => NEWS[k] && !MG.store.get('fire.seen.' + k, false));
+  const o = S.o || {}, keys = [S.ty, ...['move', 'regrow', 'big'].filter(k => S.ty === 'spray' && o[k]), ...(S.ty === 'dress' && o.order ? ['order'] : []), ...(S.ty === 'boat' && o.harbour ? ['harbour'] : []), ...(S.ty === 'map' && S.ducks.length ? ['mapduck'] : []), ...(S.ty === 'map' && S.goals.length > 1 ? ['mapstop'] : [])].filter(k => NEWS[k] && !MG.store.get('fire.seen.' + k, false));
   if (!keys.length) return;
   keys.forEach(k => MG.store.set('fire.seen.' + k, true));
-  MG.panel({ title: keys.map(k => NEWS[k][0]).join('＋'), html: keys.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
+  MG.panel({ title: keys.map(k => NEWS[k][0]).join('＋'), html: keys.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: newsHow(keys), buttons: [{ label: '開始', on: () => MG.hide() }] });
 }
 function stepDone(word) {
   if (!S || S.done) return; S.done = 1e-6; ptr = null;
@@ -2697,6 +3426,8 @@ function startFree() {
 }
 function endFree() {
   if (state !== 'play' || !LV || !LV.free) return;
+  // 上面的「完成」在 ☰ 選單開著的時候也按得到：先把選單（和暫停）收起來，不然結果畫面會疊在選單上、之後回不到遊戲
+  if (MG.panelOpen()) MG.hide();
   state = 'over'; rest.show(false); MG.sfx('win');
   const shiny = S && S.bl && S.bl.every(b => b.shine >= 1);
   MG.panel({ title: shiny ? '消防車亮晶晶！' : '休息一下！', html: `<div class="fr-stars">${shiny ? '✨🚒✨' : '🚒'}</div><p>${shiny ? '噗噗的消防車洗得好乾淨，隨時可以出動 ^_^' : '下次再來幫消防車洗澎澎吧 ^_^'}</p>`, buttons: [{ label: '再玩一次', on: startFree }, { label: '選關卡', alt: true, on: menu }] });
@@ -2709,17 +3440,21 @@ function win() {
   MG.panel({
     title: `第 ${level} 關完成！`,
     html: `<div class="fr-stars">🌟🌟🌟</div><p>${LV.mk} ${LV.nm}：大家都平安，謝謝噗噗消防隊 ^_^</p><div class="fr-box"><p>已經完成 <b>${done.size}</b> / ${LEVELS.length} 關</p>${nx ? `<p>下一關：${nx.mk} ${nx.nm}</p>` : '<p>你是最棒的消防隊長！🏅</p>'}</div>`,
-    buttons: [...(nx ? [{ label: '下一關', on: () => { MG.store.set('fire.pickLevel', level + 1); startLevel(level + 1); } }] : []), { label: '再玩一次', alt: !!nx, on: () => startLevel(level) }, { label: '選關卡', alt: true, on: menu }],
+    // 結果畫面的按鈕也要蓋章（🎟️），不然新關卡的 🆕 小紅點一直不會消失
+    buttons: [...(nx ? [{ label: '下一關', on: () => go(level + 1) }] : []), { label: '再玩一次', alt: !!nx, on: () => go(level) }, { label: '選關卡', alt: true, on: menu }],
   });
 }
+// 從結果畫面開始一關：記住選到哪一關、蓋 🎟️ 章（和開始畫面的「開始」一樣）
+function go(n) { MG.store.set('fire.pickLevel', n); MG.stamp('fire', 'L' + n); startLevel(n); }
 function menu() {
   state = 'menu'; rest.show(false);
   const done = new Set(MG.store.get('fire.done', []));
   MG.choose({
-    id: 'fire', title: '噗噗消防隊',
-    html: `<p>噹噹噹！警鈴響了，噗噗消防隊出動！溜下滑桿、開消防車（紅燈要停一停），用水管把可愛的小火苗噴成白煙「Pssh!」，再用雲梯救樹上的小貓、屋頂的小鳥和窗戶邊的朋友。</p><p>還有 💧 加水、🧽 洗馬路、🏕️ 營火安全、🚤 湖上救援、📋 消防演習，以及新任務：👢 穿裝備、🌊 抽積水、🚁 直升機灑水、🧯 找找家裡的危險、⚓ 港口消防船！共 ${LEVELS.length} 關，不計時、不會失敗，最後大家都會開心歡呼 ^_^</p>`,
-    levels: { count: LEVELS.length, max: LEVELS.length, label: n => `${LEVELS[n - 1].mk} ${LEVELS[n - 1].nm}${done.has(n) ? ' ✓' : ''}`, short: n => `${n}${LEVELS[n - 1].mk}${done.has(n) ? '<small>✓</small>' : ''}` },
+    id: 'fire', title: '噗噗消防隊', how: { panels: HOW_START, label: '按住拖到小火苗上噴水、按住綠色按鈕開消防車、拖雲梯的籃子去接樹上的小貓' },
+    html: `<p>噹噹噹！警鈴響了，噗噗消防隊出動！溜下滑桿、開消防車（紅燈要停一停），用水管把可愛的小火苗噴成白煙「Pssh!」，再用雲梯救樹上的小貓、屋頂的小鳥和窗戶邊的朋友。</p><p>還有 💧 加水、🧽 洗馬路、🏕️ 營火安全、🚤 湖上救援、📋 消防演習，以及新任務：👢 穿裝備、🌊 抽積水、🚁 直升機灑水、🧯 找找家裡的危險、⚓ 港口消防船，還有 🗺️ <b>看地圖出動</b>（點綠色箭頭從路口開到路口，繞過 🚧、等 🦆 過馬路）！共 ${LEVELS.length} 關，不計時、不會失敗，最後大家都會開心歡呼 ^_^</p>`,
+    levels: { count: LEVELS.length, max: LEVELS.length, fresh: n => n >= NEW_FROM, label: n => `${LEVELS[n - 1].mk} ${LEVELS[n - 1].nm}${done.has(n) ? ' ✓' : ''}`, short: n => `${n}${LEVELS[n - 1].mk}${done.has(n) ? '<small>✓</small>' : ''}` },
     extra: [{ label: '🏠 消防局自由玩', alt: true, on: startFree }],
+    keys: '開消防車：<kbd>空白鍵</kbd> 或 <kbd>→</kbd>　🗺️ 地圖：<kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> 開到下一個路口',
     playing: () => state === 'play',
     start: (m, lv) => startLevel(lv),
   });
@@ -2776,6 +3511,8 @@ cv.addEventListener('pointermove', e => { if (e.pointerId !== ptr || !S) return;
 const upH = e => { if (e.pointerId !== ptr) return; ptr = null; if (!S) return; idle = 0; const h = T[S.ty]; if (h.up) h.up(S, cv.logical(e)); };
 cv.addEventListener('pointerup', upH); cv.addEventListener('pointercancel', upH);
 addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'ArrowRight' || e.key === 'ArrowUp') && S && S.ty === 'drive' && canPlay()) { e.preventDefault(); idle = 0; T.drive.key(S, true); } });
+// 🗺️ 地圖：方向鍵開到下一個路口（說明視窗或 ☰ 選單開著的時候不會動）
+addEventListener('keydown', e => { if (S && S.ty === 'map' && /^Arrow/.test(e.key) && canPlay()) { e.preventDefault(); idle = 0; T.map.key(S, e.key); } });
 addEventListener('keyup', e => { if ((e.key === ' ' || e.key === 'ArrowRight' || e.key === 'ArrowUp') && S && S.ty === 'drive') T.drive.key(S, false); });
 
 // behind the start menu: the first level's little house
