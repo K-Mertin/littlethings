@@ -6,6 +6,8 @@ import { GpuSim } from './sim.js';
 import { CpuSim } from './simcpu.js';
 import { makeIsland, World, Trees } from './world.js';
 import { Villages, VMAX } from './villages.js';
+import { Lesson, openGuide, guideOpen, tapHand, holdHand, dragHand } from '../../kit/guide.js';
+import { cell, pick as pickBtn, ROWS } from './howto.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -162,13 +164,13 @@ const curTool = () => TOOLS.find((q) => q.k === tool);
 function dock() {
   const d = $('dock'); d.innerHTML = '';
   const add = (html, title, fn, on) => { const b = document.createElement('button'); b.className = 'db' + (on ? ' on' : ''); b.innerHTML = html; b.title = title; b.onclick = fn; d.appendChild(b); return b; };
-  for (const t of TOOLS) add(`<b>${t.emoji}</b>${t.name}`, t.tip, () => { tool = t.k; dock(); toast(t.tip); }, tool === t.k);
+  for (const t of TOOLS) add(`<b>${t.emoji}</b>${t.name}`, t.tip, () => { tool = t.k; dock(); if (!Lesson.on) toast(t.tip); }, tool === t.k).dataset.k = t.k;
   const sep = document.createElement('span'); sep.className = 'sep'; d.appendChild(sep);
   add(`<b>${globalRain ? '☔' : '☀️'}</b>${globalRain ? '全島下雨' : '晴天'}`, '整座島一起下雨', () => { globalRain = !globalRain; dock(); toast(globalRain ? '☔ 整座島都在下雨，看看河流會怎麼長出來' : '☀️ 雨停了，水會慢慢流走、蒸發'); }, globalRain);
   add(`<b>${['🌗', '☀️', '🌙'][dayMode]}</b>${['日夜', '白天', '晚上'][dayMode]}`, '切換：自動日夜／一直白天／一直晚上', () => { dayMode = (dayMode + 1) % 3; save.dayMode = dayMode; persist(); dock(); toast(['🌗 太陽會慢慢下山，晚上村莊的窗戶會亮', '☀️ 一直是白天', '🌙 一直是晚上：看看岩漿和村莊的燈'][dayMode]); });
   add(`<b>${['🔄', '🌸', '☀️', '🍁', '❄️'][seasonMode]}</b>${['四季', ...SEASON_NAMES][seasonMode]}`, '切換：四季輪流／固定春、夏、秋、冬', () => { seasonMode = (seasonMode + 1) % 5; save.season = seasonMode; persist(); dock(); if (!seasonMode) toast('🔄 四季會輪流（每季一分半）'); });
   add('<b>↩️</b>復原', '回到上一筆之前的地形', undo).disabled = !undoStack.length;
-  add('<b>🔄</b>新的島', '換一座新的島（會清掉現在的地形）', () => { if (!confirm('要換一座新的島嗎？現在的地形會不見。')) return; save.seed = (save.seed * 31 + 17) % 9973; persist(); clearWorld(); build(save.seed); toast('🏝️ 新的島出現了'); });
+  add('<b>🗺️</b>新的島', '換一座新的島（會清掉現在的地形）', () => { if (!confirm('要換一座新的島嗎？現在的地形會不見。')) return; save.seed = (save.seed * 31 + 17) % 9973; persist(); clearWorld(); build(save.seed); toast('🏝️ 新的島出現了'); });
   // 筆刷大小：只有用筆刷的工具才出現
   const sb = $('sizeBar'), t = curTool();
   sb.classList.toggle('hidden', !t.mode);
@@ -409,7 +411,7 @@ const GOALS = [
     return Math.min(1, best / (N * N / 2500));
   } },
 ];
-let goalsOpen = innerWidth > 640;   // 手機上先收起來，不要擋住島
+let goalsOpen = innerWidth > 640 && innerHeight > 520;   // 手機上（直拿、橫拿）先收起來，不要擋住島
 $('goalsToggle').textContent = goalsOpen ? '收起' : '打開';
 $('goalsToggle').onclick = () => { goalsOpen = !goalsOpen; $('goalsToggle').textContent = goalsOpen ? '收起' : '打開'; renderGoals(); };
 const prog = {};
@@ -636,18 +638,56 @@ $('help').innerHTML = isTouch
   ? '選一個工具，用一根手指在島上畫：⛰️ 堆山、⛏️ 挖地、🌧️ 下雨、🌋 火山、🏘️ 蓋村莊…<br>兩根手指＝移動鏡頭（捏合縮放、轉一轉轉向、一起上下推改變角度）。右上小地圖點一下就飛過去。'
   : '選一個工具，在島上按住拖曳：⛰️ 堆山、⛏️ 挖地、🌧️ 下雨、🌋 火山、🏘️ 蓋村莊…<br>滾輪縮放、右鍵拖曳轉向、中鍵或空白鍵＋拖曳移動，也可以用 WASD／Q E。右上小地圖點一下就飛過去。';
 dock(); renderGoals(); updateCamera(); drawMiniBase(snap); drawMini();
+
+// ---------------------------------------------------------------- 看圖就會玩：❓ 圖解面板；第一次用手指玩時一步一步示範（存檔 taught＝看過了）
+// 示範在島上的哪裡：畫面中間那一帶、看得到陸地的地方；high＝挑高的（泉水放在山上，水才會往下流）
+function teachSpot(high, cx = 0.46) {
+  const top = innerHeight * (innerHeight < 460 ? 0.46 : 0.42), bot = $('dock').getBoundingClientRect().top - 60; let best = null, bv = -1e9;
+  for (let a = 0; a <= 6; a++) for (let b = 0; b <= 5; b++) {
+    const x = innerWidth * (0.24 + a * 0.08), y = top + (bot - top) * b / 5, h = pick(x, y); if (!h) continue;
+    const e = snap.H[Math.round(h.y) * N + Math.round(h.x)], v = (e > 1.5 ? 10 : -50) + (high ? e : 0) - (Math.abs(x - innerWidth * cx) + Math.abs(y - (top + bot) / 2)) / innerHeight * (high ? 6 : 30);
+    if (v > bv) { bv = v; best = [x, y]; }
+  }
+  return best || [innerWidth / 2, (top + bot) / 2];
+}
+function teach() {
+  let spot = [0, 0], n0 = 0, two = false;
+  const btn = (k) => document.querySelector(`#dock [data-k="${k}"]`), mid = (k) => { const r = btn(k).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  // 先按工具鈕，選到了才換成在島上示範
+  const at = (k) => () => (tool === k ? spot : mid(k)), marks = (k) => () => (tool === k ? [{ x: spot[0], y: spot[1], r: 34 }] : [btn(k)]);
+  const hand = (k, onLand) => (g, H) => (tool === k ? onLand : tapHand)(g, H);
+  const using = (k) => () => tool === k && !!brush && !!drag && drag.kind === 'tool';
+  document.body.classList.add('teaching');
+  Lesson.start({
+    when: () => !guideOpen() && !document.hidden,
+    end: () => { document.body.classList.remove('teaching'); save.taught = 1; persist(); if (two) resetView(); },   // 練習完放大縮小，回到看得到整座島
+    steps: [
+      { id: 'raise', label: '選堆山，按住島上拖一拖，地面會長高', pics: [pickBtn.raise, cell.raise], begin: () => { spot = teachSpot(); }, marks: marks('raise'), hands: [{ at: at('raise'), cell: hand('raise', dragHand()), size: 170 }], ok: using('raise'), hold: 0.7, release: true, max: 16 },
+      { id: 'spring', label: '選泉水，在山上點一下，水會流到海裡', pics: [pickBtn.spring, cell.spring], begin: () => { spot = teachSpot(true); n0 = springs.length; }, marks: marks('spring'), hands: [{ at: at('spring'), cell: hand('spring', tapHand), size: 150 }], ok: () => springs.length > n0, max: 16 },
+      { id: 'volcano', label: '選火山，按住不放，會長出一座火山', pics: [pickBtn.volcano, cell.volcano], begin: () => { spot = teachSpot(false, 0.68); }, marks: marks('volcano'), hands: [{ at: at('volcano'), cell: hand('volcano', holdHand), size: 160 }], ok: using('volcano'), hold: 1.2, release: true, max: 16 },
+      { id: 'zoom', label: '兩根手指張開放大、合起來縮小', pics: [cell.zoom], begin: () => { two = false; }, marks: () => [], hands: [
+        { size: 170, at: () => [innerWidth / 2 - 30 - 40 * pinchK(), innerHeight * 0.52 + 20 * pinchK()], cell: (g, H) => H.hand(40, 30, { press: 1, size: 0.8, a: 0.5 }) },
+        { size: 170, at: () => [innerWidth / 2 + 30 + 40 * pinchK(), innerHeight * 0.52 - 20 * pinchK()], cell: (g, H) => H.hand(40, 30, { press: 1, size: 0.8 }) }],
+        ok: () => { if (drag && drag.kind === 'two' && drag.mode) two = true; return two && !ptrs.size; }, max: 10 },
+    ],
+  });
+}
+const pinchK = () => 0.5 - 0.5 * Math.cos(performance.now() / 1200 * Math.PI);
+$('howBtn').onclick = () => { Lesson.stop(); document.body.classList.remove('teaching'); openGuide({ title: '🏝️ 怎麼當造物主', rows: ROWS, replay: isTouch ? teach : null }); };
 await step(0.8, '讀取你做好的島…');
 if (loadWorld()) setTimeout(() => toast('🏝️ 你上次做好的島回來了'), 800);
 await step(0.85, '暖機…');
 sim.step(DT, { rain: 0 }); render();
 await step(1, '好了！');
 { const el = $('loading'); el.style.opacity = 0; setTimeout(() => el.remove(), 600); }
+if (isTouch && !save.taught && !params.has('paused')) setTimeout(teach, 700);
 setTimeout(() => { $('help').style.opacity = 0; }, 12000);
 if (!params.has('paused')) renderer.setAnimationLoop(frame);
 window.__ready = true;
 
 // ---------------------------------------------------------------- 測試掛勾
 window.__terra = {
+  teach, Lesson, save, get tool() { return tool; }, get springs() { return springs; },
   get sim() { return sim; }, get snap() { return snap; }, get world() { return world; }, cam, goal, WEBGPU, N, renderer, zoomAt, grabPan, planeAt,
   rain(v) { globalRain = v; },
   get villages() { return villages; }, season, setSeason(m) { seasonMode = m; }, get meltT() { return meltT; }, night, setDay(t, m) { dayT = t; dayMode = m; }, get volcs() { return volcs; }, puffs, sparks, updateVolcanoes, noteVolcano, saveWorld() { dirty = true; saveWorld(); }, loadWorld, updateRain, updateLabels, undo, pushUndo, setTool(k) { tool = k; dock(); }, useTool,

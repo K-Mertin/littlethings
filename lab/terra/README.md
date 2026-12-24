@@ -12,6 +12,7 @@ three.js **0.187.0** WebGPURenderer；沒有 WebGPU 時改用 CPU 跑同一套�
 | （日夜與路） | 🌗 按鈕切換：自動日夜（一天 6 分鐘，`dayT` 0.62–1 是晚上）／一直白天／一直晚上（`save.dayMode`）。晚上：天空深藍加星星、太陽變藍色月光、半球光和環境光調暗、村莊窗戶發光（牆的 uv 中間一格 emissive × `night`）、岩漿更顯眼。房子 4 間以上的村莊用最小生成樹連成泥土路（`world.roads`，最多 5 條，70 格以上不連，有水的地方不畫） |
 | （季節） | 按鈕切換：四季輪流（每季 90 秒）／固定春夏秋冬（`save.season` 0–4）。秋天：草變黃、闊葉樹葉子各自變黃橘紅（shader 裡用 `hash(instanceIndex)` 挑色）；冬天：雪線從山頂降到海邊、樹頂蓋雪、闊葉樹葉子掉光；`season.ice` 讓陸地上的河和湖變成有裂紋的冰，模擬的 `freeze` 讓水幾乎不流、不蒸發；冬天結束時「融雪」18 秒（全島加一點水），河水變多。雪天的雨滴變成慢慢飄的雪花 |
 | `js/villages.js` | 村莊：附近有淡水（河、湖）每 4 秒多一間房子、只有海每 12 秒、沒水每 15 秒少一間；淹水（附近平均水深 > 0.3）房子被沖走；地面被沖到海平面就整個不見。牆和屋頂兩個 InstancedMesh（屋頂用 instanceColor） |
+| `js/howto.js` | 圖解：每一格小畫布畫什麼（從旁邊看的島）、`ROWS`＝❓ 面板的每一排 |
 | `js/sim.js` | **GPU 模擬**（TSL compute，四個 pass）：A 水管流量、B 水量＋速度＋雨＋泉水＋海、C 沖刷與沉積＋堆高挖低筆刷、D 泥沙順流搬運＋把結果寫進 `StorageTexture`（r 地面高、g 水深、b 泥沙、a 流速）。`read()` 用 `getArrayBufferAsync` 把高度和水深讀回 CPU |
 | `js/simcpu.js` | 沒有 WebGPU 時：同一套模擬的 JavaScript 版本，結果寫進 `DataTexture`（格式一樣，畫面程式不用改） |
 | `js/world.js` | 一開始的島（好幾層值噪聲＋山脊，越外面越低）；地面材質（沙灘、草地、森林、岩石、雪、濕地變暗、泥沙偏黃褐）；水（淺綠到深藍、帶泥沙變黃濁、急流白沫）；外海、海底；樹 |
@@ -23,6 +24,10 @@ three.js **0.187.0** WebGPURenderer；沒有 WebGPU 時改用 CPU 跑同一套�
 - 兩根手指：一開始先判斷，兩指一起上下推＝改俯仰角，其他＝平移＋捏合縮放＋轉向一起來。觸控畫筆刷會等 110ms，這段時間第二根手指來了就不畫；畫了不到 0.3 秒就變兩指，當誤觸悄悄復原。
 - 電腦：滾輪縮放、右鍵拖曳轉向、中鍵或空白鍵＋拖曳平移、WASD／方向鍵移動、Q E 轉、R F 俯仰、＋－縮放、Home 回到全島。右邊鏡頭按鈕可以按住。右上小地圖點或拖曳就飛過去。
 - 堆山、挖地、火山、整平的速度用「每秒真實時間」算（`amt × dt ÷ 步數`），快轉、顯示卡快慢都一樣手感。
+
+## 看圖就會玩（給還不認字的孩子）
+- 右上 ❓：會動的圖解面板（`../kit/guide.js` 的 `openGuide`，格子在 `js/howto.js`），觸控裝置還有「👆 示範一次」。
+- 第一次用觸控玩（存檔沒有 `taught`）會一步一步示範：⛰️ 堆山 → 💧 放泉水 → 🌋 火山 → 兩根手指縮放（`teach()`）。大手先指工具鈕，選到了才換到島上（`teachSpot()` 挑畫面中間看得到的陸地）；做到就打勾換下一步，16 秒沒做也會往下走，▶▶ 跳過。示範時任務、小地圖先收起來（`body.teaching`）。
 
 ## 模擬（`sim.js`，Mei、Decaudin、Hu 2007〈Fast Hydraulic Erosion Simulation and Visualization on GPU〉的虛擬水管模型）
 - 每格：地面 H、水深 W、泥沙 S、往四個鄰居的流量 F（vec4）、流速 V（vec2）。每一步 dt = 0.05，WebGPU 每畫面 3 步（快轉 ×2、×4）。
@@ -39,7 +44,7 @@ three.js **0.187.0** WebGPURenderer；沒有 WebGPU 時改用 CPU 跑同一套�
 - 很淺的一層水：水面跟著坑坑洞洞的地形，法線會亂 → 淺水的法線偏向正上方；白沫只出現在有一點深度的急流（淺水流速算出來很大，不能拿來判斷）。
 
 ## 存檔
-- `localStorage['mwLabTerra.v1']` = `{ done: { <任務 id>: true }, seed: 島的種子, soundOff, size: 筆刷大小 0–2, dayMode: 0 自動日夜／1 白天／2 晚上, season: 0 四季輪流／1–4 春夏秋冬 }`。
+- `localStorage['mwLabTerra.v1']` = `{ done: { <任務 id>: true }, seed: 島的種子, soundOff, size: 筆刷大小 0–2, dayMode: 0 自動日夜／1 白天／2 晚上, season: 0 四季輪流／1–4 春夏秋冬, taught: 看過手勢示範 }`。
 - `localStorage['mwLabTerra.world.v1']` = `{ seed, N, h: base64(Int16 地面高度 × 400), springs, villages: [{x, y, pop, name, seed}], volcs: [{x, y, r, heat}], touched: base64 }`：每 15 秒和離開頁面時存。種子不一樣就不讀；格子數不一樣（換畫質）用最近的格子換算。水不存。按「新的島」會清掉。
 
 ## 測試
