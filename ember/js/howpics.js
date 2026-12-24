@@ -15,9 +15,9 @@ const Z = 1.12;           // 要跳高的格子用小一點的倍率（o.z），
 function scene(g, H, fn, o = {}) {
   EM.withCtx(g, d => {
     const A = EM.AREAS[o.area || 'A'];
-    H.bg('#141d38', '#2b3a66');
+    if (o.area === 'S') { H.bg('#1a2350', '#8f86b8'); g.fillStyle = '#fdf2cf'; g.beginPath(); g.arc(o.moon || 80, 17, 9, 0, 7); g.fill(); } else H.bg('#141d38', '#2b3a66');
     g.save(); g.beginPath(); g.rect(0, 0, 100, 72); g.clip();
-    g.fillStyle = 'rgba(8,10,22,.35)'; for (const x of [18, 66]) { g.fillRect(x, 14, 7, 60); g.beginPath(); g.arc(x + 14, 16, 14, Math.PI, 0); g.lineTo(x + 28, 72); g.lineTo(x + 21, 72); g.lineTo(x + 21, 20); g.arc(x + 14, 20, 7, 0, Math.PI, true); g.fill(); }
+    g.fillStyle = 'rgba(8,10,22,.35)'; if (o.area !== 'S') for (const x of [18, 66]) { g.fillRect(x, 14, 7, 60); g.beginPath(); g.arc(x + 14, 16, 14, Math.PI, 0); g.lineTo(x + 28, 72); g.lineTo(x + 21, 72); g.lineTo(x + 21, 20); g.arc(x + 14, 20, 7, 0, Math.PI, true); g.fill(); }
     const z = o.z || Z; g.translate(0, FLOOR); g.scale(z, z);
     const t = H.still ? 1.2 : H.t;
     // 地板：map 是「哪幾格有磚」（一格 32），預設全部都有
@@ -121,6 +121,38 @@ const P = {
     }, { z: 0.75 });
     taps(g, H, 'jump', 50, [0.14, 0.14 + 0.66 * 0.45]);
   },
+  glide(g, H) {         // 從高台跳出去，一直按著跳：慢慢飄過刺坑
+    const q = H.still ? 0.5 : cl((H.p - 0.12) / 0.72), up = q > 0 && q < 1;
+    const y = q < 0.16 ? -44 - 12 * Math.sin(q / 0.16 * Math.PI / 2) : -56 * (1 - (q - 0.16) / 0.84);
+    scene(g, H, (d, t) => {
+      g.fillStyle = '#c8c2d8'; g.beginPath(); for (let i = 0; i < 8; i++) { g.moveTo(32 + i * 8, 16); g.lineTo(36 + i * 8, 1); g.lineTo(40 + i * 8, 16); } g.fill();
+      for (let r = 0; r < 2; r++) g.drawImage(d.tile('S', TL.ROCK, (r ? 1 : 0) | 2 | 4, r), 0 - 4, -44 + r * T - 4, T + 8, T + 8);
+      me(g, d, t, lerp(16, 126, q), y, { grounded: !up, glide: up && q > 0.14, vx: up ? 200 : 0 });
+    }, { area: 'S', map: [1, 0, 0, 1], z: 0.63 });
+    hold(g, H, 'jump', 50, 0.12, 0.84, { ring: true, r: 10 });
+  },
+  updraft(g, H) {       // 在往上吹的風裡按著跳：被風帶上去，拿到上面的東西
+    const q = H.still ? 0.55 : H.k(0.2, 0.74), up = q > 0;
+    scene(g, H, (d, t) => {
+      d.wind({ kind: 'up', soft: true, x: 38, y: -92, w: 58, h: 92, v: 90, period: 0 }, t + 3);
+      for (const [x, y] of [[104, -48], [128, -48]]) g.drawImage(d.tile('S', TL.GLASS, x > 100 ? 4 : 8, 0), x - 4, y - 4, T + 8, T + 8);
+      if (H.still || H.p < 0.84) { g.save(); g.translate(128, -60); g.scale(1.5, 1.5); d.item(0, 0, 'moon'); g.restore(); }
+      const k2 = H.still ? 0 : H.k(0.74, 0.86); me(g, d, t, lerp(66, 118, k2), k2 > 0 ? lerp(-56, -48, k2) : -56 * q, { grounded: !up || k2 >= 1, glide: up && k2 < 1 });
+    }, { area: 'S', map: [1, 1, 1, 1, 1, 1], z: 0.63, moon: 16 });
+    if (!H.still && H.p > 0.84) H.spark(78, 18, 9, 1 - H.k(0.86, 1));
+    hold(g, H, 'jump', 50, 0.16, 0.78, { ring: true, r: 10 });
+  },
+  moon(g, H) {          // 生命全滿時砍：射出月牙
+    const at = 0.34, s = H.still ? 0.5 : cl((H.p - at) / 0.12), f = H.still ? 0.5 : cl((H.p - at) / 0.26), dead = !H.still && f >= 1;
+    scene(g, H, (d, t) => {
+      if (!dead) d.enemy({ type: 'crawler', x: 92, y: -20, w: 26, h: 20, t, face: -1, flash: 0, st: '', ph: 0 }, t);
+      if (f > 0 && f < 1) d.blade({ x: lerp(40, 94, f), y: -16, vx: 1, vy: 0, t: 0 });
+      me(g, d, t, 22, 0, { atkT: s > 0 && s < 1 ? 0.2 * (1 - s) : 0 });
+    }, { area: 'S', map: [1, 1, 1, 1], z: 0.85 });
+    if (dead) for (let i = 0; i < 6; i++) { const a = i * 1.05, r = 4 + H.k(at + 0.26, at + 0.5) * 16; H.spark(88 + Math.cos(a) * r, 50 + Math.sin(a) * r, 5, 1 - H.k(at + 0.36, at + 0.6)); }
+    EM.withCtx(g, d => { for (let i = 0; i < 3; i++) d.hp(16 + i * 17, 13, true); });
+    hold(g, H, 'attack', 50, at - 0.04, at + 0.12);
+  },
 };
 // 連按幾下（每個時間點按一下）
 function taps(g, H, k, x, ats) {
@@ -162,10 +194,14 @@ const GRID = [
   ['walk', '走路'], ['jump', '跳'], ['slash', '砍'], ['dash', '衝刺'],
   ['heal', '長按回復'], ['rest', '篝火休息'], ['travel', '再按一次：傳送'], ['map', '看地圖'],
 ];
-EM.howGrid = () => GRID.map(([k, name]) => { const f = document.createElement('figure'), c = document.createElement('figcaption'); c.textContent = name; f.append(HowStrip.make([P[k]], '圖解：' + name), c); return f; });
+// 拿到的能力也放進「操作說明」，忘記怎麼用可以回來看
+const GOT = [['wall', '蹬牆跳'], ['double', '二段跳'], ['glide', '按住：滑翔']];
+const got = () => { const s = document.body.classList.contains('playing') && EM.G ? EM.G.save : EM.loadSave(); return s ? [...GOT.filter(([k]) => s.abil[k]), ...(s.items.filter(id => id.startsWith('moon_')).length >= 3 ? [['moon', '滿血：月牙']] : [])] : []; };
+EM.howGrid = () => [...GRID, ...got()].map(([k, name]) => { const f = document.createElement('figure'), c = document.createElement('figcaption'); c.textContent = name; f.append(HowStrip.make([P[k]], '圖解：' + name), c); return f; });
 EM.HOW = {
   start: [['walk', 'jump', 'slash'], '圖解：走路、跳、砍'],
   dash: [['dash'], '圖解：按衝刺飛過刺坑'], wall: [['wall'], '圖解：在兩面牆中間一直按跳，往上爬'], double: [['double'], '圖解：在空中再按一次跳'],
+  glide: [['glide', 'updraft'], '圖解：在空中一直按著跳會慢慢飄，遇到往上吹的風會飛上去'], moon: [['moon'], '圖解：生命全滿時，砍會射出月牙'],
 };
 EM.howStrip = name => { const h = EM.HOW[name]; return HowStrip.make(h[0].map(k => P[k]).flatMap((f, i) => i ? ['|', f] : [f]), h[1]); };
 EM.HOWPICS = P;   // 測試用

@@ -5,7 +5,9 @@
 'use strict';
 const EM = window.EM = window.EM || {};
 const T = EM.T = 32, CW = EM.CW = 24, CH = EM.CH = 14;
-const TL = EM.TL = { AIR: 0, ROCK: 1, PLAT: 2, SPIKE: 3, BREAK: 4, LAVA: 5, WATER: 6, SHROOM: 7, CRUMB: 8, GATE: 9, SIGIL: 10 };
+const TL = EM.TL = { AIR: 0, ROCK: 1, PLAT: 2, SPIKE: 3, BREAK: 4, LAVA: 5, WATER: 6, SHROOM: 7, CRUMB: 8, GATE: 9, SIGIL: 10,
+  GLASS: 11,   // 月晶磚：太滑，爪子抓不住（不能蹬牆）
+  SKY: 12 };   // 看不見的天花板：露天房間的最上面一排
 
 // 區域：名稱、配色、黑暗程度
 EM.AREAS = {
@@ -14,6 +16,7 @@ EM.AREAS = {
   C: { name: '沉沒水道', en: 'SUNKEN AQUEDUCT', sky: ['#040a16', '#0b1d38', '#143058'], rock: '#101a2c', rock2: '#080e1a', rim: '#6cb8ff', glow: [90, 170, 255], dark: 0.5, fog: 'rgba(80,160,255,.06)', music: 2 },
   D: { name: '熔爐深處', en: 'THE DEEP FORGE', sky: ['#140604', '#2a0e08', '#40160b'], rock: '#1d1210', rock2: '#120a08', rim: '#ff8a4a', glow: [255, 140, 70], dark: 0.44, fog: 'rgba(255,120,60,.05)', music: 3 },
   T: { name: '空殼王座', en: 'THRONE OF THE HOLLOW', sky: ['#0a0612', '#1a1028', '#2a1840'], rock: '#18121f', rock2: '#0e0a14', rim: '#c79bff', glow: [190, 140, 255], dark: 0.55, fog: 'rgba(180,140,255,.05)', music: 4 },
+  S: { name: '月風高塔', en: 'THE MOONWIND SPIRE', sky: ['#141b40', '#38467f', '#a99cc4'], rock: '#38416e', rock2: '#262d54', rim: '#f6eed2', glow: [246, 232, 190], dark: 0.26, fog: 'rgba(230,215,240,.16)', music: 5 },
 };
 
 EM.buildWorld = function () {
@@ -21,7 +24,7 @@ EM.buildWorld = function () {
   const grid = new Uint8Array(W * H).fill(TL.ROCK);
   const roomOf = new Int16Array(W * H).fill(-1);
   const rooms = [];
-  const E = { enemies: [], benches: [], items: [], tablets: [], plats: [], crushers: [], jets: [], bosses: [], gates: [], decor: [], hints: [], spawn: null };
+  const E = { enemies: [], benches: [], items: [], tablets: [], plats: [], crushers: [], jets: [], bosses: [], gates: [], decor: [], hints: [], winds: [], spawn: null };
   const set = (x, y, t) => { if (x >= 0 && y >= 0 && x < W && y < H) grid[y * W + x] = t; };
   const fillA = (x0, y0, x1, y1, t) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) set(x, y, t); };
 
@@ -46,15 +49,16 @@ EM.buildWorld = function () {
         if (side === 'S') { set(ax(a + k), ay(h - 2), t); set(ax(a + k), ay(h - 1), t); set(ax(a + k), ay(h), t); }
       }
     };
-    // 頭目房的鐵柵：entry＝戰鬥中關起來；exit＝打倒頭目才開
-    R.gate = (side, a, size, kind) => {
+    // 頭目房的鐵柵：entry＝戰鬥中關起來；exit＝打倒頭目才開（boss：不在頭目房裡的門，寫是哪一隻）
+    R.gate = (side, a, size, kind, boss) => {
       R.door(side, a, size, TL.GATE);
       const tiles = [];
       for (let k = 0; k < size; k++) {
         if (side === 'E') tiles.push([ax(w - 1), ay(a + k)], [ax(w), ay(a + k)]);
         if (side === 'W') tiles.push([ax(0), ay(a + k)], [ax(-1), ay(a + k)]);
+        if (side === 'S') for (let y = h - 3; y <= h; y++) { set(ax(a + k), ay(y), TL.GATE); tiles.push([ax(a + k), ay(y)]); }
       }
-      E.gates.push({ room: R.idx, kind, tiles });
+      E.gates.push({ room: R.idx, kind, tiles, boss });
     };
     R.gateLine = (x, yTop, yBot, kind) => {
       const tiles = [];
@@ -69,11 +73,24 @@ EM.buildWorld = function () {
     R.mover = (x0p, y0p, x1p, y1p, wt, speed = 70) => E.plats.push({ x0: ax(x0p) * T, y0: ay(y0p) * T, x1: ax(x1p) * T, y1: ay(y1p) * T, w: wt * T, h: 12, speed, room: R.idx });
     R.crusher = (x, yTop, yBot, wt, delay = 0) => E.crushers.push({ x: ax(x) * T, yTop: ay(yTop) * T, yBot: ay(yBot + 1) * T, w: wt * T, h: 2 * T, delay, room: R.idx });
     R.jet = (x, y, period = 2.4, offset = 0) => E.jets.push({ x: ax(x) * T, y: ay(y) * T, period, offset, room: R.idx });
+    // 風：up＝往上吹的風柱（soft＝很輕的風，要張開守望之羽才乘得上去）；side＝往旁邊推（dir ±1）。period＝一陣一陣的風，duty＝有風的時間比例
+    R.wind = (kind, a, b, c, d, opt = {}) => E.winds.push({ kind, x: ax(a) * T, y: ay(b) * T, w: (c - a + 1) * T, h: (d - b + 1) * T, dir: 1, v: kind === 'side' ? 110 : opt.soft ? 210 : 330, period: 0, duty: 0.6, offset: 0, ...opt, room: R.idx });
+    R.openSky = () => { fillA(ax(1), ay(0), ax(w - 2), ay(0), TL.SKY); R.outdoor = true; };
     R.boss = (type, x, y, opt = {}) => E.bosses.push({ type, x: px(x), y: py(y), room: R.idx, ...opt });
     R.decor = (kind, x, y, opt = {}) => E.decor.push({ kind, x: px(x), y: py(y), room: R.idx, ...opt });
     R.spawn = (x, y) => { E.spawn = { x: px(x), y: py(y), room: R.idx }; };
     build(R);
     return R;
+  }
+
+  // 月晶鐘：掛在天花板下、只有下面開口的月晶罩子（牆太滑不能蹬），裡面有一股很輕的風，要滑翔才上得去。
+  // L、Rr 是左右兩面牆，y0～y1 是牆的上下，ledge 是放碎片的小台子，bot 是風從哪一格吹起
+  function moonBell(R, L, Rr, y0, y1, ledge, bot, id) {
+    R.fill(L, y0, L, y1, TL.GLASS); R.fill(Rr, y0, Rr, y1, TL.GLASS);
+    R.fill(L + 1, ledge, L + 1, ledge, TL.GLASS);
+    if (Rr - L > 5) R.fill(L + 2, ledge, L + 2, ledge, TL.GLASS);
+    R.item('moon', id, L + 1, ledge - 1);
+    R.wind('up', Rr - 3, y0 + 1, Rr - 1, bot, { soft: true });
   }
 
   // ════════════ 荒廢入口 ════════════
@@ -120,6 +137,7 @@ EM.buildWorld = function () {
     R.hint(10, 15, '太高了，現在還跳不上去⋯⋯之後拿到新能力再回來', { need: 'double' });
     R.tablet(11, 9, '橋斷的那天，城裡的鐘一起響了七次。\n之後再也沒有人聽過鐘聲。');
     R.enemy('crawler', 18, 25); R.enemy('moth', 14, 19);
+    R.hint(20, 23, '鐵柵的另一邊有風聲⋯⋯', { need: 'glide' });   // 這道門通往月風高塔的 S7，打倒望月者才開
     R.decor('chain', 9, 4); R.decor('chain', 19, 6);
   });
   room('A5', 1, 1, 2, 1, 'A', '墓穴', R => {
@@ -136,7 +154,9 @@ EM.buildWorld = function () {
     R.fill(16, 12, 22, 12);
     R.plat(11, 15, 14); R.plat(4, 8, 16); R.plat(11, 15, 18); R.plat(4, 8, 20); R.plat(11, 15, 22); R.plat(4, 8, 24);
     R.bench(16, 25);
-    R.enemy('moth', 8, 6); R.enemy('moth', 14, 19);
+    R.enemy('moth', 8, 6); R.enemy('moth', 7, 19);
+    moonBell(R, 17, 22, 13, 18, 15, 25, 'moon_A6');
+    R.hint(20, 23, '井底有風吹上來，很輕⋯⋯', { need: 'glide' }); R.hint(20, 23, '在空中按住 {jump}，乘著風往上', { have: 'glide' });
     R.decor('chain', 3, 3); R.decor('chain', 9, 2);
   });
   room('G1', 1, 2, 2, 1, 'A', '守門者大廳', R => {
@@ -207,6 +227,8 @@ EM.buildWorld = function () {
     R.ladder(34, 36, 0, 10);
     R.door('S', 20);
     R.enemy('crawler', 17, 11); R.enemy('crawler', 41, 11); R.enemy('moth', 10, 6); R.enemy('moth', 30, 5);
+    moonBell(R, 40, 46, 1, 6, 3, 11, 'moon_B5');
+    R.hint(43, 8, '這陣風很輕，現在還乘不上去⋯⋯', { need: 'glide' }); R.hint(43, 8, '在空中按住 {jump}，乘著風往上', { have: 'glide' });
     for (const [x, y] of [[3, 11], [16, 11], [24, 11], [44, 11]]) R.decor('fungus', x, y);
   });
   room('B6', 1, 5, 2, 1, 'B', '古老水管', R => {
@@ -257,6 +279,9 @@ EM.buildWorld = function () {
     R.fill(1, 1, 1, 8, TL.SPIKE); R.fill(22, 1, 22, 21, TL.SPIKE);
     R.plat(2, 5, 8); R.fill(8, 4, 16, 4);
     R.item('life', 'life_C2', 12, 3);
+    R.plat(14, 16, 2);        // 頂端的破洞：往上是月風高塔（S1）
+    R.hint(11, 3, '有風從上面吹下來⋯⋯');
+    R.decor('moonbeam', 15, 3, { len: 4 });
     R.enemy('shield', 16, 21); R.enemy('moth', 14, 17);
     R.decor('waterfall', 19, 1);
     R.door('W', 23);
@@ -318,6 +343,7 @@ EM.buildWorld = function () {
     R.fill(36, 12, 66, 12, TL.LAVA);
     R.mover(36, 10, 44, 10, 3, 80); R.mover(56, 9, 47, 9, 3, 90); R.mover(58, 10, 64, 10, 3, 70);
     R.bench(26, 11);
+    moonBell(R, 49, 55, 1, 6, 3, 11, 'moon_D2');
     R.door('S', 30, 3, TL.SIGIL);
     R.enemy('spitter', 12, 11); R.enemy('moth', 46, 5); R.enemy('moth', 60, 4);
     R.tablet(20, 11, '空殼之王仍坐在王座上。\n他守著那團火，就像守著自己最後一口氣。\n三個印記能打開王座之門。');
@@ -329,6 +355,88 @@ EM.buildWorld = function () {
     R.gateLine(16, 1, 11, 'entry');
     R.boss('king', 52, 11);
     R.decor('throne', 66, 11); R.decor('banner', 26, 3); R.decor('banner', 46, 3); R.decor('pillar', 20, 11); R.decor('pillar', 60, 11);
+  });
+
+  // ════════════ 月風高塔（選擇性的區域：從落水瀑布 C2 的頂端進來，拿到二段跳才上得去） ════════════
+  room('S1', 7, 1, 1, 1, 'S', '破頂', R => {
+    R.floor(12);
+    R.door('S', 14); for (const y of [12, 14]) R.plat(14, 16, y);   // 往下回到 C2
+    R.fill(1, 7, 4, 12); R.fill(5, 10, 5, 12);
+    R.bench(9, 11);
+    R.tablet(19, 11, '往上走的人，沒有一個回來。\n不是因為他們死了，\n是因為他們看見了天空。');
+    R.gate('W', 4, 3, 'exit', 'owl');
+    R.door('E', 9);
+    R.decor('moonbeam', 9, 11, { len: 11 }); R.decor('crystal', 12, 11); R.decor('grass', 6, 11); R.decor('grass', 20, 11); R.decor('grass', 3, 6); R.decor('chimes', 18, 1);
+  });
+  room('S2', 8, 0, 1, 2, 'S', '迎風梯', R => {
+    R.openSky(); R.floor(26);
+    R.fill(1, 1, 1, 4); R.fill(1, 11, 5, 22); R.fill(2, 22, 3, 22);
+    R.door('W', 23); R.door('W', 8);
+    R.wind('up', 9, 15, 11, 25);                                     // 一直吹的風：走進去就會被帶上去
+    R.fill(13, 17, 16, 18);
+    R.wind('up', 19, 8, 21, 25, { period: 4, duty: 0.6 });           // 一陣一陣的風
+    R.fill(12, 10, 16, 10); R.plat(8, 9, 11);
+    R.wind('side', 6, 4, 11, 13, { dir: 1, v: 95, period: 5, duty: 0.55, offset: 1 });
+    R.door('S', 15); for (const y of [26, 28]) R.plat(15, 17, y);     // 往下是月影池
+    R.enemy('kite', 14, 13); R.enemy('chime', 17, 6); R.enemy('hopper', 6, 25);
+    R.hint(5, 23, '走進風裡，會被吹上去');
+    R.decor('grass', 7, 25); R.decor('grass', 13, 25); R.decor('grass', 14, 16); R.decor('grass', 13, 9); R.decor('crystal', 3, 10); R.decor('flag', 7, 5, { len: 180 }); R.decor('rail', 15, 9); R.decor('vane', 15, 16);
+  });
+  room('S3', 7, 0, 1, 1, 'S', '月見台', R => {
+    R.openSky(); R.floor(11);
+    R.door('E', 8);
+    R.bench(14, 10);
+    R.tablet(8, 10, '守望者答應過孩子們：\n等灰散了，就把大家叫醒。\n灰一直沒有散，它就一直沒有睡。');
+    R.fill(1, 1, 1, 6); R.fill(22, 1, 22, 5);
+    R.decor('telescope', 18, 10); R.decor('flag', 11, 3, { len: 250 }); R.decor('rail', 5, 10); R.decor('rail', 12, 10); R.decor('grass', 3, 10); R.decor('grass', 11, 10); R.decor('grass', 21, 10); R.decor('crystal', 20, 10);
+  });
+  room('S4', 5, 0, 2, 1, 'S', '望月天台', R => {
+    R.openSky(); R.floor(11);
+    R.fill(1, 1, 1, 10); R.fill(46, 1, 46, 6);
+    R.plat(12, 16, 7); R.plat(31, 35, 7);
+    R.gate('E', 8, 3, 'entry');
+    R.gate('S', 4, 3, 'exit');                                        // 打倒望月者，地板的鐵柵打開，下面是它的家
+    R.wind('up', 4, 5, 6, 13, { soft: true, boss: 'owl' });
+    R.boss('owl', 22, 10);
+    for (const x of [3, 9, 18, 26, 38, 43]) R.decor('grass', x, 10);
+    for (const x of [8, 14, 20, 26, 32, 38, 44]) R.decor('rail', x, 10);
+    R.decor('vane', 40, 10); R.decor('crystal', 11, 10); R.decor('crystal', 36, 10);
+  });
+  room('S7', 5, 1, 1, 1, 'S', '舊巢', R => {
+    R.floor(12);
+    R.wind('up', 4, 0, 6, 11, { soft: true });
+    R.gate('W', 9, 3, 'exit', 'owl');                                // 通到斷橋 A4 的底下
+    R.tablet(12, 11, '它把孩子們的名字，一個一個刻在搖籃上。\n每天晚上唸一次，怕自己忘記。\n現在，換你帶著它的羽毛走了。');
+    R.hint(5, 8, '在空中按住 {jump}，乘著風往上', { have: 'glide' });
+    for (const x of [9, 15, 19]) R.decor('cradle', x, 11);
+    R.decor('chimes', 10, 1); R.decor('chimes', 17, 1); R.decor('crystal', 21, 11); R.decor('moonbeam', 5, 11, { len: 12 }); R.decor('grass', 2, 11);
+    R.door('E', 9);
+  });
+  room('S5', 6, 1, 1, 1, 'S', '風穴', R => {
+    R.floor(12);
+    R.fill(4, 12, 19, 12, TL.AIR); R.fill(4, 13, 19, 13, TL.SPIKE);
+    R.fill(20, 7, 22, 12);
+    R.fill(1, 1, 3, 4); R.fill(9, 1, 13, 1, TL.GLASS); R.fill(11, 5, 12, 5, TL.GLASS);
+    R.wind('up', 7, 3, 9, 12, { soft: true }); R.wind('up', 14, 3, 16, 12, { soft: true });
+    R.item('flask', 'flask_S5', 11, 4);
+    R.enemy('chime', 18, 4);
+    R.hint(3, 8, '風會接住你：按住 {jump} 滑翔過去', { have: 'glide' });
+    R.decor('crystal', 21, 6); R.decor('grass', 2, 11); R.decor('chimes', 5, 1);   // 東邊的門是 S1 的鐵柵
+  });
+  room('S6', 8, 2, 1, 2, 'S', '月影池', R => {
+    R.floor(26);
+    R.ladder(15, 17, 2, 10);
+    R.fill(14, 12, 22, 12);
+    R.ladder(11, 13, 12, 20);
+    R.fill(1, 22, 16, 25, TL.WATER); R.fill(17, 22, 22, 25);
+    R.fill(0, 1, 0, 21, TL.GLASS);
+    R.fill(1, 6, 3, 6, TL.GLASS); R.fill(12, 1, 12, 8, TL.GLASS);   // 中間垂下來的月晶簾：不能從上面的梯子直接跳過去，要乘風
+    R.wind('up', 6, 3, 8, 21, { soft: true });
+    R.item('life', 'life_S6', 2, 5);
+    R.enemy('chime', 9, 9); R.enemy('kite', 18, 17);
+    R.tablet(20, 21, '池子裡的月亮，不是假的。\n是真的月亮，走了很遠的路，\n來看看下面還有沒有人。');
+    R.hint(12, 9, '這陣風很輕，現在還乘不上去⋯⋯', { need: 'glide' }); R.hint(12, 9, '在空中按住 {jump}，乘著風往上', { have: 'glide' });
+    R.decor('crystal', 20, 11); R.decor('crystal', 18, 21); R.decor('grass', 21, 11); R.decor('grass', 21, 21); R.decor('moonbeam', 6, 21, { len: 20 }); R.decor('chimes', 5, 1);
   });
 
   return { W, H, GW, GH, grid, roomOf, rooms, ...E };
