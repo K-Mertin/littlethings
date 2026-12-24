@@ -10,7 +10,7 @@ const App = {
   brief: { li: 0, diff: DIFFS[Store.data.diff] ? Store.data.diff : 'normal' },
   ui: null,
 };
-function newUi() { return { selTile: null, selTower: null, armed: null, pending: null, aiming: false, hover: null, ghost: null, banner: null, shake: 0, placing: false, preview: null, nextInfo: null, selHero: false }; }
+function newUi() { return { selTile: null, selTower: null, armed: null, pending: null, aiming: false, hover: null, ghost: null, banner: null, shake: 0, placing: false, hint: null, preview: null, nextInfo: null, selHero: false }; }
 App.ui = newUi();
 
 // ───────── 掛勾 ─────────
@@ -98,6 +98,7 @@ function startLevel(li, diff, endless, chal, mode) {
   App.game = newGame(li, diff, { endless, chal, heroic, weekly, rush });
   App.ui = newUi(); App.speed = 1; App.paused = false; App.acc = 0; App.bot = null;
   App.scene = 'play';
+  perfRetry();
   if (!chal && !heroic && !weekly && !rush) Store.data.diff = diff;
   Store.data.plays = (Store.data.plays || 0) + 1; Store.save();
   UI.resetPanel(); UI.show();
@@ -548,15 +549,20 @@ function markSeen(G, dt) {
 
 // ───────── 主迴圈 ─────────
 let lastT = performance.now() / 1000;
-// 自動畫質：連續一段時間掉到 40fps 以下，就降低解析度與特效（只降不升，避免忽高忽低）
-const Perf = { ema: 1 / 60, bad: 0, n: 0 };
+// 自動畫質：連續一段時間掉到 40fps 以下，就降低解析度與特效；同一關裡只降不升，避免忽高忽低。
+// 開新的一關時會試著升回一級（可能只是剛載入、或別的程式剛好在忙），升回去又掉下來就不再試
+const Perf = { ema: 1 / 60, bad: 0, n: 0, auto: false, tries: 0 };
+function perfRetry() {
+  if (!Perf.auto || !App.q || Perf.tries >= 2) return;
+  Perf.tries++; App.q--; Perf.bad = 0; Perf.n = 0; Perf.ema = 1 / 60; layout();
+}
 function perfWatch(raw) {
   if (document.hidden || raw > 1.2 || App.scene !== 'play') return; // 太久沒畫（切到別的分頁）就不算
   raw = Math.min(raw, 0.2);
   Perf.ema += (raw - Perf.ema) * Math.min(0.5, raw * 3); Perf.n += raw;
   if (Perf.n < 1.5) return; // 開頭 1.5 秒不算（載入、快取暖身）
   if (Perf.ema > 1 / 40) Perf.bad += raw; else Perf.bad = Math.max(0, Perf.bad - raw * 0.5);
-  if (Perf.bad > 2.5 && (App.q || 0) < 2) { App.q = (App.q || 0) + 1; Perf.bad = 0; Perf.n = 0; Perf.ema = 1 / 60; layout(); }
+  if (Perf.bad > 2.5 && (App.q || 0) < 2) { App.q = (App.q || 0) + 1; Perf.auto = true; Perf.bad = 0; Perf.n = 0; Perf.ema = 1 / 60; layout(); }
 }
 function loop(now) {
   const t = now / 1000, raw = t - lastT; let dt = Math.min(0.05, raw); lastT = t;
@@ -637,7 +643,7 @@ boot();
 // ───────── 測試用掛勾 ─────────
 window.__td = {
   get G() { return App.game; }, App, Store, Prog, Perf,
-  quality(q) { App.q = q; layout(); },
+  quality(q) { App.q = q; Perf.auto = false; layout(); },
   start(li, diff, endless, chal, mode) { startLevel(li || 0, diff || 'normal', !!endless, chal, mode); return App.game; },
   weekly() { return Weekly.rules(); },
   rally(t, x, y) { return setRally(App.game, t, x, y); },

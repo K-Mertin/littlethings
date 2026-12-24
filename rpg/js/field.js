@@ -11,6 +11,7 @@ const Field = {
   banner: null, fadeA: 0, slideDir: null, dirty: false,
   musicName() { return this.def ? (typeof this.def.music === 'function' ? this.def.music() : this.def.music) : 'field'; },
   load(id, x, y, dir = 'down', o = {}) {
+    if (!o.quiet && this.id !== id) Game.perfRetry();
     const def = MAPS[id]; this.id = id; this.def = def;
     const rows = MAP_ROWS[def.rows || id];
     this.h = rows.length; this.w = Math.max(...rows.map(r => r.length));
@@ -109,7 +110,7 @@ const Field = {
   moving() { return this.leader().t < 1; },
   update(dt) {
     this.t += dt;
-    if (this.banner) { this.banner.t += dt; if (this.banner.t > 2.6) this.banner = null; }
+    if (this.banner && !this.menuOn) { this.banner.t += dt; if (this.banner.t > 2.6) this.banner = null; }
     const spd = (this.slideDir ? 11 : 6.2) * (window.__speed || 1);
     let arrived = false;
     for (const p of this.party) if (p.t < 1) { p.t = Math.min(1, p.t + dt * spd); if (p === this.leader() && p.t >= 1) arrived = true; }
@@ -119,7 +120,7 @@ const Field = {
     if (this.busy || UI.busy() || this.moving() || Game.fading) return;
     if (this.slideDir) { const d = this.slideDir; this.slideDir = null; if (this.tryMove(d)) { this.sliding = true; return; } }
     this.sliding = false;
-    if (Input.pressed.cancel) { this.run(() => fieldMenu()); return; }
+    if (Input.pressed.cancel) { this.run(async () => { this.menuOn = true; try { await fieldMenu(); } finally { this.menuOn = false; } }); return; }
     if (Input.pressed.ok) { this.interact(); return; }
     const d = Input.dir;
     if (d) this.tryMove(d);
@@ -257,8 +258,8 @@ const Field = {
     g.imageSmoothingEnabled = false; g.drawImage(this.fb, V0.x + shx, V0.y + shy, w * k0, h * k0);
     this.drawOverlay(g);
     g.restore();
-    // 地名
-    if (this.banner) {
+    // 地名（打開選單時先收起來，關掉選單再繼續顯示；直拿手機時會被選單和隊伍欄蓋住）
+    if (this.banner && !this.menuOn) {
       const b = this.banner, a = Math.min(1, b.t * 3, (2.6 - b.t) * 2), fs = L.FS;
       g.globalAlpha = Math.max(0, a);
       UI.banner(g, b.text, V0.x + V0.w / 2, V0.y + fs * 2.4, fs);
