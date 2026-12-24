@@ -18,6 +18,16 @@
 | `bullet/` | 星塵彈幕 | three.js 0.187；子彈和爆炸火花的位置都是公式，直接在頂點 shader 裡算（`uniformArray` 放發射器參數） |
 | `sand/` | 沙之實驗室 | 直接用 WebGPU API（WGSL compute）；沒有 WebGPU 時用 CPU 跑同一套規則 |
 
+## 共用：看圖就會玩 `kit/`
+七款遊戲（`street/` 以外）共用一份，給還不認字的孩子：
+| 檔案 | 內容 |
+|---|---|
+| `kit/how.js` | 會動的小圖引擎（`HowStrip`），內容和 `boom/how.js` 一樣 |
+| `kit/lesson.js` | 第一次用手指玩的手勢示範（`Lesson`），內容和 `racing/lesson.js` 一樣，只有 z-index 不同 |
+| `kit/guide.js` | ES 模組入口：載入上面兩個，加上 ❓ 圖解面板 `openGuide()`、常用的大手 `tapHand`／`holdHand`／`dragHand()`、「先按這顆工具」的格子 `pickCell()` |
+
+每款自己的圖在各自的 `js/howto.js`（`cell` 每一格畫什麼、`ROWS` 面板的每一排），示範步驟是 `main.js` 的 `teach()`。看過了記在各自存檔的 `taught`（舊存檔沒有這欄，會看到一次；用滑鼠玩不會跳示範）。
+
 ## 共通原則
 - 3D 的作品用 three.js **0.187.0**（`three.webgpu.js`＋`three.tsl.js`，importmap 從 jsdelivr）。和其他遊戲的 0.160 分開，不要混用。
 - `WebGPURenderer` 沒有 WebGPU 時會自動退回 WebGL2（「WebGL 相容模式」）。要能在相容模式下也開得起來：粒子、人數要降，compute shader 不要讀長度不同的 storage buffer（見 `street/README.md`）。
