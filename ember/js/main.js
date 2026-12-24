@@ -84,7 +84,7 @@ EM.rest = function (bn) {
   EM.resetEnemies();
   EM.sfx('rest'); EM.burst(bn.x, bn.y - 20, 24, '#ffb84a', 120);
   EM.float(bn.x, bn.y - 70, '休息了・已存檔');
-  if (EM.canTravel()) EM.float(bn.x, bn.y - 92, '再按 ↑ 可以傳送', '#c9b8ff');
+  if (EM.canTravel()) EM.float(bn.x, bn.y - 92, EM.keyText('再按 {up} 可以傳送'), '#c9b8ff');
   EM.persist();
 };
 
@@ -135,9 +135,10 @@ document.getElementById('cv').addEventListener('pointerdown', e => {
   if (best === travel.sel) confirmTravel(); else { travel.sel = best; EM.sfx('ui'); }
 });
 let dialogQueue = [];
-EM.showDialog = function (text, title = '') {
+// how：對話框上面放哪一排圖解（howpics.js 的 EM.HOW）
+EM.showDialog = function (text, title = '', how = '') {
   if (EM.FAST) return;
-  dialogQueue.push({ text, title });
+  dialogQueue.push({ text: EM.keyText(text), title, how });
   if (mode === 'play') nextDialog();
 };
 function nextDialog() {
@@ -145,7 +146,10 @@ function nextDialog() {
   if (!d) { $('dialog').hidden = true; mode = 'play'; return; }
   $('dTitle').textContent = d.title; $('dTitle').hidden = !d.title;
   $('dText').textContent = d.text;
+  $('dHow').replaceChildren(...(d.how && EM.howStrip ? [EM.howStrip(d.how)] : []));
+  $('dHint').textContent = { touch: '點一下繼續 ▶', pad: '按 A 繼續', kb: '按 X／點一下 繼續' }[EM.device()];
   $('dialog').hidden = false; mode = 'dialog'; dialogT = 0;
+  if (window.HowStrip) HowStrip.wake();
   EM.sfx('page');
 }
 let dialogT = 0;
@@ -179,7 +183,7 @@ function startGame(s) {
   const A = EM.AREAS[g.lastArea];
   g.banner = { title: A.name, sub: A.en, t: 0 };
   EM.music('area');
-  if (!s.bench && !EM.FAST) EM.showDialog('灰燼城的火還在地底燃燒。\n帶著燼燈往下走，找到火的心臟。', '燼燈');
+  if (!s.bench && !EM.FAST) EM.showDialog('灰燼城的火還在地底燃燒。\n帶著燼燈往下走，找到火的心臟。', '燼燈', 'start');
 }
 function respawn() {
   const g = EM.G, s = g.save;
@@ -216,7 +220,9 @@ function step(dt) {
 }
 
 // ───────────── 畫面 ─────────────
-function showScreen(id) { for (const s of ['title', 'pause', 'help', 'ending']) $(s).hidden = s !== id; }
+function showScreen(id) { for (const s of ['title', 'pause', 'help', 'ending']) $(s).hidden = s !== id; if (id === 'help') buildHelp(); if (window.HowStrip) HowStrip.wake(); }
+// 「操作說明」上面的圖解：打開時才做，畫現在這種裝置的按鍵
+function buildHelp() { if (EM.howGrid) $('hHow').replaceChildren(...EM.howGrid()); $('help').scrollTop = 0; }
 function fmt(t) { const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = Math.floor(t % 60); return (h ? h + ':' : '') + String(m).padStart(h ? 2 : 1, '0') + ':' + String(s).padStart(2, '0'); }
 function buildTitle() {
   save = EM.loadSave();
@@ -279,13 +285,13 @@ addEventListener('touchstart', markTouch, { passive: true });
 // 動作鍵（跳、砍、衝刺、回復）：手指按著可以滑到旁邊的鍵（例如從衝刺滑到跳），不用抬起來重按
 const SLIDE = new Set(['jump', 'attack', 'dash', 'heal']);
 const ptr = new Map();   // pointerId → 目前按著的動作鍵
-const press = (btn, on) => { const k = btn.dataset.k; EM.touch[k] = on; btn.classList.toggle('on', on); };
+const press = (btn, on) => { const k = btn.dataset.k; EM.touch[k] = on; if (on) EM.tapped[k] = true; btn.classList.toggle('on', on); };
 document.querySelectorAll('[data-k]').forEach(btn => {
   const k = btn.dataset.k;
   if (SLIDE.has(k)) {
     btn.addEventListener('pointerdown', e => { e.preventDefault(); ptr.set(e.pointerId, btn); press(btn, true); audio(); });
   } else {
-    const down = e => { e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch (err) {} EM.touch[k] = true; btn.classList.add('on'); audio(); };
+    const down = e => { e.preventDefault(); try { btn.setPointerCapture(e.pointerId); } catch (err) {} EM.touch[k] = true; EM.tapped[k] = true; btn.classList.add('on'); audio(); };
     const up = e => { e.preventDefault(); EM.touch[k] = false; btn.classList.remove('on'); };
     btn.addEventListener('pointerdown', down); btn.addEventListener('pointerup', up); btn.addEventListener('pointercancel', up); btn.addEventListener('lostpointercapture', up);
   }
@@ -307,6 +313,24 @@ const lift = e => {
   if (![...ptr.values()].includes(was)) press(was, false);
 };
 addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+
+// 觸控鈕跟著情況變：提示說到的鈕會一閃一閃（按過就不閃了）、還沒拿到衝刺時衝刺鈕是暗的
+const padBtn = {}; document.querySelectorAll('.tb[data-k]').forEach(b => { padBtn[b.dataset.k] = b; });
+const used = new Set();   // 這次玩已經按過的鈕
+let padT = 0;
+function syncPad(dt) {
+  if ((padT -= dt) > 0 || !document.body.classList.contains('touch')) return;
+  padT = 0.12;
+  const g = EM.G, P = g.P, s = g.save, want = mode === 'play' ? EM.hintKeys() : new Set();
+  for (const k in padBtn) if (EM.touch[k]) used.add(k);
+  for (const k of used) want.delete(k);
+  if (mode === 'travel') { want.add('left'); want.add('right'); want.add('jump'); }   // 選篝火：左右選、跳出發
+  else if (mode !== 'play') want.clear();
+  else if (P.interact && P.restedAt !== P.interact.ref.id) want.add('up');             // 站在篝火、石碑旁邊
+  if (mode === 'play' && P.hp < s.maxHp && P.energy >= 33 && P.grounded && !g.fight && !used.has('heal')) want.add('heal');   // 受傷了、燼也夠：可以回復
+  for (const k in padBtn) padBtn[k].classList.toggle('hot', want.has(k) && !P.dead);
+  padBtn.dash.classList.toggle('off', !s.abil.dash);
+}
 
 // ───────────── 主迴圈 ─────────────
 let last = performance.now(), acc = 0, hold = false;
@@ -340,7 +364,7 @@ function frame(now) {
     else if (IN.pressed.jump || IN.pressed.ok) confirmTravel();
     else if (IN.pressed.attack || IN.pressed.dash || IN.pressed.pause || IN.pressed.map) { closeTravel(); EM.sfx('ui'); }
   } else if (mode === 'dialog') {
-    dialogT += dt;
+    dialogT += dt; EM.G.flash = Math.max(0, EM.G.flash - dt * 2);   // 拿到能力的白光要退掉，不然對話框開著時整個畫面一直是白的
     if (dialogT > 0.25 && (IN.pressed.jump || IN.pressed.attack || IN.pressed.up || IN.pressed.ok)) nextDialog();
   } else if (mode === 'pause') {
     if (IN.pressed.pause) setPause(false);
@@ -348,6 +372,7 @@ function frame(now) {
     if (IN.pressed.ok || IN.pressed.jump) { if (!$('tContinue').hidden) $('tContinue').click(); else $('tNew').click(); }
   }
   if (EM.G && mode !== 'title') {
+    syncPad(dt);
     EM.render(dt);
     if (mode === 'map') EM.drawMap();
     else if (mode === 'travel') EM.drawMap(travel);

@@ -768,17 +768,25 @@ const Render = (() => {
   }
 
   // ───────── 圖解的小場景（howto.js 用）─────────
-  // 在 100×100 的小畫布上開一個小窗，看第一關真正的地圖：(x0, y0) 是左上角（格）、cells 是看得到幾格寬。
+  // li：看哪一關的地圖（預設第一關；第三章的機關用那一關自己的地圖）。
+  // 在 100×100 的小畫布上開一個小窗，看那一關真正的地圖：(x0, y0) 是左上角（格）、cells 是看得到幾格寬。
   // fn 收到一組「照遊戲的畫法畫」的小工具，座標都是地圖上的格子。V、dpr 只在畫的時候借用，不影響正在玩的那一局。
   const miniBg = {};
-  let miniG = null;
-  function mini(ctx, x0, y0, cells, time, fn) {
+  const miniGs = {};
+  // 第三章機關的初始狀態（和 sim.js 開局時一樣，但全部都準備好了）
+  function miniGame(li) {
+    if (miniGs[li]) return miniGs[li];
+    const G = miniGs[li] = fakeGame(li), L = G.L;
+    return Object.assign(G, { state: 'run', gold: 999, nests: [], braziers: [], spawners: [], belt: L.belts ? { on: 0, cd: 0, max: BELT.cd } : null,
+      traps: (L.traps || []).map(([x, y], i) => { const p = nearPath(G, x + 0.5, y + 0.5); return { i, cx: x + 0.5, cy: y + 0.5, tx: lerp(p.x, x + 0.5, 0.12), ty: lerp(p.y, y + 0.5, 0.12), cd: 0, max: TRAP.cd }; }) });
+  }
+  function mini(ctx, x0, y0, cells, time, fn, li = 0) {
     const keep = [V, dpr, lastG], s = 100 / cells, M = 1.5;
     const d = clamp(Math.ceil((ctx.getTransform ? ctx.getTransform().a : 2) * 2) / 2, 1, 3.5);
-    if (!miniG) miniG = fakeGame(0);
+    const miniG = miniGame(li);
     lastG = miniG; dpr = d;
     try {
-      const W = (COLS + M * 2) * s, H = (ROWS + M * 2) * s, key = cells + '@' + d;
+      const W = (COLS + M * 2) * s, H = (ROWS + M * 2) * s, key = li + ':' + cells + '@' + d;
       if (!miniBg[key]) {
         const c = miniBg[key] = Gfx.canvas(W * d, H * d), x = c.getContext('2d'); x.scale(d, d);
         V = makeView(s, false, M * s, M * s);
@@ -790,7 +798,8 @@ const Render = (() => {
       Crew.setDpr(d); budReset(100, 100, s);
       const P = V.P;
       fn({
-        s, P,
+        s, P, G: miniG,
+        mech(ui) { Mech3Art.ground(ctx, miniG, s, time, ui || {}, V, d); },   // 雪崩陷阱、碎石、輸送帶
         // 塔：u 可以指定大小（畫在卡片上）；o.build 0→1 施工中、o.flash 0→1 升級閃光、o.pull 弓拉開多少、o.rec 後座力
         tower(k, tier, x, y, o) { const [a, b] = P(x, y); this.towerAt(k, tier, a, b, s, o); },
         towerAt(k, tier, a, b, u, o) {
@@ -815,7 +824,7 @@ const Render = (() => {
         tile(x, y, on) { const [a, b] = P(x, y); rrect(ctx, a - s * 0.44, b - s * 0.44, s * 0.88, s * 0.88, s * 0.18); ctx.fillStyle = on ? 'rgba(255,220,100,.22)' : 'rgba(255,255,240,.12)'; ctx.fill(); brackets(ctx, a, b, s * (on ? 0.92 : 0.8), on ? '#ffd84a' : 'rgba(255,255,240,.6)', on ? 2 : 1); },
         meteor(x, y, u) { if (u >= 0 && u <= 1) drawProjectiles(ctx, { projs: [{ k: 'meteor', x0: x + 1.5, y0: y - 2.5, x: lerp(x + 1.5, x, u), y: lerp(y - 2.5, y, u), tx: x, ty: y, tt: u, T: 1, h: 7 * (1 - u), r: 1.15 }] }, s, s * Art.HS, time, 0); },
       });
-    } finally { [V, dpr, lastG] = keep; Crew.setDpr(dpr); }
+    } finally { [V, dpr, lastG] = keep; Crew.setDpr(dpr); if (V) Mech3Art.setView(V, dpr); }
   }
 
   // ───────── 每幀 ─────────

@@ -278,7 +278,10 @@ function buildMenu() {
   const ar = $('arenaRow'); ar.innerHTML = Object.entries(ARENAS).map(([k, a]) => `<button class="opt" data-a="${k}">${a.name}</button>`).join('') + '<button class="opt" data-a="random">隨機</button>';
   bind('arenaRow', 'arena', b => b.dataset.a, () => store.set('arena', menuState.arena));
   buildStageRow();
-  $('helpBtn').onclick = () => { $('help').hidden = !$('help').hidden; };
+  $('helpBtn').onclick = () => {
+    const h = $('help'); h.hidden = !h.hidden;
+    if (!h.hidden) h.scrollIntoView({ block: 'start', behavior: 'smooth' });   // 說明在卡片最下面，不捲過去的話按了像沒反應
+  };
   $('startBtn').onclick = startGame;
   $('resumeBtn').onclick = () => togglePause(false);
   $('restartBtn').onclick = () => { $('pause').hidden = true; startGame(true); };

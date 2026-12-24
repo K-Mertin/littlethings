@@ -134,7 +134,7 @@
       },
       mech: {
         back: 'n', title: '齒輪機關',
-        draw: s => A.closeBg('#8a6a48', 'gear') + `<g transform="translate(-40 -160) scale(1.4)" filter="url(#ds)">${mech(s, s.mechOk, 'translate(-40 -160) scale(1.4)')}</g>` + A.txt(500, 36, '相鄰兩個齒輪的號碼加起來，要剛好等於刻著的「間距」。', 23, '#fff3dc', 'middle', 700, 'stroke="#3b2a1f" stroke-width="5" paint-order="stroke"') + A.light(),
+        draw: s => A.closeBg('#8a6a48', 'gear') + `<g transform="translate(-40 -160) scale(1.4)" filter="url(#ds)">${mech(s, s.mechOk, 'translate(-40 -160) scale(1.4)')}</g>` + A.cap(36, '相鄰兩個齒輪的號碼加起來，要剛好等於刻著的「間距」。', 23, '#fff3dc', 700, 'stroke="#3b2a1f" stroke-width="5" paint-order="stroke"') + A.light(),
         hot: s => layout(s).pts.slice(1, 5).map((p, i) => ({ id: 'peg' + i, c: [-40 + p[0] * 1.4, -160 + p[1] * 1.4, 46], on: C => { if (s.mechOk) return; if (s.peg[i]) { C.give('gear' + s.peg[i], true); s.peg[i] = null; Snd.play('select'); } else G.toast('一根空的軸。拿著齒輪點這裡就能裝上去。'); }, use: Object.fromEntries([3, 4, 5, 6, 7].map(n => ['gear' + n, C => { if (s.mechOk) return; if (s.peg[i]) { C.give('gear' + s.peg[i], true); } C.take('gear' + n); s.peg[i] = n; Snd.play('click'); checkMech(C); }])) })),
       },
       e: {

@@ -5,7 +5,8 @@ const EM = window.EM;
 const { T, TL } = EM;
 const G = () => EM.G;
 
-const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let ctx = cv.getContext('2d');   // 圖解（howpics.js）借用這些畫法時會暫時換成小畫布
 const lcv = document.createElement('canvas'), lctx = lcv.getContext('2d');
 let W = 0, H = 0, DPR = 1, S = 1, VW = 0, VH = 0;
 const VIEW_H = 13 * T;
@@ -27,12 +28,20 @@ const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
 // ───────────── 攝影機 ─────────────
 const cam = EM.cam = { x: 0, y: 0, room: -1 };
+// 觸控按鈕會蓋住畫面：橫拿時左右兩邊、直拿時下面各讓出一塊，走到房間邊邊時主角才不會躲在按鈕底下
+function padRoom() {
+  if (!document.body.classList.contains('touch')) return [0, 0, 0];
+  if (H > W) return [0, 0, 200 / S];
+  const most = Math.max(0, VW / 2 - 3 * T);
+  return [Math.min(most, 214 / S), Math.min(most, 196 / S), 0];
+}
 function camTarget() {
-  const g = G(), P = g.P, R = g.W.rooms[g.roomIdx];
-  let tx = P.x - VW / 2 + P.face * 40, ty = P.y - 20 - VH / 2;
+  const g = G(), P = g.P, R = g.W.rooms[g.roomIdx], [ml, mr, mb] = padRoom(), vh = VH - mb;
+  let tx = P.x - VW / 2 + P.face * 40, ty = P.y - 20 - vh / 2;
   const rx = R.x * T, ry = R.y * T, rw = R.w * T, rh = R.h * T;
-  tx = rw <= VW ? rx + (rw - VW) / 2 : Math.max(rx, Math.min(rx + rw - VW, tx));
-  ty = rh <= VH ? ry + (rh - VH) / 2 : Math.max(ry, Math.min(ry + rh - VH, ty));
+  const lo = rx - ml, hi = rx + rw - VW + mr;
+  tx = hi <= lo ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, tx));
+  ty = rh <= vh ? ry + (rh - vh) / 2 : Math.max(ry, Math.min(ry + rh - vh, ty));
   return [tx, ty];
 }
 EM.snapCam = () => { [cam.x, cam.y] = camTarget(); cam.room = G().roomIdx; };
@@ -440,6 +449,66 @@ function drawProj(p, t) {
   ctx.restore();
 }
 
+// ───────────── 按鍵圖示 ─────────────
+// 畫一顆按鍵（kb 方形鍵帽、pad 圓鈕、touch 和畫面上的觸控鈕同一個顏色），中心在 (x, y)、半徑 r；on＝按著
+const CAP_COL = { jump: [255, 184, 74], dash: [120, 190, 255], attack: [242, 230, 208], heal: [255, 210, 120] };
+function drawCap(k, x, y, r, on) {
+  const dev = EM.device(), label = EM.KEYCAP[dev][k][0], col = CAP_COL[k] || [242, 230, 208];
+  ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (dev === 'kb') {
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; rr(ctx, x - r, y - r + 2.5, r * 2, r * 2, r * 0.35); ctx.fill();
+    ctx.fillStyle = on ? '#ffd88a' : '#e9e2d4'; rr(ctx, x - r, y - r + (on ? 1.5 : 0), r * 2, r * 2 - 1.5, r * 0.35); ctx.fill();
+    ctx.fillStyle = '#1a1420';
+  } else {
+    ctx.fillStyle = '#17131f'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    ctx.fillStyle = rgba(col, on ? 0.6 : 0.24); ctx.strokeStyle = rgba(col, on ? 1 : 0.75); ctx.lineWidth = Math.max(1.2, r * 0.12); ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff6e4';
+  }
+  ctx.font = `800 ${r * (label.length > 1 ? 0.78 : 1.15)}px ${FONT}`; ctx.fillText(label, x, y + (dev === 'kb' && on ? 1.5 : 0.5));
+  ctx.restore();
+}
+// 場景裡的提示：字和按鍵圖示排成一行，置中。太長就分成兩行（手機直拿時整行會超出畫面）
+const hintCache = new Map();
+function drawHint(text, x, y) {
+  let parts = hintCache.get(text);
+  if (!parts) { parts = text.split(/(\{\w+\})/).filter(Boolean).map(s => s[0] === '{' ? { k: s.slice(1, -1) } : { s }); hintCache.set(text, parts); }
+  ctx.save(); ctx.font = `600 14px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const wd = p => p.k ? 28 : ctx.measureText(p.s).width + 4, w = parts.reduce((a, p) => a + wd(p), 0);
+  // 不要超出畫面左右（主角站在房間邊邊時）
+  x = Math.max(cam.x + w / 2 + 10, Math.min(cam.x + VW - w / 2 - 10, x));
+  const base = ctx.globalAlpha;
+  ctx.globalAlpha = base * 0.6; ctx.fillStyle = '#0a0812'; rr(ctx, x - w / 2 - 12, y - 17, w + 24, 34, 17); ctx.fill(); ctx.globalAlpha = base;
+  let px = x - w / 2;
+  for (const p of parts) { if (p.k) drawCap(p.k, px + 14, y, 12, false); else { ctx.fillStyle = '#f0eafa'; ctx.fillText(p.s, px + 2, y); } px += wd(p); }
+  ctx.restore();
+}
+// 現在看得到的提示裡有哪些按鍵（觸控：畫面上真的那幾顆鈕會跟著亮，見 main.js 的 syncPad）
+EM.hintKeys = () => {
+  const g = G(), P = g.P, out = new Set();
+  for (const h of g.W.hints) {
+    if (h.room !== g.roomIdx || Math.abs(P.x - h.x) > 200 || Math.abs(P.y - h.y) > 260) continue;
+    if ((h.need && g.save.abil[h.need]) || (h.have && !g.save.abil[h.have])) continue;
+    for (const m of h.text.matchAll(/\{(\w+)\}/g)) out.add(m[1]);
+  }
+  return out;
+};
+function drawFire(bn, lit, t) {
+  ctx.fillStyle = '#2b2230'; ctx.beginPath(); ctx.ellipse(bn.x, bn.y - 2, 20, 5, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#4a3528'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(bn.x - 14, bn.y - 2); ctx.lineTo(bn.x + 10, bn.y - 10); ctx.moveTo(bn.x + 14, bn.y - 2); ctx.lineTo(bn.x - 10, bn.y - 10); ctx.stroke();
+  const fh = (lit ? 26 : 16) + Math.sin(t * 9 + bn.x) * 3;
+  const fg = ctx.createLinearGradient(0, bn.y - 6, 0, bn.y - 6 - fh); fg.addColorStop(0, '#fff2c0'); fg.addColorStop(0.4, '#ffb04a'); fg.addColorStop(1, 'rgba(255,80,30,0)');
+  ctx.fillStyle = fg; ctx.beginPath(); ctx.moveTo(bn.x - 9, bn.y - 6); ctx.quadraticCurveTo(bn.x - 6 + Math.sin(t * 7) * 3, bn.y - 6 - fh, bn.x + Math.sin(t * 5) * 2, bn.y - 6 - fh); ctx.quadraticCurveTo(bn.x + 6, bn.y - fh * 0.6, bn.x + 9, bn.y - 6); ctx.fill();
+}
+// 生命（菱形）和燼（圓）：HUD 和圖解共用
+function drawHp(x, y, full, k = 1) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4); ctx.scale(k, k);
+  ctx.fillStyle = full ? '#f2e6d0' : 'rgba(10,8,18,.6)'; ctx.fillRect(-6.5, -6.5, 13, 13);
+  ctx.strokeStyle = full ? '#ffb84a' : 'rgba(242,230,208,.35)'; ctx.lineWidth = 1.5; ctx.strokeRect(-6.5, -6.5, 13, 13);
+  ctx.restore();
+}
+// 圖解用：把畫法借給一塊小畫布
+EM.withCtx = (g, fn) => { const keep = ctx, km = mk; ctx = g; mk = 1; try { fn({ player: drawPlayer, enemy: drawEnemy, fire: drawFire, tile: tileSprite, cap: drawCap, hp: drawHp, mapFlame, mapYou, mapBoss, mapItem }); } finally { ctx = keep; mk = km; } };
+
 // ───────────── 主繪圖 ─────────────
 EM.render = function (dt) {
   const g = G();
@@ -533,12 +602,7 @@ EM.render = function (dt) {
   // 篝火
   for (const bn of Wd.benches) {
     if (!vis(bn.x, bn.y)) continue;
-    const lit = g.save.bench === bn.id;
-    ctx.fillStyle = '#2b2230'; ctx.beginPath(); ctx.ellipse(bn.x, bn.y - 2, 20, 5, 0, 0, 7); ctx.fill();
-    ctx.strokeStyle = '#4a3528'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(bn.x - 14, bn.y - 2); ctx.lineTo(bn.x + 10, bn.y - 10); ctx.moveTo(bn.x + 14, bn.y - 2); ctx.lineTo(bn.x - 10, bn.y - 10); ctx.stroke();
-    const fh = (lit ? 26 : 16) + Math.sin(t * 9 + bn.x) * 3;
-    const fg = ctx.createLinearGradient(0, bn.y - 6, 0, bn.y - 6 - fh); fg.addColorStop(0, '#fff2c0'); fg.addColorStop(0.4, '#ffb04a'); fg.addColorStop(1, 'rgba(255,80,30,0)');
-    ctx.fillStyle = fg; ctx.beginPath(); ctx.moveTo(bn.x - 9, bn.y - 6); ctx.quadraticCurveTo(bn.x - 6 + Math.sin(t * 7) * 3, bn.y - 6 - fh, bn.x + Math.sin(t * 5) * 2, bn.y - 6 - fh); ctx.quadraticCurveTo(bn.x + 6, bn.y - fh * 0.6, bn.x + 9, bn.y - 6); ctx.fill();
+    drawFire(bn, g.save.bench === bn.id, t);
   }
   // 石碑
   for (const tb of Wd.tablets) {
@@ -599,15 +663,17 @@ EM.render = function (dt) {
     if ((h.need && g.save.abil[h.need]) || (h.have && !g.save.abil[h.have])) continue;
     const d = Math.abs(P.x - h.x);
     if (d > 260) continue;
+    if (P.interact && Math.abs(P.interact.ref.x - h.x) < 150 && Math.abs(P.interact.ref.y - h.y - 60) < 20) continue;   // 站到篝火、石碑旁邊時只留那顆按鍵的小牌子，不要疊在一起
     ctx.globalAlpha = Math.max(0, 1 - d / 260) * 0.9;
-    ctx.font = `600 14px ${FONT}`; ctx.fillStyle = '#e8e2f5'; ctx.fillText(h.text, h.x, h.y);
+    drawHint(h.text, h.x, h.y);
   }
   ctx.globalAlpha = 1;
   if (P.interact && !P.dead && !g.dialog) {
-    const it = P.interact.ref, label = P.interact.kind === 'bench' ? (P.restedAt === it.id && EM.canTravel() ? '↑ 傳送' : '↑ 休息') : '↑ 閱讀';
-    ctx.font = `700 13px ${FONT}`; const w = ctx.measureText(label).width + 16;
-    ctx.fillStyle = 'rgba(10,8,18,.75)'; rr(ctx, it.x - w / 2, it.y - 64, w, 22, 11); ctx.fill();
-    ctx.fillStyle = '#ffe2a8'; ctx.fillText(label, it.x, it.y - 53);
+    const it = P.interact.ref, label = P.interact.kind === 'bench' ? (P.restedAt === it.id && EM.canTravel() ? '傳送' : '休息') : '閱讀';
+    ctx.font = `700 13px ${FONT}`; const w = ctx.measureText(label).width + 44, up = Math.sin(t * 5) * 1.5;
+    ctx.fillStyle = 'rgba(10,8,18,.8)'; rr(ctx, it.x - w / 2, it.y - 68, w, 28, 14); ctx.fill();
+    drawCap('up', it.x - w / 2 + 16, it.y - 54 + up, 10, true);
+    ctx.textAlign = 'left'; ctx.fillStyle = '#ffe2a8'; ctx.fillText(label, it.x - w / 2 + 32, it.y - 53); ctx.textAlign = 'center';
   }
   ctx.font = `800 14px ${FONT}`;
   for (const f of g.floats) { ctx.globalAlpha = Math.max(0, 1 - f.t / 1.2); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y - f.t * 30); }
@@ -686,11 +752,7 @@ function drawHud(g) {
   ctx.fillStyle = '#fff'; ctx.font = `800 12px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(Math.floor(P.energy / 33), ox, oy + 1);
   // 生命
   for (let i = 0; i < s.maxHp; i++) {
-    const x = ox + 40 + i * 22, y = oy - 6, full = i < P.hp;
-    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = full ? '#f2e6d0' : 'rgba(10,8,18,.6)'; ctx.fillRect(-6.5, -6.5, 13, 13);
-    ctx.strokeStyle = full ? '#ffb84a' : 'rgba(242,230,208,.35)'; ctx.lineWidth = 1.5; ctx.strokeRect(-6.5, -6.5, 13, 13);
-    ctx.restore();
+    drawHp(ox + 40 + i * 22, oy - 6, i < P.hp);
   }
   // 印記
   if (s.sigils) for (let i = 0; i < s.sigils; i++) { ctx.fillStyle = '#c79bff'; ctx.beginPath(); ctx.arc(ox + 44 + i * 14, oy + 16, 4, 0, 7); ctx.fill(); }
@@ -721,8 +783,9 @@ function drawHud(g) {
 
 // ───────────── 地圖 ─────────────
 // 地圖的位置大小（地圖和篝火傳送共用；觸控點篝火也用這個換算）
+const mapDrop = () => W < 520 && document.body.classList.contains('touch') ? 44 : 0;   // 手機直拿：標題放到「地圖、暫停」鈕下面，才不會疊在一起
 function mapLayout() {
-  const Wd = G().W, short = H < 450, top = short ? 56 : 64, bot = short ? 70 : 80;
+  const Wd = G().W, short = H < 450, top = (short ? 56 : 64) + mapDrop(), bot = short ? 70 : 80;
   const cell = Math.max(8, Math.min((W - 40) / Wd.GW, (H - top - bot) / Wd.GH));
   const ox = (W - cell * Wd.GW) / 2, oy = top + Math.max(0, (H - top - bot - cell * Wd.GH) / 2);
   return { cell, ox, oy, sx: cell / EM.CW, sy: cell / EM.CH, bottom: oy + cell * Wd.GH };
@@ -775,11 +838,11 @@ EM.drawMap = function (travel) {
   const touch = document.body.classList.contains('touch'), pad = EM.usingPad && !touch;
   const small = W < 700 || H < 450;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#f2e6d0'; ctx.font = `800 ${small ? 18 : 20}px ${FONT}`; ctx.fillText(travel ? '篝火傳送' : '地圖', W / 2, small ? 22 : 26);
+  ctx.fillStyle = '#f2e6d0'; ctx.font = `800 ${small ? 18 : 20}px ${FONT}`; ctx.fillText(travel ? '篝火傳送' : '地圖', W / 2, (small ? 22 : 26) + mapDrop());
   if (travel) {
     const to = travel.list[travel.sel], here = to.id === travel.from.id;
     ctx.font = `700 ${small ? 13 : 14}px ${FONT}`; ctx.fillStyle = here ? 'rgba(242,230,208,.6)' : '#ffe2a8';
-    ctx.fillText(`${here ? '（這裡）' : '前往'}　${Wd.rooms[to.room].name}　·　${EM.AREAS[Wd.rooms[to.room].area].name}　${travel.sel + 1} / ${travel.list.length}`, W / 2, small ? 44 : 50);
+    ctx.fillText(`${here ? '（這裡）' : '前往'}　${Wd.rooms[to.room].name}　·　${EM.AREAS[Wd.rooms[to.room].area].name}　${travel.sel + 1} / ${travel.list.length}`, W / 2, (small ? 44 : 50) + mapDrop());
   }
   for (const R of Wd.rooms) {
     if (!seen(R)) continue;
