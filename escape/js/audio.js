@@ -92,6 +92,7 @@ const Snd = {
       case 'drip': this.tone(1400, 0.12, 'sine', 0.05, 700); break;
       case 'match': this.noise(0.3, 0.2, 5000, 1500, 0, 'highpass'); this.noise(0.6, 0.06, 900, 300, 0.2); break;
       case 'swoosh': this.noise(0.35, 0.12, 400, 2400, 0, 'bandpass'); break;
+      case 'carol': [[67, 0], [69, 1.5], [67, 2], [64, 3], [67, 6], [69, 7.5], [67, 8], [64, 9], [74, 12], [74, 14], [71, 15], [72, 18], [72, 20], [67, 21]].forEach(([n, t]) => this.bell(NOTE(n + 12), t * 0.24, 0.1, 1.8)); break; // 〈平安夜〉的開頭
       case 'chime':this.bell(NOTE(76), 0, 0.12, 2); this.bell(NOTE(72), 0.5, 0.12, 2.4); break;
     }
   },

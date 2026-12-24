@@ -38,6 +38,7 @@ function CaseCtrl(def, resume) {
     if (S.type === 'spot') setTimeout(() => C.openSpot(), 300);
     if (S.type === 'order') setTimeout(() => C.openOrder(), 300);
     if (S.type === 'liar') setTimeout(() => C.openLiar(), 300);
+    if (S.type === 'match') setTimeout(() => C.openMatch(), 300);
   };
   C.next = () => { C.st++; if (C.st >= D.stages.length) { C.finish(); return; } C.enterStage(); };
 
@@ -84,7 +85,7 @@ function CaseCtrl(def, resume) {
         $('#tActs').hidden = false;
         $('#bPrev').disabled = C.line === 0; $('#bNext').textContent = C.line === S.lines.length - 1 ? '從頭 ↺' : '下一句 ›';
       } else {
-        G.paint(D.scene.draw(C.s, C) + `<rect width="1000" height="625" fill="#1a1020" opacity=".45"/>` + A.txt(500, 300, { grid: '整理大家的行蹤……', pick: '仔細比對看看……', spot: '仔細看看照片……', order: '把事情照順序排好……', liar: '誰在說謊？' }[S.type] || '真相只有一個……', 40, '#fff3dc', 'middle', 900), [{ id: 'reopen', r: [0, 0, 1000, 625], on: () => ({ grid: C.openGrid, pick: C.openPick, spot: C.openSpot, order: C.openOrder, liar: C.openLiar }[S.type] || C.openAccuse)() }]);
+        G.paint(D.scene.draw(C.s, C) + `<rect width="1000" height="625" fill="#1a1020" opacity=".45"/>` + A.txt(500, 300, { grid: '整理大家的行蹤……', pick: '仔細比對看看……', spot: '仔細看看照片……', order: '把事情照順序排好……', liar: '誰在說謊？', match: '把標籤接回去……' }[S.type] || '真相只有一個……', 40, '#fff3dc', 'middle', 900), [{ id: 'reopen', r: [0, 0, 1000, 625], on: () => ({ grid: C.openGrid, pick: C.openPick, spot: C.openSpot, order: C.openOrder, liar: C.openLiar, match: C.openMatch }[S.type] || C.openAccuse)() }]);
         $('#tActs').hidden = true;
       }
       $('#invInfo').hidden = false;
@@ -135,7 +136,8 @@ function CaseCtrl(def, resume) {
     } else {
       C.miss++; C.hearts--; Snd.play('hurt'); C.s.face = 't';
       document.body.classList.remove('shake'); void document.body.offsetWidth; document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 500);
-      const bad = [{ w: S.who, e: 'a', t: S.wrong || '「這個東西，跟我剛剛說的話有什麼關係？」' }, `出示「${D.ev[ev].n}」好像不對……`];
+      const tip = S.bad && (S.bad[C.line + ':' + ev] || S.bad[ev]); // 這一句配這件證物為什麼不對（第 8 件）
+      const bad = [{ w: S.who, e: 'a', t: S.wrong || '「這個東西，跟我剛剛說的話有什麼關係？」' }, tip || `出示「${D.ev[ev].n}」好像不對……`];
       if (C.hearts <= 0) { C.hearts = 5; C.line = 0; bad.push('信用用光了！整理一下思緒，從頭再聽一次證詞吧。'); }
       G.dlg(bad, () => C.render(), { stage: C.stageFn });
     }
@@ -151,7 +153,7 @@ function CaseCtrl(def, resume) {
   // 指認
   C.openAccuse = () => {
     const S = stage();
-    const body = G.modal(`<h3>${S.ask}</h3><p class="sub">選出你認為的犯人。</p><div class="choices">${S.who.map(k => `<button class="choice" data-s="${k}">${Face.draw(k, 'n')}${PEOPLE[k].n}</button>`).join('')}</div><p class="msg"></p>`, { w: 600, noClose: false });
+    const body = G.modal(`<h3>${S.ask}</h3><p class="sub">${S.whoSub || '選出你認為的犯人。'}</p><div class="choices">${S.who.map(k => `<button class="choice" data-s="${k}">${Face.draw(k, 'n')}${PEOPLE[k].n}</button>`).join('')}</div><p class="msg"></p>`, { w: 600, noClose: false });
     body.onclick = e => {
       const b = e.target.closest('[data-s]'); if (!b) return;
       if (b.dataset.s !== S.ans) { C.miss++; W.fail(body, S.wrongWho || '再想想看，誰的話前後矛盾？'); return; }
@@ -159,7 +161,7 @@ function CaseCtrl(def, resume) {
       const b2 = G.modal(`<h3>${S.evAsk}</h3><p class="sub">從證物簿中選出決定性的證據。</p><div class="choices">${C.ev.map(id => `<button class="choice" data-e="${id}"><svg viewBox="0 0 100 100">${D.ev[id].ic()}</svg>${D.ev[id].n}</button>`).join('')}</div><p class="msg"></p>`, { w: 600 });
       b2.onclick = e2 => {
         const c = e2.target.closest('[data-e]'); if (!c) return;
-        if (c.dataset.e !== S.ev) { C.miss++; W.fail(b2, '這個證物還不夠決定性……'); return; }
+        if (c.dataset.e !== S.ev) { C.miss++; W.fail(b2, (S.evNo && S.evNo[c.dataset.e]) || '這個證物還不夠決定性……'); return; }
         $('#modal').hidden = true; G.onClose = null;
         G.dlg([{ bang: '真相大白！', kind: 'gold' }, ...S.win], () => C.next());
       };
@@ -213,6 +215,64 @@ function CaseCtrl(def, resume) {
       if (b.dataset.l !== S.ans) { C.miss++; W.fail(body, (S.no && S.no[b.dataset.l]) || '如果他說謊，其他三個人的話就會互相打架……再想想。'); return; }
       W.success(C, body, S.okMsg || '找到說謊的人了！', () => { C.addEv(S.give, true); G.dlg(S.win, () => C.next(), { stage: C.stageFn }); }, 900);
     };
+  };
+  // 接撕痕（第 8 件）：標籤背面黏著一小塊包裝紙，花紋和撕開的形狀都對上，才是它本來的禮物
+  C.openMatch = () => {
+    const S = stage(), got = C.s.mt || (C.s.mt = {}); // 禮物 → 接回去的標籤（只留下接對的）
+    let sel = null, bad = null, busy = false, dg = null, noClick = 0;
+    const used = t => Object.values(got).includes(t);
+    const draw = () => `<div class="mtGifts">${S.gifts.map(g => `<button class="mtG${got[g] ? ' fit' : ''}${bad && bad.g === g ? ' bad' : ''}" data-g="${g}" aria-label="禮物">${S.gift(g, got[g] || (bad && bad.g === g ? bad.t : null), !got[g])}</button>`).join('')}</div>` +
+      `<div class="mtTags">${S.tags.map(t => `<button class="mtT${sel === t.id ? ' on' : ''}${used(t.id) || (bad && bad.t === t.id) ? ' gone' : ''}" data-t="${t.id}" aria-label="${esc(t.n)}的標籤">${S.tag(t.id)}</button>`).join('')}</div>`;
+    const body = G.modal(`<h3>${S.title}</h3><p class="sub">${S.sub}</p><div class="mtW">${draw()}</div><p class="msg"></p>`, { w: 720, cls: 'wide' });
+    const wrap = body.querySelector('.mtW'), msg = body.querySelector('.msg');
+    const upd = () => { wrap.innerHTML = draw(); };
+    const say = (t, ok) => { msg.className = 'msg' + (ok ? ' ok' : ''); msg.textContent = t; };
+    const put = (t, g) => {
+      if (busy || got[g] || used(t)) return;
+      sel = null;
+      if (S.ans[t] === g) {
+        got[g] = t; upd(); C.save();
+        if (Object.keys(got).length < S.gifts.length) { Snd.play('pick'); say('剛剛好！接起來了。', 1); return; }
+        busy = true;
+        W.success(C, body, S.okMsg, () => { C.ev = C.ev.filter(x => !(S.drop || []).includes(x)); C.addEv(S.give, true); G.dlg(S.win, () => C.next(), { stage: C.stageFn }); }, 1100);
+        return;
+      }
+      C.miss++; busy = true; bad = { t, g }; upd(); W.fail(body, S.why(t, g)); C.save();
+      setTimeout(() => { busy = false; bad = null; if (wrap.isConnected) upd(); }, 1300);
+    };
+    wrap.onclick = e => {
+      if (busy || performance.now() < noClick) return;
+      const t = e.target.closest('[data-t]'), g = e.target.closest('[data-g]');
+      if (t) { sel = sel === t.dataset.t ? null : t.dataset.t; Snd.play('select'); upd(); say(''); }
+      else if (g && !got[g.dataset.g]) { if (sel) put(sel, g.dataset.g); else say('先點下面的一張標籤。'); }
+    };
+    // 還沒動手以前，一隻小手示範「把標籤帶到上面的禮物」（只比動作，不洩漏答案；一碰畫面就收起來）
+    if (!Object.keys(got).length) setTimeout(() => {
+      const a = wrap.isConnected && !sel && !busy && wrap.querySelector('.mtTags'), b = a && wrap.querySelector('.mtGifts'); if (!a) return;
+      const r = wrap.getBoundingClientRect(), ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(), h = document.createElement('div');
+      h.className = 'mtHand'; h.innerHTML = HAND; h.style.cssText = `--x:${r.width / 2}px;--y0:${ra.top - r.top + ra.height * 0.45}px;--y1:${rb.top - r.top + rb.height * 0.5}px`; wrap.appendChild(h);
+    }, 700);
+    // 也可以直接把標籤拖到禮物上
+    const end = () => { if (dg && dg.gh) dg.gh.remove(); dg = null; };
+    wrap.onpointerdown = e => { const hd = wrap.querySelector('.mtHand'); if (hd) hd.remove(); const t = e.target.closest('[data-t]'); if (busy || !t || used(t.dataset.t)) return; dg = { t: t.dataset.t, el: t, x: e.clientX, y: e.clientY, id: e.pointerId }; };
+    wrap.onpointermove = e => {
+      if (!dg || e.pointerId !== dg.id) return;
+      if (!dg.gh) {
+        if (Math.hypot(e.clientX - dg.x, e.clientY - dg.y) < 8) return;
+        const r = dg.el.getBoundingClientRect(); dg.dx = dg.x - r.left; dg.dy = dg.y - r.top;
+        dg.gh = document.createElement('div'); dg.gh.className = 'mtGhost'; dg.gh.style.width = r.width + 'px'; dg.gh.innerHTML = S.tag(dg.t); document.body.appendChild(dg.gh);
+        try { wrap.setPointerCapture(e.pointerId); } catch (er) { }
+      }
+      dg.gh.style.transform = `translate(${e.clientX - dg.dx}px,${e.clientY - dg.dy}px)`;
+    };
+    wrap.onpointerup = e => {
+      if (!dg || e.pointerId !== dg.id) return;
+      const d = dg; end(); if (!d.gh) return;
+      noClick = performance.now() + 80;
+      const el = document.elementFromPoint(e.clientX, e.clientY), g = el && el.closest && el.closest('[data-g]');
+      if (g) put(d.t, g.dataset.g);
+    };
+    wrap.onpointercancel = end;
   };
   // 推理表格（只有第 3 件用到）
   C.openGrid = () => {

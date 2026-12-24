@@ -18,14 +18,14 @@
   A.KEYS.r12 = 'n';
 
   const mc = (d, x, y, sc = 1, col = '#3a2a1e') => { let o = '', cx = x; MORSE[d].split('').forEach(ch => { o += ch === '.' ? `<circle cx="${cx + 5 * sc}" cy="${y}" r="${4.6 * sc}" fill="${col}"/>` : `<rect x="${cx}" y="${y - 4 * sc}" width="${22 * sc}" height="${8 * sc}" rx="${4 * sc}" fill="${col}"/>`; cx += (ch === '.' ? 14 : 28) * sc; }); return { o, w: cx - x }; };
-  const tapeSvg = (s, w = 560) => { // 電報紙帶：三組符號，中間用斜線隔開
-    let o = `<svg class="wsvg" viewBox="0 0 ${w} 90" style="max-width:${w}px;margin:6px auto"><path d="M6 20h${w - 12}l-8 25 8 25H6l8-25z" fill="#fbf4e2" ${SW2}/><path d="M6 20h${w - 12}l-8 25 8 25H6l8-25z" fill="url(#p-noise)"/>`;
-    let x = 36; V(s).code.forEach((d, i) => { const m = mc(d, x, 45, 1.25); o += m.o; x += m.w + 14; if (i < 2) { o += `<path d="M${x} 62l14-34" stroke="#c4502c" stroke-width="3" stroke-linecap="round"/>`; x += 30; } });
-    return o + `</svg>`;
+  const tapeSvg = s => { // 電報紙帶：三組符號，中間用斜線隔開；紙帶的長度照內容算，第三組才不會被切掉
+    let m = '', x = 36; V(s).code.forEach((d, i) => { const q = mc(d, x, 45, 1.25); m += q.o; x += q.w + 14; if (i < 2) { m += `<path d="M${x} 62l14-34" stroke="#c4502c" stroke-width="3" stroke-linecap="round"/>`; x += 30; } });
+    const w = Math.ceil(x + 14), d = `M6 20h${w - 12}l-8 25 8 25H6l8-25z`;
+    return `<svg class="wsvg" viewBox="0 0 ${w} 90" style="max-width:${w}px;margin:6px auto"><path d="${d}" fill="#fbf4e2" ${SW2}/><path d="${d}" fill="url(#p-noise)"/>${m}</svg>`;
   };
   Object.assign(ITEMS, {
     crank: { n: '搖柄', d: '一支 L 形的黃銅搖柄，握把是木頭做的。好像是某台機器的零件。', ic: () => `<path d="M24 76V36h40" fill="none" stroke="#4a3222" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 76V36h40" fill="none" stroke="url(#brass)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><rect x="58" y="26" width="30" height="20" rx="8" fill="#a8703f" ${SW}/>` },
-    tape: { n: '電報紙帶', d: s => '從電報機印出來的長紙條，上面印著點和長條，被斜線隔成三組。' + tapeSvg(s, 420), ic: () => `<path d="M10 40h80l-6 10 6 10H10l6-10z" fill="#fbf4e2" ${SW}/><circle cx="24" cy="50" r="3" fill="#3a2a1e"/><rect x="31" y="47" width="12" height="6" rx="3" fill="#3a2a1e"/><circle cx="50" cy="50" r="3" fill="#3a2a1e"/><rect x="58" y="47" width="12" height="6" rx="3" fill="#3a2a1e"/><circle cx="77" cy="50" r="3" fill="#3a2a1e"/>` },
+    tape: { n: '電報紙帶', d: '從電報機印出來的長紙條，上面印著點和長條，被斜線隔成三組。', insp: C => { Snd.play('page'); G.modal(`<h3>電報紙帶</h3>${tapeSvg(C.s)}<p class="sub">從電報機印出來的長紙條，上面印著點和長條，被斜線隔成三組。</p>`, { w: 560 }); }, ic: () => `<path d="M10 40h80l-6 10 6 10H10l6-10z" fill="#fbf4e2" ${SW}/><circle cx="24" cy="50" r="3" fill="#3a2a1e"/><rect x="31" y="47" width="12" height="6" rx="3" fill="#3a2a1e"/><circle cx="50" cy="50" r="3" fill="#3a2a1e"/><rect x="58" y="47" width="12" height="6" rx="3" fill="#3a2a1e"/><circle cx="77" cy="50" r="3" fill="#3a2a1e"/>` },
     bar: { n: '撬棍', d: '又長又重的鐵撬棍，可以把很重的貨箱撬起來推動。', ic: () => `<g transform="rotate(-35 50 50)"><path d="M50 12v66q0 10-10 10" fill="none" stroke="#4a3222" stroke-width="12" stroke-linecap="round"/><path d="M50 12v66q0 10-10 10" fill="none" stroke="#c4502c" stroke-width="7" stroke-linecap="round"/><path d="M50 12l-6-6M50 12l6-6" stroke="#4a3222" stroke-width="5" stroke-linecap="round"/></g>` },
   });
 
@@ -121,7 +121,7 @@
   }
   function onCrates(C) {
     const s = C.s;
-    if (s.rush_crates_ok) { G.toast('貨箱都推開了。'); return; }
+    if (s.rush_crates_ok) { G.toast('貨箱都推開了。'); C.win(); return; } // 剛推開就關掉遊戲的話，回來再點一下就能過關
     if (!s.barUsed) { G.toast('貨箱堆得好高，中間夾著一個藤籃，裡面傳出「喵嗚」的聲音。貨箱太重了，用手推不動。'); return; }
     W.rush(C, { id: 'crates', cars: RUSH[V(s).rush], title: '推開貨箱', sub: '先點一個貨箱，再點它要去的空格（貨箱只能順著<b>長的那一邊</b>滑動）。把<b>麻糬的藤籃</b>推到右邊的門口就成功了！', okMsg: '藤籃推出來了！', ok: () => { C.render(); C.win(); } });
   }
@@ -133,12 +133,13 @@
       if (!e.target.closest('[data-t]') || body._busy) return; body._busy = 1;
       Snd.play('click'); let t = 300;
       V(s).code.forEach(d => { MORSE[d].split('').forEach(ch => { setTimeout(() => Snd.tone(760, ch === '.' ? 0.08 : 0.24, 'sine', 0.05), t); t += ch === '.' ? 180 : 340; }); t += 380; });
-      setTimeout(() => { if (!body.isConnected) return; body._busy = 0; body.querySelector('.tp').innerHTML = tapeSvg(s); if (!s.tape) { s.tape = 1; C.give('tape', true); G.toast('「滴、滴、答──」電報機印出了一段<b>電報紙帶</b>。'); } const m = body.querySelector('.msg'); m.className = 'msg'; m.style.color = '#2f7d4f'; m.textContent = '印好了！紙帶已經放進道具欄。'; C.save(); }, t);
+      setTimeout(() => { body._busy = 0; const tp = body.querySelector('.tp'); if (tp) tp.innerHTML = tapeSvg(s); // 印到一半就關掉視窗，紙帶一樣會拿到
+        if (!s.tape) { s.tape = 1; C.give('tape', true); C.render(); G.toast('「滴、滴、答──」電報機印出了一段<b>電報紙帶</b>。'); } C.save(); if (!tp) return; const m = body.querySelector('.msg'); m.className = 'msg'; m.style.color = '#2f7d4f'; m.textContent = '印好了！紙帶已經放進道具欄。'; C.save(); }, t);
     };
   }
   function onSafe(C) {
     const s = C.s;
     if (s.safeOpen) { if (!s.bar && !s.barUsed) { s.bar = 1; C.give('bar'); } else G.toast('保險箱裡空空的。'); return; }
-    W.wheels(C, { id: 'safe', title: '貨運保險箱', sub: '三個數字轉輪。門上貼著一張紙：「密碼已用電報傳送。──唐列車長」', extra: s.tape ? tapeSvg(s, 420) : '', wheels: [0, 1, 2].map(() => ({ vals: '0123456789'.split('') })), check: (i, v) => v.join('') === V(s).code.join(''), okMsg: '保險箱打開了！', ok: C => { s.safeOpen = 1; Snd.play('door'); } });
+    W.wheels(C, { id: 'safe', title: '貨運保險箱', sub: '三個數字轉輪。門上貼著一張紙：「密碼已用電報傳送。──唐列車長」', extra: s.tape ? tapeSvg(s) : '', wheels: [0, 1, 2].map(() => ({ vals: '0123456789'.split('') })), check: (i, v) => v.join('') === V(s).code.join(''), okMsg: '保險箱打開了！', ok: C => { s.safeOpen = 1; Snd.play('door'); } });
   }
 })();

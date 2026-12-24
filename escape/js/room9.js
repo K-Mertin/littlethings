@@ -120,7 +120,7 @@
         hot: s => [
           { id: 'lantern', r: [450, 40, 100, 160], on: () => G.toast(s.lit ? '油燈暖暖地亮著。' : '天花板垂下一盞油燈。燈芯還在，可是沒有火。'), use: { matches: C => { s.lit = 1; Snd.play('match'); setTimeout(() => Snd.play('light'), 400); G.toast('「嚓」──點亮了油燈！整個地下室都亮起來了。'); } } },
           { id: 'tube', r: [110, 90, 120, 370], on: C => { if (!s.lit) { G.toast('黑暗中摸到一根冰冰涼涼的玻璃管。'); return; } if (s.keyTaken) { G.toast('玻璃管裡裝滿了水。'); return; } if (!s.pipes_ok) G.toast('高高的玻璃管底部，有一個軟木塞綁著一把鑰匙。管子太細，手伸不進去。管子頂端接著一根水管……'); else { s.keyTaken = 1; C.give('cellarKey'); G.toast('水把軟木塞浮了上來！拿到了「<b>地窖鑰匙</b>」。'); } } },
-          { id: 'door', r: [630, 150, 220, 320], on: C => onDoor(C), use: { cellarKey: C => { C.take('cellarKey'); s.keyIn = 1; Snd.play('click'); G.toast('鑰匙插進鎖孔，「喀」地轉了一圈。可是門上還有一個三位數的密碼鎖。'); if (s.codeOk) openDoor(C); } } },
+          { id: 'door', r: [630, 150, 220, 320], on: C => onDoor(C), use: { cellarKey: C => { C.take('cellarKey'); s.keyIn = 1; Snd.play('click'); G.toast('鑰匙插進鎖孔，「喀」地轉了一圈。' + (s.codeOk ? '門打開了！' : '可是門上還有一個三位數的密碼鎖。')); if (s.codeOk) openDoor(C); } } },
         ],
       },
       e: {
@@ -130,7 +130,7 @@
           `<rect x="350" y="300" width="150" height="80" rx="6" fill="${s.pour_juice_ok ? '#2a1a10' : '#7a6a58'}" ${SW}/>` + (s.pour_juice_ok && !s.wrench ? `<g transform="translate(380 290) scale(.9)">${ITEMS.wrench.ic()}</g>` : '') +
           `<g filter="url(#ds)"><rect x="590" y="110" width="320" height="330" rx="12" fill="#5a5048" ${SW}/>` + (s.panel ? pipesMini(s) : `<rect x="610" y="130" width="280" height="290" rx="8" fill="#7a6a58" ${SW2}/>${[[630, 150], [870, 150], [630, 400], [870, 400]].map(([a, b]) => `<path d="M${a - 10} ${b}l5-9h10l5 9-5 9h-10z" fill="url(#silver)" ${SW2}/>`).join('')}${A.txt(750, 280, '水管閥門', 30, '#3a2a1e', 'middle', 900)}`) + `</g>` + shade_(s, 0.5, 0.2),
         hot: s => [
-          { id: 'jugs', r: [290, 300, 270, 130], on: C => { if (!s.lit) { G.toast('桌上好像有幾個壺，太暗了。'); return; } if (s.pour_juice_ok) { G.toast('秤上的小門已經打開了。'); return; } W.pour(C, { id: 'juice', cap: V(s).jug, goal: V(s).goal, title: '葡萄汁與三個壺', sub: `大壺裡裝滿了 ${V(s).jug[0]} 升葡萄汁，旁邊還有 ${V(s).jug[1]} 升和 ${V(s).jug[2]} 升的空壺（壺上沒有刻度可以看，只能倒滿或倒光）。<br>上面的秤寫著：「<b>剛好 ${V(s).goal} 升</b>，小門就會打開。」點一個壺，再點另一個壺，就能把果汁倒過去。`, okMsg: `剛好 ${V(s).goal} 升！`, ok: () => { Snd.play('open'); G.toast('秤的指針一轉，下面的小門「喀」地打開了！'); } }); } },
+          { id: 'jugs', r: [290, 300, 270, 130], on: C => { if (!s.lit) { G.toast('桌上好像有幾個壺，太暗了。'); return; } if (s.pour_juice_ok) { G.toast('秤上的小門已經打開了。'); return; } W.pour(C, { id: 'juice', cap: V(s).jug, goal: V(s).goal, title: '葡萄汁與三個壺', sub: `大壺裡裝滿了 ${V(s).jug[0]} 升葡萄汁，旁邊還有 ${V(s).jug[1]} 升和 ${V(s).jug[2]} 升的空壺（不能只倒一點點，每次都要倒到滿或倒到光）。<br>上面的秤寫著：「<b>剛好 ${V(s).goal} 升</b>，小門就會打開。」點一個壺，再點另一個壺，就能把果汁倒過去。`, okMsg: `剛好 ${V(s).goal} 升！`, ok: () => { Snd.play('open'); G.toast('秤的指針一轉，下面的小門「喀」地打開了！'); } }); } },
           { id: 'hatch', r: [340, 110, 190, 280], on: C => { if (!s.lit) { G.toast('牆上有個圓圓的東西，看不清楚。'); return; } if (s.pour_juice_ok && !s.wrench) { s.wrench = 1; C.give('wrench'); } else if (!s.pour_juice_ok) G.toast(`一台壁掛的秤，寫著「剛好 ${V(s).goal} 升」。下面有一扇鎖著的小門。`); else G.toast('小門裡空空的。'); } },
           { id: 'panel', r: [590, 110, 320, 330], on: C => { if (!s.lit) { G.toast('牆上有一塊冰冷的鐵板。'); return; } if (!s.panel) { G.toast('用四顆六角螺栓鎖住的鐵板，寫著「水管閥門」。用手轉不動。'); return; } if (s.pipes_ok) { G.toast('水嘩啦啦地流進玻璃管了。'); return; } W.pipes(C, { key: 'pipes', inR: IN_R, outR: OUT_R, title: '水管閥門', sub: '點一節水管就會轉 90 度。把水管接好，讓水從左邊的「進水」一路流到右邊的「出水」。接通的管子會變成藍色。', okMsg: '水流過去了！', ok: () => { Snd.play('water'); G.toast('嘩啦啦……水沿著水管流向北邊的玻璃管！'); } }); }, use: { wrench: C => { s.panel = 1; Snd.play('click'); G.toast('用扳手轉開四顆螺栓，鐵板「哐噹」掉下來！後面是一整排水管。'); } } },
           { id: 'barrel', r: [120, 320, 170, 160], t: '一大桶葡萄汁，旁邊的壺都是用來分裝的。' },
@@ -140,7 +140,7 @@
     steps: [
       { goal: '找到能照明的東西', done: s => s.matches, h: ['黑漆漆的……只有樓梯那邊透著一點光。', '看看南邊樓梯旁的工作台抽屜。', '點南邊工作台左邊的抽屜兩次，拿到火柴盒。'] },
       { goal: '點亮油燈', done: s => s.lit, h: ['天花板好像垂著一盞燈。', '轉到北邊，中間上方有一盞油燈。', '拿著火柴盒點北邊的油燈。'] },
-      { goal: '倒出剛好的葡萄汁', done: s => s.pour_juice_ok, h: [s => `東邊的秤寫著「剛好 ${V(s).goal} 升」。桌上的三個壺可以互相倒來倒去。`, s => `壺上沒有刻度，只能「倒到另一個壺滿為止」或「全部倒光」。用 ${V(s).jug[2]} 升的小壺來回倒，量出需要的量。`, s => '按「倒回大桶、重新來過」後，依序倒：' + jugSolve(V(s).jug, V(s).goal).join('、') + '。'] },
+      { goal: '倒出剛好的葡萄汁', done: s => s.pour_juice_ok, h: [s => `東邊的秤寫著「剛好 ${V(s).goal} 升」。桌上的三個壺可以互相倒來倒去。`, s => `每次倒，都會「倒到另一個壺滿為止」或「全部倒光」，不能只倒一點點。用 ${V(s).jug[2]} 升的小壺來回倒，量出需要的量。`, s => '按「倒回大桶、重新來過」後，依序倒：' + jugSolve(V(s).jug, V(s).goal).join('、') + '。'] },
       { goal: '拿到小門裡的工具', done: s => s.wrench, h: ['秤下面的小門打開了。', '點東邊秤下面打開的小門。', '點小門，拿到扳手。'] },
       { goal: '打開水管面板', done: s => s.panel, h: ['東邊右邊的鐵板用六角螺栓鎖著。', '扳手可以轉六角螺栓。', '拿著扳手點東邊的「水管閥門」鐵板。'] },
       { goal: '把水管接通', done: s => s.pipes_ok, h: ['點水管閥門，轉動每一節水管。', '從左邊的「進水」開始，一節一節接：接通的管子會變藍色。', '路線是：最上排第 1、2 格 → 往下到第 3 排 → 往右到第 4 格 → 往上到第 2 排 → 往右到最右邊 → 往下到最下排出水口。'] },

@@ -131,6 +131,7 @@ const W = {
   // 點燈（按一顆，自己和上下左右都會切換）
   lights(C, o) {
     const key = 'lights_' + o.id;
+    if (C.s[key + '_ok']) { o.ok(C); C.save(); return; } // 剛全亮就關掉遊戲的話，回來時直接算解開
     if (!C.s[key]) { const L = Array(9).fill(1); (typeof o.start === 'function' ? o.start() : o.start).forEach(p => { [p, ...W.nbr(p)].forEach(q => L[q] ^= 1); }); C.s[key] = L; }
     const L = C.s[key];
     const draw = () => {
@@ -274,7 +275,7 @@ const W = {
       return q + `</svg>`;
     };
     const body = G.modal(`<h3>${o.title}</h3><p class="sub">${o.sub}</p><div class="st">${draw()}</div><p class="msg"></p><div class="btnRow"><button class="sec" data-r="1">回到岸邊</button></div>`, { w: 560, cls: 'wide' });
-    const upd = (b) => body.querySelector('.st').innerHTML = draw(b);
+    const st0 = body.querySelector('.st'), upd = (b) => st0.innerHTML = draw(b);
     body.onclick = e => {
       if (C.s[o.id + '_ok']) return;
       if (e.target.closest('[data-r]')) { path = []; upd(); body.querySelector('.msg').textContent = ''; return; }
@@ -284,7 +285,7 @@ const W = {
       if (!last ? r !== R - 1 : Math.abs(last[0] - r) + Math.abs(last[1] - c) !== 1) { W.fail(body, last ? '跳不過去！只能往上下左右相鄰的石頭走一步。' : '要從最靠近岸邊（最下面一排）的石頭開始。'); return; }
       if (path.some(([a, b]) => a === r && b === c)) return;
       path.push([r, c]);
-      if (!o.ok_(g[r][c])) { Snd.play('splash'); upd(true); W.fail(body, `噗通！${g[r][c]} 號石頭一踩就沉下去了……麻糬游回岸邊。`); setTimeout(() => { path = []; if (body.isConnected) upd(); }, 900); return; }
+      if (!o.ok_(g[r][c])) { Snd.play('splash'); upd(true); W.fail(body, `噗通！${g[r][c]} 號石頭一踩就沉下去了……麻糬游回岸邊。`); setTimeout(() => { path = []; if (st0.isConnected) upd(); }, 900); return; }
       Snd.play('step'); upd();
       if (r === 0) { C.s[o.id + '_ok'] = 1; W.success(C, body, o.okMsg, o.ok, 1400); }
     };
@@ -295,15 +296,16 @@ const W = {
     const n = o.n, seq = o.seq; let cur = [], playing = false;
     const draw = (lit) => { let q = `<svg class="wsvg" viewBox="0 0 ${n * 140} 200" style="max-width:560px;margin:0 auto"><rect width="${n * 140}" height="200" rx="16" fill="#142238"/>`; for (let i = 0; i < n; i++) { const x = 70 + i * 140; q += `<g data-b="${i}" style="cursor:pointer"><ellipse cx="${x}" cy="150" rx="60" ry="40" fill="#2f5a3a" ${SW}/><ellipse cx="${x - 20}" cy="130" rx="34" ry="26" fill="#3f6a3a" ${SW2}/><ellipse cx="${x + 24}" cy="128" rx="30" ry="24" fill="#3a6436" ${SW2}/>${lit === i ? `<circle cx="${x}" cy="80" r="56" fill="url(#lampG)"/><circle cx="${x}" cy="80" r="10" fill="#fff6a0"/>` : `<circle cx="${x}" cy="80" r="5" fill="#8a9a5a" opacity=".5"/>`}${A.sym(o.icons[i], x, 168, 0.9, '#e8f4d8')}</g>`; } return q + `</svg>`; };
     const body = G.modal(`<h3>${o.title}</h3><p class="sub">${o.sub}</p><div class="sm">${draw(-1)}</div><div class="seqDots" style="display:flex;justify-content:center;gap:6px;margin-top:10px;min-height:16px"></div><p class="msg"></p><div class="btnRow"><button class="ok" data-p="1">看螢火蟲飛</button></div>`, { w: 600 });
-    const dots = () => body.querySelector('.seqDots').innerHTML = seq.map((_, i) => `<i style="width:14px;height:14px;border-radius:50%;background:${i < cur.length ? '#f6e27a' : '#3a4a5a'};display:block"></i>`).join('');
+    const sm = body.querySelector('.sm'); // 視窗關掉以後，還沒播完的動畫就不要再畫
+    const dots = () => { if (sm.isConnected) body.querySelector('.seqDots').innerHTML = seq.map((_, i) => `<i style="width:14px;height:14px;border-radius:50%;background:${i < cur.length ? '#f6e27a' : '#3a4a5a'};display:block"></i>`).join(''); };
     dots();
-    const play = () => { playing = true; cur = []; dots(); seq.forEach((k, i) => { setTimeout(() => { if (!body.isConnected) return; body.querySelector('.sm').innerHTML = draw(k); Snd.bell(NOTE([72, 76, 79, 84, 88][k]), 0, 0.1, 0.8); }, 300 + i * 700); setTimeout(() => { if (body.isConnected) body.querySelector('.sm').innerHTML = draw(-1); }, 300 + i * 700 + 450); }); setTimeout(() => playing = false, 300 + seq.length * 700); };
+    const play = () => { playing = true; cur = []; dots(); seq.forEach((k, i) => { setTimeout(() => { if (!sm.isConnected) return; sm.innerHTML = draw(k); Snd.bell(NOTE([72, 76, 79, 84, 88][k]), 0, 0.1, 0.8); }, 300 + i * 700); setTimeout(() => { if (sm.isConnected) sm.innerHTML = draw(-1); }, 300 + i * 700 + 450); }); setTimeout(() => playing = false, 300 + seq.length * 700); };
     body.onclick = e => {
       if (C.s[o.id + '_ok']) return;
       if (e.target.closest('[data-p]')) { play(); return; }
       const b = e.target.closest('[data-b]'); if (!b || playing) return;
       const i = +b.dataset.b; cur.push(i); Snd.bell(NOTE([72, 76, 79, 84, 88][i]), 0, 0.1, 0.8);
-      body.querySelector('.sm').innerHTML = draw(i); setTimeout(() => { if (body.isConnected && !playing) body.querySelector('.sm').innerHTML = draw(-1); }, 250);
+      sm.innerHTML = draw(i); setTimeout(() => { if (sm.isConnected && !playing) sm.innerHTML = draw(-1); }, 250);
       dots();
       if (cur[cur.length - 1] !== seq[cur.length - 1]) { W.fail(body, '螢火蟲們一下子全飛散了……再看一次牠們的順序吧。'); cur = []; setTimeout(dots, 300); return; }
       if (cur.length === seq.length) { C.s[o.id + '_ok'] = 1; W.success(C, body, o.okMsg, o.ok, 1300); }
