@@ -15,6 +15,7 @@ three.js **0.187.0** WebGPURenderer（沒有 WebGPU 自動退回 WebGL2）。
 | `js/fx.js` | GPU compute：雨滴＋地面漣漪、車輪水花（每台車兩個噴口，強度看速度、濕度、打滑、水窪） |
 | `js/pad.js` | 手機方向盤主機端（`PhonePad`）：開房（房號 `nightrace-xxxxxx`）、QR code、PeerJS 連線、BroadcastChannel（同一個瀏覽器兩個分頁，測試用）、收手機的輸入和按鈕、送比賽狀況給手機 |
 | `pad.html` | 手機方向盤頁：從 `racing/pad.html` 複製改成中文、夜晚配色、房號前綴 `nightrace-`、手機橫拿高度不夠時設定畫面可以捲動（刻意保留的重複：兩個遊戲各自一份，改協定時兩邊一起改） |
+| `js/howto.js` | 圖解：每一格小畫布畫什麼（從正上方看夜路）、`ROWS`＝❓ 面板的每一排（面板在 `../kit/guide.js`） |
 | `js/audio.js` | WebAudio 合成：引擎（假的換檔轉速）、雨聲、打滑、撞牆、倒數、完賽 |
 
 ## 物理
@@ -25,7 +26,7 @@ three.js **0.187.0** WebGPURenderer（沒有 WebGPU 自動退回 WebGL2）。
 - 電腦：往前 0～90 m 每一段算「過彎速度＋來得及煞車」取最小值當目標速度，方向盤對準前方的點；落後太多會快一點、領先太多慢一點。
 
 ## 存檔
-`localStorage['mwLabNight.v1']` = `{ best: 霓虹市區最快一圈秒數, bests: { harbor: … }, opts: { mode（race／cup／tt）, laps, diff, rain, color, track }, cupBest: 錦標賽最好名次, soundOff }`（`best` 沿用舊格式，新賽道放 `bests`）
+`localStorage['mwLabNight.v1']` = `{ best: 霓虹市區最快一圈秒數, bests: { harbor: … }, opts: { mode（race／cup／tt）, laps, diff, rain, color, track }, cupBest: 錦標賽最好名次, soundOff, taught: 看過手勢示範 }`（`best` 沿用舊格式，新賽道放 `bests`）
 幽靈車：`localStorage['mwLabNight.ghost.<賽道 id>']` = `{ t: 那圈秒數, p: [[x, z, 方向]…] }`（每 0.1 秒一筆）。比幽靈車快就換掉。
 
 ## 畫面小撇步
@@ -38,6 +39,7 @@ three.js **0.187.0** WebGPURenderer（沒有 WebGPU 自動退回 WebGL2）。
 - 車燈光束用 `|normalView · 視線|` 讓邊緣淡掉，才不會出現硬邊三角形。
 
 ## 操作
+- **看圖就會玩**：第一次用觸控比賽（存檔沒有 `taught`）倒數前先示範 ⏫ 油門 → ◀ ▶ 轉彎 → ⏬ 煞車 → ↯ 甩尾（`teach()`，照做就打勾，不做也會自己往下走，▶▶ 跳過），做完才 3、2、1；選單的「❓ 怎麼開」隨時可以看會動的圖解。連著手機方向盤時不示範。
 - **📱 手機方向盤**：選單的「📱 手機方向盤」或右上角 📱 → 顯示 QR code，手機掃了打開 `pad.html#房號`。手機可以選傾斜手機或螢幕滑桿轉彎、自動加油或按住油門；還有煞車、手煞車（甩尾）、暫停、換視角、開始／再跑一次。
   - 協定跟 `racing/pad.html` 一樣：手機送 `{t:'in', steer, gas, brake, drift}`（每秒 30 次）、`{t:'btn', b}`、`{t:'hello'}`；遊戲每 0.2 秒送 `{t:'st', state, pos, of, lap, laps, kmh, track}`。
   - 連上之後：方向用手機的（類比，可以只轉一點點）；鍵盤按方向鍵時以鍵盤為主；油門、煞車、手煞車兩邊誰按都算。鍵盤、觸控照常能用。

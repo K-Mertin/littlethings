@@ -9,6 +9,8 @@ import { FX } from './fx.js';
 import { Sound } from './audio.js';
 import { Skids } from './skid.js';
 import { PhonePad } from './pad.js';
+import { Lesson, openGuide, guideOpen, holdHand } from '../../kit/guide.js';
+import { cell, ROWS } from './howto.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -143,7 +145,28 @@ function startRace(o = opts) {
   skids.clear(); rec = []; recT = 0; ghost = loadGhost(trackIdx);
   phase = 'count'; countT = 3; raceT = 0;
   closeAll(); $('count').textContent = '3'; sound.start(); sound.beep(false);
+  if (isTouch && (!save.taught || wantTeach) && !pad.live() && $('loading').classList.contains('hidden')) teach(); else stopTeach();
 }
+// 看圖就會玩：第一次用手指比賽（存檔 taught＝看過了），倒數前先示範 ⏫、◀ ▶、⏬、↯；做完才倒數。選單的 ❓ 隨時可以看圖解
+let wantTeach = false;
+function stopTeach() { Lesson.stop(); document.body.classList.remove('teaching'); }
+function teach() {
+  wantTeach = false;
+  const mid = (id) => { const r = $(id).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, hit = new Set();
+  const press = (id, k, label, pics, hold) => ({ id: k, label, pics, marks: () => [$(id)], hands: [{ size: 160, at: () => mid(id), cell: holdHand }], ok: () => touch[k], hold, release: true, max: 10 });
+  document.body.classList.add('teaching');
+  Lesson.start({
+    when: () => phase === 'count' && !guideOpen(),
+    end: () => { stopTeach(); save.taught = 1; persist(); countT = 3; $('count').textContent = '3'; sound.beep(false); },
+    steps: [
+      press('tG', 'G', '右手按住這顆，車子往前跑', [cell.gas], 0.6),
+      { id: 'steer', label: '左手按左右轉彎', pics: [cell.steer], marks: () => [$('tL'), $('tR')], hands: [{ size: 150, at: () => mid((performance.now() / 2400 | 0) % 2 ? 'tR' : 'tL'), cell: holdHand }], begin: () => hit.clear(), ok: () => { for (const k of ['L', 'R']) if (touch[k]) hit.add(k); return hit.size === 2; }, max: 11 },
+      press('tB', 'B', '快到彎道先煞車', [cell.brake], 0.25),
+      press('tH', 'H', '轉彎時按這顆甩尾', [cell.drift], 0.25),
+    ],
+  });
+}
+$('howBtn').onclick = () => openGuide({ title: '🌧️ 怎麼開車', rows: ROWS, replay: isTouch && phase !== 'paused' ? () => { wantTeach = true; $('go').click(); } : null });
 // ---------------------------------------------------------------- 幽靈車：記下自己最快那一圈的路線，計時賽時陪你跑
 const GHOST_KEY = (ti) => 'mwLabNight.ghost.' + TRACKS[ti].id;
 const loadGhost = (ti) => { try { return JSON.parse(localStorage.getItem(GHOST_KEY(ti))); } catch { return null; } };
@@ -340,7 +363,7 @@ const camPos = new THREE.Vector3(0, 5, -10), camLook = new THREE.Vector3();
 let lampT = 0, lastHit = 0, boltT = 6, flashSeq = null, flashAge = 0;
 function update(dt) {
   const racing = phase === 'race' || phase === 'done';
-  if (phase === 'count') {
+  if (phase === 'count' && !Lesson.on) {   // 手勢示範的時候先不倒數
     countT -= dt;
     const c = Math.ceil(countT);
     if (String(c) !== $('count').textContent && c > 0) { $('count').textContent = c; sound.beep(false); }
@@ -491,6 +514,7 @@ function envTex() {
 
 // 自動測試用
 window.__night = {
+  Lesson, save, touch,
   get track() { return track; }, renderer, WEBGPU, HIGH, fx, get cars() { return cars; }, get player() { return player; }, get phase() { return phase; }, skids,
   start: (o) => startRace({ ...opts, ...o }), go() { phase = 'race'; countT = 0; $('count').textContent = ''; },
   setCam(m) { camMode = m; },
