@@ -144,7 +144,7 @@ const UI = (() => {
       b.classList.toggle('poor', !locked && G.gold < cost);
       b.classList.toggle('sel', App.ui.armed === k || App.ui.pending === k);
       const em = b.querySelector('.pr');
-      const want = locked ? `第 ${d.unlock + 1} 關解鎖` : '<i></i><em>' + cost + '</em>';
+      const want = locked ? (App.portrait ? `🔒${d.unlock + 1}關` : `第 ${d.unlock + 1} 關解鎖`) : '<i></i><em>' + cost + '</em>';
       if (em._w !== want) { em._w = want; em.innerHTML = want; }
     }
   }
@@ -309,7 +309,7 @@ const UI = (() => {
     const k = ui.pending || ui.armed;
     if (k) {
       const d = TOWERS[k];
-      return `<b>${d.name}</b>：${esc(d.desc)}${ui.pending ? ' 再點一次確認建造。' : ' 點空地建造。'}`;
+      return `<b>${d.name}</b>：${ui.pending ? '再點一次就蓋好。' : '點空地建造。'}${esc(d.desc)}`;
     }
     if (ui.selTile) return '選一座塔蓋在這裡。';
     if (ui.selHero) return '';
@@ -640,7 +640,7 @@ const UI = (() => {
     const el = $('achToast');
     el.innerHTML = `<i class="medal on"></i><div><small>成就解鎖</small><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`;
     // 遊戲中：小一點，放在地圖下緣，不擋住上方的路線
-    const V = App.scene === 'play' && App.Vplay, inPlay = !!V;
+    const V = App.scene === 'play' && App.game && App.game.state !== 'won' && App.game.state !== 'lost' && App.Vplay, inPlay = !!V;   // 打完了就放上面，才不會蓋住結算的「下一關」
     el.classList.toggle('inplay', inPlay);
     if (inPlay) { el.style.left = (V.ox + V.w / 2) + 'px'; el.style.top = (V.oy + V.h - 6) + 'px'; }
     else { el.style.left = ''; el.style.top = ''; }
