@@ -19,6 +19,9 @@ const UI = {
   },
   draw(g) {
     for (const l of this.layers) l.draw(g);
+    // 開著資訊框（商店比較、金幣、選單）時先收起右上角的 ♪ 鈕，才不會壓到框的一角
+    const pan = this.layers.some(l => !l.modal);
+    if (pan !== this._pan) { this._pan = pan; document.body.classList.toggle('panelopen', pan); }
     // 提示訊息
     let y = L.V.y + L.pad;
     const right = Game.scene === 'battle' ? L.pad : 46 * L.dpr; // 右上角的靜音鈕（戰鬥時沒有）旁邊，才不會蓋住最後一個字
