@@ -259,6 +259,21 @@ const MG = (() => {
     });
     over.hidden = false;
     if (hw) howStart(over.querySelector('.mg-how'), hw);
+    stuckWatch();
+  }
+  // 按鈕列黏在畫面底下（mini.css）：只有真的有內容捲到它後面時才加一點陰影（放得下、或捲到底就沒有）
+  let stuckRO = null;
+  function stuckUpd() {
+    if (!over || over.hidden) return;
+    const b = over.querySelector('.mg-btns'); if (!b) return;
+    const on = over.scrollHeight > over.clientHeight + 1 && b.getBoundingClientRect().bottom > over.getBoundingClientRect().bottom - 3;
+    if (b.classList.contains('mg-stuck') !== on) b.classList.toggle('mg-stuck', on);
+  }
+  function stuckWatch() {
+    if (!over._mgStuck) { over._mgStuck = 1; over.addEventListener('scroll', stuckUpd, { passive: true }); }
+    if (stuckRO) stuckRO.disconnect();
+    if (typeof ResizeObserver === 'function') { stuckRO = new ResizeObserver(stuckUpd); stuckRO.observe(over); stuckRO.observe(over.querySelector('.mg-card')); }
+    stuckUpd();
   }
   function hide() { if (over) over.hidden = true; paused = null; }
   const panelOpen = () => over && !over.hidden;
