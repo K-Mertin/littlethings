@@ -10,7 +10,7 @@ const App = {
   brief: { li: 0, diff: DIFFS[Store.data.diff] ? Store.data.diff : 'normal' },
   ui: null,
 };
-function newUi() { return { selTile: null, selTower: null, armed: null, pending: null, aiming: false, hover: null, ghost: null, banner: null, shake: 0, placing: false, preview: null, nextInfo: null, selHero: false }; }
+function newUi() { return { selTile: null, selTower: null, armed: null, pending: null, aiming: false, hover: null, ghost: null, banner: null, shake: 0, placing: false, hint: null, preview: null, nextInfo: null, selHero: false }; }
 App.ui = newUi();
 
 // ───────── 掛勾 ─────────
