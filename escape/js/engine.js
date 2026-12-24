@@ -340,6 +340,7 @@ function RoomCtrl(room, resume, opt = {}) {
     else if (R.views[v].back === from || (h && !isWall(v))) { const o = h ? (h.c ? `${h.c[0]}px ${h.c[1]}px` : `${h.r[0] + h.r[2] / 2}px ${h.r[1] + h.r[3] / 2}px`) : '500px 312px'; G.trans('in', o); }
     else G.trans('out', '500px 312px');
     C.view = v; G.pan = G.panMax / 2; G.setPan(G.pan, false);
+    if (R.views[v].back) $('#toast').hidden = true; // 拉近看線索時，上一句話不要擋住（紀錄裡還看得到）
     Snd.play(R.views[v].back ? 'step' : 'turn'); C.render();
   };
 

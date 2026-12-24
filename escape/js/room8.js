@@ -174,7 +174,7 @@
       ], () => accuse(C)), 300);
       return;
     }
-    if (!s.solved) accuse(C);
+    if (!s.solved) accuse(C); else C.win();
   }
   function accuse(C) {
     const s = C.s;

@@ -33,7 +33,7 @@
     for (let i = 0; i < 9; i++) o += `<ellipse cx="${cx + Math.cos(i * 1.7) * r * 0.62}" cy="${cy + Math.sin(i * 2.3) * r * 0.55}" rx="${r * 0.2}" ry="${r * 0.08}" fill="#c9b89a" opacity=".2" transform="rotate(${i * 40} ${cx} ${cy})"/>`;
     o += `<path d="M${cx} ${cy + r * 0.1}V${cy - r * 0.5}" stroke="#2a1a10" stroke-width="${r * 0.07}" stroke-linecap="round" transform="rotate(${ha} ${cx} ${cy})"/><path d="M${cx} ${cy + r * 0.12}V${cy - r * 0.8}" stroke="#2a1a10" stroke-width="${r * 0.035}" stroke-linecap="round" transform="rotate(${ma} ${cx} ${cy})"/><circle cx="${cx}" cy="${cy}" r="${r * 0.06}" fill="url(#brass)" ${SW2}/>`;
     o += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#glassR)"/>`;
-    if (big) o += A.txt(30, 40, '（從塔的裡面看，鐘面是反的）', 18, '#fff3dc', 'start', 700);
+    if (big) o += A.cap(34, '從塔的裡面看，鐘面是左右相反的', 18, '#fff3dc');
     return o;
   };
   const weights = () => { let o = ''; [140, 220].forEach((x, i) => { o += `<path d="M${x} 60V${250 + i * 60}" stroke="#4a4a52" stroke-width="4" stroke-dasharray="6 3"/>`; o += `<g filter="url(#ds)"><rect x="${x - 26}" y="${250 + i * 60}" width="52" height="${110 - i * 20}" rx="8" fill="#4a4a52" ${SW}/><rect x="${x - 26}" y="${250 + i * 60}" width="52" height="${110 - i * 20}" rx="8" fill="url(#cyl)"/>${A.txt(x, 310 + i * 50, i ? '50' : '80', 16, '#c9cfd6', 'middle', 900)}</g>`; }); return o; };
@@ -101,12 +101,12 @@
       { goal: '讀師傅的筆記', done: s => s.read, h: ['機械室裡有師傅留下的東西。', '南邊的工作桌上有一本筆記。', '點南邊桌上的「師傅的筆記」。'] },
       { goal: '打開保險櫃', done: s => s.lockOk, h: ['筆記說：大鐘停下的時間就是保險櫃的密碼。北邊就是大鐘的背面。', '從裡面看，鐘面左右相反：指針指向左邊的時候，其實是指著「3」那一邊。看看玻璃上反過來的數字。', s => `大鐘停在 ${V(s).h} 點 ${String(V(s).m).padStart(2, '0')} 分，西邊保險櫃的密碼是 ${CODE(s)}。`] },
       { goal: '拿到小齒輪', done: s => s.idlers || s.idlersIn, h: ['保險櫃打開了。', '點西邊打開的保險櫃。', '點西邊的保險櫃，拿到小齒輪。'] },
-      { goal: '裝好齒輪', done: s => s.gn_tower_ok, h: ['東邊的大木板上有一排空軸。發條順時針轉，指針軸要逆時針轉。', '每咬合一次，方向就反過來。發條到指針軸之間「咬合的次數」要是單數：所以中間要放雙數個齒輪（4 個）；而且不能有三個齒輪互相咬成一圈。', s => '把小齒輪放在這幾個軸上（由上往下數第幾排、由左往右數第幾個）：' + netHint(s)] },
+      { goal: '裝好齒輪', done: s => s.gn_tower_ok, h: ['東邊的大木板上有一排空軸。發條順時針轉，指針軸要逆時針轉。', '每咬合一次，方向就反過來。發條到指針軸之間「咬合的次數」要是單數：所以中間要放雙數個齒輪（4 個）；而且不能有三個齒輪互相咬成一圈。', s => '把小齒輪放在這幾個軸上（由上往下數第幾排、由左往右數第幾個空軸，發條和指針軸不算）：' + netHint(s)] },
       { goal: '讓大鐘走起來', done: s => s.running, h: ['齒輪裝好了，還差一個動作。', '東邊右邊有一支紅色的啟動桿。', '點東邊的啟動桿。'] },
     ],
   });
 
-  function netHint(s) { const N = NETS[V(s).net], sol = []; const pick = (k, from, acc) => { if (sol.length) return; if (acc.length === 4) { if (W.gEval(N.D, N.O, acc).r === 'ccw') sol.push(acc.slice()); return; } for (let i = from; i < N.pegs.length; i++) { acc.push(N.pegs[i]); pick(k, i + 1, acc); acc.pop(); } }; pick(4, 0, []); const rows = {}; N.pegs.forEach(p => (rows[p[1]] = rows[p[1]] || []).push(p[0])); return sol[0].map(p => `第 ${p[1] + 1} 排第 ${rows[p[1]].sort((a, b) => a - b).indexOf(p[0]) + 1} 個`).join('、') + '。'; }
+  function netHint(s) { const N = NETS[V(s).net], sol = []; const pick = (k, from, acc) => { if (sol.length) return; if (acc.length === 4) { if (W.gEval(N.D, N.O, acc).r === 'ccw') sol.push(acc.slice()); return; } for (let i = from; i < N.pegs.length; i++) { acc.push(N.pegs[i]); pick(k, i + 1, acc); acc.pop(); } }; pick(4, 0, []); const rows = {}; N.pegs.forEach(p => (rows[p[1]] = rows[p[1]] || []).push(p[0])); const js = [...new Set([...N.pegs, N.D, N.O].map(p => p[1]))].sort((a, b) => a - b); /* 有的盤面中間少一排，要照看得到的排數 */ return sol[0].map(p => `第 ${js.indexOf(p[1]) + 1} 排第 ${rows[p[1]].sort((a, b) => a - b).indexOf(p[0]) + 1} 個`).join('、') + '。'; }
   function mini(s) { // 東邊牆上的齒輪板（縮小版）
     const N = NETS[V(s).net], pl = s.gn_tower || [], has = p => pl.some(q => q[0] === p[0] && q[1] === p[1]); let o = '';
     const T = (p) => { const [x, y] = W.gpt(...p); return [180 + x * 0.66, 100 + y * 0.66]; };

@@ -178,7 +178,7 @@ Object.assign(W, {
     };
     const left = () => o.k - pl.length;
     const body = G.modal(`<h3>${o.title}</h3><p class="sub">${o.sub}</p><div class="gnw">${draw()}</div><p class="msg">手上還有 ${left()} 個小齒輪</p><div class="btnRow"><button class="sec" data-a="clr">全部拆下來</button><button class="ok" data-a="run">試轉看看</button></div>`, { w: 700, cls: 'wide' });
-    const upd = (ev) => { body.querySelector('.gnw').innerHTML = draw(ev); };
+    const gnw = body.querySelector('.gnw'), upd = (ev) => { gnw.innerHTML = draw(ev); };
     const msg = t => { const m = body.querySelector('.msg'); m.className = 'msg'; m.textContent = t; };
     body.onclick = e => {
       if (C.s[key + '_ok']) return;
@@ -188,7 +188,7 @@ Object.assign(W, {
         const ev = W.gEval(o.D, o.O, pl); upd(ev);
         if (ev.r === 'jam') { W.fail(body, '「嘎吱──」卡住了！三個齒輪咬成一圈，誰也轉不動。'); return; }
         if (ev.r === 'none') { W.fail(body, '發條轉起來了，可是力氣沒有傳到指針軸。'); return; }
-        if (ev.r !== o.want) { Snd.play('wrong'); msg('指針軸轉了──可是轉反了！（紅色箭頭）', false); const p = $('#panel'); p.classList.remove('nope'); void p.offsetWidth; p.classList.add('nope'); setTimeout(() => body.isConnected && !C.s[key + '_ok'] && upd(), 1800); return; }
+        if (ev.r !== o.want) { Snd.play('wrong'); msg('指針軸轉了──可是轉反了！（紅色箭頭）', false); const p = $('#panel'); p.classList.remove('nope'); void p.offsetWidth; p.classList.add('nope'); setTimeout(() => gnw.isConnected && !C.s[key + '_ok'] && upd(), 1800); return; }
         C.s[key + '_ok'] = 1; Snd.play('click'); W.success(C, body, '齒輪一個帶一個，指針軸往對的方向轉起來了！', o.ok, 1800); return;
       }
       const g = e.target.closest('[data-pg]'); if (!g) return;
@@ -223,7 +223,7 @@ Object.assign(W, {
     };
     const pad = `<div class="skPad"><button data-d="0" aria-label="上">▲</button><button data-d="3" aria-label="左">◀</button><button data-d="2" aria-label="下">▼</button><button data-d="1" aria-label="右">▶</button></div>`;
     const body = G.modal(`<h3>${o.title}</h3><p class="sub">${o.sub}</p><div class="skw">${draw()}</div><p class="msg">走了 ${st.n} 步</p>${pad}<div class="btnRow"><button class="sec" data-u="1">退一步</button><button class="sec" data-z="1">重新來過</button></div>`, { w: 560, cls: 'wide' });
-    const D4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    const D4 = [[0, -1], [1, 0], [0, 1], [-1, 0]], skw = body.querySelector('.skw');
     const move = d => {
       const [dx, dy] = D4[d], nx = st.p[0] + dx, ny = st.p[1] + dy;
       if (o.g[ny][nx] === '#') { Snd.play('tap'); return; }
@@ -235,7 +235,8 @@ Object.assign(W, {
       body.querySelector('.skw').innerHTML = draw(); const m = body.querySelector('.msg'); m.className = 'msg'; m.textContent = `走了 ${st.n} 步`; C.save();
       if (st.b.every(([x, y]) => onGoal(x, y))) { C.s[key + '_ok'] = 1; removeEventListener('keydown', kd, true); W.success(C, body, o.okMsg, o.ok, 1400); }
     };
-    const kd = e => { if (!body.isConnected) { removeEventListener('keydown', kd, true); return; } const d = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[e.key]; if (d === undefined || C.s[key + '_ok']) return; e.preventDefault(); e.stopPropagation(); move(d); };
+    // 視窗關掉以後，方向鍵還給場景
+    const kd = e => { if (!skw.isConnected) { removeEventListener('keydown', kd, true); return; } const d = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 }[e.key]; if (d === undefined || C.s[key + '_ok']) return; e.preventDefault(); e.stopPropagation(); move(d); };
     addEventListener('keydown', kd, true);
     body.onclick = e => {
       if (C.s[key + '_ok']) return;
