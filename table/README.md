@@ -20,13 +20,21 @@
 | `go-learn.html` 圍棋教室 | 14 課＋吃子遊戲 |
 | `go-puzzle.html` 圍棋死活 | 96 題，分入門／初級／中級／進階／手筋／多步死活 6 組；每日一題（`go-puzzles.js`） |
 | `checkers.html` 跳棋 | 中國跳棋，2／3／4／6 人，每個位置可以是真人或電腦（3 種強度） |
+| `ludo.html` 飛行棋 | 給幼兒園孩子和家人一起玩：2～4 人，每個顏色可以是真人或電腦（簡單／普通）；小朋友模式（2 架、5 或 6 起飛）和標準模式（4 架、6 才起飛）；會動的圖解「怎麼玩」 |
 | `poker.html` 撲克牌 | 8 種玩法：新接龍（有每日一局）、蜘蛛紙牌、空當接龍、金字塔、大老二、撿紅點、拱豬、心臟病 |
 | `mahjong.html` 麻將 | 台灣 16 張，跟三家電腦打（3 種強度），自動算台；也能 2～4 人線上對戰，空位電腦補 |
 | `sudoku.html` 數獨 | 60 關「數獨之路」（`sudoku-puzzles.js` 的 `SDPATH`）、每日一題、自由練習 |
 | `mines.html` 踩地雷 | 30 關異形盤面闖關（`CAMP`）、每日挑戰，保證無猜 |
-| `badges.html` 成就 | 65 個成就徽章（`badges.js`），只讀各遊戲的存檔來判斷 |
+| `badges.html` 成就 | 68 個成就徽章（`badges.js`），只讀各遊戲的存檔來判斷 |
 
 首頁卡片會顯示自己的戰績（玩過幾局、贏幾局、等級分、解開幾題），可以分組篩選，並記「最近玩過」。
+
+## 飛行棋（`ludo.html`）
+- **規則**（`ludo-logic.js`，純邏輯，node 也能載入）：每架飛機用「自己走了幾格」表示：-1 機庫、0 停機坪、1～50 外圈、51～55 終點跑道、56 到家；`outer(c, s)` 換算成外圈 52 格的編號。停在同色格跳 4 格，第 18 格是捷徑口、直接飛到第 30 格，跳完可以接著飛、飛完可以再跳。停下來的每一格都會把落單的別人撞回家；同色疊兩架以上有護盾，撞不動，對方就停在同一格。擲 6 再擲一次。
+- **選項**：每人 2／4 架、5・6 或只有 6 起飛、終點（超過也算到／彈回／要剛好）、只有一架能走時自動走、第一名到就結束或比完名次、上面兩位的面板轉 180°（圍著平板坐）。「5・6 起飛」有保底：連續 3 次沒飛機能走，下一次一定可以起飛（每個人都一樣，包括電腦）。
+- **電腦**：簡單六成亂走；普通挑分數最高的（撞人、起飛、進跑道、躲開後面 6 格內的飛機、疊子）。
+- **畫面**（`ludo-art.js`）：飛行員、飛機、棋盤都是 canvas 畫的，棋盤座標以正中央為 0、一格為 1。四個人的面板在自己機庫的角落，骰子（CSS 3D）會跑到輪到的人面前。點數擲出來、棋走完都先存檔再播動畫，中途離開不會重擲。
+- **圖解**：`how.js` 和砰砰小隊的 `how.js` 是同一份引擎，圖在 `ludo.html` 的 `HOW`。
 
 ## 共用功能（`common.js`，全域 `TB`）
 - `TB.store`：localStorage，key 一律加前綴 `tb:`。
@@ -47,6 +55,7 @@
 | 五子棋 | Ctrl／⌘+Z 悔棋 |
 | 數獨 | 1–9 填數字、Backspace／Delete／0 清除、N 切筆記、方向鍵移動、Ctrl／⌘+Z 復原 |
 | 撲克牌 | Ctrl／⌘+Z 復原、H 提示；心臟病按空白鍵拍 |
+| 飛行棋 | 空白鍵／Enter 擲骰子、1～4 選飛機 |
 | 踩地雷 | F 切換挖／插旗、N 或 F2 新局 |
 
 ## 線上對戰（`online.js`）
@@ -62,6 +71,8 @@
 | `common.js`／`common.css` | 共用工具（見上）與樣式 |
 | `online.js` | 兩人線上對戰的共用模組 |
 | `badges.js` | 成就定義與判斷（`TBBadges`），首頁和各頁共用 |
+| `ludo-logic.js`／`ludo-art.js` | 飛行棋的規則＋電腦、圖（見上） |
+| `how.js` | 會動的圖解引擎（目前只有飛行棋用） |
 | `xq-logic.js` | 象棋規則（教室、殘局頁用） |
 | `chess-logic.js` | 西洋棋規則（教室、殺棋頁用） |
 | `xq-lessons.js`／`chess-lessons.js` | 兩個教室的課程資料 |
@@ -71,11 +82,13 @@
 | `tools/go-engine.mjs` | 死活解題器，確認正解在白棋所有應手下都成立 |
 | `tools/gen.mjs`／`gen-tac.mjs`／`gen-snap.mjs`／`gen-ld.mjs` | 開發時產生圍棋候選題 |
 | `tools/chess-lessons-check.mjs` | 檢查西洋棋教室每一題：局面合法、正解合法、錯的答案會判錯 |
+| `tools/ludo-sim.mjs` | 飛行棋模擬：檢查規則、跑很多局看會不會卡死、四個位置公不公平、一局多長 |
 | `DESIGN.md` | 視覺規範 |
 
 ### 驗證
 ```sh
 node table/tools/chess-lessons-check.mjs     # 改了 chess-lessons.js
+node table/tools/ludo-sim.mjs                 # 改了 ludo-logic.js（可加局數，預設 1000）
 node table/tools/go-puzzle-check.mjs         # 改了 tools/go-puzzle-src.mjs（會重寫 go-puzzles.js）
 ```
 `go-puzzles.js` 不要手改，改 `tools/go-puzzle-src.mjs` 再跑上面那行。
@@ -87,6 +100,7 @@ node table/tools/go-puzzle-check.mjs         # 改了 tools/go-puzzle-src.mjs（
 | `tb:stats:<遊戲>` | 戰績（played、won 等） |
 | `tb:elo:<遊戲>` | 等級分 `{ r, n, best }` |
 | `tb:<遊戲>:game` | 進行中的一局，下次打開接著下（象棋、暗棋、西洋棋、圍棋、五子棋、黑白棋、跳棋、數獨） |
+| `tb:ludo:game`、`tb:ludo:set`、`tb:ludo:seen` | 飛行棋進行中的一局（`ludo-logic.js` 的局面物件，`v: 1`）、上次的人數和選項、看過第一次的圖解；戰績多記 `family`（兩個真人以上的局數）、`fly`、`hit`（真人飛捷徑、撞人的次數） |
 | `tb:<遊戲>:lastgame` | 上一局，給覆盤用（象棋、西洋棋、圍棋、黑白棋） |
 | `tb:<遊戲>:settings`／`:set`／`:pref` | 新局設定和顯示偏好 |
 | `tb:xql:done`、`tb:xql:cur` | 象棋教室進度 |
