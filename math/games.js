@@ -42,6 +42,7 @@ SCREENS.game = gid => {
 function gFrame(G, lv, c, html) {
   view.innerHTML = `<div class="gwrap"><div class="gtop"><div class="lvls">${G.lv.map(l => `<button class="chip ${l === lv ? 'on' : ''}" data-lv="${l}">${LVNAME[l]}</button>`).join('')}</div>${dotsHTML(c.n, c.i)}</div>${html}</div>`;
   view.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => { if (b.dataset.lv === lv) return; S.glv[G.id] = b.dataset.lv; save(); go('game', G.id); });
+  watchFit();
   return view.querySelector('.gwrap');
 }
 async function runGame(G, lv, my) {
@@ -306,6 +307,7 @@ function quickScreen(G, my) {
     <div class="frow"><div class="card bigeq qcard"><div class="eqhost"></div></div><div class="opts qopts"></div></div></div>`;
   view.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => { S.glv.quick = b.dataset.lv; save(); go('game', 'quick'); });
   view.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { S.qmode = b.dataset.md; save(); go('game', 'quick'); });
+  watchFit();
   runQuick(G, lv, mode, my).catch(e => { if (e !== STOP) console.error(e); });
 }
 async function runQuick(G, lv, mode, my) {
@@ -404,6 +406,7 @@ SCREENS.free = () => {
   // 運算可以複選（至少留一個）
   view.querySelectorAll('[data-op]').forEach(b => b.onclick = () => { const o = b.dataset.op; F.ops = F.ops.includes(o) ? (F.ops.length > 1 ? F.ops.filter(x => x !== o) : F.ops) : [...F.ops, o]; save(); go('free'); });
   view.querySelectorAll('[data-mx]').forEach(b => b.onclick = () => { F.max = +b.dataset.mx; save(); go('free'); });
+  watchFit();
   runFree(F, my).catch(e => { if (e !== STOP) console.error(e); });
 };
 async function runFree(F, my) {

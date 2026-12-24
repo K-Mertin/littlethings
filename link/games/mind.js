@@ -16,7 +16,7 @@
     how: [
       (g, H) => {
         H.bg('#2a1f5a', '#4b2c8a');
-        for (const [x, n, c, a] of [[28, 12, 0, 0], [72, 57, 1, 3]]) {
+        for (const [x, n, c, a] of [[28, 12, 0, 0], [72, 27, 1, 3]]) {
           const sc = H.tall(x, 48, { w: 32, screen: '#fff' });
           H.box(sc.x + 4, sc.y + 8, sc.w - 8, sc.h - 24, 4, '#ffd166', '#c98a00');
           g.fillStyle = '#2b2340'; g.font = '900 13px Fredoka,system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), x, sc.y + 8 + (sc.h - 24) / 2);
@@ -30,7 +30,7 @@
         const card = (x, y, n) => { H.box(x - 11, y - 15, 22, 30, 4, '#ffd166', '#c98a00', 1.5); g.fillStyle = '#2b2340'; g.font = '900 11px Fredoka,system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), x, y); };
         H.critter(18, 86, 9, 0, 0, { happy: b >= 1 }); H.critter(82, 86, 9, 1, 3, { happy: b >= 1 });
         card(18 + a * 22, 66 - a * 30, 12);
-        card(82 - b * 34, 66 - b * 26, 57);
+        card(82 - b * 34, 66 - b * 26, 27);
         if (b >= 1) H.mark(80, 18, true, 7);
         H.arrow(30, 14, 64, 14, { head: 4, width: 2, color: '#ffd166' });
       },
