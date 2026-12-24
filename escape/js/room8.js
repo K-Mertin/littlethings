@@ -123,7 +123,7 @@
       },
       orrery: {
         back: 's', title: '太陽系模型',
-        draw: s => A.closeBg('#2f3a6a', 'star') + `<g filter="url(#ds)">${orrery(500, 250, 2.1, s, true)}</g>` + A.txt(500, 56, '拿著行星球點軌道上的虛線圈；點放好的球可以拿下來。', 22, '#fff3dc', 'middle', 700) + A.light(),
+        draw: s => A.closeBg('#2f3a6a', 'star') + `<g filter="url(#ds)">${orrery(500, 250, 2.1, s, true)}</g>` + A.cap(56, '拿著行星球點軌道上的虛線圈；點放好的球可以拿下來。', 22, '#fff3dc', 700) + A.light(),
         hot: s => {
           const h = [1, 2, 4].map(r => { const a = [0.9, 2.4, 0.2, 3.6][r - 1]; return { id: 'orb' + r, c: [500 + Math.cos(a) * r * 52 * 2.1, 250 + Math.sin(a) * r * 18 * 2.1, 42], on: C => { if (s.orreryOk) return; if (s.orb[r]) { C.give(s.orb[r], true); delete s.orb[r]; Snd.play('select'); } else G.toast(`第 ${r} 圈軌道，上面是空的。`); }, use: Object.fromEntries(Object.keys(PLAN).map(k => [k, C => { if (s.orb[r]) { G.toast('這條軌道上已經有行星了。'); return; } C.take(k); s.orb[r] = k; Snd.play('click'); checkOrrery(C); }])) }; });
           h.push({ id: 'base', r: [380, 380, 240, 120], on: C => { if (s.orreryOk && !s.lensTaken) { s.lensTaken = 1; C.give('lens'); } else if (!s.orreryOk) G.toast('底座有一個小抽屜，打不開。'); } });
