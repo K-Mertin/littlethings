@@ -48,6 +48,13 @@
     lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.3, 'sine', 0.16, i * 0.15)); },
     draw() { tone(523, 0.2, 'sine', 0.15); tone(523, 0.3, 'sine', 0.15, 0.2); },
     boom() { noise(0.5, 0.8, 0, 120); tone(90, 0.5, 'sawtooth', 0.25, 0, 40); },
+    // 飛行棋
+    dice() { for (let i = 0; i < 6; i++) { noise(0.03, 0.4 - i * 0.04, i * 0.075 + i * i * 0.006, 1800); tone(300 + (i % 3) * 60, 0.03, 'triangle', 0.1, i * 0.075 + i * i * 0.006); } },
+    hop() { tone(620, 0.07, 'sine', 0.16, 0, 880); },
+    takeoff() { tone(260, 0.5, 'triangle', 0.16, 0, 900); noise(0.35, 0.12, 0, 1200); },
+    whoosh() { tone(420, 0.9, 'triangle', 0.13, 0, 1250); tone(630, 0.9, 'sine', 0.08, 0.06, 1600); noise(0.7, 0.16, 0, 1500); },
+    bonk() { tone(520, 0.16, 'triangle', 0.22, 0, 180); tone(880, 0.35, 'sine', 0.1, 0.14, 240); },
+    star() { [784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.2, 'triangle', 0.15, i * 0.08)); },
   };
   function sfx(n) { if (muted) return; try { SFX[n] && SFX[n](); } catch (e) {} }
 
