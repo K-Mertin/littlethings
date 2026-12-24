@@ -2,7 +2,7 @@
 'use strict';
 const MG = (() => {
   // 版號：每次合併更新時一起改（修正 → 第三碼 +1；新遊戲／新功能 → 第二碼 +1）
-  const VERSION = '1.154.0', BUILT = '2026/12/24';
+  const VERSION = '1.154.1', BUILT = '2026/12/25';
   const LS = 'puputown.';
   const store = {
     get(k, d) { try { const v = localStorage.getItem(LS + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -236,7 +236,7 @@ const MG = (() => {
       if (!el.isConnected || !over || over.hidden) return;
       requestAnimationFrame(tick);
       if (now - last < 33) return; last = now;
-      drawAll(((now - t0) / 1000 / HOW_P) % 1);
+      drawAll(Math.max(0, (now - t0) / 1000 / HOW_P) % 1);   // rAF 的時間可能比 t0 早一點點：進度不能是負的
     };
     drawAll(0); requestAnimationFrame(tick);
   }
@@ -259,6 +259,21 @@ const MG = (() => {
     });
     over.hidden = false;
     if (hw) howStart(over.querySelector('.mg-how'), hw);
+    stuckWatch();
+  }
+  // 按鈕列黏在畫面底下（mini.css）：只有真的有內容捲到它後面時才加一點陰影（放得下、或捲到底就沒有）
+  let stuckRO = null;
+  function stuckUpd() {
+    if (!over || over.hidden) return;
+    const b = over.querySelector('.mg-btns'); if (!b) return;
+    const on = over.scrollHeight > over.clientHeight + 1 && b.getBoundingClientRect().bottom > over.getBoundingClientRect().bottom - 3;
+    if (b.classList.contains('mg-stuck') !== on) b.classList.toggle('mg-stuck', on);
+  }
+  function stuckWatch() {
+    if (!over._mgStuck) { over._mgStuck = 1; over.addEventListener('scroll', stuckUpd, { passive: true }); }
+    if (stuckRO) stuckRO.disconnect();
+    if (typeof ResizeObserver === 'function') { stuckRO = new ResizeObserver(stuckUpd); stuckRO.observe(over); stuckRO.observe(over.querySelector('.mg-card')); }
+    stuckUpd();
   }
   function hide() { if (over) over.hidden = true; paused = null; }
   const panelOpen = () => over && !over.hidden;
