@@ -82,7 +82,8 @@ html.mg-big .du-tile{box-shadow:inset 0 0 0 2px #b9ab90}
 <script>
 'use strict';
 MG.init({ id: 'duel', title: '噗噗對對碰', stats: ['score'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let x = cv.getContext('2d');   // 畫筆：圖解會暫時借去畫小場景（howShot），畫完馬上還回來
 const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif';
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -99,19 +100,20 @@ const IDS = ['mole', 'fruit', 'bubble', 'quick', 'balloon', 'find'];          //
 const NEW_IDS = ['color', 'animal', 'tug', 'memory', 'dots', 'run'];         // levels 8–13 (14 = 🏆 tournament)
 const NEW2_IDS = ['fish', 'drum', 'stack', 'count', 'frog', 'simon'];        // levels 15–20
 const NEW3_IDS = ['odd', 'torch', 'size', 'puzzle', 'paint', 'rope', 'hoop', 'cream'];   // levels 21–28
-const ALL_IDS = IDS.concat(NEW_IDS, NEW2_IDS, NEW3_IDS);
-const LV_RANDOM = 7, LV_CUP = 14, LV_COUNT = 28, LV_CUSTOM = 29;   // 29 = ✅ 自己選 (the kids' own set of contests)
+const NEW4_IDS = ['light', 'shadow', 'pattern', 'bowl'];   // levels 30–33（排在 29 ✅ 自己選 後面，舊存檔的號碼意思不變）
+const ALL_IDS = IDS.concat(NEW_IDS, NEW2_IDS, NEW3_IDS, NEW4_IDS);
+const LV_RANDOM = 7, LV_CUP = 14, LV_COUNT = 33, LV_CUSTOM = 29, LV_MAX = 33;   // 29 = ✅ 自己選 (the kids' own set of contests)
 // the saved pick is still a "level" number (old saves keep their meaning); the menu itself shows no numbers, only kinds of contests
-const cidOf = n => n <= 6 ? IDS[n - 1] : n >= 8 && n <= 13 ? NEW_IDS[n - 8] : n >= 15 && n <= 20 ? NEW2_IDS[n - 15] : n >= 21 && n <= 28 ? NEW3_IDS[n - 21] : null;
+const cidOf = n => n <= 6 ? IDS[n - 1] : n >= 8 && n <= 13 ? NEW_IDS[n - 8] : n >= 15 && n <= 20 ? NEW2_IDS[n - 15] : n >= 21 && n <= 28 ? NEW3_IDS[n - 21] : n >= 30 && n <= 33 ? NEW4_IDS[n - 30] : null;
 const lvOf = c => { for (let n = 1; n <= LV_COUNT; n++) if (cidOf(n) === c) return n; return LV_RANDOM; };
 // the start menu groups the contests by what they test
 const GROUPS = [
-  { ic: '⚡', nm: '比反應', sub: '看到就快點', bg: '#fff4cf', ids: ['quick', 'mole', 'fish', 'bubble', 'animal'] },
-  { ic: '👀', nm: '比眼力', sub: '找找看', bg: '#e3f3ff', ids: ['find', 'color', 'odd', 'torch'] },
-  { ic: '🧠', nm: '動動腦', sub: '記一記・數一數・排一排', bg: '#efe6ff', ids: ['memory', 'count', 'dots', 'size', 'puzzle'] },
+  { ic: '⚡', nm: '比反應', sub: '看到就快點', bg: '#fff4cf', ids: ['quick', 'mole', 'fish', 'bubble', 'animal', 'light'] },
+  { ic: '👀', nm: '比眼力', sub: '找找看', bg: '#e3f3ff', ids: ['find', 'color', 'odd', 'torch', 'shadow'] },
+  { ic: '🧠', nm: '動動腦', sub: '記一記・數一數・排一排', bg: '#efe6ff', ids: ['memory', 'count', 'dots', 'size', 'puzzle', 'pattern'] },
   { ic: '💪', nm: '比衝刺', sub: '狂按・狂擦，先到先贏', bg: '#ffe8da', ids: ['balloon', 'tug', 'run', 'frog', 'paint'] },
   { ic: '🎵', nm: '比節奏', sub: '跟著拍子・跟著聲音', bg: '#fff0d8', ids: ['drum', 'rope', 'simon'] },
-  { ic: '🎯', nm: '比準度', sub: '抓好時機・對準', bg: '#e2f7e0', ids: ['fruit', 'stack', 'hoop', 'cream'] },
+  { ic: '🎯', nm: '比準度', sub: '抓好時機・對準', bg: '#e2f7e0', ids: ['fruit', 'stack', 'hoop', 'cream', 'bowl'] },
   { ic: '🎉', nm: '綜合', sub: '混在一起比・自己挑', bg: '#ffe6f0', ids: ['@random', '@cup', '@custom'] },
 ];
 const SPECIAL = { '@random': LV_RANDOM, '@cup': LV_CUP, '@custom': LV_CUSTOM };
@@ -3021,6 +3023,386 @@ CON.cream = {
   targets(p) { const S = R.S[p]; return [{ x: HW / 2 + R.g.cw * 1.4, y: R.g.cy + R.g.ch * 0.4, ph: S.ph, lv: S.lv, tgt: S.q.tgt }]; },
 };
 
+// =====================================================================
+// four more contests (levels 30–33): 🚦 紅綠燈、👤 找影子、🔁 找規律、🎳 保齡球
+// =====================================================================
+// ---- 30. 紅綠燈 ----
+// 綠燈一直點、往終點走；紅燈要停！紅燈亮了還在點會滑倒、退回去一點點。先走到終點的人贏
+CON.light = {
+  icon: '🚦', nm: '紅綠燈', cue: 'Go on green, stop on red! 🚦', dur: [30, 50, 75], win: 1,
+  GRACE: 0.4,   // 剛變紅燈的這一下下還點到不算（小小孩反應比較慢）
+  geo() {
+    const A = AR(), r = clamp(Math.min(A.h * 0.12, A.w * 0.09), 16, 46), fy = A.y + clamp(A.h * 0.16, 22, 70), sy = HH - r * 1.25;
+    const lw = clamp(Math.min(A.w * 0.13, A.h * 0.2), 28, 70), lh = lw * 2.5, lx = HW - lw * 0.75 - 12, ly = A.y + Math.max(8, (A.h - lh) * 0.2);
+    return { r, fy, sy, lane: [HW * 0.43, HW * 0.2], tl: { x: lx - lw / 2, y: ly, w: lw, h: lh }, key: `${HW}x${HH}` };
+  },
+  setup() { R.g = this.geo(); R.end = false; R.lt = 'g'; R.lt0 = 0; R.lnext = 2.4; for (const p of [0, 1]) Object.assign(R.S[p], { d: 0, vis: 0, hop: 0, fz: 0, slip: 0 }); },
+  relayout() { R.g = this.geo(); },
+  // 一起用的燈號時間表（兩邊同一個燈）
+  gen() {
+    while (R.t >= R.lnext) {
+      const sl = mode === 'slow';
+      if (R.lt === 'g') { R.lt = 'y'; R.lt0 = R.lnext; R.lnext += sl ? 1.1 : 0.75; if (!SIM.on) gs('tick'); }
+      else if (R.lt === 'y') { R.lt = 'r'; R.lt0 = R.lnext; R.lnext += (sl ? 1.4 : 1.1) + R.rnd() * 1.1; if (!quiet()) { bl(392, 0.3, 0.09, 0, 'square'); bl(330, 0.4, 0.08, 0.12, 'square'); } }
+      else { R.lt = 'g'; R.lt0 = R.lnext; R.lnext += (sl ? 2.2 : 1.5) + R.rnd() * (sl ? 2 : 1.8); if (!SIM.on) gs('go'); }
+      R.log.push({ t: +R.lt0.toFixed(4), lt: R.lt });
+    }
+  },
+  update(dt) { for (const p of [0, 1]) { const S = R.S[p]; S.vis += (S.d - S.vis) * Math.min(1, dt * 9); S.hop = Math.max(0, S.hop - dt * 5); S.fz = Math.max(0, S.fz - dt); S.slip = Math.max(0, S.slip - dt * 1.6); } },
+  step: () => 1 / [40, 64, 92][LEN],
+  red(p) { return R.lt === 'r' && R.t - R.lt0 > this.GRACE * (BIG[p] ? 1.6 : 1) && R.lnext - R.t > 0.08; },
+  tap(p) {
+    const S = R.S[p]; if (R.end || S.fz > 0) return;
+    if (this.red(p)) {   // 紅燈還在走：滑一跤，往回退兩步
+      S.d = Math.max(0, S.d - this.step() * 2); S.fz = 0.75; S.slip = 1; S.hop = 0;
+      oops(p, this.px(p), this.py(S.vis) - R.g.r * 1.6, 'Red light! 🛑'); return;
+    }
+    S.d = Math.min(1, S.d + this.step() * (BIG[p] ? 1.35 : 1)); S.hop = 1; ps(p, 'puff', Math.floor(S.d * 8)); mood(p, 'wow', 0.15);
+    if (S.d >= 1) { R.end = true; S.score = 1; addScore(p, 0, this.px(p), R.g.fy + R.g.r, 'Finish! 🏁', true); }
+  },
+  px() { return R.g.lane[0]; },
+  py(d) { const G = R.g; return G.sy - (G.sy - G.fy - G.r * 0.4) * d; },
+  val(p) { return R.S[p].score + R.S[p].d * 0.5; },
+  over() {
+    if (!R.end && mode === 'race' && R.t >= R.dur) { R.end = true; const a = R.S[0].d, b = R.S[1].d; if (a > b) R.S[0].score = 1; else if (b > a) R.S[1].score = 1; }
+    return R.end;
+  },
+  ai(p, b, dt) {
+    const L = b.lv;
+    if (!b.f.act) { b.f.tx = HW * 0.62; b.f.ty = HH - R.g.r * 1.6; }
+    // 紅燈：看到了才停（有反應時間），偶爾忍不住多點一下
+    if (R.lt === 'r') {
+      if (b.lt0 !== R.lt0) { b.lt0 = R.lt0; b.stop = R.lt0 + MG.rand(...L.react) * 0.75; b.sneak = Math.random() < L.wrong ? R.lt0 + MG.rand(0.6, 1.2) : null; }
+      if (R.t < b.stop) { /* 還沒看到，照常點 */ }
+      else if (b.sneak != null && R.t >= b.sneak) b.sneak = null;
+      else return;
+    }
+    b.cool -= dt; if (b.cool > 0) return;
+    b.cool = 1 / (L.rate * 0.95) * MG.rand(0.75, 1.25);
+    b.f.press = 0.1; if (!SIM.on) RIP[p].push({ x: b.f.x, y: b.f.y, life: 0.3 }); this.tap(p);
+  },
+  bg(g, p) {
+    const A = AR(), G = R.g, gg = g.createLinearGradient(0, A.y, 0, HH); gg.addColorStop(0, '#b8e890'); gg.addColorStop(1, '#86c95e'); g.fillStyle = gg; g.fillRect(0, A.y, HW, A.h);
+    let sd = 301 + p; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    // 兩條小路（自己的寬一點、在前面）：往終點變窄
+    const road = (cx, wb, wt, col) => { g.fillStyle = 'rgba(40,30,20,.15)'; g.beginPath(); g.moveTo(cx - wt / 2 + 3, G.fy); g.lineTo(cx + wt / 2 + 3, G.fy); g.lineTo(cx + wb / 2 + 3, HH); g.lineTo(cx - wb / 2 + 3, HH); g.fill();
+      const rg = g.createLinearGradient(0, G.fy, 0, HH); rg.addColorStop(0, '#f3e6c8'); rg.addColorStop(1, '#e2c99a'); g.fillStyle = rg; g.beginPath(); g.moveTo(cx - wt / 2, G.fy); g.lineTo(cx + wt / 2, G.fy); g.lineTo(cx + wb / 2, HH); g.lineTo(cx - wb / 2, HH); g.fill();
+      g.strokeStyle = col; g.lineWidth = 3; g.globalAlpha = 0.6; g.stroke(); g.globalAlpha = 1;
+      g.fillStyle = 'rgba(255,255,255,.55)'; for (let k = 0; k < 8; k++) { const u = (k + 0.5) / 8, yy = G.fy + (HH - G.fy) * u, w = (wt + (wb - wt) * u) * 0.08; g.fillRect(cx - w / 2, yy - 4, w, 8 * (0.6 + u * 0.6)); } };
+    road(G.lane[1], G.r * 2.6, G.r * 1.8, COL[1 - p].main); road(G.lane[0], G.r * 3.6, G.r * 2.2, COL[p].main);
+    for (let i = 0; i < HW * A.h / 6000; i++) { const fx = rnd() * HW, fy = A.y + rnd() * A.h; if (Math.abs(fx - G.lane[0]) < G.r * 2.2 || Math.abs(fx - G.lane[1]) < G.r * 1.6 || (fx > G.tl.x - 14 && fy < G.tl.y + G.tl.h + 40)) continue; const col = ['#fff', '#ff9cc2', '#ffe14a'][(rnd() * 3) | 0]; g.fillStyle = col; for (let k = 0; k < 5; k++) dot(g, fx + Math.cos(k * 1.257) * 3, fy + Math.sin(k * 1.257) * 3, 2.3); g.fillStyle = '#f39a12'; dot(g, fx, fy, 1.6); }
+    // 終點的格子布條
+    const cs = 8, x0 = G.lane[1] - G.r * 1.4, x1 = G.lane[0] + G.r * 1.6;
+    for (let xx = x0, k = 0; xx < x1; xx += cs, k++) for (let j = 0; j < 2; j++) { g.fillStyle = (k + j) % 2 ? '#2a2a33' : '#fff'; g.fillRect(xx, G.fy - cs + j * cs, Math.min(cs, x1 - xx), cs); }
+    for (const xx of [x0, x1]) { g.fillStyle = '#ffd23f'; g.strokeStyle = '#b97a00'; g.lineWidth = 2; rr(g, xx - 3, G.fy - cs * 4, 6, cs * 4.4, 3); g.fill(); g.stroke(); }
+    // 紅綠燈的柱子
+    const T = G.tl; g.fillStyle = '#6a7690'; g.fillRect(T.x + T.w / 2 - 4, T.y + T.h, 8, Math.max(10, HH - T.y - T.h - 10)); g.fillStyle = 'rgba(40,30,20,.2)'; g.beginPath(); g.ellipse(T.x + T.w / 2, HH - 8, 16, 5, 0, 0, 7); g.fill();
+  },
+  lamp(T, lt, k) {
+    x.fillStyle = 'rgba(40,30,20,.2)'; rr(x, T.x + 4, T.y + 6, T.w, T.h, T.w * 0.3); x.fill();
+    x.fillStyle = '#3a4258'; x.strokeStyle = '#1e2436'; x.lineWidth = 3; rr(x, T.x, T.y, T.w, T.h, T.w * 0.3); x.fill(); x.stroke();
+    const LMP = [['r', '#ff4a3a', '#5a2420'], ['y', '#ffcf2a', '#5a4a1a'], ['g', '#3ee06a', '#1e4a2a']];
+    LMP.forEach(([id, on, off], i) => {
+      const cx = T.x + T.w / 2, cy = T.y + T.h * (0.19 + i * 0.31), r = T.w * 0.34, lit = lt === id;
+      if (lit) { x.fillStyle = on; x.globalAlpha = 0.28 + k * 0.15; dot(x, cx, cy, r * 1.8); x.globalAlpha = 1; }
+      x.fillStyle = lit ? on : off; dot(x, cx, cy, r); x.strokeStyle = 'rgba(0,0,0,.35)'; x.lineWidth = 2; x.stroke();
+      if (lit) { x.fillStyle = 'rgba(255,255,255,.6)'; x.beginPath(); x.ellipse(cx - r * 0.3, cy - r * 0.35, r * 0.35, r * 0.2, -0.5, 0, 7); x.fill(); }
+      // 色弱也看得懂：紅燈是 ✋、綠燈是 👟
+      if (lit && id !== 'y') emo(id === 'r' ? '✋' : '👟', cx, cy + 1, r * 1.05);
+    });
+  },
+  draw(p) {
+    const G = R.g, S = R.S[p], O = R.S[1 - p], r = G.r, red = R.lt === 'r', k = Math.abs(Math.sin(t * 6));
+    // 對手：遠一點、小一點
+    const walker = (q, S0, cx, r0, me) => {
+      const cy = this.py(S0.vis) - r0 * 0.2, hop = S0.hop, slip = S0.slip, sc = 1 - S0.vis * 0.22, rr0 = r0 * sc;
+      shadow(cx, cy + rr0 * 0.95, rr0 * (0.85 - hop * 0.25), 0.22);
+      if (hop > 0.05 && !SIM.on) puffs(cx, cy + rr0 * 0.95, rr0, 1, 1 - hop);
+      drawChar(q, cx + (slip > 0 ? Math.sin(t * 40) * 3 * slip : 0), cy - hop * rr0 * 0.3, rr0, slip > 0.2 ? 'ouch' : red && me ? 'wow' : hop > 0.3 ? 'wow' : 'happy', slip > 0.2 ? 0.12 : -hop * 0.08, { arms: red ? 'up' : false, look: me ? 0.3 : -0.3 });
+      if (slip > 0.2) { for (let i = 0; i < 3; i++) { const a = t * 6 + i * 2.1; star5(x, cx + Math.cos(a) * rr0 * 1.1, cy - rr0 * 1.1 + Math.sin(a) * rr0 * 0.3, rr0 * 0.16, rr0 * 0.07, a); x.fillStyle = '#ffd23f'; x.fill(); } }
+    };
+    walker(1 - p, O, G.lane[1], r * 0.8, false);
+    walker(p, S, G.lane[0], r, true);
+    this.lamp(G.tl, R.lt, k);
+    // 紅燈：大大的停止牌；綠燈：一閃一閃的 👟
+    if (red && !R.end) { const sz = r * 1.5; x.globalAlpha = 0.75 + k * 0.25; x.fillStyle = '#ff4a3a'; x.strokeStyle = '#fff'; x.lineWidth = 4; x.beginPath(); for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; x.lineTo(G.lane[0] + r * 2.6 + Math.cos(a) * sz * 0.6, HH - r * 2.6 + Math.sin(a) * sz * 0.6); } x.closePath(); x.fill(); x.stroke(); emo('✋', G.lane[0] + r * 2.6, HH - r * 2.6, sz * 0.62); x.globalAlpha = 1; }
+    else if (!R.end && R.t < 6 && !BOT[p]) emo('👆', G.lane[0] + r * 2.4, HH - r * 1.6 - k * 8, 30);
+    if (S.fz > 0) { x.fillStyle = 'rgba(255,90,70,.1)'; x.fillRect(0, HUD, HW, HH - HUD); }
+  },
+  targets(p) { const S = R.S[p]; return [{ x: HW * 0.62, y: HH - R.g.r * 1.6, lt: R.lt, red: this.red(p), d: S.d, fz: S.fz }]; },
+};
+
+// ---- 31. 找影子 ----
+// 牌子上是一個黑黑的影子，下面點出「影子是誰」；最快點對的人得分，點錯會停一下下
+const SHADOWS = ['🐘', '🐇', '🐢', '🦒', '🐌', '🦋', '🐟', '🐓', '🐈', '🐕', '🦀', '🐙', '🦕', '🐿️', '🐝', '🦆', '✈️', '🚲', '☂️', '🎸', '🍐', '🍄', '⭐', '🌙', '🔑', '🎩', '👟', '⛵', '🚁', '🦔', '🐳', '🦩', '🍌', '🦜', '🐎', '🦘'];
+const SIL = new Map();
+function silhouette(ch, s) {
+  const k = cv._mgScale || 1, key = ch + '|' + Math.round(s * k);
+  let c = SIL.get(key); if (c) return c;
+  c = document.createElement('canvas'); c.width = c.height = Math.ceil(s * 1.4 * k);
+  const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, 0, 0); emo(ch, s * 0.7, s * 0.72, s, g);
+  g.globalCompositeOperation = 'source-in'; g.fillStyle = '#3b3256'; g.fillRect(0, 0, s * 1.4, s * 1.4);
+  if (SIL.size > 80) SIL.clear(); SIL.set(key, c); return c;
+}
+CON.shadow = {
+  icon: '👤', nm: '找影子', cue: 'Whose shadow is it? 👤', dur: [40, 65, 95], need: [5, 8, 12],
+  geo() {
+    const A = AR(), a = A.w / A.h;
+    if (a > 1.7) { const w = Math.min(A.w * 0.4, A.h * 1.05); return { sign: { x: 14, y: A.y + 10, w, h: A.h - 20 }, opts: { x: w + 28, y: A.y + 10, w: A.w - w - 40, h: A.h - 20 }, key: `${HW}x${HH}` }; }
+    const h = A.h * 0.46; return { sign: { x: 16, y: A.y + 8, w: A.w - 32, h: h - 12 }, opts: { x: 12, y: A.y + h, w: A.w - 24, h: A.h - h - 8 }, key: `${HW}x${HH}` };
+  },
+  setup() { R.g = this.geo(); R.qn = 0; R.last = []; this.newQ(); },
+  relayout() { R.g = this.geo(); R.q.grid = fitGrid(R.g.opts, R.q.n, 150); },
+  newQ() {
+    const n = mode === 'slow' ? (R.qn < 3 ? 3 : 4) : (R.qn < 2 ? 3 : 4), pool = SHADOWS.filter(c => !R.last.includes(c)), opts = [];
+    while (opts.length < n) { const c = pool.splice((R.rnd() * pool.length) | 0, 1)[0]; opts.push(c); }
+    const ans = (R.rnd() * n) | 0; R.last = opts.slice();
+    R.q = { n, opts, ans, t: 0, solved: null, id: ++R.seq, grid: fitGrid(R.g.opts, n, 150) }; R.qn++;
+    for (const p of [0, 1]) { Object.assign(R.S[p], { wrong: new Set(), fz: 0, shake: -1, shT: 9 }); R.log.push({ p, id: R.q.id, t: +R.t.toFixed(4), n, ans, ch: opts[ans] }); }
+  },
+  update(dt) {
+    const q = R.q; q.t += dt;
+    for (const p of [0, 1]) { const S = R.S[p]; S.fz = Math.max(0, S.fz - dt); S.shT += dt; }
+    if (q.solved) { q.solved.t += dt; if (q.solved.t > 1.2 && !this.over()) this.newQ(); }
+  },
+  tap(p, lx, ly) {
+    const S = R.S[p], q = R.q; if (q.solved || S.fz > 0) return;
+    const i = q.grid.cells.findIndex(c => inCell(c, lx, ly, BIG[p] ? -6 : c.w * 0.05)); if (i < 0 || S.wrong.has(i)) return;
+    const c = q.grid.cells[i];
+    if (i === q.ans) { q.solved = { p, t: 0 }; addScore(p, 1, c.x + c.w / 2, c.y - 4, MG.pick(['That\'s it! 👤', 'Yes! ✅', 'Sharp eyes! 👀'])); if (!SIM.on) mood(1 - p, 'wow', 0.8); }
+    else { S.wrong.add(i); S.fz = 0.7; S.shake = i; S.shT = 0; oops(p, c.x + c.w / 2, c.y - 4); }
+  },
+  over() { return R.S[0].score >= R.need || R.S[1].score >= R.need || (mode === 'race' && R.t >= R.dur); },
+  ai(p, b) {
+    const q = R.q, L = b.lv;
+    if (b.qid !== q.id) { b.qid = q.id; b.at = MG.rand(...L.find) * (0.55 + q.n / 10); b.wAt = Math.random() < L.wrong ? b.at * 0.6 : null; }
+    if (q.solved || b.f.act || R.S[p].fz > 0) { if (q.solved) b.f.act = null; return; }
+    const cc = i => { const c = q.grid.cells[i]; return [c.x + c.w / 2, c.y + c.h / 2]; };
+    if (b.wAt != null && q.t >= b.wAt) { b.wAt = null; let w = (Math.random() * q.n) | 0; if (w === q.ans) w = (w + 1) % q.n; const [cx, cy] = cc(w); aim(b, cx, cy, (fx, fy) => CON.shadow.tap(p, fx, fy)); }
+    else if (q.t >= b.at) { const [cx, cy] = cc(q.ans); aim(b, cx, cy, (fx, fy) => CON.shadow.tap(p, fx, fy)); b.at = 1e9; }
+  },
+  bg(g, p) {
+    sceneBg(g, p, 'garden');
+    const s = R.g.sign; g.fillStyle = 'rgba(60,40,20,.18)'; rr(g, s.x + 4, s.y + 7, s.w, s.h, 22); g.fill();
+    g.fillStyle = '#c99558'; rr(g, s.x, s.y, s.w, s.h, 22); g.fill();
+    const wg = g.createLinearGradient(0, s.y, 0, s.y + s.h); wg.addColorStop(0, '#fffaf0'); wg.addColorStop(1, '#f3e6cc'); g.fillStyle = wg; rr(g, s.x + 8, s.y + 8, s.w - 16, s.h - 16, 16); g.fill();
+    // 牆上的小燈：影子是燈照出來的
+    g.fillStyle = '#ffe680'; dot(g, s.x + 22, s.y + 22, 8); g.fillStyle = 'rgba(255,230,120,.35)'; dot(g, s.x + 22, s.y + 22, 16);
+  },
+  draw(p) {
+    const S = R.S[p], q = R.q, sg = R.g.sign, hint = BIG[p] && q.t > 2.5 && !q.solved, ch = q.opts[q.ans];
+    // 牌子上的影子：答對了慢慢變回有顏色的樣子
+    const ss = Math.min(sg.w - 30, sg.h - 30) * 0.86, cx = sg.x + sg.w / 2, cy = sg.y + sg.h / 2, pop = Math.min(1, q.t * 4), bob = Math.sin(t * 2.2) * ss * 0.02;
+    const k = q.solved ? clamp(q.solved.t / 0.4, 0, 1) : 0;
+    x.save(); x.translate(cx, cy + bob); x.scale(pop * (1 + k * 0.08 * Math.sin(t * 9)), pop);
+    x.fillStyle = 'rgba(60,50,90,.12)'; x.beginPath(); x.ellipse(0, ss * 0.46, ss * 0.36, ss * 0.06, 0, 0, 7); x.fill();
+    if (k < 1) { x.globalAlpha = 1 - k; x.drawImage(silhouette(ch, ss), -ss * 0.7, -ss * 0.72, ss * 1.4, ss * 1.4); x.globalAlpha = 1; }
+    if (k > 0) { x.globalAlpha = k; emo(ch, 0, 0, ss); x.globalAlpha = 1; }
+    x.restore();
+    if (!q.solved) txt('?', sg.x + sg.w - 26, sg.y + 28, 30, '#c9a0e6', 'center', 900, '#fff', 4);
+    q.grid.cells.forEach((c, i) => {
+      const ok = i === q.ans, wrong = S.wrong.has(i), win = q.solved && ok, pad = c.w * 0.07, bx = c.x + pad + wob(S, i), by = c.y + pad, bw = c.w - pad * 2;
+      x.globalAlpha = wrong || (q.solved && !ok) ? 0.3 : 1;
+      tile(bx, by, bw, bw, win ? '#fff6c0' : '#ffffff', win ? '#e0a800' : ok && hint ? `rgba(255,190,40,${0.6 + Math.sin(t * 6) * 0.4})` : COL[p].soft, win || (ok && hint) ? 5 : 3, bw * 0.22);
+      const sc = win ? 1 + Math.sin(t * 9) * 0.06 : 1;
+      x.save(); x.translate(bx + bw / 2, by + bw / 2 + 2); x.scale(sc, sc); emo(q.opts[i], 0, 0, bw * 0.62); x.restore();
+      x.globalAlpha = 1;
+      if (win && q.solved.p !== p) emo('👀', bx + bw - 6, by + 8, 22);
+    });
+    if (S.fz > 0) { x.fillStyle = 'rgba(255,255,255,.25)'; x.fillRect(0, HUD, HW, HH - HUD); }
+  },
+  targets(p) { const q = R.q; return q.grid.cells.map((c, i) => ({ x: c.x + c.w / 2, y: c.y + c.h / 2, ans: i === q.ans })); },
+};
+
+// ---- 32. 找規律 ----
+// 一排東西照規律排（🍎🍌🍎🍌…），最後一格是「?」：點下面「接下來是誰」。每個人有自己的題目（同一套種子，兩邊一樣）
+const PATS = [['🍎', '🍌', '🍇'], ['🐶', '🐱', '🐰'], ['🔴', '🔵', '🟡'], ['⭐', '🌙', '☀️'], ['🚗', '🚌', '🚲'], ['🌸', '🍀', '🍄'], ['🐸', '🐟', '🐤'], ['🧁', '🍩', '🍪'], ['🟥', '🟩', '🟦'], ['🎈', '🎁', '🎀']];
+CON.pattern = {
+  icon: '🔁', nm: '找規律', cue: 'What comes next? 🔁', dur: [40, 65, 95], need: [6, 10, 15],
+  geo() {
+    const A = AR(), h = A.h * 0.5, row = { x: 12, y: A.y + 8, w: A.w - 24, h: h - 12 }, br = { x: 10, y: A.y + h, w: A.w - 20, h: A.h - h - 8 };
+    const cs = Math.min((row.w - 16) / 6, row.h - 20, 110), cells = Array.from({ length: 6 }, (_, i) => ({ x: row.x + row.w / 2 + (i - 3) * cs + 2, y: row.y + (row.h - cs) / 2 + 2, w: cs - 4, h: cs - 4 }));
+    const bs = Math.min((br.w - 28) / 3, br.h - 10, 150), btn = [0, 1, 2].map(i => ({ x: br.x + br.w / 2 + (i - 1) * (bs + 14) - bs / 2, y: br.y + (br.h - bs) / 2, w: bs, h: bs }));
+    return { row, cells, cs, btn, key: `${HW}x${HH}` };
+  },
+  // 第幾題用哪一種規律：前面 AB，接著 AAB／ABB，後面 ABC（👶 小小孩那邊一直是 AB）
+  q(p, i) {
+    const r = seeded(R.seed + (BIG[p] ? 7919 : 0), i), set = PATS[(r() * PATS.length) | 0], [a, b, c] = rshuffle(set.slice(), r);
+    const kind = BIG[p] || i < 3 ? 'AB' : i < 6 ? (r() < 0.5 ? 'AAB' : 'ABB') : (r() < 0.6 ? 'ABC' : r() < 0.5 ? 'AAB' : 'ABB');
+    const unit = { AB: [a, b], AAB: [a, a, b], ABB: [a, b, b], ABC: [a, b, c] }[kind], seq = Array.from({ length: 6 }, (_, k) => unit[k % unit.length]), ans = seq[5];
+    // 選項：答案、規律裡另一個、一個不相干的（每一題都要真的看規律，不是認得就好）
+    const other = unit.find(u => u !== ans), far = PATS[(PATS.indexOf(set) + 1 + ((r() * (PATS.length - 1)) | 0)) % PATS.length];
+    let third = far.find(u => !unit.includes(u)) || c; if (third === ans || third === other) third = [a, b, c].find(u => u !== ans && u !== other);
+    const opts = rshuffle([ans, other, third], r);
+    return { seq, kind, ans, opts, i, t: 0, wrong: new Set(), ok: -1 };
+  },
+  setup() { R.g = this.geo(); for (const p of [0, 1]) Object.assign(R.S[p], { q: this.q(p, 0), fz: 0, next: 0, shake: -1, shT: 9 }); },
+  relayout() { R.g = this.geo(); },
+  update(dt) {
+    for (const p of [0, 1]) {
+      const S = R.S[p]; S.q.t += dt; S.fz = Math.max(0, S.fz - dt); S.shT += dt;
+      if (S.next > 0) { S.next -= dt; if (S.next <= 0 && !this.over()) S.q = this.q(p, S.q.i + 1); }
+    }
+  },
+  tap(p, lx, ly) {
+    const S = R.S[p], q = S.q; if (S.next > 0 || S.fz > 0) return;
+    const i = R.g.btn.findIndex(c => inCell(c, lx, ly, BIG[p] ? -8 : 0)); if (i < 0 || q.wrong.has(i)) return;
+    const c = R.g.btn[i];
+    if (q.opts[i] === q.ans) { q.ok = i; S.next = 1.1; addScore(p, 1, c.x + c.w / 2, c.y - 6, MG.pick(['Yes! ✅', 'Next! 🔁', 'Super! ⭐'])); }
+    else { q.wrong.add(i); S.fz = 0.6; S.shake = i; S.shT = 0; oops(p, c.x + c.w / 2, c.y - 6); }
+  },
+  over() { return R.S[0].score >= R.need || R.S[1].score >= R.need || (mode === 'race' && R.t >= R.dur); },
+  ai(p, b) {
+    const S = R.S[p], q = S.q, L = b.lv;
+    if (S.next > 0 || S.fz > 0 || b.f.act) return;
+    if (b.cq !== q) { b.cq = q; b.at = MG.rand(...L.find) * 0.8 + (q.kind === 'AB' ? 0 : 0.4); b.wAt = Math.random() < L.wrong * 1.2 ? b.at * 0.7 : null; }
+    const cc = i => { const c = R.g.btn[i]; return [c.x + c.w / 2, c.y + c.h / 2]; };
+    if (b.wAt != null && q.t >= b.wAt) { b.wAt = null; const w = [0, 1, 2].filter(i => q.opts[i] !== q.ans && !q.wrong.has(i)); if (w.length) { const [cx, cy] = cc(w[(Math.random() * w.length) | 0]); aim(b, cx, cy, (fx, fy) => CON.pattern.tap(p, fx, fy)); } }
+    else if (q.t >= b.at) { const [cx, cy] = cc(q.opts.indexOf(q.ans)); aim(b, cx, cy, (fx, fy) => CON.pattern.tap(p, fx, fy)); b.at = 1e9; }
+  },
+  bg(g, p) {
+    sceneBg(g, p, 'desk');
+    // 一條掛東西的小繩子＋木夾子
+    const G = R.g, y = G.cells[0].y - 6; g.strokeStyle = 'rgba(150,110,70,.7)'; g.lineWidth = 2; g.beginPath(); g.moveTo(G.row.x, y); g.quadraticCurveTo(HW / 2, y + 10, G.row.x + G.row.w, y); g.stroke();
+  },
+  draw(p) {
+    const S = R.S[p], q = S.q, G = R.g, done = S.next > 0;
+    G.cells.forEach((c, k) => {
+      const last = k === 5, pop = Math.min(1, q.t * 5 - k * 0.2); if (pop <= 0) return;
+      const fill = last ? (done ? '#fff6c0' : '#fff') : '#fffdf6', st = last ? (done ? '#e0a800' : `rgba(255,170,30,${0.55 + Math.sin(t * 6) * 0.45})`) : COL[p].soft;
+      x.save(); x.translate(c.x + c.w / 2, c.y + c.h / 2); x.scale(pop, pop);
+      x.fillStyle = '#c99558'; rr(x, -4, -c.h / 2 - 10, 8, 12, 3); x.fill();
+      tile(-c.w / 2, -c.h / 2, c.w, c.h, fill, st, last ? 5 : 3, c.w * 0.22);
+      if (!last || done) { const s = last ? 1 + Math.sin(Math.min(1, (1.1 - S.next) * 4) * Math.PI) * 0.25 : 1; x.scale(s, s); emo(q.seq[k], 0, 2, c.w * 0.62); }
+      else txt('?', 0, 2, c.w * 0.62, '#e0a800', 'center', 900);
+      x.restore();
+    });
+    // 規律的小拍子：每一組下面畫一條線（AB AB / AAB AAB），看得出一組一組的
+    const n = q.kind.length; x.strokeStyle = COL[p].main; x.lineWidth = 3; x.lineCap = 'round'; x.globalAlpha = 0.5;
+    for (let s0 = 0; s0 < 6; s0 += n) { const a = G.cells[s0], b = G.cells[Math.min(5, s0 + n - 1)], yy = a.y + a.h + 8; x.beginPath(); x.moveTo(a.x + 6, yy); x.lineTo(b.x + b.w - 6, yy); x.stroke(); }
+    x.globalAlpha = 1;
+    G.btn.forEach((c, i) => {
+      const wrong = q.wrong.has(i), ok = q.ok === i, dx = wob(S, i);
+      x.globalAlpha = wrong ? 0.3 : done && !ok ? 0.45 : 1;
+      tile(c.x + dx, c.y, c.w, c.h, ok ? '#fff6c0' : '#ffffff', ok ? '#e0a800' : COL[p].main, ok ? 6 : 4, 22);
+      emo(q.opts[i], c.x + c.w / 2 + dx, c.y + c.h / 2 + 2, c.h * 0.58);
+      x.globalAlpha = 1;
+    });
+    if (q.i < 1 && !done && !BOT[p] && q.t > 4) { const kk = Math.abs(Math.sin(t * 5)), c = G.btn[q.opts.indexOf(q.ans)]; if (BIG[p] || q.t > 7) emo('👆', c.x + c.w * 0.75, c.y + c.h * 0.85 - kk * 8, 30); }
+    if (S.fz > 0) { x.fillStyle = 'rgba(255,255,255,.25)'; x.fillRect(0, HUD, HW, HH - HUD); }
+  },
+  targets(p) { const q = R.S[p].q; return R.g.btn.map((c, i) => ({ x: c.x + c.w / 2, y: c.y + c.h / 2, ans: q.opts[i] === q.ans })); },
+};
+
+// ---- 33. 保齡球 ----
+// 球前面的箭頭左右擺，指到球瓶的時候點一下滾出去：正中間全倒（兩顆星），倒一半一顆星
+CON.bowl = {
+  icon: '🎳', nm: '保齡球', cue: 'Tap when the arrow points at the pins! 🎳', dur: [30, 50, 75], goal: [12, 20, 30], T: 0.75,
+  geo() {
+    const A = AR(), pw = clamp(Math.min(A.w * 0.13, A.h * 0.16), 26, 80), py = A.y + pw * 1.75 + 8, by = HH - clamp(A.h * 0.18, 34, 90);
+    return { A, py, by, pw, br: clamp(pw * 0.42, 12, 30), amax: Math.min(0.62, Math.atan((A.w / 2 - 20) / (by - py))), key: `${HW}x${HH}` };
+  },
+  pw(p) { return R.g.pw * (BIG[p] ? 1.35 : 1); },
+  w(p) { return (mode === 'slow' ? 1.5 : 2.0 + prog() * 0.9) * (BIG[p] ? 0.7 : 1); },
+  ang(p, ph = R.S[p].ph) { return R.g.amax * Math.sin(ph); },
+  // 箭頭指到球瓶那一排時，離正中間多遠（球瓶的寬當 1）
+  off(p, ph) { const G = R.g; return Math.tan(this.ang(p, ph)) * (G.by - G.py) / this.pw(p); },
+  setup() { R.g = this.geo(); for (const p of [0, 1]) Object.assign(R.S[p], { ph: 1.2, ball: null, pins: new Array(6).fill(0), reset: 0, shots: 0 }); },
+  relayout() { R.g = this.geo(); },
+  update(dt) {
+    for (const p of [0, 1]) {
+      const S = R.S[p]; if (!S.ball) S.ph += this.w(p) * dt;
+      for (let i = 0; i < 6; i++) if (S.pins[i] > 0) S.pins[i] = Math.min(1, S.pins[i] + dt * 3);
+      const B = S.ball; if (!B) continue; B.t += dt;
+      if (B.st === 'roll' && B.t >= this.T) this.judge(p);
+      else if (B.st === 'done' && B.t > 1.0) { S.ball = null; S.pins.fill(0); }
+    }
+  },
+  // 球瓶：前面 1 個、中間 2 個、後面 3 個；離中間越遠倒得越少
+  pinPos(i) { const G = R.g, row = i < 1 ? 0 : i < 3 ? 1 : 2, k = i < 1 ? 0 : i < 3 ? i - 1.5 : i - 4; return { x: HW / 2 + k * G.pw * 0.62, y: G.py + 6 - row * G.pw * 0.36, row }; },
+  judge(p) {
+    const S = R.S[p], e = Math.abs(S.ball.e), n = e < 0.2 ? 6 : e < 1.2 ? clamp(Math.round(6 * (1.15 - e * 0.8)), 1, 5) : 0;
+    // 先倒離球最近的
+    const bx = S.ball.e * this.pw(p), order = [0, 1, 2, 3, 4, 5].sort((a, b) => Math.abs(this.pinPos(a).x - HW / 2 - bx) - Math.abs(this.pinPos(b).x - HW / 2 - bx));
+    order.slice(0, n).forEach((i, k) => { S.pins[i] = -k * 0.05 + 0.001; });
+    S.ball = { st: 'done', t: 0, e: S.ball.e, n }; S.shots++;
+    const G = R.g;
+    if (n === 6) { addScore(p, 2, HW / 2, G.py - G.pw * 0.5, 'Strike! 🎳', true); ps(p, 'boom'); }
+    else if (n >= 3) { addScore(p, 1, HW / 2, G.py - G.pw * 0.5, MG.pick(['Nice! 🎳', 'Good! 👍'])); ps(p, 'thud'); }
+    else { if (!SIM.on) float(p, HW / 2, G.py - G.pw * 0.4, n ? 'Oops! 🙈' : 'Miss 💨', '#e6f0ff', 22); ps(p, n ? 'thud' : 'whiff'); }
+  },
+  tap(p) { const S = R.S[p]; if (S.ball) return; S.ball = { st: 'roll', t: 0, e: this.off(p, S.ph) }; ps(p, 'hop'); },
+  ai(p, b, dt) {
+    const S = R.S[p], L = b.lv;
+    if (!b.f.act) { b.f.tx = HW / 2 + R.g.pw * 1.6; b.f.ty = R.g.by + 6; }
+    if (S.ball) return;
+    if (!b.bq || b.bR !== R) { b.bR = R; b.bq = { wait: MG.rand(...L.react) * 0.7, off: Math.random() < L.miss * 1.3 ? MG.pick([-1, 1]) * MG.rand(0.6, 1.3) : MG.rand(-1, 1) * (L.err / 70 + 0.05) }; }
+    if (b.bq.wait > 0) { b.bq.wait -= dt; return; }
+    const now = this.off(p, S.ph), nxt = this.off(p, S.ph + this.w(p) * dt);
+    if ((now - b.bq.off) * (nxt - b.bq.off) <= 0) { b.f.press = 0.12; if (!SIM.on) RIP[p].push({ x: b.f.x, y: b.f.y, life: 0.3 }); this.tap(p); b.bq = null; }
+  },
+  bg(g, p) {
+    const A = AR(), G = R.g, wall = g.createLinearGradient(0, A.y, 0, G.py + 20); wall.addColorStop(0, p ? '#ffd6e4' : '#cfeecb'); wall.addColorStop(1, p ? '#ffeaf1' : '#e8f7e4'); g.fillStyle = wall; g.fillRect(0, A.y, HW, A.h);
+    // 木頭球道：往後變窄、木紋、兩邊溝槽、中間的小箭頭記號
+    const lt = G.pw * 2.4, lb = Math.min(HW * 0.8, G.pw * 4.4), top = G.py - G.pw * 1.1;
+    const lane = (sh, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(HW / 2 - lt / 2 - sh, top); g.lineTo(HW / 2 + lt / 2 + sh, top); g.lineTo(HW / 2 + lb / 2 + sh * 1.6, HH); g.lineTo(HW / 2 - lb / 2 - sh * 1.6, HH); g.fill(); };
+    g.fillStyle = 'rgba(40,30,20,.1)'; g.fillRect(0, top - 4, HW, 4);
+    // 旁邊別人的球道（淡淡的），整面牆有燈
+    for (const sd of [-1, 1]) { g.save(); g.translate(sd * (lb + lt) * 0.62, 0); g.globalAlpha = 0.45; lane(6, '#8a98b8'); lane(0, '#ead3ad'); g.restore(); }
+    g.fillStyle = 'rgba(255,255,255,.4)'; g.fillRect(0, top - 10, HW, 6);
+    lane(10, '#8a98b8'); lane(4, '#5a6a8a');
+    const wg = g.createLinearGradient(0, top, 0, HH); wg.addColorStop(0, '#f2d3a0'); wg.addColorStop(1, '#dcae6e'); lane(0, wg);
+    g.strokeStyle = 'rgba(150,100,50,.22)'; g.lineWidth = 1.5; for (let i = -5; i <= 5; i++) { g.beginPath(); g.moveTo(HW / 2 + i * lt / 11, top); g.lineTo(HW / 2 + i * lb / 11, HH); g.stroke(); }
+    g.fillStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.moveTo(HW / 2 - lt * 0.3, top); g.lineTo(HW / 2 - lt * 0.1, top); g.lineTo(HW / 2 - lb * 0.15, HH); g.lineTo(HW / 2 - lb * 0.4, HH); g.fill();
+    for (let i = -2; i <= 2; i++) { const yy = G.py + (G.by - G.py) * 0.55, xx = HW / 2 + i * (lt + (lb - lt) * 0.55) / 8; g.fillStyle = i ? 'rgba(160,90,40,.5)' : COL[p].main; g.beginPath(); g.moveTo(xx, yy - 8); g.lineTo(xx + 5, yy + 4); g.lineTo(xx - 5, yy + 4); g.fill(); }
+    // 球瓶站的位置（亮亮的小圓）
+    g.fillStyle = 'rgba(255,255,255,.45)'; for (let i = 0; i < 6; i++) { const q = this.pinPos(i); g.beginPath(); g.ellipse(q.x, q.y, G.pw * 0.18, G.pw * 0.07, 0, 0, 7); g.fill(); }
+    // 後面的牆＋燈
+    g.fillStyle = '#3a4258'; g.fillRect(0, A.y, HW, Math.max(4, top - A.y - 10)); g.fillStyle = '#ffd23f'; for (let xx = 12; xx < HW; xx += 26) dot(g, xx, A.y + Math.max(2, (top - A.y - 10) / 2), 3);
+    g.fillStyle = COL[p].main; rr(g, HW / 2 - lt * 0.35, A.y + 2, lt * 0.7, Math.max(4, top - A.y - 14), 6); g.fill();
+  },
+  pin(cx, cy, s, fall) {
+    x.save(); x.translate(cx, cy); if (fall > 0) { x.translate(0, -s * 0.2 * fall); x.rotate((cx > HW / 2 ? 1 : -1) * fall * 1.4); x.globalAlpha = 1 - fall * 0.35; }
+    x.fillStyle = 'rgba(40,30,20,.18)'; x.beginPath(); x.ellipse(0, 0, s * 0.26, s * 0.08, 0, 0, 7); x.fill();
+    x.fillStyle = '#ffffff'; x.strokeStyle = '#9aa4b8'; x.lineWidth = Math.max(1.2, s * 0.04);
+    x.beginPath(); x.moveTo(-s * 0.12, -s * 0.02); x.bezierCurveTo(-s * 0.32, -s * 0.3, -s * 0.06, -s * 0.48, -s * 0.09, -s * 0.66); x.bezierCurveTo(-s * 0.16, -s * 0.86, s * 0.16, -s * 0.86, s * 0.09, -s * 0.66); x.bezierCurveTo(s * 0.06, -s * 0.48, s * 0.32, -s * 0.3, s * 0.12, -s * 0.02); x.closePath(); x.fill(); x.stroke();
+    x.fillStyle = '#ff4a5a'; x.fillRect(-s * 0.085, -s * 0.6, s * 0.17, s * 0.035); x.fillRect(-s * 0.075, -s * 0.54, s * 0.15, s * 0.03);
+    x.fillStyle = 'rgba(255,255,255,.8)'; x.beginPath(); x.ellipse(-s * 0.06, -s * 0.3, s * 0.03, s * 0.1, 0, 0, 7); x.fill();
+    x.restore();
+  },
+  ballArt(cx, cy, r, p) {
+    const c = COL[p], g = x.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r); g.addColorStop(0, c.bub[1]); g.addColorStop(0.6, c.main); g.addColorStop(1, c.dark);
+    x.fillStyle = g; dot(x, cx, cy, r); x.strokeStyle = c.dark; x.lineWidth = Math.max(1.5, r * 0.08); x.beginPath(); x.arc(cx, cy, r, 0, 7); x.stroke();
+    x.fillStyle = 'rgba(0,0,0,.45)'; for (const [u, v] of [[-0.2, -0.3], [0.15, -0.35], [0, -0.05]]) dot(x, cx + u * r, cy + v * r, r * 0.12);
+    x.fillStyle = 'rgba(255,255,255,.5)'; x.beginPath(); x.ellipse(cx - r * 0.45, cy - r * 0.45, r * 0.22, r * 0.12, -0.7, 0, 7); x.fill();
+  },
+  draw(p) {
+    const S = R.S[p], G = R.g, B = S.ball, pw = this.pw(p), ps0 = G.pw * 0.95;
+    // 球瓶（後排先畫）
+    for (const i of [3, 4, 5, 1, 2, 0]) { const q = this.pinPos(i); this.pin(q.x, q.y, ps0 * (1 - q.row * 0.08), Math.max(0, S.pins[i])); }
+    // 要瞄準的範圍（👶 那邊比較寬）
+    x.strokeStyle = `rgba(255,190,40,${0.45 + Math.sin(t * 5) * 0.2})`; x.lineWidth = 3; x.setLineDash([6, 6]); rr(x, HW / 2 - pw * 0.55, G.py - ps0 * 1.15, pw * 1.1, ps0 * 1.35, 12); x.stroke(); x.setLineDash([]);
+    const bx0 = HW / 2, by0 = G.by;
+    // 箭頭（還沒丟的時候）
+    if (!B) {
+      const a = this.ang(p), len = (G.by - G.py) * 0.42, e = Math.abs(this.off(p, S.ph)), good = e < 0.55;
+      x.save(); x.translate(bx0, by0 - G.br * 1.2); x.rotate(a);
+      x.fillStyle = good ? '#ffb02e' : 'rgba(255,255,255,.9)'; x.strokeStyle = good ? '#b97a00' : COL[p].dark; x.lineWidth = 3; x.lineJoin = 'round';
+      x.beginPath(); x.moveTo(-6, 0); x.lineTo(-6, -len + 16); x.lineTo(-16, -len + 16); x.lineTo(0, -len); x.lineTo(16, -len + 16); x.lineTo(6, -len + 16); x.lineTo(6, 0); x.closePath(); x.fill(); x.stroke();
+      x.restore();
+    }
+    // 球：滾過去（越遠越小），丟完就不見，下一顆從手上出來
+    if (B && B.st === 'roll') { const u = B.t / this.T, yy = by0 + (G.py + 4 - by0) * u, xx = bx0 + B.e * pw * u; x.save(); x.translate(xx, yy); x.rotate(u * 9); x.translate(-xx, -yy); this.ballArt(xx, yy, G.br * (1 - u * 0.4), p); x.restore(); }
+    else if (B && B.st === 'done' && B.n === 0 && B.t < 0.5) { const xx = bx0 + B.e * pw * (1 + B.t), yy = G.py - B.t * 30; x.globalAlpha = 1 - B.t * 2; this.ballArt(xx, yy, G.br * 0.6, p); x.globalAlpha = 1; }
+    if (!B) this.ballArt(bx0, by0, G.br, p);
+    if (B && B.st === 'done' && B.n === 6 && B.t < 0.6) { x.globalAlpha = 1 - B.t / 0.6; rays(HW / 2, G.py - ps0 * 0.4, ps0 * (1 + B.t * 2), '#ffe14a', t, 10); x.globalAlpha = 1; }
+    const cr = clamp(Math.min(G.br * 1.7, (HH - G.by) * 0.9), 16, 46);
+    buddy(p, bx0 - G.br * 2.6, by0 + G.br * 0.4, cr, { arms: B && B.st === 'roll' ? 'up' : false, look: 0.6, mood: B && B.st === 'done' && B.n < 3 ? 'ouch' : undefined });
+    if (R.t < 4 && !BOT[p]) { const kk = Math.abs(Math.sin(t * 6)); emo('👆', bx0 + G.br * 2.4, by0 - kk * 10, 32); }
+  },
+  targets(p) { const S = R.S[p]; return [{ x: HW / 2, y: R.g.by, off: this.off(p, S.ph), ball: S.ball && S.ball.st, pins: S.pins.filter(v => v > 0).length }]; },
+};
+
 // ---------- the pink friend wears a bow instead of the leaf ----------
 function drawChar(p, cx, cy, r, md = 'happy', sq = 0, o = {}) {
   MG.puPu(x, cx, cy, r, md, sq, { pal: COL[p].pal, noLeaf: p === 1, ...o });
@@ -3134,7 +3516,7 @@ function sceneBg(g, p, kind) {
   g.fillStyle = `rgba(255,255,255,${kind === 'room' ? 0.34 : 0.2})`; g.fillRect(0, y0, HW, h);
 }
 // 開場示範：每種比賽用「動作圖」教怎麼玩（點、狂點、按住、拖、左右、等一下再點、照順序、抓時機）
-const GEST = { quick: 'wait', fish: 'wait', mole: 'tap', bubble: 'tap', animal: 'tap', find: 'tap', color: 'tap', odd: 'tap', memory: 'tap', count: 'tap', frog: 'tap', torch: 'drag', puzzle: 'drag', paint: 'drag', fruit: 'drag', dots: 'seq', size: 'seq', simon: 'seq', balloon: 'mash', tug: 'mash', run: 'alt', drum: 'beat', rope: 'beat', stack: 'beat', hoop: 'beat', cream: 'hold' };
+const GEST = { quick: 'wait', fish: 'wait', mole: 'tap', bubble: 'tap', animal: 'tap', find: 'tap', color: 'tap', odd: 'tap', memory: 'tap', count: 'tap', frog: 'tap', torch: 'drag', puzzle: 'drag', paint: 'drag', fruit: 'drag', dots: 'seq', size: 'seq', simon: 'seq', balloon: 'mash', tug: 'mash', run: 'alt', drum: 'beat', rope: 'beat', stack: 'beat', hoop: 'beat', cream: 'hold', light: 'mash', shadow: 'tap', pattern: 'tap', bowl: 'beat' };
 function introDemo(p, cx, cy, rad, C) {
   const ge = GEST[R.cid] || 'tap', k = (t * 0.7) % 1, c = COL[p], hs = clamp(rad / 46, 0.6, 1.5);
   rays(cx, cy, rad * 1.55, 'rgba(255,205,70,.3)', t * 0.35, 10);
@@ -3226,8 +3608,8 @@ function podium(p, w, cup) {
 }
 
 // ---------- flow ----------
-function newRound(cid) {
-  const seed = ((Math.random() * 2147483646) | 0) + 1;
+function newRound(cid, seed0) {
+  const seed = seed0 || ((Math.random() * 2147483646) | 0) + 1;
   const C = CON[cid];
   R = { cid, C, t: 0, seed, rnd: mulberry(seed), S: [{ score: 0 }, { score: 0 }], log: [], next: 0.6, seq: 0, len: LEN };
   R.dur = L3(C.dur); R.goal = L3(C.goal); R.need = L3(C.need); R.win = L3(C.win);
@@ -3245,7 +3627,9 @@ function beginRound() {
   if (NEWS[R.cid] && !MG.store.get('duel.seen.' + R.cid, false)) news.push(R.cid);
   if (news.length) {
     news.forEach(k => MG.store.set('duel.seen.' + k, true));
-    MG.panel({ title: news.map(k => NEWS[k][0]).join('＋'), html: news.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '知道了，開始！', on: () => MG.hide() }] });
+    // 圖解：有新比賽就畫那個比賽，只有大賽就畫大賽
+    const how = howFor(news[news.length - 1]);
+    MG.panel({ title: news.map(k => NEWS[k][0]).join('＋'), html: news.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: how ? { panels: how, label: '怎麼玩的圖解' } : null, buttons: [{ label: '知道了，開始！', on: () => MG.hide() }] });
   }
 }
 const NEWS = {
@@ -3270,7 +3654,184 @@ const NEWS = {
   rope: ['🤸 跳繩', '繩子轉到<b>腳下的時候點一下</b>，就會跳起來！跳過一次得一顆星，絆到也沒關係，繩子會再轉過來。'],
   hoop: ['🏀 投籃', '籃框會左右跑來跑去，<b>等它跑到你頭上</b>的時候點一下，把球投進去！投到正中間有兩顆星。'],
   cream: ['🍦 擠冰淇淋', '<b>按住</b>就會擠出冰淇淋，到<b>櫻桃虛線</b>那裡就<b>放開手</b>！剛剛好拿最多星星，太多會滿出來喔。'],
+  light: ['🚦 紅綠燈', '<b>綠燈 👟</b> 一直點，噗噗就往前走；<b>紅燈 ✋</b> 要停！紅燈還在點會滑一跤、退回去一點點。先走到終點的人贏。'],
+  shadow: ['👤 找影子', '牌子上有一個<b>黑黑的影子</b>，猜猜看是誰？在下面點<b>形狀一樣</b>的那一個！先點對的人得分，點錯會停一下下。'],
+  pattern: ['🔁 找規律', '上面的東西是<b>照順序</b>排的（🍎🍌🍎🍌…），最後一格是「?」。想一想<b>接下來是誰</b>，在下面點它！'],
+  bowl: ['🎳 保齡球', '球前面的<b>箭頭</b>會左右擺，<b>指到球瓶的時候點一下</b>，球就滾過去！全部打倒有兩顆星，倒一半有一顆星。'],
 };
+// =====================================================================
+// 圖解：每種比賽第一次的說明卡上的小圖（給還不認字的孩子看）
+// 用遊戲自己的畫面（綠色那一半）：讓一隻厲害的電腦噗噗真的玩一下（固定的亂數，每次畫出來都一樣），
+// 挑出「點下去之前／之後」的那幾格畫面，再畫上一隻示範的小手、✔ 和 ✖
+// =====================================================================
+const HOWV = 300, HOWF = 1 / 30, HOWLV = {};   // 哪個比賽的圖解要用別的電腦程度（預設 hard）
+function howWorld(cid, fn) {
+  const keep = { x, R, HW, HH, BIG, BOT, state, mode, LEN, t, sim: SIM.on, rnd: Math.random, mood: MOOD.map(m => ({ ...m })) };
+  Math.random = mulberry(0x51ed + cid.length * 977 + cid.charCodeAt(0)); SIM.on = true;
+  try {
+    HW = HOWV; HH = HOWV + HUD; BIG = [false, false]; mode = 'race'; LEN = 1; state = 'play'; t = 0;
+    BOT = [mkBot(AI[HOWLV[cid] || 'hard']), mkBot(AI.normal)]; newRound(cid, 4242 + cid.length * 31);
+    return fn();
+  } finally { Math.random = keep.rnd; SIM.on = keep.sim; ({ x, R, HW, HH, BIG, BOT, state, mode, LEN, t } = keep); keep.mood.forEach((m, i) => Object.assign(MOOD[i], m)); }
+}
+function howStep() { R.t += HOWF; t += HOWF; if (R.C.gen) R.C.gen(); R.C.update(HOWF); botStep(0, HOWF); botStep(1, HOWF); }
+// 試玩一次：記下每一格手指在哪、分數、電腦每一次按下去的位置（和按之前的目標）
+function howProbe(cid, sec, mon) {
+  return howWorld(cid, () => {
+    const out = { fr: [], acts: [] }; let lp = 0, tg = [];
+    for (let i = 0; i < sec / HOWF; i++) {
+      howStep(); const f = BOT[0].f;
+      if (f.press > lp + 0.01) out.acts.push({ i, x: f.x, y: f.y, tg });
+      lp = f.press; tg = R.C.targets ? R.C.targets(0) : [];
+      out.fr.push({ x: f.x, y: f.y, s: R.S[0].score, m: mon ? mon(R.S[0]) : null });
+    }
+    // 好的一下：之後有得分，或點到的是「對的」那一個
+    for (const a of out.acts) {
+      const s0 = out.fr[Math.max(0, a.i - 1)].s, s1 = out.fr[Math.min(out.fr.length - 1, a.i + 40)].s;
+      let nt = null, bd = 1e9; for (const q of a.tg) { const d = Math.hypot(q.x - a.x, q.y - a.y); if (d < bd) { bd = d; nt = q; } }
+      a.near = nt; a.good = s1 > s0 || !!(nt && (nt.ans || nt.ok || nt.safe || nt.next));
+    }
+    return out;
+  });
+}
+// 一次跑到底，把要的那幾格（第 n 格之後的畫面）一張一張拍下來
+function howShots(cid, ns) {
+  return howWorld(cid, () => {
+    const out = new Map(), want = [...new Set(ns.map(n => Math.max(0, n)))].sort((a, b) => a - b);
+    for (let i = 0; want.length; i++) { howStep(); while (want.length && want[0] <= i) out.set(want.shift(), howSnap()); }
+    return out;
+  });
+}
+function howSnap() {
+  {
+    const c = document.createElement('canvas'); c.width = c.height = HOWV; const g = c.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, -HUD);
+    const gr = g.createLinearGradient(0, HUD, 0, HH); gr.addColorStop(0, COL[0].bg[0]); gr.addColorStop(1, COL[0].bg[1]); g.fillStyle = gr; g.fillRect(0, HUD, HW, HH - HUD);
+    if (R.C.bg) R.C.bg(g, 0);
+    x = g; g.save(); g.beginPath(); g.rect(0, HUD, HW, HH - HUD); g.clip(); R.C.draw(0); g.restore();
+    return c;
+  }
+}
+function howMark(g, cx, cy, ok, k = 1) {
+  if (k <= 0) return; const r = 11 * Math.min(1, k * 1.6);
+  g.save(); g.fillStyle = ok ? '#2fb565' : '#ff4a5a'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); g.stroke();
+  g.lineWidth = 3.2; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath();
+  if (ok) { g.moveTo(cx - r * 0.45, cy + r * 0.02); g.lineTo(cx - r * 0.1, cy + r * 0.38); g.lineTo(cx + r * 0.48, cy - r * 0.32); }
+  else { g.moveTo(cx - r * 0.38, cy - r * 0.38); g.lineTo(cx + r * 0.38, cy + r * 0.38); g.moveTo(cx + r * 0.38, cy - r * 0.38); g.lineTo(cx - r * 0.38, cy + r * 0.38); }
+  g.stroke(); g.restore();
+}
+// 一格小圖 = 幾個畫面輪流放；每個畫面上的手：tap 點一下、mash 狂點、hold 按住、up 放開、drag 拖、hover 先不要點、no 不要點這個、ok 對了、eye 看清楚
+function howFilm(cid, keys, o = {}) {
+  const shots = howShots(cid, keys.map(k => k.n)), F = keys.map(k => ({ ...k, c: shots.get(Math.max(0, k.n)) }));
+  return (g, H) => {
+    const m = F.length, i = H.still ? (o.still ?? m - 1) : Math.min(m - 1, Math.floor(H.p * m)), K = F[i], u = H.still ? 0.7 : H.p * m - i;
+    g.drawImage(K.c, 0, 0, 100, 100);
+    const P = k => [clamp(k.hx / HOWV * 100, 6, 92), clamp((k.hy - HUD) / HOWV * 100, 6, 86)], [px, py] = P(K);
+    const ring = (q, col = '#ff8a1c') => { if (q <= 0 || q >= 1) return; g.save(); g.globalAlpha = 1 - q; g.strokeStyle = col; g.lineWidth = 3; g.beginPath(); g.arc(px, py, 4 + q * 14, 0, 7); g.stroke(); g.restore(); };
+    const a = K.act;
+    if (a === 'tap' || a === 'no') { const d = u < 0.45 ? 1 - u / 0.45 : 0; if (u >= 0.45) ring((u - 0.45) / 0.5, a === 'no' ? '#ff4a5a' : undefined); H.hand(px + d * 9, py + d * 11, { press: u >= 0.45 ? 1 : 0 }); if (a === 'no') howMark(g, px - 9, py - 12, false, (u - 0.4) * 2); }
+    else if (a === 'mash') { const on = Math.floor(u * 6) % 2 === 0; ring((u * 3) % 1); H.hand(px + (on ? 0 : 5), py + (on ? 0 : 6), { press: on ? 1 : 0 }); }
+    else if (a === 'hold') { ring(u); H.hand(px, py, { press: 1 }); }
+    else if (a === 'up') { H.hand(px + 6 + u * 8, py + 8 + u * 10, { press: 0, alpha: 1 - u * 0.4 }); howMark(g, px, py - 14, true, u * 2); }
+    else if (a === 'drag') { const N = F[Math.min(m - 1, i + 1)], [nx, ny] = P(N), q = N === K ? 0 : u;
+      g.save(); g.strokeStyle = '#ff8a1c'; g.globalAlpha = 0.5; g.lineWidth = 5; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); F.slice(0, i + 1).forEach((k, j) => { const [qx, qy] = P(k); j ? g.lineTo(qx, qy) : g.moveTo(qx, qy); }); g.lineTo(px + (nx - px) * q, py + (ny - py) * q); g.stroke(); g.restore();
+      H.hand(px + (nx - px) * q, py + (ny - py) * q, { press: 1 }); }
+    else if (a === 'hover') { const bob = Math.sin(u * Math.PI * 2) * 2; H.hand(px + 10, py + 14 + bob, { press: 0 }); g.save(); g.setLineDash([2, 4]); g.strokeStyle = '#ff4a5a'; g.lineWidth = 2.5; g.beginPath(); g.arc(px, py, 9, 0, 7); g.stroke(); g.restore(); H.emoji('✋', px - 12, py - 14, 15); }
+    else if (a === 'ok') { howMark(g, px, py - 14, true, u * 2.2); if (u > 0.3) H.star(px + 13, py - 22 - (u - 0.3) * 12, 7); }
+    else if (a === 'eye') { const k2 = Math.abs(Math.sin(u * Math.PI)); H.emoji('👀', 86, 13 - k2 * 2, 18); }
+  };
+}
+// 好的一下，最好在畫面中間（太靠邊的看不清楚）
+const howGood = (P, from = 0) => {
+  const G = P.acts.filter(a => a.good && a.i >= from), mid = a => Math.min(a.x, HOWV - a.x);
+  return G.find(a => mid(a) > 50) || G.slice(0, 8).sort((a, b) => mid(b) - mid(a))[0];
+};
+const tapOk = (a, after = 12) => [{ n: a.i - 1, hx: a.x, hy: a.y, act: 'tap' }, { n: a.i + after, hx: a.x, hy: a.y, act: 'ok' }];
+// 幾種常見的教法
+const HOWK = {
+  // 找對的那一個點下去；旁邊錯的那個打 ✖
+  pick(cid, sec = 12) {
+    const P = howProbe(cid, sec), a = howGood(P); if (!a) return null;
+    const w = a.tg.find(q => q.ans === false || q.ok === false || q.safe === false);
+    return [howFilm(cid, tapOk(a)), w && howFilm(cid, [{ n: a.i - 1, hx: w.x, hy: w.y, act: 'no' }]), '⭐'].filter(Boolean);
+  },
+  // 先等一下（還不要點）→ 時機到了點下去
+  time(cid, wait = 12, sec = 12, after = 12) {
+    const P = howProbe(cid, sec), a = howGood(P, wait + 2); if (!a) return null;
+    return [howFilm(cid, [{ n: a.i - wait, hx: a.x, hy: a.y, act: 'hover' }]), howFilm(cid, tapOk(a, after)), '⭐'];
+  },
+  // 照順序一個一個點
+  seq(cid, k = 3, sec = 12, pre = null) {
+    const P = howProbe(cid, sec), A = []; for (const a of P.acts) { if (!a.good) { if (A.length) break; continue; } A.push(a); if (A.length >= k) break; }
+    if (!A.length) return null; const L = A[A.length - 1];
+    return [pre, howFilm(cid, [...A.map(a => ({ n: a.i - 1, hx: a.x, hy: a.y, act: 'tap' })), { n: L.i + 14, hx: L.x, hy: L.y, act: 'ok' }]), '⭐'].filter(Boolean);
+  },
+  // 一直點、一直點
+  mash(cid, sec = 6, extra = null) {
+    const P = howProbe(cid, sec), A = P.acts; if (A.length < 4) return null;
+    const ks = [0, 0.3, 0.6, 0.95].map(f => A[Math.floor(f * (A.length - 1))]);
+    return [howFilm(cid, ks.map(a => ({ n: a.i, hx: a.x, hy: a.y, act: 'mash' }))), extra, '⭐'].filter(Boolean);
+  },
+  // 按住手指拖過去（看手指走的路）
+  drag(cid, sec = 12, span = 50) {
+    const P = howProbe(cid, sec), si = P.fr.findIndex((f, i) => i && f.s > P.fr[i - 1].s); if (si < 0) return null;
+    const i0 = Math.max(1, si - span), ks = [0, 0.33, 0.66, 1].map(f => { const n = Math.round(i0 + (si - 1 - i0) * f), q = P.fr[n]; return { n, hx: q.x, hy: q.y, act: 'drag' }; });
+    const q = P.fr[si]; return [howFilm(cid, [...ks, { n: si + 10, hx: q.x, hy: q.y, act: 'ok' }]), '⭐'];
+  },
+};
+const HOWS = {
+  color: c => HOWK.pick(c), odd: c => HOWK.pick(c), count: c => HOWK.pick(c), shadow: c => HOWK.pick(c), pattern: c => HOWK.pick(c), frog: c => HOWK.pick(c), // 抓動物：等牌子上那種動物跑到中間的那一格，點它；別的動物打 ✖
+  animal(c) {
+    const mid = q => q.x > 80 && q.x < HOWV - 80, P = howProbe(c, 20, () => { const T = R.C.targets(0), a = T.find(q => q.ok && mid(q)); return a ? { a, w: T.find(q => !q.ok && Math.abs(q.x - HOWV / 2) < 120) } : null; });
+    const i = P.fr.findIndex(f => f.m && f.m.w), j = i >= 0 ? i : P.fr.findIndex(f => f.m); if (j < 0) return null;
+    const { a, w } = P.fr[j].m;
+    return [howFilm(c, [{ n: j, hx: a.x, hy: a.y, act: 'tap' }, { n: j + 3, hx: a.x, hy: a.y, act: 'ok' }]), w && howFilm(c, [{ n: j, hx: w.x, hy: w.y, act: 'no' }]), '⭐'].filter(Boolean);
+  },
+  hoop: c => HOWK.time(c, 12, 12, 20), bowl: c => HOWK.time(c, 10, 12, 30), stack: c => HOWK.time(c, 10), rope: c => HOWK.time(c, 9), drum: c => HOWK.time(c, 18), fish: c => HOWK.time(c, 16, 16),
+  dots: c => HOWK.seq(c, 4), size: c => HOWK.seq(c, 3), run: c => HOWK.seq(c, 4),
+  tug: c => HOWK.mash(c), torch: c => HOWK.drag(c, 14, 45), puzzle: c => HOWK.drag(c, 14, 40), paint: c => HOWK.drag(c, 24, 80),
+  // 翻牌：一開始先看清楚（卡片翻開），再翻兩張一樣的
+  memory(c) {
+    const P = howProbe(c, 16), j = P.acts.findIndex((a, k) => k && P.fr[Math.min(P.fr.length - 1, a.i + 30)].s > P.fr[a.i - 1].s); if (j < 1) return null;
+    const a1 = P.acts[j - 1], a2 = P.acts[j];
+    return [howFilm(c, [{ n: 8, hx: 0, hy: 0, act: 'eye' }, { n: 30, hx: 0, hy: 0, act: 'eye' }]), howFilm(c, [{ n: a1.i - 1, hx: a1.x, hy: a1.y, act: 'tap' }, { n: a2.i - 1, hx: a2.x, hy: a2.y, act: 'tap' }, { n: a2.i + 10, hx: a2.x, hy: a2.y, act: 'ok' }]), '⭐'];
+  },
+  // 記憶順序：先看亮起來的順序，再照著點
+  simon(c) {
+    const P = howProbe(c, 14, S => S.ph === 'watch' && S.lit >= 0 ? S.lit : -1), lit = []; let last = -2;
+    P.fr.forEach((f, i) => { if (f.m >= 0 && f.m !== last && lit.length < 3) lit.push(i + 4); last = f.m; });
+    const eye = lit.length ? howFilm(c, lit.map(n => ({ n, hx: 0, hy: 0, act: 'eye' }))) : null;
+    return HOWK.seq(c, 3, 14, eye);
+  },
+  // 擠冰淇淋：按住 → 擠到虛線 → 放開
+  cream(c) {
+    const P = howProbe(c, 12, S => [S.ph, S.lv]), k0 = P.fr.findIndex(f => f.m[0] === 'fill'); if (k0 < 0) return null;
+    let k1 = k0; while (k1 + 1 < P.fr.length && P.fr[k1 + 1].m[0] === 'fill') k1++;
+    const q = P.fr[k0], mid = Math.round((k0 + k1) / 2);
+    return [howFilm(c, [{ n: k0, hx: q.x, hy: q.y, act: 'hold' }, { n: mid, hx: q.x, hy: q.y, act: 'hold' }, { n: k1, hx: q.x, hy: q.y, act: 'hold' }]), howFilm(c, [{ n: k1 + 2, hx: q.x, hy: q.y, act: 'up' }]), '⭐'];
+  },
+  // 紅綠燈：綠燈一直點；紅燈 ✋ 不要點
+  light(c) {
+    const P = howProbe(c, 14, () => R.lt === 'r' && R.t - R.lt0 > 0.6 ? 1 : 0), ri = P.fr.findIndex(f => f.m === 1), q = P.acts[0];
+    return HOWK.mash(c, 2.2, ri > 0 && q ? howFilm(c, [{ n: ri + 4, hx: q.x, hy: q.y, act: 'no' }]) : null);
+  },
+};
+// 大賽：好幾種比賽一個一個比 → 贏最多回合拿大獎盃
+const HOW_CUP = [(g, H) => {
+  H.bg('#fff4cf', '#ffe6f0'); const ids = ['mole', 'color', 'count', 'tug', 'drum', 'hoop', 'light'];
+  ids.forEach((c, i) => { const cx = 14 + (i % 4) * 24 + (i >= 4 ? 12 : 0), cy = i < 4 ? 32 : 66, on = H.still || H.p * 8 > i + 0.5;
+    g.fillStyle = on ? '#fff' : 'rgba(255,255,255,.6)'; g.beginPath(); g.arc(cx, cy, 10.5, 0, 7); g.fill(); g.globalAlpha = on ? 1 : 0.45; H.emoji(CON[c].icon, cx, cy + 1, 13); g.globalAlpha = 1;
+    if (on) { g.fillStyle = i % 3 === 2 ? COL[1].main : COL[0].main; g.beginPath(); g.arc(cx + 8, cy + 8, 3.5, 0, 7); g.fill(); } });
+}, (g, H) => {
+  H.bg('#fff8dc', '#ffefb8'); const j = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 2)) * 6;
+  H.emoji('🏆', 50, 40 - j * 0.3, 40); H.pupu(28, 76 - j, 15, 'yay', { arms: 'up' }); H.star(76, 72, 9); H.star(86, 56, 6);
+}];
+const HOWC = {};
+function howFor(cid) {
+  if (cid === 'cup') return HOW_CUP;
+  if (!(cid in HOWC)) { let v = null; try { v = HOWS[cid] ? HOWS[cid](cid) : null; } catch (e) { console.warn('how', cid, e); v = null; } HOWC[cid] = v; }
+  return HOWC[cid];
+}
 function playStep(dt) {
   R.t += dt;
   const C = R.C;
@@ -3315,7 +3876,7 @@ function finalPanel() {
     html: `<div class="du-big">${COL[0].ic} ${a} <small>:</small> ${b} ${COL[1].ic}</div>${multi ? `<p>${lvl === LV_CUP ? '🏆 大賽 ' : lvl === LV_CUSTOM ? '✅ 自己選的 ' : ''}${match.list.length} 回合比賽，贏的回合數</p>` : `<p>${CON[R.cid].icon} ${CON[R.cid].nm}</p>`}${rows}${cheer}` +
       `<p>拿到的星星：${COL[0].ic} ⭐×${match.stars[0]}　${COL[1].ic} ⭐×${match.stars[1]}</p><p class="du-rec">一起玩了 ${ST.rounds} 回合</p>`,
     buttons: [
-      ...(nextLv ? [{ label: `挑戰${LVN[nextLv]}`, on: () => { who = nextLv; MG.store.set('duel.pick.who', nextLv); startMatch(); } }] : []),
+      ...(nextLv ? [{ label: `挑戰${LVN[nextLv]}`, on: () => { who = nextLv; MG.store.set('duel.pick.who', nextLv); MG.stamp('duel', 'Pwho=' + nextLv); startMatch(); } }] : []),
       { label: multi ? (lvl === LV_CUP ? '再比一次大賽' : `再來 ${match.list.length} 回合`) : '再玩一次', alt: !!nextLv, on: () => startMatch() },
       ...(lvl === LV_CUSTOM ? [{ label: '✅ 重新選', alt: true, on: () => { menu(); decorateMenu(); openCustom(); } }] : []),
       { label: '換比賽', alt: true, on: menu },
@@ -3325,7 +3886,7 @@ function finalPanel() {
 // 🏆 tournament: 7 rounds — one of every kind (⚡👀🧠💪🎵🎯) plus one more, at least two of the newest contests, mixed so the same kind never comes twice in a row (when it can be helped)
 const KINDS = GROUPS.length - 1, groupOf = c => GROUPS.findIndex(G => G.ids.includes(c));
 function cupList() {
-  const pick = GROUPS.slice(0, KINDS).map(G => MG.pick(G.ids)), isNew = c => NEW3_IDS.includes(c);
+  const pick = GROUPS.slice(0, KINDS).map(G => MG.pick(G.ids)), isNew = c => NEW4_IDS.includes(c);
   while (pick.filter(isNew).length < 2) { const gs0 = pick.map((c, g) => g).filter(g => !isNew(pick[g]) && GROUPS[g].ids.some(isNew)); if (!gs0.length) break; const g = MG.pick(gs0); pick[g] = MG.pick(GROUPS[g].ids.filter(isNew)); }
   const rest = MG.shuffle(ALL_IDS.filter(c => !pick.includes(c))); while (pick.length < 7) pick.push(rest.pop());
   const pool = MG.shuffle(pick), out = [];
@@ -3355,15 +3916,35 @@ function hud(force) {
   else s = `💚 ${R.S[0].score} : ${R.S[1].score} 💗`;
   if (s !== lastHud || force) { lastHud = s; MG.stat('score', s); }
 }
+// 開始畫面的圖解：① 點一種比賽 ② 兩個人各點自己那一半 ③ 兩個都有星星
+const MENU_HOW = [(g, H) => {
+  H.bg('#fff8ec', '#ffefd8'); const ic = ['🐹', '🎨', '🪢', '🍭', '🏀', '🚦'];
+  ic.forEach((c, i) => { const cx = 22 + (i % 3) * 28, cy = 30 + Math.floor(i / 3) * 34, on = i === 4 && H.p > 0.35;
+    g.fillStyle = 'rgba(60,40,10,.12)'; g.beginPath(); g.roundRect(cx - 12, cy - 11, 24, 26, 6); g.fill();
+    g.fillStyle = on ? '#fff6c0' : '#fff'; g.strokeStyle = on ? '#ffb02e' : '#e4d8c0'; g.lineWidth = on ? 3 : 1.5; g.beginPath(); g.roundRect(cx - 12, cy - 13, 24, 26, 6); g.fill(); g.stroke(); H.emoji(c, cx, cy, 15); });
+  H.tap(52, 68);
+}, (g, H) => {
+  g.fillStyle = COL[1].soft; g.fillRect(0, 0, 100, 48); g.fillStyle = COL[0].soft; g.fillRect(0, 52, 100, 48);
+  g.fillStyle = COL[1].main; g.fillRect(0, 48, 100, 2); g.fillStyle = COL[0].main; g.fillRect(0, 50, 100, 2);
+  H.pupu(22, 78, 12, 'happy'); g.save(); g.translate(78, 22); g.rotate(Math.PI); H.pupu(0, 0, 12, 'happy', { pal: COL[1].pal, noLeaf: true }); g.restore();
+  // 兩隻手：下面的點下面、上面的點上面（上面那隻是倒過來的）
+  const press = (a, b) => H.still || (H.p > a && H.p < b) ? 1 : 0, ring = (x0, y0, k) => { if (k <= 0 || k >= 1) return; g.save(); g.globalAlpha = 1 - k; g.strokeStyle = '#ff8a1c'; g.lineWidth = 3; g.beginPath(); g.arc(x0, y0, 4 + k * 12, 0, 7); g.stroke(); g.restore(); };
+  ring(60, 76, (H.p - 0.2) / 0.4); ring(40, 24, (H.p - 0.55) / 0.4);
+  H.hand(60, 76, { press: press(0.2, 0.4) }); H.hand(40, 24, { press: press(0.55, 0.75), a: Math.PI - 0.42 });
+}, (g, H) => {
+  H.bg('#fff8dc', '#ffefb8'); const j = k => H.still ? 0 : Math.abs(Math.sin((H.p + k) * Math.PI * 2)) * 7;
+  H.pupu(30, 68 - j(0), 15, 'yay', { arms: 'up' }); H.pupu(70, 68 - j(0.25), 15, 'yay', { arms: 'up', pal: COL[1].pal, noLeaf: true });
+  H.star(30, 30 - j(0) * 0.5, 9); H.star(70, 30 - j(0.25) * 0.5, 9);
+}];
 function menu() {
   state = 'menu'; R = null; match = null;
   // the saved pick is a contest number; old saves (1–20) keep pointing at the same contest, anything odd falls back to 🎲
   const sv = MG.store.get('duel.pickLevel', null);
-  if (!Number.isInteger(sv) || sv < 1 || sv > LV_CUSTOM) MG.store.set('duel.pickLevel', LV_RANDOM);
+  if (!Number.isInteger(sv) || sv < 1 || sv > LV_MAX) MG.store.set('duel.pickLevel', LV_RANDOM);
   const l0 = MG.store.get('duel.pick.lay', 'face'); if ((l0 === 'side' ? 'side' : 'face') !== LAY) { LAY = l0 === 'side' ? 'side' : 'face'; refit(); }
   const cpuW = ['easy', 'normal', 'hard'].reduce((s, k) => s + ST.cpu[k][0], 0);
   MG.choose({
-    id: 'duel', title: '噗噗對對碰', menuLabel: '☰ 換比賽',
+    id: 'duel', title: '噗噗對對碰', menuLabel: '☰ 換比賽', how: { panels: MENU_HOW, label: '點一種比賽，兩個人各點自己那一半，兩個都有星星' },
     html: `<p class="du-lead">兩個人用<b>同一台平板</b>面對面比賽，也可以跟 🤖 電腦噗噗比。輸贏都有星星拿 ⭐</p>` +
       `<div id="duSlot"></div>` +
       (ST.rounds ? `<p class="du-rec">一起玩了 ${ST.rounds} 回合　💚 ${ST.g} 勝　💗 ${ST.p} 勝${cpuW ? `　🤖 打贏電腦 ${cpuW} 次` : ''}</p>` : ''),
@@ -3375,15 +3956,15 @@ function menu() {
     ],
     modes: [{ id: 'race', label: '⏱ 比賽', sub: '時間到，看誰比較多' }, { id: 'slow', label: '🐢 慢慢玩', sub: '不計時，先到目標就贏' }],
     modesTitle: '要不要計時？',
-    levels: { count: LV_CUSTOM, max: LV_CUSTOM, label: n => n === LV_RANDOM ? '🎲 隨機 5 回合' : n === LV_CUP ? '🏆 大賽 7 回合' : n === LV_CUSTOM ? '✅ 自己選' : `${CON[cidOf(n)].icon} ${CON[cidOf(n)].nm}`,
+    levels: { count: LV_MAX, max: LV_MAX, label: n => n === LV_RANDOM ? '🎲 隨機 5 回合' : n === LV_CUP ? '🏆 大賽 7 回合' : n === LV_CUSTOM ? '✅ 自己選' : `${CON[cidOf(n)].icon} ${CON[cidOf(n)].nm}`,
       short: n => {
         if (n === LV_CUSTOM) return `<span class="du-ic">✅</span><span class="du-nm">自己選<small class="du-csub">${customSub()}</small></span>`;
         if (n === LV_RANDOM || n === LV_CUP) return `<span class="du-ic">${n === LV_RANDOM ? '🎲' : '🏆'}</span><span class="du-nm">${n === LV_RANDOM ? '隨機' : '大賽'}<small>${n === LV_RANDOM ? '抽 5 種' : '7 回合'}</small></span>`;
-        const c = cidOf(n), fresh = NEW3_IDS.includes(c) && !MG.store.get('duel.seen.' + c, false);
+        const c = cidOf(n), fresh = (NEW3_IDS.includes(c) || NEW4_IDS.includes(c)) && !MG.store.get('duel.seen.' + c, false);
         return `<span class="du-ic">${CON[c].icon}</span><span class="du-nm">${CON[c].nm}</span>${fresh ? '<i class="du-new">新</i>' : ''}`;
       } },
     levelsTitle: '👇 想比什麼？點一下就開始！',
-    keys: '每個人點自己那一半就好　鍵盤：綠色 <kbd>A</kbd><kbd>D</kbd> 移動、<kbd>Space</kbd> 點；粉紅 <kbd>←</kbd><kbd>→</kbd> 移動、<kbd>Enter</kbd> 點（接水果、比快手、吹氣球、拔河、賽跑、打鼓、疊高高、跳荷葉、跳繩、投籃、擠冰淇淋）',
+    keys: '每個人點自己那一半就好　鍵盤：綠色 <kbd>A</kbd><kbd>D</kbd> 移動、<kbd>Space</kbd> 點；粉紅 <kbd>←</kbd><kbd>→</kbd> 移動、<kbd>Enter</kbd> 點（接水果、比快手、吹氣球、拔河、賽跑、打鼓、疊高高、跳荷葉、跳繩、投籃、擠冰淇淋、紅綠燈、保齡球）',
     playing: () => ['intro', 'count', 'play', 'result', 'trophy'].includes(state),
     start: (m, lv, pk) => { applySettings(m, lv, pk); startMatch(); },
   });
@@ -3532,7 +4113,7 @@ addEventListener('keydown', e => {
   if (state === 'intro') { input(p, 'down', HW / 2, HH / 2); return; }
   if (state !== 'play' || BOT[p]) return;
   if (R.cid === 'fruit') { if (a === 'l') R.S[p].kl = 1; if (a === 'r') R.S[p].kr = 1; }
-  else if (a === 't' && !e.repeat && ['quick', 'balloon', 'tug', 'rope', 'hoop', 'cream'].includes(R.cid)) input(p, 'down', HW / 2, HUD + (HH - HUD) * 0.6);
+  else if (a === 't' && !e.repeat && ['quick', 'balloon', 'tug', 'rope', 'hoop', 'cream', 'light', 'bowl'].includes(R.cid)) input(p, 'down', HW / 2, HUD + (HH - HUD) * 0.6);
   else if (R.cid === 'run' && !e.repeat) { const foot = a === 'l' ? 0 : a === 'r' ? 1 : R.S[p].next; input(p, 'down', foot ? HW * 0.75 : HW * 0.25, HH - 40); }
   else if (R.cid === 'drum' && !e.repeat && a !== 't') input(p, 'down', a === 'l' ? HW * 0.25 : HW * 0.75, HH - 40);
   else if (R.cid === 'stack' && !e.repeat && a === 't') input(p, 'down', HW / 2, HH / 2);
@@ -3771,7 +4352,7 @@ window.DU = {
   // ✅ 自己選: DU.custom(['mole', 'fish'], { order: 'mine' | 'rand', who, mode, len, … }) saves the set and starts it; DU.customList = the saved set
   custom(list, o = {}) { customSet({ ids: list, order: o.order || customGet().order }); MG.store.set('duel.pickLevel', LV_CUSTOM); DU.start(LV_CUSTOM, o); },
   get customList() { return customGet().ids; }, get customOrder() { return customGet().order; }, openCustom,
-  ai: AI, ids: IDS, newIds: NEW_IDS, new2Ids: NEW2_IDS, new3Ids: NEW3_IDS, allIds: ALL_IDS, cupList, customMatchList: customList, lv: { random: LV_RANDOM, cup: LV_CUP, count: LV_COUNT, custom: LV_CUSTOM }, cidOf, lvOf, groups: GROUPS.map(G => ({ nm: G.nm, ids: G.ids.slice() })),
+  ai: AI, ids: IDS, newIds: NEW_IDS, new2Ids: NEW2_IDS, new3Ids: NEW3_IDS, new4Ids: NEW4_IDS, allIds: ALL_IDS, cupList, customMatchList: customList, lv: { random: LV_RANDOM, cup: LV_CUP, count: LV_COUNT, custom: LV_CUSTOM, max: LV_MAX }, cidOf, lvOf, groups: GROUPS.map(G => ({ nm: G.nm, ids: G.ids.slice() })),
   // contest-specific peeks for tests
   peek: p => { if (!R) return null; const S = R.S[p]; return { score: S.score, z: S.z && { got: S.z.got, n: S.z.n, held: S.z.held }, pc: S.pc && { got: S.pc.got, done: S.pc.done }, cream: S.ph != null && R.cid === 'cream' ? { ph: S.ph, lv: S.lv, tgt: S.q.tgt, res: S.res } : null, rope: R.cid === 'rope' ? { th: S.th, jt: S.jt, trip: S.trip, pass: S.pass } : null, q: S.q && S.q.k != null ? { k: S.q.k, n: S.q.n } : null }; },
   extra: () => R && ({ pos: R.pos, end: R.end, q: R.q && R.cid === 'color' ? { ans: R.q.ans, show: R.q.show, t: R.q.t, n: R.q.opts.length } : null, tg: R.tg, decks: R.decks && R.decks.map(d => d.slice()), order: R.order && R.order.slice(),
