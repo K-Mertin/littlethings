@@ -51,11 +51,14 @@ const SFX = {
   summon: () => tone(600, 0.4, 'sine', 0.05, 300), burrow: () => noise(0.6, 0.06, 200), emerge: () => noise(0.4, 0.08, 300),
   orb: () => tone(700, 0.3, 'sine', 0.05, 1000), zap: () => { noise(0.3, 0.08, 3000); tone(1200, 0.25, 'square', 0.03, 300); },
   page: () => tone(800, 0.06, 'triangle', 0.04), ui: () => tone(660, 0.06, 'triangle', 0.04),
+  glide: () => { noise(0.22, 0.035, 1800); tone(520, 0.16, 'sine', 0.025, 700); }, moon: () => { tone(980, 0.16, 'triangle', 0.035, 1500); noise(0.08, 0.03, 4000); },
+  kite: () => tone(1300, 0.16, 'triangle', 0.035, 1700), chime: () => [1568, 1760, 1568, 1976].forEach((f, i) => tone(f, 0.16, 'sine', 0.03, null, i * 0.18)), ring: () => { tone(880, 0.7, 'sine', 0.07); tone(1320, 0.5, 'sine', 0.035); },
+  screech: () => { tone(900, 0.32, 'sawtooth', 0.035, 1500); tone(700, 0.3, 'triangle', 0.04, 1200, 0.05); }, feather: () => noise(0.1, 0.05, 3200), gust: () => { noise(1.6, 0.1, 500); noise(1.2, 0.05, 1500, 0.3); },
   warp: () => { [784, 659, 523, 392].forEach((f, i) => tone(f, 0.4, 'sine', 0.05, null, i * 0.07)); noise(0.5, 0.04, 2500); },
 };
 EM.sfx = k => { const f = SFX[k]; if (f) f(); };
 // 環境音：每一區一組低音
-const DRONE = { A: [55, 82.4], B: [61.7, 92.5], C: [49, 73.4], D: [41.2, 61.7], T: [46.2, 69.3] };
+const DRONE = { A: [55, 82.4], B: [61.7, 92.5], C: [49, 73.4], D: [41.2, 61.7], T: [46.2, 69.3], S: [73.4, 110, 164.8] };
 let curMusic = '';
 EM.music = function (kind) {
   if (EM.FAST || !EM.G) return;
@@ -71,6 +74,15 @@ EM.music = function (kind) {
   const notes = kind === 'boss' ? [55, 58.3, 82.4] : DRONE[area];
   const oscs = notes.map((n, i) => { const o = ac.createOscillator(); o.type = i ? 'triangle' : 'sawtooth'; o.frequency.value = n; o.detune.value = (i - 1) * 6; o.connect(f); o.start(); return o; });
   const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = kind === 'boss' ? 2 : 0.07; lg.gain.value = kind === 'boss' ? 300 : 160; lfo.connect(lg).connect(f.frequency); lfo.start(); oscs.push(lfo);
+  if (area === 'S') {   // 月風高塔：再加一層忽大忽小的風聲
+    const n = ac.sampleRate * 3, buf = ac.createBuffer(1, n, ac.sampleRate), ch = buf.getChannelData(0); let v = 0;
+    for (let i = 0; i < n; i++) { v = v * 0.96 + (Math.random() * 2 - 1) * 0.04; ch[i] = v * 6; }
+    for (let i = 0; i < 4000; i++) ch[i] = ch[i] * (i / 4000) + ch[n - 4000 + i] * (1 - i / 4000);   // 頭尾接起來，才不會有「喀」一聲
+    const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; s.loopEnd = (n - 4000) / ac.sampleRate;
+    const bf = ac.createBiquadFilter(), wg = ac.createGain(), l2 = ac.createOscillator(), l2g = ac.createGain();
+    bf.type = 'bandpass'; bf.frequency.value = 520; bf.Q.value = 0.8; wg.gain.value = 1.6; l2.frequency.value = 0.11; l2g.gain.value = 260;
+    l2.connect(l2g).connect(bf.frequency); s.connect(bf).connect(wg).connect(g); s.start(); l2.start(); oscs.push(s, l2);
+  }
   g.gain.setTargetAtTime(kind === 'boss' ? 0.11 : 0.07, ac.currentTime, 1.2);
   musicNodes = { g, oscs };
 };
@@ -153,11 +165,11 @@ function nextDialog() {
   EM.sfx('page');
 }
 let dialogT = 0;
-EM.totalItems = () => 6;
+EM.totalItems = () => 11;   // 生命碎片 5、燼瓶 3、月晶碎片 3
 
 // ───────────── 開始、重生 ─────────────
 function computeOpenings(Wd) {
-  const solid = (x, y) => { if (x < 0 || y < 0 || x >= Wd.W || y >= Wd.H) return true; const t = Wd.grid[y * Wd.W + x]; return t === EM.TL.ROCK || t === EM.TL.SIGIL; };
+  const solid = (x, y) => { if (x < 0 || y < 0 || x >= Wd.W || y >= Wd.H) return true; const t = Wd.grid[y * Wd.W + x]; return t === EM.TL.ROCK || t === EM.TL.SIGIL || t === EM.TL.GLASS || t === EM.TL.SKY; };
   for (const R of Wd.rooms) {
     R.openings = [];
     for (let x = R.x; x < R.x + R.w; x++) {
@@ -226,6 +238,7 @@ function buildHelp() { if (EM.howGrid) $('hHow').replaceChildren(...EM.howGrid()
 function fmt(t) { const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = Math.floor(t % 60); return (h ? h + ':' : '') + String(m).padStart(h ? 2 : 1, '0') + ':' + String(s).padStart(2, '0'); }
 function buildTitle() {
   save = EM.loadSave();
+  $('tNew').dataset.sure = ''; $('tNew').textContent = '新的旅程';   // 每次回到標題，要清存檔都要重新按兩下
   $('tContinue').hidden = !save || save.done && !save.bench;
   assistPref = !!(save && save.assist);
   $('tInfo').textContent = save ? `${save.visited.length} 個房間・${save.items.length} / ${EM.totalItems()} 收集・印記 ${save.sigils} / 3・${fmt(save.time)}${save.done ? '・已通關' : ''}` : '';
@@ -238,6 +251,8 @@ function showEnding() {
   s.done = true; EM.persist();
   const rooms = g.W.rooms.length;
   $('eStats').innerHTML = `<span>時間 ${fmt(s.time)}</span><span>倒下 ${s.deaths} 次</span><span>收集 ${s.items.length} / ${EM.totalItems()}</span><span>探索 ${Math.round(s.visited.length / rooms * 100)}%</span>`;
+  // 還沒去過月風高塔：給一點線索；打倒望月者的話，結局多一句
+  $('eMore').textContent = s.bosses.includes('owl') ? '風把灰吹走了。三百年來第一次，月光照進了城裡。' : '聽說在沉沒水道最高的瀑布頂端，有風吹進來⋯⋯\n（可以「繼續旅程」回去看看）';
   showScreen('ending'); mode = 'ending'; stopMusic();
 }
 function setPause(on) {

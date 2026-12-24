@@ -11,6 +11,7 @@ EM.PHY = {
   DASH_V: 640, DASH_T: 0.15,
   WALL_SLIDE: 110, WJ_VX: 250, WJ_VY: 520, WJ_LOCK: 0.13,
   SHROOM: 820, POGO: 450,
+  GLIDE_FALL: 78, GLIDE_RUN: 1.12,
   W_G: 0.35, W_MAXFALL: 140, W_RUN: 0.65, W_SWIM: 330,
 };
 const P_W = 16, P_H = 26;
@@ -69,7 +70,7 @@ EM.pollInput = function () {
 
 // ───────────── 存檔 ─────────────
 const SAVE_KEY = 'ember.v1';
-EM.newSave = () => ({ v: 1, bench: null, abil: { dash: false, wall: false, double: false }, maxHp: 5, maxFlask: 3,
+EM.newSave = () => ({ v: 1, bench: null, abil: { dash: false, wall: false, double: false, glide: false }, maxHp: 5, maxFlask: 3,
   items: [], bosses: [], walls: [], visited: [], benches: [], sigils: 0, deaths: 0, time: 0, done: false, mute: false, read: [],
   assist: false });   // assist：輕鬆一點（舊存檔沒有這個欄位，載入時補上 false）
 EM.loadSave = () => {
@@ -94,6 +95,8 @@ EM.initGame = function (save) {
   Wd.items = Wd.items.filter(it => !save.items.includes(it.id));
   if (save.sigils >= 3) openSigil();
   EM.spawnActors();
+  EM.restoreAbilities();
+  if (save.bosses.includes('king') && !save.done) G.ending = { t: 0 };   // 打倒最後的王、結局還沒出來就關掉：接著看結局
   const b = save.bench && Wd.benches.find(x => x.id === save.bench);
   const sp = b || Wd.spawn;
   G.P = makePlayer(sp.x, sp.y);
@@ -112,7 +115,7 @@ function makePlayer(x, y) {
   return { x, y, w: P_W, h: P_H, vx: 0, vy: 0, face: 1, grounded: false, wall: 0, coyote: 0, buf: 0,
     dashT: 0, dashCd: 0, canDash: true, canDouble: true, wjLock: 0, atkT: 0, atkCd: 0, atkDir: 'side', atkHit: new Set(),
     hp: s.maxHp, energy: 0, inv: 0, hurtT: 0, healT: 0, dead: false, deadT: 0, safe: { x, y }, safeT: 0,
-    hazardT: 0, inWater: false, swimCd: 0, onPlat: null, anim: 0, land: 0, dropT: 0, recoil: 0, interact: null, restedAt: null };
+    hazardT: 0, inWater: false, swimCd: 0, onPlat: null, anim: 0, land: 0, dropT: 0, recoil: 0, interact: null, restedAt: null, glide: false, windX: 0 };
 }
 EM.makePlayer = makePlayer;
 
@@ -125,7 +128,7 @@ const tileAt = (c, r) => {
 EM.tileAt = tileAt;
 function solidTile(c, r) {
   const t = tileAt(c, r);
-  if (t === TL.ROCK || t === TL.BREAK || t === TL.SHROOM || t === TL.SIGIL) return true;
+  if (t === TL.ROCK || t === TL.BREAK || t === TL.SHROOM || t === TL.SIGIL || t === TL.GLASS || t === TL.SKY) return true;
   if (t === TL.CRUMB) { const s = G.crumbles.get(r * G.W.W + c); return !s || s.state < 2; }
   if (t === TL.GATE) return gateSolid(c, r);
   return false;
@@ -134,8 +137,8 @@ EM.solidTile = solidTile;
 function gateSolid(c, r) {
   for (const g of G.W.gates) {
     if (!g.tiles.some(([x, y]) => x === c && y === r)) continue;
-    const boss = G.W.bosses.find(b => b.room === g.room);
-    const defeated = boss && G.save.bosses.includes(boss.type);
+    const boss = g.boss || (G.W.bosses.find(b => b.room === g.room) || {}).type;
+    const defeated = G.save.bosses.includes(boss);
     if (g.kind === 'exit') return !defeated;
     return !!(G.fight && G.fight.room === g.room);
   }
@@ -181,13 +184,35 @@ EM.bodyMove = function (b, dx, dy, oneway = true) {
   return { hitX, hitY, landed };
 };
 
+// ───────────── 風 ─────────────
+// 風現在有多強（0～1）。一陣一陣的風：吹之前 0.5 秒先有預告（w.state = 'warn'）。輕鬆一點：風停的時間短、往旁邊推的力氣減半
+EM.windPower = function (w) {
+  if (w.boss && !G.save.bosses.includes(w.boss)) { w.state = 'off'; return 0; }
+  if (!w.period) { w.state = 'on'; return 1; }
+  const on = w.period * (G.save.assist && w.kind === 'up' ? 0.8 : w.duty), t = (G.t + w.offset) % w.period;
+  w.state = t < on ? 'on' : t > w.period - 0.5 ? 'warn' : 'off';
+  return t < on ? Math.min(1, t / 0.2, (on - t) / 0.25) : 0;
+};
+// 某個位置的風：up＝往上的速度、soft＝很輕的風的速度、x＝往旁邊推的速度
+EM.windAt = function (x, y) {
+  const o = { up: 0, soft: 0, x: 0 };
+  for (const w of G.W.winds) {
+    if (x < w.x || x > w.x + w.w || y < w.y || y > w.y + w.h) continue;
+    const k = EM.windPower(w); if (k <= 0) continue;
+    if (w.kind === 'side') o.x += w.dir * w.v * k * (G.save.assist ? 0.5 : 1);
+    else if (w.soft) o.soft = Math.max(o.soft, w.v * k); else o.up = Math.max(o.up, w.v * k);
+  }
+  if (G.fight && G.fight.wind) o.x += G.fight.wind * (G.save.assist ? 0.5 : 1);   // 望月者拍翅膀
+  return o;
+};
+
 // ───────────── 主角 ─────────────
 EM.stepPlayer = function (dt) {
   const P = G.P, s = G.save, PH = EM.PHY;
   if (P.dead) { P.deadT += dt; return; }
   if (P.hazardT > 0) {   // 碰到刺：短暫停住後回到安全地點
     P.hazardT -= dt;
-    if (P.hazardT <= 0) { P.x = P.safe.x; P.y = P.safe.y; P.vx = P.vy = 0; P.inv = Math.max(P.inv, 0.8); }
+    if (P.hazardT <= 0) { P.x = P.safe.x; P.y = P.safe.y; P.vx = P.vy = P.windX = 0; P.inv = Math.max(P.inv, 0.8); }
     return;
   }
   P.inv = Math.max(0, P.inv - dt); P.hurtT = Math.max(0, P.hurtT - dt);
@@ -216,7 +241,7 @@ EM.stepPlayer = function (dt) {
     if (Math.random() < 0.7) G.fx.push({ k: 'ghost', x: P.x, y: P.y, face: P.face, t: 0, life: 0.22 });
     if (P.dashT <= 0) { P.vx = P.face * PH.RUN; P.dashCd = 0.25; }
   } else {
-    const max = PH.RUN * (P.inWater ? PH.W_RUN : 1);
+    const max = PH.RUN * (P.inWater ? PH.W_RUN : P.glide ? PH.GLIDE_RUN : 1);
     const acc = P.grounded ? PH.ACC_G : PH.ACC_A;
     if (dir) { P.vx += dir * acc * dt; if (P.wjLock <= 0 && P.recoil <= 0) P.face = dir; }
     else if (P.grounded || P.inWater) { const d = PH.FRIC * dt; P.vx = Math.abs(P.vx) <= d ? 0 : P.vx - Math.sign(P.vx) * d; }
@@ -266,10 +291,25 @@ EM.stepPlayer = function (dt) {
   if (IN.pressed.attack && P.atkCd <= 0 && !healing) {
     P.atkDir = IN.up ? 'up' : (IN.down && !P.grounded ? 'down' : 'side');
     P.atkT = 0.2; P.atkCd = 0.32; P.atkHit = new Set(); EM.sfx('slash');
+    if (EM.moons() >= 3 && P.hp >= s.maxHp) EM.shootMoon();   // 集滿三片月晶：生命全滿時，砍會射出月牙
   }
 
+  // 風、滑翔（在空中一直按著跳）
+  const wd = EM.windAt(P.x, P.y - P.h / 2);
+  const wx = P.dashT > 0 || P.inWater ? 0 : wd.x * (P.grounded ? 0.55 : P.glide ? 1.4 : 1);
+  P.windX += (wx - P.windX) * Math.min(1, dt * 7);
+  if (Math.abs(P.windX) < 1) P.windX = 0;
+  const wasGlide = P.glide;
+  P.glide = !!s.abil.glide && IN.jump && !IN.down && !P.grounded && !P.inWater && !P.wall && P.dashT <= 0 && !healing && (P.glide || P.vy > 40 || (wd.soft > 0 && P.vy > -160));
+  if (P.glide && !wasGlide) EM.sfx('glide');
+  const lift = P.inWater ? 0 : Math.max(wd.up, P.glide ? wd.soft : 0);
+
   // 重力
-  if (P.dashT <= 0) {
+  if (P.dashT <= 0 && lift > 0) {   // 風把人往上帶
+    P.vy += (-lift - P.vy) * Math.min(1, dt * 6.5);
+    P.launched = true; P.canDouble = true; P.canDash = true; P.coyote = 0;
+    if (P.vy > -lift * 0.3 && P.vy < 0 && P.grounded) P.vy = -lift * 0.3;
+  } else if (P.dashT <= 0) {
     let g = P.vy > 0 ? PH.G_FALL : PH.G;
     if (P.vy < 0 && !IN.jump && !P.launched) g = PH.G_CUT;
     if (P.inWater) g = PH.G * PH.W_G;
@@ -277,6 +317,7 @@ EM.stepPlayer = function (dt) {
     let maxf = P.inWater ? PH.W_MAXFALL : PH.MAXFALL;
     if (P.wall && P.vy > PH.WALL_SLIDE) maxf = PH.WALL_SLIDE;
     P.vy = Math.min(P.vy, maxf);
+    if (P.glide && P.vy > PH.GLIDE_FALL) P.vy += (PH.GLIDE_FALL - P.vy) * Math.min(1, dt * 14);
     if (P.vy >= 0) P.launched = false;
   }
 
@@ -285,12 +326,13 @@ EM.stepPlayer = function (dt) {
   P.grounded = false;
   const box = () => ({ x: P.x - P.w / 2, y: P.y - P.h, w: P.w, h: P.h });
   // 水平
-  P.x += P.vx * dt;
+  const mvx = P.vx + P.windX;
+  P.x += mvx * dt;
   for (const [c, r] of solidsIn(P.x - P.w / 2, P.y - P.h, P.w, P.h)) {
-    if (P.vx > 0) P.x = Math.min(P.x, c * T - P.w / 2); else if (P.vx < 0) P.x = Math.max(P.x, (c + 1) * T + P.w / 2);
+    if (mvx > 0) P.x = Math.min(P.x, c * T - P.w / 2); else if (mvx < 0) P.x = Math.max(P.x, (c + 1) * T + P.w / 2);
     else { const mid = c * T + T / 2; P.x = P.x < mid ? c * T - P.w / 2 : (c + 1) * T + P.w / 2; }
     if (P.dashT > 0) { P.dashT = 0; P.dashCd = 0.15; }
-    P.vx = 0;
+    P.vx = 0; P.windX = 0;
   }
   // 垂直
   P.y += P.vy * dt;
@@ -396,6 +438,7 @@ function hurtPlayer(dmg, srcX, hazard = false) {
   if (hazard && G.save.assist) dmg = 0;
   P.hp -= dmg; P.inv = 1.1; P.hurtT = 0.3; P.healT = 0; P.dashT = 0;
   G.shake = Math.max(G.shake, 0.3); G.flash = 0.15; G.freeze = 0.08;
+  P.windX = 0; P.glide = false;
   EM.sfx('hurt');
   EM.burst(P.x, P.y - 14, 14, '#ff6a5e', 160);
   if (P.hp <= 0) { P.hp = 0; P.dead = true; P.deadT = 0; EM.sfx('die'); EM.burst(P.x, P.y - 14, 40, '#ffd27a', 260); return; }
@@ -472,5 +515,6 @@ EM.burst = function (x, y, n, color, spd = 120) {
   }
 };
 EM.float = function (x, y, text, color = '#ffe2a8') { if (!EM.FAST) G.floats.push({ x, y, text, color, t: 0 }); };
+EM.moons = () => G.save.items.filter(id => id.startsWith('moon_')).length;   // 月晶碎片有幾片
 EM.persist = function () { if (!EM.FAST && !EM.NOSAVE) EM.writeSave(G.save); };
 })();
