@@ -3,6 +3,7 @@
 const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei","Heiti TC",sans-serif';
 const L = { W: 0, H: 0, dpr: 1, V: { x: 0, y: 0, w: 0, h: 0 }, FS: 16, k: 3, lh: 22, pad: 10 };
 
+const NO_HEAD = '，。！？、」』）：；…'; // 不可以放在行首的標點
 const UI = {
   layers: [], toasts: [], t: 0, hits: [],
   push(l) { this.layers.push(l); return l; },
@@ -20,10 +21,11 @@ const UI = {
     for (const l of this.layers) l.draw(g);
     // 提示訊息
     let y = L.V.y + L.pad;
+    const right = Game.scene === 'battle' ? L.pad : 46 * L.dpr; // 右上角的靜音鈕（戰鬥時沒有）旁邊，才不會蓋住最後一個字
     for (const s of this.toasts) {
       const a = Math.min(1, s.t * 4, (s.dur - s.t) * 2);
       g.globalAlpha = a; g.font = `500 ${L.FS * 0.85}px ${FONT}`;
-      const w = g.measureText(s.text).width + L.pad * 2, h = L.FS * 1.7, x = L.V.x + L.V.w - w - L.pad;
+      const w = g.measureText(s.text).width + L.pad * 2, h = L.FS * 1.7, x = L.V.x + L.V.w - w - right;
       this.win(g, x, y, w, h, { alpha: 0.82 }); this.text(g, s.text, x + L.pad, y + h / 2, '#fff4c0', L.FS * 0.85, 'left', 'middle');
       g.globalAlpha = 1; y += h + 4;
     }
@@ -96,7 +98,11 @@ const UI = {
       for (const ch of para) {
         if (g.measureText(line + ch).width > maxW && line) {
           // 標點不放行首
-          if ('，。！？、」』）：；…'.includes(ch)) { line += ch; out.push(line); line = ''; continue; }
+          // （連前一個字一起移到下一行；原本是硬塞在行尾，會壓到外框，句尾的「？」」還會剩一個「」」自己一行）
+          if (NO_HEAD.includes(ch)) {
+            let k = line.length - 1; while (k > 0 && NO_HEAD.includes(line[k])) k--;
+            if (k > 0) { out.push(line.slice(0, k)); line = line.slice(k) + ch; continue; }
+          }
           out.push(line); line = ch;
         } else line += ch;
       }

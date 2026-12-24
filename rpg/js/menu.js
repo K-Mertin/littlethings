@@ -3,7 +3,7 @@
 const mpos = (dx = 0, dy = 0) => () => ({ x: L.V.x + L.pad + dx, y: L.V.y + L.pad + dy });
 function goldPanel() {
   return UI.panel(g => {
-    const fs = L.FS, pad = L.pad, w = fs * 7.5, h = fs * 2.2, x = L.V.x + L.V.w - w - pad, y = L.V.y + L.V.h - h - pad;
+    const fs = L.FS, pad = L.pad, w = fs * Math.max(7.5, 4 + (G.gold.toLocaleString().length + 2) * 0.62), h = fs * 2.2, x = L.V.x + L.V.w - w - pad, y = L.V.y + L.V.h - h - pad;
     UI.win(g, x, y, w, h); UI.text(g, G.gold.toLocaleString() + ' G', x + w - pad * 1.4, y + h / 2, '#ffe9a8', fs, 'right', 'middle', 700);
     UI.text(g, '金幣', x + pad * 1.4, y + h / 2, '#9aa6d8', fs * 0.85, 'left', 'middle');
   });
