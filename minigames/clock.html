@@ -13,7 +13,8 @@
 <script>
 'use strict';
 MG.init({ id: 'clock', title: '噗噗認時鐘', stats: ['level', 'round'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let x = cv.getContext('2d');   // 用 let：開始畫面的圖解會暫時把它換成小畫布，借用遊戲自己的畫筆
 const TAU = Math.PI * 2, clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, k) => a + (b - a) * k, ease = k => k * k * (3 - 2 * k);
 // colour code: the short hour hand is orange, the long minute hand is blue (digits on the digital clocks too)
 const HC = ['#ffd2b0', '#ff8a3d', '#e8641c', '#a8420c'];
@@ -50,6 +51,7 @@ const TYPE = {
   pie: { nm: '時鐘披薩', ic: '🍕', mk: '🍕' },
   sand: { nm: '沙漏比比看', ic: '⏳', mk: '⏳' },
   mix: { nm: '時鐘大挑戰', ic: '🏆', mk: '🏆' },
+  fix: { nm: '修理時鐘', ic: '🔧', mk: '🔧' },
 };
 const STEPN = { 60: '整點', 30: '半點', 15: '一刻', 5: '5 分鐘' };
 // t: level type · s: minute step (60 = o'clock only, 30 = half past, 15 = quarters, 5 = five minutes) · n: rounds · k: items · max: cuckoo count
@@ -67,10 +69,15 @@ const LEVELS = [
   { t: 'mix', s: 30, seq: ['what', 'later', 'pie', 'sand', 'set'] },
   { t: 'mix', s: 15, seq: ['pie', 'later', 'what', 'dset', 'sand', 'match'] },
   { t: 'mix', s: 5, seq: ['what', 'pie', 'later', 'sand', 'pick', 'set'] },
+  // 41–48：🔧 修理時鐘（數字掉下來了，放回對的位置）。s 60 = 放「幾點」的數字、s 5 = 放藍色的分鐘數字；q = 先放 12、3、6、9
+  { t: 'fix', s: 60, n: 2, k: 4, q: true, sub: '12 3 6 9' }, { t: 'fix', s: 60, n: 3, k: 4, sub: '4 個數字' }, { t: 'fix', s: 60, n: 2, k: 6, sub: '6 個數字' }, { t: 'fix', s: 60, n: 2, k: 11, sub: '全部數字' },
+  { t: 'fix', s: 5, n: 2, k: 4, q: true, sub: '15 30 45 00' }, { t: 'fix', s: 5, n: 3, k: 4, sub: '4 個分鐘' }, { t: 'fix', s: 5, n: 2, k: 8, sub: '8 個分鐘' },
+  { t: 'mix', s: 5, seq: ['fix', 'what', 'later', 'set', 'pie', 'pick'], sub: '修好再挑戰' },
 ];
 LEVELS.forEach(L => { if (L.seq) L.n = L.seq.length; });
 const SUBN = { later: { 60: '+1 小時', 30: '+30 分', 15: '+15 分', 5: '+10 分' }, sand: { 60: '差很多', 30: '差一些', 15: '差一點', 5: '差一點點' }, mix: { 30: '半點', 15: '一刻', 5: '終極' } };
-const lvName = n => { const L = LEVELS[n - 1]; return `${TYPE[L.t].ic} ${TYPE[L.t].nm}・${L.t === 'cuckoo' ? `數到 ${L.max}` : (SUBN[L.t] || STEPN)[L.s]}`; };
+const lvName = n => { const L = LEVELS[n - 1]; return `${TYPE[L.t].ic} ${TYPE[L.t].nm}・${L.sub || (L.t === 'cuckoo' ? `數到 ${L.max}` : (SUBN[L.t] || STEPN)[L.s])}`; };
+const OLDN = 40;   // 第 41 關起是後來加的（開始畫面有 🆕 小紅點，直到玩過）
 // the first time a new way to play (or a new kind of time) shows up, a short panel explains it once
 const NEWS = {
   set: ['🕐 轉轉時鐘', '看看圖片裡噗噗在做什麼、旁邊的時間是幾點，用手指拖<b class="ck-h">短短的橘色時針</b>，把時鐘轉到一樣的時間！轉對了放開手就過關，也可以按 ✅ 檢查。卡住了按 💡，會看到指針怎麼走。'],
@@ -86,6 +93,8 @@ const NEWS = {
   pie: ['🍕 時鐘披薩', '時鐘變成一個披薩了！看上面的電子鐘，<b>點披薩一片一片放上去</b>（也可以用手指一路塗過去），分針就會跟著走。<b class="ck-m">半點是半個披薩</b>、一刻是四分之一個披薩喔！放好就過關，也可以按 ✅ 檢查。'],
   sand: ['⏳ 沙漏比比看', '每個沙漏旁邊的小時鐘，<b>藍色扇形越大，時間就越久</b>。從<b>最短的</b>開始，照順序點（或拖到 1、2、3 的格子裡）！'],
   mix: ['🏆 時鐘大挑戰', '最後的大挑戰！每一題都是<b>不一樣的玩法</b>，用你學過的本事把它們通通完成吧 ^_^'],
+  fix: ['🔧 修理時鐘', '糟糕！時鐘上的數字掉下來了。把下面的數字<b>拖回時鐘上對的空格</b>（也可以先點數字、再點空格）。<b class="ck-h">12 在最上面、6 在最下面</b>，3 在右邊、9 在左邊喔！全部放好，指針就會長出來，時鐘又會走了 ^_^'],
+  fixm: ['🔵 分鐘的數字', '這次掉下來的是<b class="ck-m">藍色的分鐘數字</b>：分針指到 1 是 05 分、指到 3 是 15 分、指到 6 是 30 分、指到 12 是 00 分。每走一大格多 5 分鐘，把它們放回去吧！'],
   s30: ['🕧 半點', '<b class="ck-m">長長的藍色分針</b>指到 6，就是「半」：3:30 是三點半。這時候<b class="ck-h">短短的時針</b>會停在兩個數字的中間喔！'],
   s15: ['🕒 一刻', '分針指到 3 是 15 分，指到 9 是 45 分。分針每走一大格就是 5 分鐘！'],
   s5: ['⏱️ 5 分鐘', '分針每走一大格是 5 分鐘：1 是 5 分、2 是 10 分、3 是 15 分……時鐘裡的<b class="ck-m">藍色小數字</b>會幫你數！'],
@@ -521,12 +530,13 @@ function drawCard(id, X, Y, w, h, o = {}) {
 
 // ---------- clock faces ----------
 const RIMS = [['#ffe0ec', '#ff9cc2', '#e0628f', '#a83a66'], ['#d7f7e6', '#7fdcae', '#3fb37f', '#1f7a52'], ['#fff1b8', '#ffd56b', '#e8a400', '#a07000'], ['#ece4ff', '#bfa6ff', '#8f6ae8', '#5a3fb0'], ['#d8efff', '#8fcaff', '#4c9cf0', '#2a5fa8'], ['#fff0d6', '#f0c890', '#d49a5a', '#8a5a2b']];
+// o.nums = 'none' 不畫數字（修理時鐘自己畫）；o.noMinLab = 用分鐘數字的排法，但不畫藍色分鐘數字
 function faceImg(R, o = {}) {
-  const nums = R < 20 ? 'none' : R < 38 ? 'q' : 'all', mn = !!o.minNums && R >= 60, hang = !o.bells && o.hang !== false && R >= 38;
-  return off(`face:${Math.round(R * 4)}:${o.rim | 0}:${nums}:${mn}:${o.bells ? 1 : 0}:${hang ? 1 : 0}`, R * 2.7, R * 2.7, g => { g.translate(R * 1.35, R * 1.35); drawFace(g, R, o.rim | 0, nums, mn, o.bells, hang); });
+  const nums = o.nums || (R < 20 ? 'none' : R < 38 ? 'q' : 'all'), mn = !!o.minNums && (R >= 60 || !!o.forceMin), ml = mn && !o.noMinLab, hang = !o.bells && o.hang !== false && R >= 38;
+  return off(`face:${Math.round(R * 4)}:${o.rim | 0}:${nums}:${mn}:${ml}:${o.bells ? 1 : 0}:${hang ? 1 : 0}`, R * 2.7, R * 2.7, g => { g.translate(R * 1.35, R * 1.35); drawFace(g, R, o.rim | 0, nums, mn, o.bells, hang, ml); });
 }
 // 鐘面（存成圖）：琺瑯外殼、斜邊內圈、奶油色鐘面＋內陰影、刻度、數字。鈴鐺、表情、指針、玻璃反光是每一格現畫的
-function drawFace(g, R, rimI, nums, minNums, bells, hang) {
+function drawFace(g, R, rimI, nums, minNums, bells, hang, minLab = minNums) {
   const rim = RIMS[rimI];
   for (let i = 0; i < 3; i++) ov(g, R * 0.045, R * (0.07 + i * 0.02), R * (1.0 + i * 0.022), R * (1.0 + i * 0.018), 'rgba(60,40,30,.065)');
   if (bells) {
@@ -559,21 +569,22 @@ function drawFace(g, R, rimI, nums, minNums, bells, hang) {
     g.restore();
   }
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  if (minNums) {
+  if (minLab) {
     g.font = `800 ${R * 0.072}px ${NUMF}`; g.fillStyle = MC[2];
     for (let i = 1; i <= 12; i++) { const a = i / 12 * TAU; g.fillText(String(i * 5 % 60).padStart(2, '0'), Math.sin(a) * R * 0.69, -Math.cos(a) * R * 0.69 + R * 0.005); }
   }
   if (nums !== 'none') {
-    const fz = nums === 'q' ? R * 0.3 : minNums ? R * 0.15 : R * 0.19, rd = nums === 'q' ? R * 0.56 : minNums ? R * 0.52 : R * 0.63;
+    const [fz, rd] = numFR(R, nums, minNums);
     g.font = `900 ${fz}px ${NUMF}`;
     for (let i = 1; i <= 12; i++) {
       if (nums === 'q' && i % 3) continue;
-      const a = i / 12 * TAU, X = Math.sin(a) * rd, Y = -Math.cos(a) * rd + fz * 0.04;
-      g.fillStyle = 'rgba(255,255,255,.95)'; g.fillText(String(i), X + fz * 0.035, Y + fz * 0.055);
-      g.fillStyle = '#c24e12'; g.fillText(String(i), X, Y);
+      hourNum(g, i, Math.sin(i / 12 * TAU) * rd, -Math.cos(i / 12 * TAU) * rd + fz * 0.04, fz);
     }
   }
 }
+// 鐘面上「幾點」數字的大小和離中心多遠（修理時鐘的空格也用這個，位置才會一模一樣）
+function numFR(R, nums, minNums) { return nums === 'q' ? [R * 0.3, R * 0.56] : minNums ? [R * 0.15, R * 0.52] : [R * 0.19, R * 0.63]; }
+function hourNum(g, i, X, Y, fz) { g.fillStyle = 'rgba(255,255,255,.95)'; g.fillText(String(i), X + fz * 0.035, Y + fz * 0.055); g.fillStyle = '#c24e12'; g.fillText(String(i), X, Y); }
 // 一顆鈴鐺（原點＝鈴鐺底部中心），會被轉著畫，答對時搖晃
 function bellImg(R) {
   return off(`bell:${Math.round(R * 4)}`, R * 0.7, R * 0.6, g => {
@@ -685,10 +696,16 @@ function drawClock(cx, cy, R, tm, o = {}) {
     ov(x, px, py, hr, hr, 'rgba(255,222,80,.4)');
     if (snapT > 0) { const k = snapT / 0.18; x.globalAlpha = k; ov(x, px, py, hr * (1.9 - k * 0.8), hr * (1.9 - k * 0.8), null, isH ? HC[1] : MC[1], Math.max(2, R * 0.016)); x.globalAlpha = 1; }
   }
-  for (const [dx, dy] of [[0.018, 0.03], [0.034, 0.058]]) { x.save(); x.translate(R * dx, R * dy); hand(x, ha, HL, HW, HC, knobs.includes('h') && 'h', 'shadow'); hand(x, ma, ML, MW, MC, knobs.includes('m') && 'm', 'shadow'); x.restore(); }
-  if (o.glow) { const gl = o.glow === 'h' ? [ha, HL, HW * 1.08] : [ma, ML, MW * 1.3]; x.save(); x.rotate(gl[0]); ov(x, 0, -gl[1] * 0.86, gl[2] * (1.9 + (snapT > 0 ? snapT * 2 : 0)), gl[2] * (1.9 + (snapT > 0 ? snapT * 2 : 0)), 'rgba(255,255,255,.75)'); x.restore(); }
-  hand(x, ha, HL, HW, HC, knobs.includes('h') && 'h');
-  hand(x, ma, ML, MW, MC, knobs.includes('m') && 'm');
+  // o.handK：指針從中心長出來（修理時鐘修好的時候），0 = 還沒有指針
+  const hk = o.handK == null ? 1 : o.handK;
+  if (hk > 0) {
+    x.save(); if (hk < 1) x.scale(hk, hk);
+    for (const [dx, dy] of [[0.018, 0.03], [0.034, 0.058]]) { x.save(); x.translate(R * dx, R * dy); hand(x, ha, HL, HW, HC, knobs.includes('h') && 'h', 'shadow'); hand(x, ma, ML, MW, MC, knobs.includes('m') && 'm', 'shadow'); x.restore(); }
+    if (o.glow) { const gl = o.glow === 'h' ? [ha, HL, HW * 1.08] : [ma, ML, MW * 1.3]; x.save(); x.rotate(gl[0]); ov(x, 0, -gl[1] * 0.86, gl[2] * (1.9 + (snapT > 0 ? snapT * 2 : 0)), gl[2] * (1.9 + (snapT > 0 ? snapT * 2 : 0)), 'rgba(255,255,255,.75)'); x.restore(); }
+    hand(x, ha, HL, HW, HC, knobs.includes('h') && 'h');
+    hand(x, ma, ML, MW, MC, knobs.includes('m') && 'm');
+    x.restore();
+  }
   ov(x, R * 0.012, R * 0.02, R * 0.09, R * 0.09, 'rgba(50,35,20,.18)');
   ov(x, 0, 0, R * 0.085, R * 0.085, rgr(x, -R * 0.025, -R * 0.035, 1, R * 0.09, '#fff6c8', '#ffd23f', '#e8a400'), '#a07000', Math.max(1, R * 0.018));
   if (rich) { ov(x, 0, 0, R * 0.035, R * 0.035, '#c98a00'); ov(x, -R * 0.03, -R * 0.035, R * 0.022, R * 0.015, 'rgba(255,255,255,.85)'); x.drawImage(glassImg(R), -R, -R, R * 2, R * 2); }
@@ -995,18 +1012,33 @@ function layout() {
       LY.clock = fitClock({ x: A.x, y: A.y + ch + g, w: A.w, h: A.h - ch - sH - g * 2 }, 1.06, 1.06);
     } else {
       const lw = A.w * 0.5; LY.clock = fitClock({ x: A.x, y: A.y, w: lw, h: A.h }, 1.06, 1.06);
-      const rw = A.w - lw - g, sh = Math.min(rw / 2.9, A.h * 0.17), sH = sh * 2.5, ch = Math.min(rw * 0.75, A.h - sH - g * 3);
-      LY.card = { x: A.x + lw + g + (rw - ch * 4 / 3) / 2, y: A.y + (A.h - ch - sH - g * 2) / 2, w: ch * 4 / 3, h: ch };
-      LY.set = { cx: A.x + lw + g + rw / 2, cy: LY.card.y + ch + g * 2 + sH / 2, h: sh };
+      const rw = A.w - lw - g;
+      if (rw > A.h * 1.45) {
+        // 手機橫放（又寬又矮）：圖片和電子鐘並排，▲▼ 才夠大好按
+        const cw = Math.min(rw * 0.46, A.h * 0.85 * 4 / 3), ch = cw * 0.75, sh = Math.min((rw - cw - g * 2) / 2.6, A.h / 2.7);
+        LY.card = { x: A.x + lw + g, y: A.y + (A.h - ch) / 2, w: cw, h: ch };
+        LY.set = { cx: A.x + lw + g + cw + g + (rw - cw - g) / 2, cy: A.y + A.h / 2, h: sh };
+      } else {
+        const sh = Math.min(rw / 2.9, A.h * 0.17), sH = sh * 2.5, ch = Math.min(rw * 0.75, A.h - sH - g * 3);
+        LY.card = { x: A.x + lw + g + (rw - ch * 4 / 3) / 2, y: A.y + (A.h - ch - sH - g * 2) / 2, w: ch * 4 / 3, h: ch };
+        LY.set = { cx: A.x + lw + g + rw / 2, cy: LY.card.y + ch + g * 2 + sH / 2, h: sh };
+      }
     }
     const s = LY.set, w = s.h * 2.45; LY.arrows = [];
-    for (const [part, dx] of [['h', -w * 0.25], ['m', w * 0.25]]) for (const dir of [1, -1]) LY.arrows.push({ part, dir, x: s.cx + dx, y: s.cy - dir * s.h * 0.92, w: w * 0.42, h: s.h * 0.56 });
+    // 整點的關卡分鐘一定是 00：不放藍色的分鐘按鈕（按了也不會變，只會讓人搞混）
+    for (const [part, dx] of [['h', -w * 0.25], ['m', w * 0.25]]) for (const dir of [1, -1]) if (part === 'h' || LV.s < 60) LY.arrows.push({ part, dir, x: s.cx + dx, y: s.cy - dir * s.h * 0.92, w: w * 0.42, h: s.h * 0.56 });
   } else if (T === 'sky') {
     if (!land) {
       const h1 = Math.min(A.h * 0.3, A.w * 0.58 * 0.75), cw = h1 * 4 / 3;
       LY.card = { x: A.x, y: A.y, w: cw, h: h1 };
       LY.clock = fitClock({ x: A.x + cw + g, y: A.y, w: A.w - cw - g, h: h1 }, 1.06, 1.06);
       LY.panel = { x: A.x, y: A.y + h1 + g, w: A.w, h: A.h - h1 - g };
+    } else if (A.w > A.h * 2.6) {
+      // 手機橫放：圖片｜時鐘｜天空 三欄，時鐘才不會太小
+      const cw = Math.min(A.w * 0.25, A.h * 0.95 * 4 / 3), ch = cw * 0.75, kw = Math.min(A.h * 1.05, A.w * 0.24);
+      LY.card = { x: A.x, y: A.y + (A.h - ch) / 2, w: cw, h: ch };
+      LY.clock = fitClock({ x: A.x + cw + g, y: A.y, w: kw, h: A.h }, 1.06, 1.06);
+      LY.panel = { x: A.x + cw + kw + g * 2, y: A.y, w: A.w - cw - kw - g * 2, h: A.h };
     } else {
       const lw = Math.min(A.w * 0.36, A.h * 0.55 * 4 / 3), ch = lw * 0.75;
       LY.card = { x: A.x, y: A.y, w: lw, h: ch };
@@ -1076,6 +1108,17 @@ function layout() {
       LY.optBox = { x: A.x + lw + g * 1.5, y: A.y, w: A.w - lw - g * 1.5, h: A.h };
     }
     const O = LY.optBox; LY.opts = fitOpts({ x: O.x + g, y: O.y + g, w: O.w - g * 2, h: O.h - g * 2 }, 3);
+  } else if (T === 'fix') {
+    if (!land) { const ch = A.h * 0.62; LY.clock = fitClock({ x: A.x, y: A.y, w: A.w, h: ch }, 1.04, 1.04); LY.tbox = { x: A.x, y: A.y + ch + g, w: A.w, h: A.h - ch - g }; }
+    else { const lw = A.w * 0.56; LY.clock = fitClock({ x: A.x, y: A.y, w: lw, h: A.h }, 1.04, 1.04); LY.tbox = { x: A.x + lw + g * 1.5, y: A.y, w: A.w - lw - g * 1.5, h: A.h }; }
+    // 下面（或右邊）的數字盤：找一個讓圓牌最大的排法
+    const k = RD && RD.tiles ? RD.tiles.length : LV.k || 4, B = LY.tbox; let best = null;
+    for (let cols = 1; cols <= k; cols++) { const rows = Math.ceil(k / cols), r = Math.min(B.w / cols, B.h / rows) / 2 * 0.84; if (!best || r > best.r) best = { cols, rows, r }; }
+    const tr = Math.max(Math.min(best.r, 22 * U), Math.min(best.r, LY.clock.R * 0.22)), cw = Math.min(B.w / best.cols, tr * 2.5), rh = Math.min(B.h / best.rows, tr * 2.5), y0 = B.y + (B.h - rh * best.rows) / 2;
+    LY.tileR = tr;
+    { const tw = Math.min(best.cols, k) * cw, th = best.rows * rh, pd = tr * 0.25; const px = Math.max(pad * 0.4, B.x + (B.w - tw) / 2 - pd); LY.tpanel = { x: px, y: y0 - pd, w: Math.min(W - pad * 0.4, B.x + (B.w + tw) / 2 + pd) - px, h: th + pd * 2 }; }
+    LY.homes = Array.from({ length: k }, (_, i) => { const row = Math.floor(i / best.cols), inRow = Math.min(best.cols, k - row * best.cols), x0 = B.x + (B.w - inRow * cw) / 2; return { x: x0 + (i % best.cols + 0.5) * cw, y: y0 + (row + 0.5) * rh }; });
+    if (RD && RD.tiles) for (const c of RD.tiles) if (!c.placed) { const h = LY.homes[c.h]; c.x = h.x; c.y = h.y; }
   } else if (T === 'pie') {
     if (!land) {
       const th = clamp(A.h - A.w * 1.08 - g, A.h * 0.15, A.h * 0.3), dh = Math.min(th * 0.62, A.w * 0.56 / 2.45);
@@ -1114,6 +1157,7 @@ function makeRound(i) {
       const fresh = N === 4 ? [15, 45] : ms, m = Math.random() < 0.7 ? MG.pick(fresh) : MG.pick(ms), h = MG.randi(1, 12) % 12;
       return { N, target: h * 60 + m, h, filled: 0, tm: h * 60, done: 0 };
     }
+    case 'fix': return fixRound(L);
     case 'sand': {
       const items = sandTimes(L.k, s).map(d => ({ d })); let perm;
       do perm = MG.shuffle(items.map((_, k) => k)); while (perm.every((v, k) => v === k));
@@ -1121,14 +1165,55 @@ function makeRound(i) {
     }
   }
 }
+// 修理時鐘：掉下來的是哪幾個數字（位置 1～12，12 在最上面）。s < 60 = 藍色的分鐘數字（位置 3 = 15 分）
+const fixLab = (kind, pos) => kind === 'm' ? pad2(pos * 5 % 60) : String(pos);
+let lastMiss = '';
+function fixRound(L) {
+  const kind = L.s < 60 ? 'm' : 'h', all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  let miss = [12, 3, 6, 9];
+  // 隨機的：6 個以上就留著 12 當記號；跟上一題不要一樣
+  if (!L.q) for (let tries = 0; tries < 30; tries++) { miss = MG.shuffle(L.k >= 6 ? all.slice(0, 11) : all.slice()).slice(0, L.k); if (miss.slice().sort((a, b) => a - b).join() !== lastMiss) break; }
+  lastMiss = miss.slice().sort((a, b) => a - b).join();
+  // 下面的數字盤打亂（不要剛好照順序排）
+  let order; do order = MG.shuffle(miss.map((_, i) => i)); while (miss.length > 2 && order.every((v, i) => !i || miss[v] > miss[order[i - 1]]));
+  const tiles = order.map((i, h) => ({ pos: miss[i], h, x: 0, y: 0, placed: false, shake: 0 }));
+  // 修好以後指針轉到的時間（整點，或 5 分鐘一格）
+  const show = kind === 'm' ? MG.randi(0, 11) * 60 + MG.randi(1, 11) * 5 : MG.randi(1, 12) * 60;
+  return { kind, miss, tiles, sel: null, cur: null, hk: 0, show, nudge: 0, pop: Array(13).fill(0), spSh: Array(13).fill(0) };
+}
+// 空格的位置：跟鐘面數字畫的地方一模一樣（幾點的數字用 numFR，分鐘數字在 0.69R）
+const fixSpot = pos => fixSpotAt(LY.clock, RD.kind, pos);
+function fixSpotAt(C, kind, pos) {
+  const R = C.R, a = pos / 12 * TAU;
+  if (kind === 'm') return { x: C.cx + Math.sin(a) * R * 0.69, y: C.cy - Math.cos(a) * R * 0.69 + R * 0.005, r: R * 0.078 };
+  const [fz, rd] = numFR(R, 'all', false); return { x: C.cx + Math.sin(a) * rd, y: C.cy - Math.cos(a) * rd + fz * 0.04, r: fz * 0.64 };
+}
+function tileAt(p) { const r = LY.tileR * 1.15; for (let i = RD.tiles.length - 1; i >= 0; i--) { const c = RD.tiles[i]; if (!c.placed && Math.hypot(p.x - c.x, p.y - c.y) < r) return c; } return null; }
+// 離 p 最近的空格（在 rad 以內），沒有就 -1
+function spotAt(p, rad) { let b = -1, bd = rad; for (const c of RD.tiles) { if (c.placed) continue; const s = fixSpot(c.pos), d = Math.hypot(p.x - s.x, p.y - s.y); if (d < bd) { bd = d; b = c.pos; } } return b; }
+function hintTile() { const left = RD.tiles.filter(c => !c.placed); if (!left.length) return null; if (RD.sel && !RD.sel.placed) return RD.sel; return left.find(c => c.pos % 3 === 0) || left.slice().sort((a, b) => a.h - b.h)[0]; }
+function tryFix(c, pos) {
+  if (state !== 'play' || !c || c.placed) return;
+  const sp = fixSpot(pos);
+  if (c.pos === pos) {
+    c.placed = true; RD.sel = null; RD.pop[pos] = 1; if (RD.cur === pos) RD.cur = null;
+    const n = RD.tiles.filter(q => q.placed).length;
+    MG.sfx('match', Math.min(8, n + 1)); MG.sfx('place');
+    MG.fx.burst(sp.x, sp.y, { n: 12, colors: [RD.kind === 'm' ? '#4a86ff' : '#ff8a3d', '#fff', '#ffd23f'], shape: 'star', speed: 170, up: 90, size: 5 });
+    if (RD.tiles.every(q => q.placed)) { roundDone(); nextT = 2.2; }   // 等指針長出來、轉一圈
+    else say(MG.WORDS.good, sp.x, sp.y - sp.r * 1.8, '#2f8a48');
+  } else { c.shake = 0.45; RD.spSh[pos] = 0.45; RD.sel = null; oops(sp.x, sp.y - sp.r * 1.8); if (RD.miss >= 2 && !hint) startHint(true); }
+}
 // 混合大挑戰：每一題換一種玩法（LV 換成這一題的玩法，關卡編號不變）
-function subLV(i) { const B = LEVELS[level - 1], st = B.seq[i]; return { ...B, t: st, k: st === 'match' ? 3 : st === 'sand' ? 4 : B.k, mix: true }; }
+function subLV(i) { const B = LEVELS[level - 1], st = B.seq[i]; return { ...B, t: st, k: st === 'match' ? 3 : st === 'sand' ? 4 : st === 'fix' ? 6 : B.k, mix: true }; }
 function intro(L, first) {
-  const keys = []; if (L.mix && first) keys.push('mix'); keys.push(L.t); if (L.s < 60 && L.t !== 'tour') keys.push('s' + L.s);
+  const keys = []; if (L.mix && first) keys.push('mix'); keys.push(L.t);
+  if (L.t === 'fix') { if (L.s < 60) keys.push('fixm'); } else if (L.s < 60 && L.t !== 'tour') keys.push('s' + L.s);
   const fresh = keys.filter(k => NEWS[k] && !MG.store.get('clock.seen.' + k, false));
   if (!fresh.length) return;
   fresh.forEach(k => MG.store.set('clock.seen.' + k, true));
-  MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
+  const pic = fresh.find(k => NEWS_HOW[k]);   // 有說明圖的，圖畫在最上面（同時有新玩法和新的時間，先畫玩法）
+  MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: pic ? NEWS_HOW[pic] : null, buttons: [{ label: '開始', on: () => MG.hide() }] });
 }
 function startLevel(n, quiet) {
   level = n; LV = LEVELS[n - 1]; if (LV.t === 'mix') LV = subLV(0); ri = 0; errs = 0; hints = 0; floats = []; hint = null; cheer = 0; drag = null; popup = null; okFlash = 0; panelT = 0; nextT = 0; MG.fx.clear();
@@ -1148,7 +1233,7 @@ function focusPt() {
   if (LY.clock && (T === 'set' || T === 'cuckoo' || T === 'tour' || T === 'dset')) return [LY.clock.cx, LY.clock.cy - LY.clock.R * 0.3];
   if (T === 'pick' && RD.got >= 0) { const o = LY.opts[RD.got]; return [o.cx, o.cy]; }
   if (T === 'sky' && RD.got >= 0) { const s = LY.spots[RD.got]; return [s.x, s.y]; }
-  if (T === 'pie') return [LY.clock.cx, LY.clock.cy - LY.clock.R * 0.3];
+  if (T === 'pie' || T === 'fix') return [LY.clock.cx, LY.clock.cy - LY.clock.R * 0.3];
   if ((T === 'what' || T === 'later') && RD.got >= 0) { const [X, Y] = optPos(RD.got); return [X, Y + 20]; }
   return [W / 2, H * 0.4];
 }
@@ -1186,7 +1271,8 @@ function showWin() {
       (nx ? `<p>下一關：${lvName(level + 1)}</p>` : `<p>${LEVELS.length} 關全部完成！你是認時鐘小高手 ^_^</p>`) +
       (lastStars < 3 ? '<p class="ck-small">少用 💡、少按錯，就能拿到三顆星喔！</p>' : '') + (recNew ? '<p class="new">新紀錄！^_^</p>' : ''),
     buttons: [
-      nx ? { label: '下一關', on: () => { MG.store.set('clock.pickLevel', level + 1); startLevel(level + 1); } } : { label: '再玩一次', on: () => startLevel(level) },
+      // 「下一關」也蓋 🎟️ 章（不然玩過的新關卡在開始畫面一直亮 🆕）
+      nx ? { label: '下一關', on: () => { MG.store.set('clock.pickLevel', level + 1); MG.stamp('clock', 'L' + (level + 1)); startLevel(level + 1); } } : { label: '再玩一次', on: () => startLevel(level) },
       ...(nx ? [{ label: '再玩一次', alt: true, on: () => startLevel(level) }] : []),
       { label: '選關卡', alt: true, on: menu },
     ],
@@ -1349,6 +1435,12 @@ cv.addEventListener('pointerdown', e => {
     const w = grabHand(p); if (w) { drag = { kind: 'hand', w }; moveHand(w, p); cap = true; wig = { h: 0, m: 0 }; }
   } else if (T === 'pick' || T === 'later') { LY.opts.forEach((o, i) => { if (Math.hypot(p.x - o.cx, p.y - o.cy) < o.R * 1.12) tapOption(i); }); }
   else if (T === 'what') { LY.cards.forEach((c, i) => { if (inRect(p, c, 4)) tapOption(i); }); }
+  else if (T === 'fix') {
+    // 拿起一個數字（點一下＝選起來），或者先選好數字再點空格
+    const c = tileAt(p);
+    if (c) { drag = { kind: 'tile', c, ox: p.x - c.x, oy: p.y - c.y, sx: p.x, sy: p.y, moved: false, was: RD.sel === c }; RD.sel = c; RD.tiles.splice(RD.tiles.indexOf(c), 1); RD.tiles.push(c); cap = true; MG.sfx('tick'); }
+    else { const s2 = spotAt(p, LY.clock.R * 0.24); if (s2 >= 0 && RD.sel) tryFix(RD.sel, s2); else if (s2 >= 0) { RD.nudge = 0.8; MG.sfx('tick'); } else RD.sel = null; }
+  }
   else if (T === 'pie') { const i = sliceAt(p); if (i >= 0) { setSlices(RD.filled === i + 1 ? i : i + 1); drag = { kind: 'pie', last: i }; cap = true; wig = { h: 0, m: 0 }; } }
   else if (T === 'dset') { for (const a of LY.arrows) if (inRect(p, { x: a.x - a.w / 2, y: a.y - a.h / 2, w: a.w, h: a.h }, 6)) { pressArrow(a); return; } }
   else if (T === 'sky') {
@@ -1371,6 +1463,7 @@ cv.addEventListener('pointermove', e => {
   else if (drag.kind === 'pie') { const i = sliceAt(p); if (i >= 0 && i !== drag.last) { drag.last = i; setSlices(i + 1); } }
   else if (drag.kind === 'tok') { RD.tok = { x: p.x - drag.ox, y: p.y - drag.oy }; drag.moved = drag.moved || Math.hypot(p.x - drag.sx, p.y - drag.sy) > 10; }
   else if (drag.kind === 'match') drag.p = p;
+  else if (drag.kind === 'tile') { drag.c.x = p.x - drag.ox; drag.c.y = p.y - drag.oy; if (Math.hypot(p.x - drag.sx, p.y - drag.sy) > 10) drag.moved = true; }
   else if (drag.kind === 'card') { drag.c.x = p.x - drag.ox; drag.c.y = p.y - drag.oy; if (Math.hypot(p.x - drag.sx, p.y - drag.sy) > 12) drag.moved = true; }
 });
 function endDrag(e) {
@@ -1383,6 +1476,10 @@ function endDrag(e) {
     let best = -1, bd = 1e9; LY.spots.forEach((s, i) => { const q = Math.hypot(RD.tok.x - s.x, RD.tok.y - s.y); if (q < bd) { bd = q; best = i; } });
     if (best >= 0 && bd < LY.spots[best].r * 1.7) trySpot(best); else RD.tok = null;
   } else if (d.kind === 'match') { const h = matchHit(p); if (h && h.side !== d.from.side) matchPair(d.from, h); }
+  else if (d.kind === 'tile') {
+    if (d.moved) { const s2 = spotAt({ x: d.c.x, y: d.c.y }, LY.clock.R * 0.3); if (s2 >= 0) tryFix(d.c, s2); else RD.sel = null; }   // 放在別的地方：數字自己回去
+    else if (d.was) RD.sel = null;   // 再點一次＝放下
+  }
   else if (d.kind === 'card') {
     const c = d.c, cx = c.x + LY.cw / 2, cy = c.y + LY.ch / 2;
     const overSlot = LY.slots.some(s => Math.hypot(cx - (s.x + LY.cw / 2), cy - (s.y + LY.ch / 2)) < Math.max(LY.cw, LY.ch) * 0.75);
@@ -1399,13 +1496,22 @@ addEventListener('keydown', e => {
     let d = 0;
     if (k === 'ArrowRight') d = lockMin() ? 60 : mStep(); else if (k === 'ArrowLeft') d = lockMin() ? -60 : -mStep(); else if (k === 'ArrowUp') d = 60; else if (k === 'ArrowDown') d = -60;
     if (d) { e.preventDefault(); let nt = RD.tm + d; if (T === 'tour') nt = clamp(nt, 360, 1260); MG.sfx('tick'); setTime(nt); }
-    if (k === 'Enter' || k === ' ') { e.preventDefault(); checkClock(true); }
+    if ((k === 'Enter' || k === ' ') && T !== 'tour') { e.preventDefault(); checkClock(true); }   // 噗噗的一天沒有 ✅，走到貼紙就自己收集
   } else if (T === 'pick' && /^[1-3]$/.test(k)) tapOption(+k - 1);
   else if (T === 'sky' && /^[1-4]$/.test(k)) trySpot(+k - 1);
   else if ((T === 'what' || T === 'later') && /^[1-3]$/.test(k)) tapOption(+k - 1);
   else if (T === 'pie') { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[k]; if (d) { e.preventDefault(); setSlices(RD.filled + d); } if (k === 'Enter' || k === ' ') { e.preventDefault(); checkClock(true); } }
   else if ((T === 'order' || T === 'sand') && /^[1-9]$/.test(k)) { const c = RD.cards.find(c => !c.placed && c.h === +k - 1); if (c) tryPlace(c); }
-  else if (T === 'dset') { const m = { ArrowUp: ['h', 1], ArrowDown: ['h', -1], ArrowRight: ['m', 1], ArrowLeft: ['m', -1] }[k]; if (m) { e.preventDefault(); pressArrow(LY.arrows.find(a => a.part === m[0] && a.dir === m[1])); } }
+  else if (T === 'dset') { const m = { ArrowUp: ['h', 1], ArrowDown: ['h', -1], ArrowRight: ['m', 1], ArrowLeft: ['m', -1] }[k]; if (m) { e.preventDefault(); const a = LY.arrows.find(a => a.part === m[0] && a.dir === m[1]); if (a) pressArrow(a); } }
+  else if (T === 'fix') {
+    // ↑↓ 換數字、←→ 換空格、Enter 放進去；1～9 直接選第幾個數字
+    const left = RD.tiles.filter(c => !c.placed).sort((a, b) => a.h - b.h), spots = left.map(c => c.pos).sort((a, b) => a - b);
+    if (!left.length) return;
+    if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); const i = left.indexOf(RD.sel), d = k === 'ArrowDown' ? 1 : -1; RD.sel = left[i < 0 ? (d > 0 ? 0 : left.length - 1) : (i + d + left.length) % left.length]; MG.sfx('tick'); }
+    else if (/^[1-9]$/.test(k) && left[+k - 1]) { RD.sel = left[+k - 1]; MG.sfx('tick'); }
+    else if (k === 'ArrowRight' || k === 'ArrowLeft') { e.preventDefault(); const i = spots.indexOf(RD.cur), d = k === 'ArrowRight' ? 1 : -1; RD.cur = spots[i < 0 ? (d > 0 ? 0 : spots.length - 1) : (i + d + spots.length) % spots.length]; MG.sfx('tick'); }
+    else if (k === 'Enter' || k === ' ') { e.preventDefault(); if (!RD.sel) RD.sel = left[0]; else if (RD.cur == null) RD.cur = spots[0]; else tryFix(RD.sel, RD.cur); }
+  }
 });
 
 // ---------- drawing ----------
@@ -1702,11 +1808,16 @@ function drawPie() {
   MG.puPu(x, M.x, M.y + jump, M.r, ch > 0 ? 'wow' : RD.filled ? 'tongue' : 'happy', 0, ch > 0 ? { arms: 'up' } : {});
   x.font = `${M.r * 0.7}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('🍕', M.x - M.r * 0.95, M.y + M.r * 0.5 + jump * 0.5);
   const pp = RD.pop && RD.pop[0] > 0 ? RD.pop[0] : 0;
-  drawClock(C.cx, C.cy, C.R, RD.tm, { rim: 2, minNums: N === 12 && C.R >= 60, wig, ok: state === 'between' ? okFlash : 0, under: () => {
+  drawClock(C.cx, C.cy, C.R, RD.tm, { rim: 2, minNums: N === 12 && C.R >= 60, wig, ok: state === 'between' ? okFlash : 0, under: () => pieSlices(C, N, RD.filled, need, glowOn, pp) });
+  // 第一次：小手指提示點披薩
+  if (!RD.filled && state === 'play' && !hint) { const a = TAU / N / 2, L = C.R * 0.55; x.save(); x.globalAlpha = 0.8 + Math.sin(t * 5) * 0.2; x.font = `${C.R * 0.22}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('👆', C.cx + Math.sin(a) * L, C.cy - Math.cos(a) * L + C.R * 0.1 + Math.sin(t * 5) * 4); x.restore(); }
+}
+// 披薩：N 片，放好 filled 片；need = 要放幾片（💡 的時候亮起來）；pp = 剛放的那片跳一下
+function pieSlices(C, N, filled, need, glowOn, pp) {
     const r = C.R * 0.86;
     for (let i = 0; i < N; i++) {
-      const a0 = i / N * TAU - Math.PI / 2, a1 = (i + 1) / N * TAU - Math.PI / 2, on = i < RD.filled, am = (a0 + a1) / 2;
-      const pk = on && i === RD.filled - 1 ? pp * 0.06 : 0, ox = Math.cos(am) * C.R * pk, oy = Math.sin(am) * C.R * pk;
+      const a0 = i / N * TAU - Math.PI / 2, a1 = (i + 1) / N * TAU - Math.PI / 2, on = i < filled, am = (a0 + a1) / 2;
+      const pk = on && i === filled - 1 ? pp * 0.06 : 0, ox = Math.cos(am) * C.R * pk, oy = Math.sin(am) * C.R * pk;
       x.beginPath(); x.moveTo(C.cx + ox, C.cy + oy); x.arc(C.cx + ox, C.cy + oy, r, a0, a1); x.closePath();
       if (on) {
         x.save(); x.globalAlpha = 0.72; x.fillStyle = rgr(x, C.cx, C.cy, r * 0.1, r, '#fff1a8', '#ffd25a', '#f4b23c'); x.fill(); x.restore();
@@ -1720,9 +1831,6 @@ function drawPie() {
     x.strokeStyle = 'rgba(217,138,42,.8)'; x.lineWidth = Math.max(2, C.R * 0.02); x.setLineDash([C.R * 0.05, C.R * 0.035]);
     for (let i = 0; i < N; i++) { const a = i / N * TAU - Math.PI / 2; x.beginPath(); x.moveTo(C.cx, C.cy); x.lineTo(C.cx + Math.cos(a) * r, C.cy + Math.sin(a) * r); x.stroke(); }
     x.setLineDash([]);
-  } });
-  // 第一次：小手指提示點披薩
-  if (!RD.filled && state === 'play' && !hint) { const a = TAU / N / 2, L = C.R * 0.55; x.save(); x.globalAlpha = 0.8 + Math.sin(t * 5) * 0.2; x.font = `${C.R * 0.22}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('👆', C.cx + Math.sin(a) * L, C.cy - Math.cos(a) * L + C.R * 0.1 + Math.sin(t * 5) * 4); x.restore(); }
 }
 function drawSand() {
   const k = RD.cards.length, glowK = hint && hint.kind === 'glow' && Math.floor(hint.t * 4) % 2 === 0 ? RD.placed : -1;
@@ -1745,6 +1853,69 @@ function drawSand() {
     if (c.placed) { ov(x, ch * 0.15, ch * 0.15, ch * 0.12, ch * 0.12, '#4cc96a', '#fff', 3); x.font = `900 ${ch * 0.15}px ${NUMF}`; x.fillStyle = '#fff'; x.fillText(String(c.k + 1), ch * 0.15, ch * 0.16); }
     x.restore();
   }
+}
+// 修理時鐘的鐘面：還在的數字、剛放好的數字（pop 跳一下）、虛線空格（glow(pos) → 顏色就亮起來）；big = 圖解裡畫大一點
+function fixNumbers(C, kind, empty, o = {}) {
+  const R = C.R, m = kind === 'm', [fz] = numFR(R, 'all', false), big = o.big || 1;
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (let pos = 1; pos <= 12; pos++) {
+    const sp = fixSpotAt(C, kind, pos);
+    if (empty.has(pos)) {
+      const sh = o.spSh && o.spSh[pos] > 0 ? Math.sin(o.spSh[pos] * 50) * 4 : 0, X = sp.x + sh, r = sp.r * big * (1 + Math.sin(t * 4 + pos) * 0.04), gc = o.glow && o.glow(pos);
+      if (gc) ov(x, X, sp.y, r * 1.4, r * 1.4, gc);
+      ov(x, X, sp.y, r, r, 'rgba(255,255,255,.8)');
+      x.setLineDash([r * 0.34, r * 0.26]); ov(x, X, sp.y, r, r, null, m ? MC[1] : HC[1], Math.max(1.2, r * 0.14)); x.setLineDash([]);
+      continue;
+    }
+    const pk = o.pop && o.pop[pos] > 0 ? Math.sin(o.pop[pos] * Math.PI) * 0.5 : 0;
+    x.save(); x.translate(sp.x, sp.y); if (pk) x.scale(1 + pk, 1 + pk);
+    if (m) { const f2 = R * 0.1 * big; x.font = `800 ${f2}px ${NUMF}`; x.lineWidth = f2 * 0.24; x.lineJoin = 'round'; x.strokeStyle = 'rgba(255,255,255,.95)'; x.strokeText(fixLab('m', pos), 0, 0); x.fillStyle = MC[2]; x.fillText(fixLab('m', pos), 0, 0); }
+    else { x.font = `900 ${fz}px ${NUMF}`; hourNum(x, pos, 0, 0, fz); }
+    x.restore();
+  }
+}
+// 修理時鐘：一個數字圓牌（m = 藍色的分鐘數字）
+function drawTile(X, Y, r, lab, m, o = {}) {
+  const R2 = r * (o.lift ? 1.12 : 1), C2 = m ? MC : HC;
+  ov(x, X + r * 0.06, Y + r * (o.lift ? 0.24 : 0.1), R2 * 0.98, R2 * 0.98, 'rgba(70,45,20,.22)');
+  if (o.glow) ov(x, X, Y, R2 * 1.32, R2 * 1.32, 'rgba(255,220,90,.78)');
+  ov(x, X, Y, R2, R2, rgr(x, X - R2 * 0.3, Y - R2 * 0.35, R2 * 0.1, R2 * 1.1, '#ffffff', '#fffbef', '#ffe9c4'), C2[2], Math.max(2, R2 * 0.12));
+  ov(x, X, Y, R2 * 0.8, R2 * 0.8, null, 'rgba(255,255,255,.85)', Math.max(1, R2 * 0.05));
+  ov(x, X - R2 * 0.36, Y - R2 * 0.5, R2 * 0.26, R2 * 0.13, 'rgba(255,255,255,.95)');
+  const fz = R2 * (lab.length > 1 ? 0.92 : 1.12); x.font = `900 ${fz}px ${NUMF}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  if (m) { x.fillStyle = 'rgba(255,255,255,.95)'; x.fillText(lab, X + fz * 0.035, Y + fz * 0.095); x.fillStyle = MC[2]; x.fillText(lab, X, Y + fz * 0.06); }
+  else hourNum(x, lab, X, Y + fz * 0.06, fz);
+}
+function drawFix() {
+  const C = LY.clock, R = C.R, m = RD.kind === 'm', done = state === 'between', hk = ease(RD.hk || 0);
+  const glowH = hint && hint.kind === 'glow', hintOn = glowH && Math.floor(hint.t * 4) % 2 === 0, ht = glowH ? hintTile() : null;
+  const dragging = drag && drag.kind === 'tile', near = dragging && drag.moved ? spotAt({ x: drag.c.x, y: drag.c.y }, R * 0.3) : -1;
+  const empty = new Set(RD.tiles.filter(c => !c.placed).map(c => c.pos));
+  // 修好了：指針從中心長出來，分針轉一圈停在 RD.show
+  drawClock(C.cx, C.cy, R, RD.show - 60 * (1 - hk), { rim: m ? 4 : 1, nums: m ? null : 'none', minNums: m, noMinLab: m, handK: done ? hk : 0, ok: done ? okFlash : 0, under: () => {
+    x.save(); x.translate(C.cx, C.cy); clockMood(R, done ? 'happy' : RD.sel || dragging ? 'wow' : 'idle', null, 1.3, m ? 0.85 : 1); x.restore();
+    fixNumbers(C, RD.kind, empty, { pop: RD.pop, spSh: RD.spSh, glow: pos => near === pos ? 'rgba(120,230,140,.6)' : (hintOn && ht && ht.pos === pos) || RD.cur === pos ? 'rgba(255,222,80,.65)' : null });
+  } });
+  // 下面的數字盤
+  if (!done) softPanel(LY.tpanel, 'rgba(255,255,255,.42)');
+  const r = LY.tileR, nb = RD.nudge > 0 ? Math.sin(RD.nudge * 30) * r * 0.12 * RD.nudge : 0;
+  for (const c of RD.tiles) {
+    if (c.placed || (dragging && drag.c === c)) continue;
+    const sh = c.shake > 0 ? Math.sin(c.shake * 50) * 6 : 0, sel = RD.sel === c, bob = sel ? -Math.abs(Math.sin(t * 5)) * r * 0.12 : nb * (c.h % 2 ? 1 : -1);
+    drawTile(c.x + sh, c.y + bob, r, fixLab(RD.kind, c.pos), m, { lift: sel, glow: sel || (hintOn && ht === c) });
+  }
+  if (dragging) drawTile(drag.c.x, drag.c.y, r, fixLab(RD.kind, drag.c.pos), m, { lift: true, glow: near >= 0 });
+  // 💡：從那個數字畫一條虛線到它的空格
+  if (glowH && ht && !(dragging && drag.c === ht)) {
+    const sp = fixSpot(ht.pos), k = Math.min(1, (hint.t % 1.6) / 1.1);
+    x.save(); x.strokeStyle = '#ff9f1c'; x.lineWidth = Math.max(3, r * 0.12); x.lineCap = 'round'; x.setLineDash([r * 0.2, r * 0.3]);
+    x.beginPath(); x.moveTo(ht.x, ht.y); x.lineTo(lerp(ht.x, sp.x, ease(k)), lerp(ht.y, sp.y, ease(k))); x.stroke(); x.setLineDash([]);
+    x.font = `${r * 1.1}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('👆', lerp(ht.x, sp.x, ease(k)) + r * 0.2, lerp(ht.y, sp.y, ease(k)) + r * 0.55); x.restore();
+  } else if (state === 'play' && !RD.sel && !dragging && idle > 5) {
+    // 發呆：小手指在一個數字上點點點——「拿這個」
+    const c = hintTile(); if (c) { x.save(); x.globalAlpha = 0.9; x.font = `${r * 1.1}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('👆', c.x + r * 0.35, c.y + r * 0.7 + Math.abs(Math.sin(t * 4)) * r * 0.25); x.restore(); }
+  }
+  if (done) { const B = LY.tbox, dh = Math.min(B.h * 0.42, B.w / 2.9, R * 0.5); x.save(); x.globalAlpha = hk; drawDigital(B.x + B.w / 2, B.y + B.h / 2, dh, RD.show, { legs: true }); x.restore(); }
 }
 // 背景小動物：白天蝴蝶、晚上螢火蟲
 function drawAmbient(per) {
@@ -1795,22 +1966,200 @@ function draw() {
   if (T === 'later') drawLater();
   if (T === 'pie') drawPie();
   if (T === 'sand') drawSand();
+  if (T === 'fix') drawFix();
   drawBar();
   MG.fx.draw(x);
   drawFloats();
 }
+
+// ---------- 圖解（開始畫面最上面、第一次的玩法說明）：借用遊戲自己的畫筆，在 100×100 的小格子裡畫 ----------
+// 畫的時候把 x（畫筆）、t（動畫時間）、RD（咕咕鐘的小鳥）暫時換掉，畫完馬上還回去
+function howDraw(g, H, fn) { const kx = x, kt = t, kr = RD; x = g; t = H.t; x.lineCap = 'round'; x.lineJoin = 'round'; try { fn(H); } finally { x = kx; t = kt; RD = kr; } }
+const hp = fn => (g, H) => howDraw(g, H, fn);
+function hRoom(H, wall = ['#fff4e2', '#ffe2c0']) { H.bg(wall[0], wall[1]); x.fillStyle = lgr(x, 0, 86, 0, 100, '#eebb82', '#cf9258'); x.fillRect(0, 86, 100, 14); x.fillStyle = 'rgba(255,255,255,.5)'; x.fillRect(0, 86, 100, 1.2); }
+const hc = (cx, cy, R, tm, o = {}) => drawClock(cx, cy, R, tm, { hang: false, ...o });
+// 時鐘上的一段弧（0 = 12 的方向、順時針）
+const arcPts = (cx, cy, r, a0, a1, n = 12) => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n; return [cx + Math.sin(a) * r, cy - Math.cos(a) * r]; });
+const okK = (H, at) => H.still ? 1 : clamp((H.p - at) / 0.08, 0, 1) * clamp((1 - H.p) / 0.1, 0, 1);   // at 之後亮綠圈
+const after = (H, at) => H.still || H.p >= at;
+function hSpark(H, cx, cy, r, at) { if (!after(H, at)) return; for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + (H.still ? 0 : H.p * 2); H.spark(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 4, 0.9); } }
+// 一隻手依序點好幾個地方：seq = [[x, y, 按下去的時間點], …]
+function hTaps(H, seq, size = 0.8) {
+  const ring = (X, Y, k) => { if (k <= 0 || k >= 1) return; x.save(); x.globalAlpha = 1 - k; x.strokeStyle = '#ff8a1c'; x.lineWidth = 2.5; x.beginPath(); x.arc(X, Y, 3 + k * 12, 0, TAU); x.stroke(); x.restore(); };
+  if (H.still) { const [X, Y] = seq[seq.length - 1]; x.save(); x.strokeStyle = '#ff8a1c'; x.lineWidth = 2.5; for (const r of [6, 11]) { x.globalAlpha = r === 6 ? 0.9 : 0.5; x.beginPath(); x.arc(X, Y, r, 0, TAU); x.stroke(); } x.restore(); H.hand(X, Y, { press: 1, size }); return; }
+  for (const [X, Y, at] of seq) ring(X, Y, (H.p - at) / 0.4);
+  let i = seq.findIndex(q => H.p < q[2] + 0.08); if (i < 0) i = seq.length - 1;
+  const [X, Y, at] = seq[i], pv = seq[Math.max(0, i - 1)], st = i ? pv[2] + 0.08 : 0, gk = i ? ease(clamp((H.p - st) / Math.max(0.01, at - 0.07 - st), 0, 1)) : 1;
+  const d = H.p - at, lift = Math.min(1, Math.abs(d) / 0.08);
+  H.hand(lerp(pv[0], X, gk) + lift * 7, lerp(pv[1], Y, gk) + lift * 9, { press: d >= -0.02 && d < 0.06 ? 1 : 0, size, alpha: clamp(Math.min(H.p / 0.08, (1 - H.p) / 0.08), 0, 1) });
+}
+// 在第幾次點下去之後（還沒點＝0）
+const tapsDone = (H, ats) => H.still ? ats.length : ats.filter(a => H.p >= a).length;
+// 電子鐘的 ▲▼ 按鈕（跟遊戲裡的一樣）
+function hArrow(cx, cy, h, dir, C2 = HC, glow) {
+  const w = h * 2.45 * 0.42, hh = h * 0.56;
+  if (glow) rr(x, cx - w / 2 - 2, cy - hh / 2 - 2, w + 4, hh + 4, hh * 0.45, 'rgba(255,230,120,.9)');
+  rr(x, cx - w / 2, cy - hh / 2, w, hh, hh * 0.4, lgr(x, 0, cy - hh / 2, 0, cy + hh / 2, C2[0], C2[1]), C2[3], 1.2);
+  x.beginPath(); x.moveTo(cx - hh * 0.42, cy + dir * hh * 0.18); x.lineTo(cx, cy - dir * hh * 0.24); x.lineTo(cx + hh * 0.42, cy + dir * hh * 0.18); x.closePath(); fs(x, '#fff', C2[3], 1);
+}
+// 藍色的扇形：分針從 12 走到 a（弧度）
+function hWedge(C, a, col = 'rgba(74,134,255,.28)') { if (a <= 0) return; x.beginPath(); x.moveTo(C.cx, C.cy); x.arc(C.cx, C.cy, C.R * 0.84, -Math.PI / 2, -Math.PI / 2 + a); x.closePath(); x.fillStyle = col; x.fill(); }
+const hLater = (C, d) => { const a0 = -Math.PI / 2; x.beginPath(); x.moveTo(C.cx, C.cy); x.arc(C.cx, C.cy, C.R * 0.86, a0, a0 + d / 60 * TAU); x.closePath(); x.fillStyle = 'rgba(74,134,255,.24)'; x.fill(); x.strokeStyle = MC[1]; x.lineWidth = 1.4; x.setLineDash([2, 1.6]); x.beginPath(); x.arc(C.cx, C.cy, C.R * 0.83, a0, a0 + d / 60 * TAU); x.stroke(); x.setLineDash([]); };
+// 小卡片（排排一天、沙漏）：圖片＋角落的小時鐘
+function hCard(id, X, Y, w, h, tm) { drawCard(id, X, Y, w, h, {}); if (tm != null) hc(X + w - h * 0.24, Y + h * 0.24, h * 0.22, tm, { rim: 2 }); }
+function hSand(X, Y, w, h, d) { rr(x, X + 1, Y + 1.5, w, h, 3, 'rgba(70,45,20,.16)'); rr(x, X, Y, w, h, 3, lgr(x, 0, Y, 0, Y + h, '#fffaf0', '#ffe7c0'), '#fff', 1.5); drawGlass(X + w * 0.27, Y + h * 0.5, h * 0.78, d / 60, false); drawTimer(X + w * 0.7, Y + h * 0.45, Math.min(w * 0.22, h * 0.32), d); }
+function hSlots(n, y, h, cols) { for (let i = 0; i < n; i++) { const X = 5 + i * 31; rr(x, X, y, 28, h, 3, cols ? cols[i] : 'rgba(255,250,238,.85)', '#c9a26a', 1.2); x.font = `900 ${h * 0.5}px ${NUMF}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = 'rgba(160,110,50,.5)'; x.fillText(String(i + 1), X + 14, y + h / 2); } }
+// 卡片從 a 飛到 b（at 這個時間點按下去）
+const flyTo = (H, a, b, at) => { const k = H.still ? 1 : ease(clamp((H.p - at) / 0.14, 0, 1)); return [lerp(a[0], b[0], k), lerp(a[1], b[1], k)]; };
+
+// 開始畫面：轉時針（短短的橘色）→ 點出一樣的時鐘 → 轉分針（長長的藍色）→ ⭐
+const HW_SET = hp(H => {   // 看圖片和電子鐘（3:00），拖橘色時針從 12 轉到 3
+  hRoom(H); drawCard('play', 4, 4, 38, 28.5); drawDigital(73, 18, 14, 180, { legs: true });
+  const k = H.k(0.15, 0.6), C = { cx: 50, cy: 65, R: 30 };
+  hc(C.cx, C.cy, C.R, 180 * k, { knobs: 'h', lockMin: true, ok: okK(H, 0.62) });
+  H.drag(arcPts(C.cx, C.cy, C.R * 0.43, 0, Math.PI / 2, 8), { a: 0.15, b: 0.6, size: 0.62 }); hSpark(H, C.cx, C.cy, C.R * 1.08, 0.62);
+});
+const HW_PICK = hp(H => {   // 看圖片和電子鐘（12:00），點三個時鐘裡一樣的那個
+  hRoom(H); drawCard('lunch', 4, 4, 42, 31.5); drawDigital(75, 20, 13, 720, { legs: true });
+  const hit = after(H, 0.42);
+  [180, 720, 480].forEach((v, i) => { const cx = 18 + i * 32; if (i === 1 && hit) ov(x, cx, 68, 16, 16, 'rgba(120,230,140,.55)'); hc(cx, 68, 13, v, { rim: [0, 1, 3][i], ok: i === 1 && hit ? 1 : 0 }); });
+  H.tap(50, 70, { at: 0.42, size: 0.75 }); hSpark(H, 50, 68, 18, 0.45);
+});
+const HW_HALF = hp(H => {   // 3:30：拖藍色分針從 12 轉到 6，時針跟著走到 3 和 4 的中間
+  hRoom(H, ['#eef6ff', '#d8e9ff']); drawDigital(50, 14, 14, 210, { legs: true });
+  const k = H.k(0.15, 0.6), C = { cx: 50, cy: 64, R: 30 };
+  hc(C.cx, C.cy, C.R, 180 + 30 * k, { knobs: 'hm', ok: okK(H, 0.62), under: () => hWedge(C, k * Math.PI) });
+  H.drag(arcPts(C.cx, C.cy, C.R * 0.69, 0, Math.PI, 10), { a: 0.15, b: 0.6, size: 0.75 }); hSpark(H, C.cx, C.cy, C.R * 1.08, 0.62);
+});
+const HOW = { label: '看圖片和時間，拖時鐘的短針、長針轉到一樣的時間，或點出一樣的時鐘', panels: [HW_SET, HW_PICK, HW_HALF, '⭐'] };
+
+// 每一種新玩法第一次出現的說明圖
+const NEWS_HOW = {
+  set: { label: '拖時鐘的橘色短針，轉到跟圖片旁邊一樣的時間', panels: [HW_SET, '⭐'] },
+  pick: { label: '點出跟圖片旁邊一樣時間的時鐘', panels: [HW_PICK, '⭐'] },
+  dset: { label: '按電子鐘的 ▲▼ 把時間調成跟指針時鐘一樣', panels: [hp(H => {
+    hRoom(H); const C = { cx: 27, cy: 42, R: 22 }; hc(C.cx, C.cy, C.R, 180, { rim: 1 });
+    const ats = [0.3, 0.58], n = tapsDone(H, ats), dx = 72 - 15 * 2.45 * 0.25, cy = 40;   // 從 5 點按 ▼ 兩下變 3 點（手在下面，看得到數字）
+    drawDigital(72, cy, 15, 0, { hh: 5 - n, mm: 0, ok: n === 2 ? okK(H, 0.62) : 0 });
+    hArrow(dx, cy - 15 * 0.92, 15, 1); hArrow(dx, cy + 15 * 0.92, 15, -1, HC, n < 2 && !H.still);
+    hTaps(H, ats.map(a => [dx, cy + 15 * 0.92, a]), 0.7); hSpark(H, 72, cy, 22, 0.62);
+  }), '⭐'] },
+  match: { label: '把一樣時間的指針時鐘和電子鐘連起來', panels: [hp(H => {
+    hRoom(H, ['#eefaf2', '#d6f1e0']); const k = H.k(0.15, 0.6), done = after(H, 0.62);
+    hc(26, 78, 12, 540, { rim: 3 }); drawDigital(74, 30, 11, 540, {});
+    if (done) { x.strokeStyle = PAIRC[0]; x.lineWidth = 3; x.beginPath(); x.moveTo(26, 36); x.quadraticCurveTo(50, 58, 74, 66); x.stroke(); }
+    else if (k > 0) { x.setLineDash([2, 4]); x.strokeStyle = '#ff9f1c'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(26, 36); x.lineTo(lerp(26, 74, k), lerp(36, 66, k)); x.stroke(); x.setLineDash([]); }
+    if (!done && k > 0) ov(x, 26, 36, 22, 22, 'rgba(255,220,90,.6)');
+    hc(26, 36, 19, 240, { rim: 0, ok: done ? 1 : 0 }); drawDigital(74, 66, 13, 240, { ok: done ? 1 : 0, sel: k > 0.9 && !done });
+    H.drag([[26, 36], [74, 66]], { a: 0.15, b: 0.6, size: 0.75 }); hSpark(H, 50, 52, 20, 0.62);
+  }), '⭐'] },
+  order: { label: '照一天的順序點圖片：早上起床、中午吃飯、晚上睡覺', panels: [hp(H => {
+    hRoom(H); hSlots(3, 6, 22, ['#ffd9a8', '#bfe6ff', '#c9c2f2']);
+    const items = [['bed', 1230, 0], ['wake', 390, 1], ['lunch', 720, 2]], ats = [0.18, 0.42, 0.66];   // 下面亂亂的：睡覺、起床、吃午餐
+    const seq = [[1, ats[0]], [2, ats[1]], [0, ats[2]]];
+    for (const [h, at] of seq) { const [id, tm] = items[h], [X, Y] = flyTo(H, [5 + h * 31, 58], [5 + seq.findIndex(q => q[0] === h) * 31, 6], at + 0.02); hCard(id, X, Y, 28, 21, tm); }
+    hTaps(H, seq.map(([h, at]) => [19 + h * 31, 68, at]), 0.7);
+  }), '⭐'] },
+  sky: { label: '噗噗在吃午餐，是中午：把太陽拖到天空最高的地方', panels: [hp(H => {
+    H.bg('#fff4e2'); drawCard('lunch', 3, 3, 40, 30); hc(74, 18, 14, 720, { rim: 3 });
+    const P = { x: 0, y: 38, w: 100, h: 62 };
+    x.fillStyle = lgr(x, 0, P.y, 0, 100, '#8fd0ff', '#e8f7ff'); x.fillRect(0, P.y, 100, P.h);
+    x.setLineDash([2, 3]); x.strokeStyle = 'rgba(255,170,60,.7)'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(4, P.y + P.h * 0.8); x.quadraticCurveTo(50, P.y - P.h * 0.32, 96, P.y + P.h * 0.8); x.stroke(); x.setLineDash([]);
+    x.fillStyle = '#8fdb74'; x.beginPath(); x.moveTo(0, P.y + P.h * 0.8); x.quadraticCurveTo(50, P.y + P.h * 0.68, 100, P.y + P.h * 0.78); x.lineTo(100, 100); x.lineTo(0, 100); x.fill();
+    const sp = [[0.13, 0.62], [0.5, 0.2], [0.85, 0.47], [0.17, 0.2]].map(([a, b]) => [P.w * a, P.y + P.h * b]), done = after(H, 0.62);
+    sp.forEach(([X, Y], i) => { if (i === 1 && done) ov(x, X, Y, 9, 9, 'rgba(255,230,120,.8)'); x.setLineDash([2, 2]); ov(x, X, Y, 6.5, 6.5, i === 3 ? 'rgba(30,35,90,.3)' : 'rgba(255,255,255,.4)', i === 3 ? '#fff' : '#ff9f1c', 1.2); x.setLineDash([]); });
+    moonG(x, sp[3][0], sp[3][1], 3, '#fff6c8');
+    const k = H.k(0.15, 0.6), X = lerp(56, sp[1][0], k), Y = lerp(91, sp[1][1], k); sunG(x, X, Y, 5);
+    H.drag([[56, 91], sp[1]], { a: 0.15, b: 0.6, size: 0.7 }); hSpark(H, sp[1][0], sp[1][1], 11, 0.62);
+  }), '⭐'] },
+  cuckoo: { label: '數數看小鳥咕咕叫了幾聲，再把時針轉到那個數字', panels: [hp(H => {
+    hRoom(H, ['#f3fbff', '#dcefff']); const ats = [0.18, 0.42, 0.66], n = tapsDone(H, ats), last = ats[Math.max(0, n - 1)];
+    RD = { out: n ? 1 : 0, bob: n && !H.still ? Math.max(0, 0.45 - (H.p - last) * 1.6) : 0 };
+    drawCuckoo(56, 55, 19, { tm: 0, rim: 5, lockMin: true });
+    for (let i = 0; i < 3; i++) { const Y = 30 + i * 15, on = i < n; ov(x, 11, Y, 5.5, 5.5, on ? rgr(x, 10, Y - 1, 1, 6, '#fff6c8', '#ffd23f', '#f0a800') : 'rgba(255,255,255,.6)', on ? '#a07000' : 'rgba(160,112,0,.35)', 1); if (on) { x.font = `900 6.5px ${NUMF}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#7a4a00'; x.fillText(String(i + 1), 11, Y + 0.4); } }
+  }), hp(H => {
+    hRoom(H, ['#f3fbff', '#dcefff']); RD = { out: 0, bob: 0 };
+    const k = H.k(0.15, 0.6), C = { cx: 56, cy: 55, R: 19 }; drawCuckoo(C.cx, C.cy, C.R, { tm: 180 * k, rim: 5, lockMin: true, knobs: 'h', ok: okK(H, 0.62) });
+    for (let i = 0; i < 3; i++) { const Y = 30 + i * 15; ov(x, 11, Y, 5.5, 5.5, rgr(x, 10, Y - 1, 1, 6, '#fff6c8', '#ffd23f', '#f0a800'), '#a07000', 1); x.font = `900 6.5px ${NUMF}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#7a4a00'; x.fillText(String(i + 1), 11, Y + 0.4); }
+    H.drag(arcPts(C.cx, C.cy, C.R * 0.43, 0, Math.PI / 2, 8), { a: 0.15, b: 0.6, size: 0.65 }); hSpark(H, C.cx, C.cy, C.R * 1.1, 0.62);
+  }), '⭐'] },
+  tour: { label: '轉長長的分針讓時間往前走，走到貼紙的時間就收集貼紙', panels: [hp(H => {
+    hRoom(H, ['#eef6ff', '#d8e9ff']); const k = H.k(0.12, 0.62), got = after(H, 0.62);
+    [['wake', 360], ['breakfast', 420], ['school', 480]].forEach(([id, tm], i) => {
+      const X = 5 + i * 31, on = i === 0 || (i === 1 && got), pk = i === 1 && got && !H.still ? Math.sin(clamp((H.p - 0.62) / 0.2, 0, 1) * Math.PI) * 0.12 : 0;
+      x.save(); x.translate(X + 14, 15); x.scale(1 + pk, 1 + pk); drawCard(id, -14, -10.5, 28, 21, {}); if (!on) rr(x, -14, -10.5, 28, 21, 3, 'rgba(255,255,255,.6)'); else ov(x, 10, -7, 3.2, 3.2, '#4cc96a', '#fff', 1); x.restore();
+      drawDigital(X + 14, 31, 7, tm, {});
+    });
+    const C = { cx: 50, cy: 66, R: 22 }; hc(C.cx, C.cy, C.R, 360 + 60 * k, { rim: 4, knobs: 'hm' });
+    H.drag(arcPts(C.cx, C.cy, C.R * 0.69, 0, TAU, 18), { a: 0.12, b: 0.62, size: 0.65 }); hSpark(H, 45, 15, 15, 0.62);
+  }), '⭐'] },
+  what: { label: '看時鐘和小圓窗（早上、中午、下午、晚上），點噗噗這時候在做的事', panels: [hp(H => {
+    hRoom(H); hc(40, 30, 22, 720, { rim: 2 }); const ws = 20; x.drawImage(winImg(1, ws), 66, 8, ws, ws);
+    const hit = after(H, 0.42);
+    ['bed', 'lunch', 'wake'].forEach((id, i) => { const X = 3 + i * 32.5; if (i === 1 && hit) rr(x, X - 2, 62, 33, 26, 4, 'rgba(120,230,140,.7)'); drawCard(id, X, 64, 29, 22, {}); });
+    H.tap(51, 75, { at: 0.42, size: 0.72 }); hSpark(H, 50, 75, 18, 0.45);
+  }), '⭐'] },
+  later: { label: '藍色扇形是過了多久：過了 30 分鐘，時鐘會變成幾點？點出來', panels: [hp(H => {
+    hRoom(H); const C = { cx: 30, cy: 32, R: 21 }, k = H.k(0.05, 0.35);
+    hc(C.cx, C.cy, C.R, 180, { rim: 4, under: () => hLater(C, 30 * k) });
+    rr(x, 58, 12, 38, 38, 6, lgr(x, 0, 12, 0, 50, '#fffaf0', '#ffe9c4'), '#e0b070', 1.2); drawGlass(67, 31, 24, 0.25 + 0.75 * k, true);
+    x.font = `900 11px ${NUMF}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 2; x.strokeStyle = '#fff'; x.strokeText('+30', 84, 28); x.fillStyle = MC[2]; x.fillText('+30', 84, 28);
+    const hit = after(H, 0.62);
+    [240, 210, 180].forEach((v, i) => { const cx = 18 + i * 32; if (i === 1 && hit) ov(x, cx, 74, 17, 17, 'rgba(120,230,140,.55)'); hc(cx, 74, 14, v, { rim: [0, 1, 3][i], ok: i === 1 && hit ? 1 : 0 }); });
+    H.tap(52, 80, { at: 0.62, size: 0.62 }); hSpark(H, 50, 76, 17, 0.65);
+  }), '⭐'] },
+  pie: { label: '看電子鐘，點披薩一片一片放上去，分針就跟著走', panels: [hp(H => {
+    hRoom(H); drawDigital(50, 13, 13, 210, { legs: true });
+    const C = { cx: 50, cy: 62, R: 30 }, f = after(H, 0.42) ? 1 : 0, pp = f && !H.still ? clamp(1 - (H.p - 0.42) * 3, 0, 1) : 0;
+    hc(C.cx, C.cy, C.R, 180 + 30 * f, { rim: 2, ok: okK(H, 0.55), under: () => pieSlices(C, 2, f, 1, false, pp) });
+    H.tap(64, 60, { at: 0.42, size: 0.72 }); hSpark(H, C.cx, C.cy, C.R * 1.08, 0.55);
+  }), '⭐'] },
+  sand: { label: '藍色扇形越大時間越久：從最短的開始照順序點', panels: [hp(H => {
+    hRoom(H); hSlots(3, 6, 24);
+    const ds = [40, 10, 20], ats = [0.18, 0.42, 0.66], seq = [[1, ats[0]], [2, ats[1]], [0, ats[2]]];
+    for (const [h, at] of seq) { const [X, Y] = flyTo(H, [5 + h * 31, 58], [5 + seq.findIndex(q => q[0] === h) * 31, 6], at + 0.02); hSand(X, Y, 28, 24, ds[h]); }
+    hTaps(H, seq.map(([h, at]) => [19 + h * 31, 70, at]), 0.7);
+  }), '⭐'] },
+  fix: { label: '把掉下來的數字拖回時鐘上對的空格，全部放好時鐘就會走了', panels: [hp(H => {
+    hRoom(H, ['#eefaf2', '#d6f1e0']); const C = { cx: 50, cy: 41, R: 33 }, k = H.k(0.15, 0.6), placed = after(H, 0.62), sp = fixSpotAt(C, 'h', 3);
+    hc(C.cx, C.cy, C.R, 180, { rim: 1, nums: 'none', handK: placed ? (H.still ? 1 : ease(clamp((H.p - 0.64) / 0.25, 0, 1))) : 0, ok: okK(H, 0.66), under: () => fixNumbers(C, 'h', placed ? new Set() : new Set([3]), { big: 1.25, glow: () => k > 0.6 ? 'rgba(120,230,140,.6)' : null }) });
+    if (!placed) drawTile(lerp(50, sp.x, k), lerp(88, sp.y, k), 8, '3', false, { lift: k > 0 });
+    H.drag([[50, 88], [sp.x, sp.y]], { a: 0.15, b: 0.6, size: 0.7 }); hSpark(H, C.cx, C.cy, C.R * 1.1, 0.64);
+  }), '⭐'] },
+  fixm: { label: '藍色的分鐘數字：分針指到 3 是 15 分，把 15 放到 3 旁邊的空格', panels: [hp(H => {
+    hRoom(H, ['#eef6ff', '#d8e9ff']); const C = { cx: 50, cy: 42, R: 36 }, k = H.k(0.15, 0.6), placed = after(H, 0.62), sp = fixSpotAt(C, 'm', 3);
+    hc(C.cx, C.cy, C.R, 195, { rim: 4, nums: 'all', minNums: true, forceMin: true, noMinLab: true, handK: placed ? (H.still ? 1 : ease(clamp((H.p - 0.64) / 0.25, 0, 1))) : 0, ok: okK(H, 0.66), under: () => fixNumbers(C, 'm', placed ? new Set() : new Set([3]), { big: 1.6, glow: () => k > 0.6 ? 'rgba(120,230,140,.6)' : null }) });
+    if (!placed) drawTile(lerp(50, sp.x, k), lerp(89, sp.y, k), 8, '15', true, { lift: k > 0 });
+    H.drag([[50, 89], [sp.x, sp.y]], { a: 0.15, b: 0.6, size: 0.7 }); hSpark(H, C.cx, C.cy, C.R * 1.08, 0.64);
+  }), '⭐'] },
+  s30: { label: '長長的藍色分針走到 6 是半點（3:30），短短的時針停在 3 和 4 的中間', panels: [HW_HALF, '⭐'] },
+  s15: { label: '分針走到 3 是 15 分（一刻），走到 9 是 45 分', panels: [15, 45].map(mm => hp(H => {
+    hRoom(H, ['#eef6ff', '#d8e9ff']); drawDigital(50, 14, 14, 180 + mm, { legs: true });
+    const k = H.k(0.15, 0.6), C = { cx: 50, cy: 64, R: 30 }, a = mm / 60 * TAU;
+    hc(C.cx, C.cy, C.R, 180 + mm * k, { knobs: 'hm', ok: okK(H, 0.62), under: () => hWedge(C, k * a) });
+    H.drag(arcPts(C.cx, C.cy, C.R * 0.69, 0, a, 12), { a: 0.15, b: 0.6, size: 0.72 }); hSpark(H, C.cx, C.cy, C.R * 1.08, 0.62);
+  })).concat(['⭐']) },
+  s5: { label: '分針每走一大格是 5 分鐘：05、10、15', panels: [hp(H => {
+    hRoom(H, ['#eef6ff', '#d8e9ff']); const k = H.k(0.12, 0.66), st = H.still ? 3 : Math.min(3, Math.round(k * 3)), C = { cx: 46, cy: 62, R: 28 };
+    drawDigital(50, 13, 13, 180 + st * 5, { legs: true });
+    hc(C.cx, C.cy, C.R, 180 + st * 5, { knobs: 'hm', under: () => hWedge(C, st / 12 * TAU) });
+    for (let i = 1; i <= st; i++) { const a = i / 12 * TAU, X = C.cx + Math.sin(a) * C.R * 1.32, Y = C.cy - Math.cos(a) * C.R * 1.32; ov(x, X, Y, 6, 6, '#fff', MC[2], 1.2); x.font = `900 6px ${NUMF}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = MC[2]; x.fillText(pad2(i * 5), X, Y + 0.3); }
+    H.drag(arcPts(C.cx, C.cy, C.R * 0.69, 0, Math.PI / 2, 9), { a: 0.12, b: 0.66, size: 0.68 });
+  }), '⭐'] },
+};
 
 // ---------- menu ----------
 function menu() {
   state = 'menu';
   const S = MG.store.get('clock.stars', {}), got = Object.values(S).reduce((a, b) => a + b, 0);
   MG.choose({
-    id: 'clock', title: '噗噗認時鐘',
+    id: 'clock', title: '噗噗認時鐘', how: HOW,
     html: `<p>跟著噗噗過一天：起床、吃早餐、上學、吃午餐、睡午覺、去公園玩、洗澎澎、睡覺……每件事都有時間！用手指拖動時鐘的指針，轉到一樣的時間。</p>` +
       `<p><b class="ck-h">短短的橘色是時針</b>（幾點），<b class="ck-m">長長的藍色是分針</b>（幾分）。從整點開始，慢慢學半點、一刻、5 分鐘。</p>` +
       `<p>${LEVELS.length} 關有 🕐 轉時鐘、👀 找時鐘、🔢 電子鐘、🔗 配對、📅 排排一天、🌞 太陽在哪裡、🐦 咕咕鐘、🎠 噗噗的一天，還有新的 🖼️ 這時候做什麼、⏩ 過一會兒、🍕 時鐘披薩、⏳ 沙漏比比看，最後是 🏆 時鐘大挑戰！不限時間、不會失敗，卡住了就按 💡 ^_^</p>` +
+      `<p>第 41 關起是 🔧 修理時鐘：時鐘的數字掉下來了，把它們放回對的位置（先放幾點的數字，再放藍色的分鐘數字）！</p>` +
       (got ? `<p class="ck-small">⭐ 已經拿到 ${got} / ${LEVELS.length * 3} 顆星</p>` : ''),
-    levels: { count: LEVELS.length, max: LEVELS.length, label: n => `${n}（${lvName(n)}）${S[n] ? ' ' + '⭐'.repeat(S[n]) : ''}`, short: n => `${n}${TYPE[LEVELS[n - 1].t].mk}${S[n] ? '<small>✓</small>' : ''}` },
+    levels: { count: LEVELS.length, max: LEVELS.length, fresh: n => n > OLDN, label: n => `${n}（${lvName(n)}）${S[n] ? ' ' + '⭐'.repeat(S[n]) : ''}`, short: n => `${n}${TYPE[LEVELS[n - 1].t].mk}${S[n] ? '<small>✓</small>' : ''}` },
     keys: '拖動指針轉時鐘　電腦：<kbd>←</kbd><kbd>→</kbd> 分針　<kbd>↑</kbd><kbd>↓</kbd> 時針　<kbd>Enter</kbd> 確定　<kbd>H</kbd> 提示',
     playing: () => state === 'play' || state === 'between',
     start: (m, lv) => startLevel(lv),
@@ -1822,7 +2171,7 @@ menu();
 // ---------- test hook ----------
 window.CLKT = {
   get state() { return state; }, get level() { return level; }, get type() { return LV.t; }, get count() { return LEVELS.length; }, levels: LEVELS, sliceAt, get idle() { return idle; }, set idle(v) { idle = v; }, get skyV() { return skyV; }, get ri() { return ri; }, rd: () => RD, ly: () => LY, get errs() { return errs; },
-  start: n => startLevel(n), client: clientOf, fmt,
+  start: n => startLevel(n), client: clientOf, fmt, fixSpot, fixLab, tryFix, tileAt, spotAt, numFR, get tileR() { return LY.tileR; }, get land() { return land; },
   // where a hand's knob is on screen (client coords), and the point at the angle that shows time v for that hand
   knob(w) { const C = LY.clock, a = w === 'h' ? hourA(RD.tm) : (lockMin() ? 0 : minA(RD.tm)), L = w === 'h' ? C.R * 0.43 : C.R * 0.69; return clientOf(C.cx + Math.sin(a) * L, C.cy - Math.cos(a) * L); },
   pointFor(w, v) { const C = LY.clock, a = w === 'h' ? hourA(v) : minA(v), L = w === 'h' ? C.R * 0.43 : C.R * 0.69; return clientOf(C.cx + Math.sin(a) * L, C.cy - Math.cos(a) * L); },
@@ -1833,12 +2182,13 @@ window.CLKT = {
       case 'cuckoo': RD.phase = 'set'; RD.out = 0; RD.tm = RD.n * 60; checkClock(true); break;
       case 'tour': for (const s of RD.stops) if (state === 'play') setTime(s.t); break;
       case 'pick': tapOption(RD.ok); break;
-      case 'dset': RD.dh = h12(RD.target); RD.dm = K(RD.target) % 60 - LV.s; if (RD.dm < 0) { RD.dm += 60; } pressArrow(LY.arrows.find(a => a.part === 'm' && a.dir === 1)); break;
+      case 'dset': RD.dm = K(RD.target) % 60; RD.dh = (h12(RD.target) + 10) % 12 + 1; pressArrow(LY.arrows.find(a => a.part === 'h' && a.dir === 1)); break;   // 差一格，按一下 ▲
       case 'sky': trySpot(RD.per); break;
       case 'match': RD.ts.forEach((_, ai) => tryPair(ai, RD.dig.indexOf(ai))); break;
       case 'order': case 'sand': for (let k = 0; k < RD.cards.length; k++) tryPlace(RD.cards.find(c => c.k === k)); break;
       case 'what': case 'later': tapOption(RD.ok); break;
       case 'pie': setSlices((K(RD.target) % 60) / (60 / RD.N)); checkClock(true); break;
+      case 'fix': for (const c of RD.tiles.slice()) if (state === 'play' && !c.placed) tryFix(c, c.pos); break;
     }
     return true;
   },
@@ -1855,9 +2205,14 @@ MG.loop(dt => {
   { const tv = dayTime(); skyV = skyV == null ? tv : Math.abs(tv - skyV) < 0.5 ? tv : skyV + (tv - skyV) * Math.min(1, dt * 5); }
   if (LY.arrows) for (const a of LY.arrows) if (a.pop > 0) a.pop -= dt;
   if (RD) {
-    for (const k of ['shake', 'shA', 'shD', 'pop']) if (RD[k]) for (let i = 0; i < RD[k].length; i++) RD[k][i] = Math.max(0, RD[k][i] - dt * (k === 'pop' ? 1.6 : 1));
+    for (const k of ['shake', 'shA', 'shD', 'pop', 'spSh']) if (RD[k]) for (let i = 0; i < RD[k].length; i++) RD[k][i] = Math.max(0, RD[k][i] - dt * (k === 'pop' ? 1.6 : 1));
     if (RD.cards) for (const c of RD.cards) { c.shake = Math.max(0, c.shake - dt); if (drag && drag.c === c) continue; const p = c.placed ? LY.slots[c.k] : LY.tray[c.h]; if (p) { c.x = lerp(c.x, p.x, Math.min(1, dt * 12)); c.y = lerp(c.y, p.y, Math.min(1, dt * 12)); } }
     if (RD.tok && !(drag && drag.kind === 'tok') && RD.got < 0) RD.tok = null;
+    if (RD.tiles) {
+      RD.nudge = Math.max(0, RD.nudge - dt);
+      for (const c of RD.tiles) { c.shake = Math.max(0, c.shake - dt); if (c.placed || (drag && drag.c === c)) continue; const h = LY.homes && LY.homes[c.h]; if (h) { c.x = lerp(c.x, h.x, Math.min(1, dt * 12)); c.y = lerp(c.y, h.y, Math.min(1, dt * 12)); } }
+      if (state === 'between') RD.hk = Math.min(1, RD.hk + dt * 1.1);
+    }
   }
   if (!MG.panelOpen()) {
     if (hint) { hint.t += dt; if (hint.t > hint.dur) hint = null; }
