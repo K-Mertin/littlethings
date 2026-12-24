@@ -50,6 +50,10 @@ const ENEMIES = {
   magma:  { name: '熔岩怪', r: 0.62, h: 1.5, spd: 1.5, home: 0.8, hpK: 2.4, mass: 1.0 },
   eagle:  { name: '疾風鷹', r: 0.5, h: 1.1, spd: 4.4, home: 0.7, hpK: 0.6, mass: 1.0, fly: 1 },
   bomber: { name: '氣球炸彈兵', r: 0.55, h: 1.6, spd: 1.6, home: 0.4, hpK: 1.4, mass: 0.8, fly: 1 },
+  puffer: { name: '河豚', r: 0.5, h: 1.1, spd: 2.3, home: 0.9, hpK: 1.4, mass: 1.0 },
+  puffbig: { name: '鼓起來的河豚', r: 0.95, h: 1.95, spd: 1.2, home: 0.6, hpK: 1.4, mass: 1.5 },   // 河豚靠近時變成這樣（只用它的大小和圖）
+  jelly:  { name: '水母', r: 0.55, h: 1.5, spd: 1.0, home: 0, hpK: 1.7, mass: 0.8 },
+  crab:   { name: '螃蟹', r: 0.62, h: 1.0, spd: 1.2, home: 0, hpK: 1.7, mass: 0.9 },
 };
 
 // 兵種（穿過紫色的兵種門就會加入，整關都有效）
@@ -83,7 +87,7 @@ const ARMORY = { rifle: 0, smg: 300, shotgun: 450, laser: 700, rocket: 900 };
 const SAVE_KEY = 'rush:v1';
 const Save = {
   d: null,
-  def() { return { stars: {}, coins: 0, up: { men: 0, dmg: 0, rate: 0, armor: 0, medic: 0, mortar: 0, coin: 0 }, wpn: 'rifle', wpns: ['rifle'], music: true, sfx: true, tips: {}, best: {}, plays: 0, dstars: {}, speed: 1 }; },
+  def() { return { stars: {}, coins: 0, up: { men: 0, dmg: 0, rate: 0, armor: 0, medic: 0, mortar: 0, coin: 0 }, wpn: 'rifle', wpns: ['rifle'], music: true, sfx: true, tips: {}, best: {}, plays: 0, dstars: {}, speed: 1, brBest: {}, brWins: {} }; },
   load() {
     let d = null;
     try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { d = null; }
@@ -93,6 +97,9 @@ const Save = {
     if (!d.up || typeof d.up !== 'object') d.up = def.up;
     for (const k in def.up) if (typeof d.up[k] !== 'number') d.up[k] = 0;
     if (!Array.isArray(d.wpns)) d.wpns = ['rifle'];
+    // 頭目連戰的紀錄照「幾個頭目」分開記（多一個頭目就要跑比較久，不能跟以前的比）；以前的 bossBest 是六頭目的
+    for (const k of ['brBest', 'brWins']) if (!d[k] || typeof d[k] !== 'object') d[k] = {};
+    if (d.bossBest && !d.brBest[6]) d.brBest[6] = d.bossBest;
     if (!WEAPONS[d.wpn] || !d.wpns.includes(d.wpn)) d.wpn = 'rifle';
     this.d = d;
     return d;

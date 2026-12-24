@@ -77,7 +77,10 @@ function drawHazGround(g, G, t) {
     else if (o.t === 'boss' && o.strike) drawStrikeWarn(g, o, t);
     else if (o.t === 'lava') drawLava(g, o, t);
     else if (o.t === 'geyser') drawGeyserGround(g, o, t);
-    else if (o.t === 'pool') drawPool(g, o, t);
+    else if (o.t === 'pool') { if (o.ink) drawInkPool(g, o, t); else drawPool(g, o, t); }
+    else if (o.t === 'trench') drawTrench(g, o, t);
+    else if (o.t === 'whirl') drawWhirlGround(g, o, t);
+    else if (o.t === 'boss' && o.tent) drawTentWarn(g, o, t);
     else if (o.t === 'boss' && o.breath) drawBreath(g, o, t);
     else if (o.t === 'bolt') drawBoltGround(g, o, t);
     else if (o.t === 'boss' && o.zap) drawZap(g, o, t);
