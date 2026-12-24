@@ -24,6 +24,7 @@ const UI = {
     $('talkBye').onclick = () => { $('ovTalk').hidden = true; this.dlgOpen = false; Snd.play('click'); };
     $('tAltar').onclick = () => this.openAltar();
     $('tRecords').onclick = () => this.openRecords();
+    $('helpPics').append(HowPics.grid());
     $('tHelp').onclick = () => this.show('ovHelp');
     $('tCodex').onclick = () => this.openCodex('m');
     $('tAch').onclick = () => this.openAch();
@@ -86,6 +87,7 @@ const UI = {
     this.ov = id; this.ovFrom = from || null;
     this.stopAuto();
     if (id) Snd.play('click');
+    HowStrip.wake();
   },
   closeOv() { for (const o of document.querySelectorAll('.ov')) o.hidden = true; this.ov = null; this.tip(''); },
   back(to) {
@@ -326,6 +328,7 @@ const UI = {
       Store.clearRun();
       this.state = 'play'; document.body.classList.add('playing');
       Store.meta.ascSel = this.asc || 0; Store.meta.boonSel = this.boon || 'none'; Store.saveMeta();
+      Coach.begin();
       Game.newRun(this.selCls, seed || null, this.newMode === 'daily', { asc: this.newMode === 'rush' ? 0 : this.asc || 0, boon: this.newMode === 'rush' ? 'none' : this.boon || 'none', weekly: this.newMode === 'weekly', rush: this.newMode === 'rush' });
       Snd.play('start');
       this.closeOv(); this.layout(); Render.snapCam();

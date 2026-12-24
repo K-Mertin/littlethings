@@ -4,6 +4,7 @@ A 3D fantasy first-person shooter that plays like DOOM: keys, doors, secrets, a 
 
 ## Picture guides (touch)
 For children who can't read yet. The first time stage 1 (or any story stage) is started with a finger, a hand shows the three controls one after another on the real screen, in the safe starting cabin: push the stick to walk, slide on the right side to look around, press the red button to attack. A small animated picture says what happens. Doing it ticks the step off; a step nobody tries moves on by itself, and ▶▶ skips the rest. Saved as `cobblekeep.how` (`{ n: times shown, ok: steps done }`); it stops once all three are done, it was skipped or it was shown twice, and saves with a cleared stage never see it. Mouse, keyboard and phone-controller players don't see it. The title and the pause card show the same pictures (walk and look, attack, key → door → light) on touch devices.
+- On a phone held sideways the stage-clear card puts its numbers in two columns, so the title and the Next button both fit.
 - `how.js`: the picture-strip engine (a copy of `boom/how.js`); `lesson.js`: ring, hand and steps (same file in `racing/` and `outpost/`); `howto.js`: what each picture shows
 
 ## Story

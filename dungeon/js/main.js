@@ -13,7 +13,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => UI.l
 
 function frame() {
   const t = now();
-  try { UI.update(t); Render.draw(); } catch (e) { console.error(e); }
+  try { UI.update(t); Coach.tick(t); Render.draw(); } catch (e) { console.error(e); }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

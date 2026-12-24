@@ -76,8 +76,9 @@ Tap a unit or building to select it. With units selected, tap the ground to go t
 
 **Picture guides** (for children who can't read yet), only when playing with a finger:
 - In mission 1, and in a first Blue Outpost skirmish or survival game, a big hand and a bright ring point at the next thing to tap: the Command Center, the Worker button, a worker, the hammer, a building, a good free spot, the Barracks, a Trooper, the ground, and an idle worker and the crystals. It looks at the real state of the game, so it only points at things that will work right now (enough crystals and supply, nothing under a panel) and waits a moment before showing up. If the thing is off screen it shows a drag instead. Following the hand finishes mission 1.
-- What has been done once is saved in `crystalOutpost.guide`; skirmishes stop showing the hand when everything has been done, mission 1 always shows it.
-- Commander Pip's tutorial lines in mission 1 come with a strip of small moving pictures (`M.say(text, who, 'train')`), and **How to play** starts with the same strips.
+- The first missions of **The Bloom** and **The Shards** work the same way: hatching (it keeps pointing while there are seeds), planting on living ground, and for the Shards the far Obelisk (the camera jumps there while placing), the rally flag and warping units in at the front.
+- What has been done once is saved in `crystalOutpost.guide`; skirmishes stop showing the hand when everything has been done, the first mission of each faction always shows it.
+- The tutorial lines in those first missions come with a strip of small moving pictures (`M.say(text, who, 'train')`), and **How to play** starts with the same strips.
 - `how.js`: the picture-strip engine (a copy of `boom/how.js`); `lesson.js`: ring and hand (same file in `racing/` and `cobblekeep/`); `howto.js`: what each picture shows and `want()`, which decides what to point at
 
 On phones the HUD switches to a compact layout (tablets and computers keep the full one):
