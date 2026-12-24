@@ -19,7 +19,8 @@
 <script>
 'use strict';
 MG.init({ id: 'frog', title: '青蛙過馬路', stats: ['level', 'life'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let x = cv.getContext('2d');   // 畫筆：圖解會暫時借去畫小場景（howShot），畫完馬上還回來
 const CS = 50, HOP = 0.15, FLY_HOME = 0.9, ECYC = 4, RAMP = 0.6, TY = 1.0, TG = ECYC + RAMP / 2 - TY / 2, TR = 3.2, LCYC = TG + TY + TR;
 const LOOPW = 23, TRAIN_SP = 15, TRAIN_LEN = 8, TRAIN_START = 13, TRAIN_RUN = (2 * TRAIN_START + TRAIN_LEN) / TRAIN_SP, TRAIN_WARN = 2.4;
 let W = 350, H = 700, COLS = 7, land = false;
@@ -43,6 +44,7 @@ const B = (per = 8, ph = 0, dir = 1, o = {}) => ({ t: 'b', per, ph, dir, ...o })
 const IC = (v, m = 2, lo = 0, o = {}) => ({ t: 'r', v, k: 'icecream', m, light: true, sg: true, lo, ...o }); // ice cream truck lane: stops and goes by itself
 const BK = (v, sp = 3.4, ph = 0, o = {}) => ({ t: 'r', v, k: 'bike', sp, ph, pth: 'bike', ...o });   // 腳踏車道：小小的、騎得快
 const DK = (v, sp = 5.5, ph = 0, o = {}) => ({ t: 'r', v, k: 'ducks', sp, ph, pth: 'duck', ...o });  // 鴨媽媽帶小鴨慢慢走過去
+const MO = (o = {}) => ({ t: 'w', v: 0, k: 'pad', pads: [], moat: true, ...o });                // 水流好急的小溪：不能游泳，要靠 🍄 彈彈蘑菇飛過去（草地 G({ bnc: [欄] }) 上的蘑菇）
 const VLEN = { car: 1.3, taxi: 1.3, van: 1.6, truck: 2.0, bus: 2.4, tractor: 1.4, digger: 1.8, roller: 1.6, plane: 3.0, cart: 2.2, icecream: 1.7, bike: 0.9, ducks: 2.0 };
 const TYPES = {
   road: ['🚗', '過馬路'], river: ['🪵', '小河'], turtle: ['🐢', '烏龜'], mixed: ['🌉', '馬路和小河'], star: ['⭐', '撿星星'], duck: ['🦆', '帶小鴨'],
@@ -50,6 +52,7 @@ const TYPES = {
   build: ['🚧', '工地'], button: ['🔴', '停車按鈕'], mail: ['💌', '送信'], wave: ['🌊', '海浪'], flower: ['🌼', '送花'], swamp: ['🐊', '沼澤'],
   airport: ['✈️', '機場'], steam: ['♨️', '火山'], trip: ['🗺️', '長長的路'], grand: ['👑', '超級冒險'],
   park: ['🚲', '公園小路'], flies: ['🪰', '小飛蟲'], escort: ['🐸', '小青蛙'], rain: ['🌧️', '下雨天'], firefly: ['✨', '螢火蟲'],
+  bounce: ['🍄', '彈彈蘑菇'],
 };
 // zones let one long level change scenery as you go (town → river → forest …)
 const Z = (z, rows) => rows.map(r => ({ ...r, z }));
@@ -100,6 +103,15 @@ const LEVELS = [
   { name: '雨天接小青蛙', ty: 'rain', th: 'rain', spd: 1.1, rows: [S, G(), R(1, 'car', 4.2, 0), R(-1, 'truck', 5, 1), G(), Wl(0.8, 'log', 3, 4.6, 0), P([-3, -1, 0, 1, 3]), Wl(-0.8, 'turtle', 3, 4.6, 1), G({ obs: [0] }), T(8, 1, { dir: 1 }), G(), BK(1.4, 3.4, 0), G(), HM], babies: [[4, -3], [6, 3], [8, 2]] },
   { name: '螢火蟲和火車', ty: 'firefly', th: 'night', glow: true, spd: 1.1, rows: [S, R(1.1, 'car', 4.2, 0), G(), T(8, 0, { dir: 1 }), G(), Wl(0.8, 'log', 3, 4.6, 0), P([-3, -2, 0, 2, 3]), Wl(-0.9, 'log', 2.6, 4.2, 1), G({ obs: [-1] }), BK(-1.4, 3.4, 1), R(1.2, 'truck', 5, 2), G(), HM], flies: [[2, 0, 2.5, 5, 0], [4, -1, 2, 6, 0.3], [6, 0, 2, 5, 0.5], [8, 1, 2.2, 5.5, 0.1], [11, 0, 2.5, 6, 0.6]] },
   { name: '青蛙嘉年華', ty: 'grand', th: 'day', spd: 1.15, rows: [...Z('city', [S, G({ btn: 0, ctl: [1, 2] }), R(1.2, 'taxi', 4.2, 0), R(-1.2, 'bus', 5.6, 1), G(), BK(1.4, 3.4, 0), G({ obs: [-2] })]), ...Z('day', [DK(-0.45, 5.5, 2), G(), Wl(0.8, 'log', 3, 4.6, 0), P([-3, -2, 0, 1, 3]), Wl(-0.8, 'turtle', 3, 4.6, 1, { dive: 1 }), G({ obs: [1] })]), ...Z('swamp', [Wl(0.7, 'croc', 3, 4.4, 0), P([-3, -1, 1, 3]), Wl(-0.8, 'croc', 2.6, 4.2, 1), G({ obs: [-2, 2] })]), ...Z('forest', [T(8, 1, { dir: -1 }), G({ obs: [0] }), R(1.2, 'tractor', 4.6, 0), G({ obs: [-1, 1] }), HM])], babies: [[10, -3], [14, 3], [18, 2]], flies: [[4, 0, 2.2, 5, 0], [8, 1, 2, 6, 0.4], [16, 0, 2.2, 5.5, 0.2]] },
+  // ---- v4（第 45 關起，接在後面，舊關卡號碼不變）：🍄 彈彈蘑菇——跳上去飛過前面一排；急急的小溪只能用蘑菇飛過去 ----
+  { name: '彈彈蘑菇', ty: 'bounce', th: 'forest', rows: [S, G(), G({ bnc: [0], obs: [-3, 3] }), MO(), G({ obs: [-2, 2] }), R(0.9, 'car', 4.4, 0), G(), G({ bnc: [-2, 2], obs: [0] }), MO(), G({ obs: [-1, 1] }), HM] },
+  { name: '蘑菇過小河', ty: 'bounce', th: 'forest', rows: [S, G({ obs: [-1] }), Wl(0.7, 'log', 3, 4.4, 0), Wl(-0.8, 'turtle', 3, 4.6, 1), G({ bnc: [2], obs: [-3] }), MO(), G({ obs: [0] }), R(1, 'tractor', 4.6, 0), G({ bnc: [-2] }), MO(), G(), HM], stars: [[4, -1], [6, 2], [10, -2]] },
+  { name: '飛過大馬路', ty: 'bounce', th: 'day', rows: [S, G(), R(1, 'car', 4.4, 0), G({ bnc: [-2, 1] }), R(2, 'truck', 3.6, 0), G(), LT(2.1, 'car', 3), LT(-2, 'van', 2), G({ bnc: [0] }), R(-1.9, 'bus', 3.9, 1), G(), HM] },
+  { name: '蘑菇送信', ty: 'bounce', th: 'forest', rows: [S, G(), R(0.9, 'car', 4.4, 0), G({ bnc: [2] }), MO(), G({ obs: [-1] }), Wl(0.7, 'log', 3, 4.4, 0), P([-3, -2, 0, 2, 3]), G({ bnc: [-2] }), MO(), G(), G(), HM], mail: [[5, 3, 'bunny'], [10, -3, 'bear']] },
+  { name: '晚上的蘑菇', ty: 'bounce', th: 'night', glow: true, rows: [S, G(), R(1, 'car', 4.4, 0), G({ bnc: [0] }), MO(), G(), Wl(0.7, 'log', 3, 4.4, 0), Wl(-0.8, 'turtle', 3, 4.6, 1), G({ obs: [-2, 2] }), G({ bnc: [-2, 2] }), MO(), G(), HM], flies: [[5, 0, 2, 5, 0], [11, 1, 2, 6, 0.4]] },
+  { name: '蘑菇和火車', ty: 'bounce', th: 'day', spd: 1.1, rows: [S, G(), T(8, 0, { dir: 1 }), G({ bnc: [-1, 2] }), T(7, 3, { dir: -1 }), G(), R(1.1, 'car', 4.2, 0), R(-1.2, 'van', 4.8, 1), G(), G({ bnc: [0], obs: [-3, 3] }), MO(), G(), BK(1.3, 3.4, 0), G(), HM], flowers: [[3, -3], [8, 2], [11, -2]] },
+  { name: '蘑菇吃飛蟲', ty: 'bounce', th: 'forest', spd: 1.1, rows: [S, G(), Wl(0.7, 'log', 3, 4.4, 0), P([-3, -1, 1, 3]), G({ bnc: [-1, 1] }), MO(), G({ obs: [-3, 3] }), R(1, 'car', 4.4, 0), BK(-1.4, 3.6, 1), G({ bnc: [0] }), MO(), G(), HM], flies: [[6, 0, 2.2, 5, 0], [11, -1, 2, 6, 0.3], [1, 1, 2, 5.5, 0.6]] },
+  { name: '蘑菇大冒險', ty: 'grand', th: 'day', spd: 1.1, rows: [...Z('city', [S, G({ btn: 0, ctl: [1, 2] }), R(1.2, 'taxi', 4.2, 0), R(-1.2, 'bus', 5.6, 1), G({ bnc: [2] })]), ...Z('forest', [MO(), G({ obs: [0] }), Wl(0.8, 'log', 3, 4.6, 0), Wl(-0.8, 'turtle', 3, 4.6, 1, { dive: 1 }), G({ bnc: [-2], obs: [1] })]), ...Z('swamp', [MO(), G(), Wl(0.7, 'croc', 3, 4.4, 0), P([-3, -1, 1, 3]), G({ bnc: [0], obs: [-3, 3] })]), ...Z('forest', [MO(), G(), T(8, 1, { dir: -1 }), G({ obs: [-1, 1] }), HM])], babies: [[6, 2], [11, -2], [16, 2]] },
 ];
 const N_LV = LEVELS.length, ENDLESS = LEVELS.findIndex(l => l.endless) + 1, N_OLD = ENDLESS;   // 第 36 關是「一直跳」，新關卡從 37 開始
 const nextOf = n => { for (let k = n + 1; k <= N_LV; k++) if (!LEVELS[k - 1].endless) return k; return 0; };
@@ -129,12 +141,13 @@ const NEWS = {
   firefly: ['✨ 螢火蟲', '晚上黑黑的，<b>螢火蟲</b>一閃一閃。站在牠飛的那一排等牠靠近，就能請牠<b>跟著你走</b>，幫你把路照得更亮！全部找到再回家。'],
   escort: ['🐸 小青蛙', '小青蛙迷路了！跳到牠旁邊，牠就會<b>跟在你後面</b>。你平安走到草地，牠們就「跳、跳、跳」跟過來。把 <b>3 隻都帶回池塘</b>吧！'],
   rain: ['🌧️ 下雨天', '下雨囉！青蛙最喜歡<b>踩水窪</b>了。跳進每一個<b>藍藍的水窪</b>「啪啦！」踩一踩，全部踩完彩虹就出來了，再回家！'],
+  bounce: ['🍄 彈彈蘑菇', '草地上有軟軟的<b>彈彈蘑菇</b>！跳上去會「咚～」一下彈得好高，<b>飛過前面那一排</b>。水流得好急的<b>小溪</b>不能游泳，要靠蘑菇飛過去喔！'],
 };
 function featuresOf(L) {
   if (L.endless) return ['endless'];
   const f = [], rows = L.rows;
   if (rows.some(r => r.t === 'r')) f.push('road');
-  if (rows.some(r => r.t === 'w' && r.k !== 'turtle')) f.push('river');
+  if (rows.some(r => r.t === 'w' && r.k !== 'turtle' && !r.moat)) f.push('river');
   if (rows.some(r => r.k === 'turtle')) f.push('turtle');
   if (rows.some(r => r.dive)) f.push('dive');
   if (L.stars) f.push('star');
@@ -156,6 +169,7 @@ function featuresOf(L) {
   if (L.flies) f.push(L.glow ? 'firefly' : 'flies');
   if (L.babies) f.push('escort');
   if (L.puddles) f.push('rain');
+  if (rows.some(r => r.bnc && r.bnc.length)) f.push('bounce');
   return f;
 }
 
@@ -175,14 +189,14 @@ function prepRow(src, idx, spd = 1) {
   r.obs = (r.obs || []).slice(); r.ice = r.ice || []; r.pr = [];
   return r;
 }
-function buildWorld(n) {
-  const L = LEVELS[n - 1];
+function buildWorld(n, def) {   // def：圖解用的小場景（不加莓果和小動物）
+  const L = def || LEVELS[n - 1];
   const rows = L.endless ? [] : L.rows.map((rw, i) => prepRow(rw, i, L.spd || 1));
   const Wd = { n, def: L, rows, top: L.endless ? Infinity : rows.length - 1, stars: (L.stars || L.flowers || L.babies || L.puddles || []).map(([r, c]) => ({ r, c })), fl: !!L.flowers,
     gk: L.flowers ? 'flower' : L.babies ? 'baby' : L.puddles ? 'puddle' : 'star', flies: (L.flies || []).map(([r, c, a, per, ph]) => ({ r, c, a, per, ph })), glow: !!L.glow, ducks: (L.ducks || []).map(([r, c]) => ({ r, c })), endless: !!L.endless,
-    mail: (L.mail || []).map(([r, c, k]) => ({ r, c, k })), berries: [], friends: [], evt: null };
+    mail: (L.mail || []).map(([r, c, k]) => ({ r, c, k })), berries: [], friends: [], evt: null, hasBnc: rows.some(r => r.bnc && r.bnc.length) };
   for (const m of Wd.mail) rows[m.r].obs.push(m.c);       // a friend's house stands in that cell
-  if (!L.endless) extras(Wd);
+  if (!L.endless && !def) extras(Wd);
   return Wd;
 }
 // little extras in every level: optional berries 🍓, friendly critters (some hide behind bushes) and a mid-way surprise
@@ -193,7 +207,7 @@ function extras(Wd) {
   const L = Wd.def, rows = Wd.rows, rnd = seeded(Wd.n * 7919 + 17);
   const used = new Set(), key = (r, c) => r + ',' + c;
   Wd.stars.forEach(s => used.add(key(s.r, s.c))); Wd.ducks.forEach(d => used.add(key(d.r, d.c))); Wd.mail.forEach(m => { used.add(key(m.r, m.c)); used.add(key(m.r, m.c + 1)); used.add(key(m.r, m.c - 1)); });
-  const freeLand = (r, c) => { const row = rows[r]; if (!row || used.has(key(r, c))) return false; if (row.t === 'g') return !row.obs.includes(c) && !(row.vent && row.vent.includes(c)) && row.btn !== c && !row.ice.includes(c); return row.t === 'w' && row.k === 'pad' && !row.v && row.pads.includes(c); };
+  const freeLand = (r, c) => { const row = rows[r]; if (!row || used.has(key(r, c))) return false; if (row.t === 'g') return !row.obs.includes(c) && !(row.vent && row.vent.includes(c)) && row.btn !== c && !row.ice.includes(c) && !onBounce(row, c); return row.t === 'w' && row.k === 'pad' && !row.v && row.pads.includes(c); };
   const cells = []; for (let r = 1; r < Wd.top; r++) for (let c = -3; c <= 3; c++) if (freeLand(r, c)) cells.push([r, c]);
   // berries: 1–2, prefer cells off the middle path
   const nb = L.berries ? 0 : 1 + (Wd.n % 2), pool = cells.filter(([, c]) => c !== 0);
@@ -248,7 +262,7 @@ function ventU(row, c, tau) { return mod(tau + (row.vph || 0) + c * 1.37 + row.i
 function ventState(row, c, tau) { const u = ventU(row, c, tau); return u > VPER - VPUFF ? 'puff' : u > VPER - VPUFF - VWARN ? 'warn' : 'calm'; }
 function diveState(row, n, tau) {
   if (!row.dive || n % 2 === 0) return 'up';
-  const u = mod(tau + n * 1.9 + row.ph * 1.3, 5.2);
+  const u = mod(tau + n * 1.9 + row.ph * 1.3 + (row.dph || 0), 5.2);   // dph：圖解用來對好潛水的時間（關卡裡都沒有）
   return u < 3.4 ? 'up' : u < 4.2 ? 'sink' : 'under';
 }
 function trainSpan(row, tau) {
@@ -304,7 +318,7 @@ function landCol(row, xf, C) {
   return cand.length ? cand[0] : c0;
 }
 function landColSafe(row, xf, C) {
-  const h = half(C), ok = c => freeCol(row, c) && !(row.vent && row.vent.includes(c)) && row.btn !== c;
+  const h = half(C), ok = c => freeCol(row, c) && !(row.vent && row.vent.includes(c)) && row.btn !== c && !onBounce(row, c);
   const cand = []; for (let c = -h; c <= h; c++) if (ok(c)) cand.push(c);
   cand.sort((a, b) => Math.abs(a - xf) - Math.abs(b - xf));
   return cand.length ? cand[0] : landCol(row, xf, C);
@@ -333,6 +347,16 @@ function goalsOk(Wd, st) {
   if (Wd.mail.length && (st.ml || 0) < Wd.mail.length) return false;
   if (Wd.flies.length && (st.fm || 0) !== (1 << Wd.flies.length) - 1) return false;
   return true;
+}
+// 🍄 彈彈蘑菇：踩上去「咚～」一下往上飛，越過前面那一排，落在再前面一排（只往上彈，落地的格子不會是另一朵蘑菇）
+const BOUNCE_D = 0.45, BOUNCE_TK = 3;   // 在空中飛多久（秒）＝解題程式的 3 步
+const onBounce = (row, xx) => !!(row.bnc && row.bnc.length && (row.t === 'g' || row.t === 's') && row.bnc.some(c => Math.abs(xx - c) < 0.3));
+function bounceTo(Wd, r, xx, C, st) {
+  const r2 = r + 2; if (r2 > Wd.top) return null;
+  const row = rowOf(Wd, r2);
+  if (row.t === 'h') return goalsOk(Wd, st) ? { r: r2, x: Math.round(xx) } : null;
+  if (row.t !== 'g' && row.t !== 's') return null;
+  return { r: r2, x: landColSafe(row, xx, C) };
 }
 // standing right next to (or just below / above) the next friend's house delivers the letter
 function mailAdj(Wd, r, hx, i) {
@@ -426,12 +450,20 @@ function solveIn(n, md, maxT) {
           const tg = target(Wd, s, a, C);
           if (!tg || tg.blocked) continue;
           ns = { ...s, r: tg.r, x: tg.x, slide: '' };
-          const tl = (t0 + TK) * scl;
+          let tl = (t0 + TK) * scl;
           if (danger(Wd, ns.r, ns.x, tl, m)) continue;
-          const row = rowOf(Wd, ns.r);
+          let row = rowOf(Wd, ns.r);
           if (row.t === 'w' && Math.abs(ns.x) > h) continue;
           pick(ns);
           if (nF) ns.fm = flyCatch(Wd, ns.r, ns.x, tl, ns.fm, 0.8);
+          if (onBounce(row, ns.x)) {   // 🍄 飛過前面一排：在空中 BOUNCE_TK 步，落地那一刻要安全
+            const b = bounceTo(Wd, ns.r, ns.x, C, ns);
+            if (b) {
+              ns.r = b.r; ns.x = b.x; ns.busy = BOUNCE_TK; tl += BOUNCE_D * scl; row = rowOf(Wd, ns.r);
+              if (danger(Wd, ns.r, ns.x, tl, m)) continue;
+              pick(ns); if (nF) ns.fm = flyCatch(Wd, ns.r, ns.x, tl, ns.fm, 0.8);
+            }
+          }
           if (row.t === 'h') {
             if (nD) { ns.dm |= 1 << ns.carry; ns.carry = -1; if (ns.dm === (1 << nD) - 1) { ns.p = s; ns.a = a; return plan(ns); } ns.r = 0; ns.x = 0; ns.busy = Math.round(FLY_HOME / TK); }
             else { ns.p = s; ns.a = a; return plan(ns); }
@@ -474,7 +506,7 @@ addEventListener('mg-big', () => { rowCache = new Map(); });
 // =====================================================================
 let level = 1, Wd = null, mode = MG.store.get('frog.pickMode', 'relax'), state = 'menu';
 let t = 0, tau = 0, sc = 0.7, cam = 0, hero = null, bumps = 0, hearts = 3, pops = [], firstMove = false, winT = 0, bellT = 0, flakes = [], bot = null;
-let deliveredFx = [], starFx = [], btnFx = [], zoneSaid = {}, crocSaid = false, yum = 0, fly = [];
+let deliveredFx = [], starFx = [], btnFx = [], bounceFx = [], zoneSaid = {}, crocSaid = false, yum = 0, fly = [];
 let kids = [], tongue = null, idleT = 0, tapFx = [], rainDone = 0;
 const SCALE = () => mode === 'relax' ? 0.7 : 1;
 function newHero() { return { r: 0, x: 0, st: 'idle', t: 0, fr: 0, fx: 0, tr: 0, tx: 0, dir: 'u', look: 0, mood: 'happy', moodT: 0, carry: -1, slide: '', q: '', landT: 1, sm: 0, dm: 0, ml: 0, bm: 0, fm: 0, best: 0, flyD: 0.55, flyK: '', bonk: 0 }; }
@@ -483,7 +515,7 @@ function startLevel(n, m) {
   level = clamp(n | 0, 1, N_LV);
   Wd = buildWorld(level); if (Wd.endless) { Wd.seed = (Date.now() % 100000) + 11; ensureRows(Wd, 40); }
   sc = SCALE(); t = 0; tau = 0; hero = newHero(); bumps = 0; hearts = 3; pops = []; firstMove = false; winT = 0; bot = null;
-  deliveredFx = []; btnFx = []; zoneSaid = {}; crocSaid = false; yum = 0; MG.fx.clear(); cam = camTarget(); rowCache = new Map();
+  deliveredFx = []; btnFx = []; bounceFx = []; zoneSaid = {}; crocSaid = false; yum = 0; MG.fx.clear(); cam = camTarget(); rowCache = new Map();
   kids = []; tongue = null; idleT = 0; tapFx = []; rainDone = 0;
   fly = []; for (let i = 0; i < 4; i++) fly.push({ x: Math.random(), y: Math.random(), ph: Math.random() * 6, v: 0.02 + Math.random() * 0.03, c: i });
   flakes = []; for (let i = 0; i < 60; i++) flakes.push({ x: Math.random(), y: Math.random(), s: 1 + Math.random() * 2.2, v: 0.03 + Math.random() * 0.05, ph: Math.random() * 6 });
@@ -492,14 +524,22 @@ function startLevel(n, m) {
   const fresh = featuresOf(Wd.def).filter(k => !MG.store.get('frog.seen.' + k, false));
   if (fresh.length) {
     fresh.forEach(k => MG.store.set('frog.seen.' + k, true));
-    MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
+    MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: newsHow(fresh), buttons: [{ label: '開始', on: () => MG.hide() }] });
   }
 }
 function hud() {
   MG.stat('level', Wd && Wd.endless ? `♾️ ${hero ? hero.best : 0}` : `第 ${level} 關`);
   MG.stat('life', mode === 'chal' ? '❤️'.repeat(Math.max(0, hearts)) + '🤍'.repeat(3 - Math.max(0, hearts)) : '🐢');
 }
-const rest = MG.barButton('休息一下', () => { if (state === 'play' && Wd && Wd.endless) endlessEnd(); });
+// 「休息一下」：☰ 選單開著的時候按也一樣，先把暫停收掉（不然結果視窗會被「繼續玩」蓋掉、遊戲停住）
+const rest = MG.barButton('休息一下', () => { if (state === 'play' && Wd && Wd.endless) { MG.hide(); endlessEnd(); } });
+// 結果畫面的「下一關／再玩一次／再試一次」也要蓋 🎟️ 印章（選單的「開始」由 MG.choose 自己蓋），不然 🆕 小紅點一直不會消失
+function replay(n, m) {
+  if (m) mode = m;
+  MG.store.set('frog.pickMode', mode); MG.store.set('frog.pickLevel', n);
+  MG.stamp('frog', ['L' + n, 'M' + mode]);
+  startLevel(n, m);
+}
 
 // ---------- moving ----------
 function move(dir) {
@@ -582,6 +622,17 @@ function landHop() {
       }
     });
     if (kids.length) kidsFollow();
+  }
+  if (onBounce(row, hero.x)) {   // 🍄 咚～彈起來，飛過前面那一排
+    const b = bounceTo(Wd, hero.r, hero.x, COLS, hero);
+    if (b) {
+      bounceFx.push({ r: hero.r, c: Math.round(hero.x), t: 0 });
+      MG.sfx('boing'); MG.sfx('jump'); setTimeout(() => { if (state === 'play') MG.sfx('whoosh'); }, 90);
+      hero.mood = 'love'; hero.moodT = BOUNCE_D + 0.4; hero.q = '';
+      flyTo(b.r, b.x, BOUNCE_D, 'bounce');
+      if (!Wd.bounced) { Wd.bounced = true; pop(hero.r + 1, hero.x, 'Boing! 🍄', '#c0398a'); }
+      return;
+    }
   }
   checkMail(false);
   if (Wd.flies.length) catchFlies();
@@ -722,7 +773,10 @@ function update(dt) {
     }
   } else if (hh.st === 'fly') {
     hh.t += dt;
-    if (hh.t >= hh.flyD - 1e-9) { hh.r = hh.tr; hh.x = hh.tx; hh.st = 'idle'; hh.landT = 0; hh.mood = 'happy'; MG.sfx('place'); checkMail(false); if (kids.length) kidsFollow(); }
+    if (hh.t >= hh.flyD - 1e-9) {
+      if (hh.flyK === 'bounce') { hh.flyK = ''; landHop(); }   // 蘑菇彈過來的落地：撿東西、送信、到家都照一般跳一格算
+      else { hh.r = hh.tr; hh.x = hh.tx; hh.st = 'idle'; hh.landT = 0; hh.mood = 'happy'; MG.sfx('place'); checkMail(false); if (kids.length) kidsFollow(); }
+    }
   } else if (hh.st === 'won') hh.t += dt;
   for (const d of deliveredFx) d.t += dt;
   kidsStep(dt); if (tongue) { tongue.t += dt; if (tongue.t > 0.3) tongue = null; }
@@ -744,6 +798,7 @@ function update(dt) {
 function lively(dt) {
   const hh = hero;
   for (const b of btnFx) b.t += dt; btnFx = btnFx.filter(b => b.t < 8);
+  for (const b of bounceFx) b.t += dt; bounceFx = bounceFx.filter(b => b.t < 0.8);
   if (Wd.evt && Wd.evt.t >= 0) Wd.evt.t += dt;
   // friends say hi when the hero comes close
   for (const f of Wd.friends) {
@@ -853,8 +908,8 @@ function win() {
         (st > old && old ? '<p class="new">這關新紀錄！</p>' : '') +
         (nx ? `<p>下一關：${TYPES[nx.ty][0]} ${nx.name}</p>` : '<p>全部都過關了！要不要試試 ♾️ 一直跳？</p>'),
       buttons: [
-        { label: nx ? '下一關' : '♾️ 一直跳', on: () => startLevel(nx ? nxN : ENDLESS) },
-        { label: '再玩一次', alt: true, on: () => startLevel(level) },
+        { label: nx ? '下一關' : '♾️ 一直跳', on: () => replay(nx ? nxN : ENDLESS) },
+        { label: '再玩一次', alt: true, on: () => replay(level) },
         { label: '選關卡', alt: true, on: menu },
       ],
     });
@@ -866,7 +921,7 @@ function fail() {
   MG.panel({
     title: '差一點點！',
     html: `<p>愛心用完了，休息一下再跳吧 ^_^</p><p>🐢 慢慢玩沒有愛心限制，被碰到也沒關係喔</p>`,
-    buttons: [{ label: '再試一次', on: () => startLevel(level) }, { label: '🐢 慢慢玩這關', alt: true, on: () => { MG.store.set('frog.pickMode', 'relax'); startLevel(level, 'relax'); } }, { label: '選關卡', alt: true, on: menu }],
+    buttons: [{ label: '再試一次', on: () => replay(level) }, { label: '🐢 慢慢玩這關', alt: true, on: () => replay(level, 'relax') }, { label: '選關卡', alt: true, on: menu }],
   });
 }
 function endlessEnd() {
@@ -877,7 +932,7 @@ function endlessEnd() {
   MG.panel({
     title: '跳好遠喔！',
     html: `<div class="fg-stars">🐸 ${m}</div><p>噗噗跳過了 <b>${m}</b> 排 ^_^</p>` + (isNew && m > 0 ? '<p class="new">最遠新紀錄！</p>' : old ? `<p>最遠紀錄：${old} 排</p>` : ''),
-    buttons: [{ label: '再跳一次', on: () => startLevel(ENDLESS) }, { label: '選關卡', alt: true, on: menu }],
+    buttons: [{ label: '再跳一次', on: () => replay(ENDLESS) }, { label: '選關卡', alt: true, on: menu }],
   });
 }
 
@@ -940,7 +995,7 @@ function paintRow(r) {
   const k = cv._mgScale || 1, th = zoneOf(r), tt = rowT(r), row = (tt === 'm' || tt === 'gd') ? DUMMY_G : rowOf(Wd, r);
   const rk = q => { const t2 = rowT(q); return t2 === 'r' ? 'r' + (rowOf(Wd, q).pth || '') : t2; };
   const up = rk(r + 1), dn = rk(r - 1), gd = tt === 'gd' ? Math.min(3, r - Wd.top) : 0;
-  const key = [tt, th, r & 1, gd, up, dn, row.light && !row.sg ? 1 : 0, row.ice.join(','), row.dir || 0, theme(), W, k, r % 5, tt === 'm' ? Math.max(r, -7) : 0, tt === 'r' ? Math.sign(row.v || 0) + (row.pth || '') : '', COLS].join('|');
+  const key = [tt, th, r & 1, gd, up, dn, row.light && !row.sg ? 1 : 0, row.ice.join(','), row.dir || 0, theme(), W, k, r % 5, tt === 'm' ? Math.max(r, -7) : 0, tt === 'r' ? Math.sign(row.v || 0) + (row.pth || '') : '', COLS, row.moat ? 'mo' : '', Wd && Wd.hasBnc ? 'b' : ''].join('|');
   let c = rowCache.get(key); if (c) return c;
   const hgt = tt === 'gd' ? CS * 1.0 : CS;
   c = document.createElement('canvas'); c.width = Math.ceil(W * k); c.height = Math.ceil(hgt * k);
@@ -1085,6 +1140,12 @@ function paintRow(r) {
     const WC = { snow: ['#7ccbe8', '#4b9fcc'], swamp: ['#7f9a52', '#5f7f3e'], beach: ['#52d0e6', '#2aa8d2'], volcano: ['#86e0d2', '#4cbab2'] }[th] || ['#6ccdf4', '#45afe6'];
     wg.addColorStop(0, WC[0]); wg.addColorStop(1, WC[1]);
     g.fillStyle = wg; g.fillRect(0, 0, W, CS);
+    if (row.moat) {   // 急急的小溪：深一點的藍、一道一道白色浪花和冒泡的石頭，一看就知道不能下去
+      const mg = g.createLinearGradient(0, 0, 0, CS); mg.addColorStop(0, '#4aa6e2'); mg.addColorStop(1, '#2c7fc4'); g.fillStyle = mg; g.fillRect(0, 0, W, CS);
+      g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2.4; g.lineCap = 'round';
+      for (let i = 0; i < W / 16; i++) { const wx = rnd() * W, wy = 8 + rnd() * (CS - 16), ln = 8 + rnd() * 10; g.beginPath(); g.moveTo(wx - ln, wy + 1.5); g.quadraticCurveTo(wx - ln * 0.3, wy - 2.5, wx + ln * 0.6, wy); g.stroke(); }
+      for (let i = 0; i < W / 45; i++) { const bx = rnd() * W, byy = CS * (0.25 + rnd() * 0.5); g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.ellipse(bx, byy, 9 + rnd() * 6, 3, 0, 0, 7); g.fill(); }   // 白白的浪花泡泡（不畫石頭，免得看起來像可以踩的踏腳石）
+    }
     if (th === 'swamp') { for (let i = 0; i < W / 14; i++) { g.fillStyle = rnd() < 0.5 ? 'rgba(170,200,90,.4)' : 'rgba(60,80,30,.3)'; g.beginPath(); g.arc(rnd() * W, rnd() * CS, 1 + rnd() * 2.2, 0, 7); g.fill(); } }
     if (th === 'volcano') { g.fillStyle = 'rgba(255,255,255,.25)'; for (let i = 0; i < W / 25; i++) { g.beginPath(); g.arc(rnd() * W, rnd() * CS, 1.5 + rnd() * 2, 0, 7); g.fill(); } }
     g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 2; g.lineCap = 'round';
@@ -1123,7 +1184,7 @@ function paintRow(r) {
         else if (th === 'volcano') { g.save(); g.translate(mx, CS * 0.72); g.scale(sc2, sc2); drawObstacle2(g, 'boulder'); g.restore(); }
         else if (pk === 0 || pk === 3) tree(g, mx, CS * 0.96, 0.82 * sc2, th);
         else if (pk === 1) bush(g, mx, CS * 0.86, 1.1 * sc2, th);
-        else if (pk === 2 && th !== 'snow' && th !== 'swamp') { g.save(); g.translate(mx, CS * 0.72); g.scale(sc2, sc2); drawObstaclePlain(g, 'mush'); g.restore(); }
+        else if (pk === 2 && th !== 'snow' && th !== 'swamp' && !(Wd && Wd.hasBnc)) { g.save(); g.translate(mx, CS * 0.72); g.scale(sc2, sc2); drawObstaclePlain(g, 'mush'); g.restore(); }
         else bush(g, mx, CS * 0.8, 0.9 * sc2, th);
       }
     }
@@ -1495,7 +1556,7 @@ function obstacleKind(r, c) {
   if (th === 'airport') return h < 4 ? 'cone' : 'sock';
   if (th === 'snow') return h < 4 ? 'snowman' : 'tree';
   if (th === 'city') return 'planter';
-  if (th === 'forest') return h < 4 ? 'tree' : 'mush';
+  if (th === 'forest') return h < 4 ? 'tree' : Wd && Wd.hasBnc ? 'bush' : 'mush';   // 有 🍄 彈彈蘑菇的關卡不放紅色蘑菇擋路，免得分不清哪個可以踩
   return h < 3 ? 'tree' : h < 5 ? 'bush' : 'rock';
 }
 
@@ -2084,6 +2145,27 @@ function drawButton(row, y) {
   if (!on && hero && hero.r < row.i && hero.r >= row.i - 3) { const a = (Math.sin(t * 5) + 1) / 2; x.globalAlpha = 0.5 + a * 0.5; x.font = F(18); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('👇', cx, cy - CS * 0.62 - a * 5); }
   x.restore();
 }
+// 🍄 彈彈蘑菇：粉紅色的大圓蓋、白點點、蘑菇柄上有笑臉；上面兩個白色小箭頭一閃一閃（會往上彈）。踩到時壓扁再彈回來
+function drawShroom(r, c, y) {
+  const fx = bounceFx.find(b => b.r === r && b.c === c), k = fx ? Math.max(0, 1 - fx.t / 0.55) : 0;
+  const sq = fx ? Math.sin(Math.min(1, fx.t / 0.55) * Math.PI * 3) * 0.34 * k : Math.sin(t * 3 + c) * 0.03;
+  const cx = colX(c), by = y + CS * 0.84;
+  x.save(); x.translate(cx, by); x.scale(1 + sq * 0.6, 1 - sq); x.lineJoin = 'round';
+  x.fillStyle = 'rgba(30,40,20,.22)'; x.beginPath(); x.ellipse(0, 1, CS * 0.4, CS * 0.09, 0, 0, 7); x.fill();
+  x.fillStyle = '#fff4e0'; x.strokeStyle = '#c9a070'; x.lineWidth = 1.6; x.beginPath(); x.roundRect(-CS * 0.14, -CS * 0.26, CS * 0.28, CS * 0.27, CS * 0.09); x.fill(); x.stroke();
+  x.fillStyle = '#5a3a2a'; x.beginPath(); x.arc(-CS * 0.05, -CS * 0.12, 1.7, 0, 7); x.arc(CS * 0.05, -CS * 0.12, 1.7, 0, 7); x.fill();
+  x.strokeStyle = '#5a3a2a'; x.lineWidth = 1.2; x.beginPath(); x.arc(0, -CS * 0.09, 2.6, 0.3, Math.PI - 0.3); x.stroke();
+  const cg = x.createLinearGradient(0, -CS * 0.52, 0, -CS * 0.22); cg.addColorStop(0, '#ffa6dc'); cg.addColorStop(1, '#d9489e');
+  x.fillStyle = cg; x.strokeStyle = '#9a2a6e'; x.lineWidth = 2;
+  x.beginPath(); x.moveTo(-CS * 0.45, -CS * 0.23); x.bezierCurveTo(-CS * 0.45, -CS * 0.58, CS * 0.45, -CS * 0.58, CS * 0.45, -CS * 0.23); x.quadraticCurveTo(0, -CS * 0.15, -CS * 0.45, -CS * 0.23); x.closePath(); x.fill(); x.stroke();
+  x.fillStyle = '#fff'; for (const [dx, dy, rr] of [[-0.24, -0.33, 0.065], [0.04, -0.43, 0.055], [0.26, -0.31, 0.07], [-0.04, -0.29, 0.04]]) { x.beginPath(); x.ellipse(CS * dx, CS * dy, CS * rr * 1.25, CS * rr, 0, 0, 7); x.fill(); }
+  x.fillStyle = 'rgba(255,255,255,.5)'; x.beginPath(); x.ellipse(-CS * 0.19, -CS * 0.44, CS * 0.1, CS * 0.035, -0.4, 0, 7); x.fill();
+  x.restore();
+  const a = (Math.sin(t * 4 + c) + 1) / 2;
+  x.save(); x.strokeStyle = `rgba(255,255,255,${0.6 + a * 0.4})`; x.lineWidth = 3; x.lineCap = 'round'; x.lineJoin = 'round'; x.shadowColor = 'rgba(150,40,110,.45)'; x.shadowBlur = 3;
+  for (let i = 0; i < 2; i++) { const yy = by - CS * 0.68 - i * 7 - a * 4; x.beginPath(); x.moveTo(cx - 7, yy + 5); x.lineTo(cx, yy); x.lineTo(cx + 7, yy + 5); x.stroke(); }
+  x.restore();
+}
 function drawStopSign(px, py, k) {
   x.save(); x.translate(px, py); x.scale(k, k); x.lineJoin = 'round';
   x.fillStyle = '#f2f2f2'; x.strokeStyle = '#6d7480'; x.lineWidth = 1.2; x.beginPath(); x.roundRect(-1.8, -4, 3.6, 22, 1.5); x.fill(); x.stroke();
@@ -2162,8 +2244,10 @@ function drawEvent() {
 // ---------- the frame ----------
 function draw(dt = 1 / 60) {
   if (!Wd) { x.fillStyle = '#a4dc72'; x.fillRect(0, 0, W, H); return; }
-  const ct = camTarget(); cam += (ct - cam) * (1 - Math.exp(-dt * 7)); if (Math.abs(ct - cam) > 7) cam = ct - Math.sign(ct - cam) * 7;
-  if (Math.abs(ct - cam) < 0.002) cam = ct;
+  if (!HOWING) {   // 圖解的小場景自己決定鏡頭
+    const ct = camTarget(); cam += (ct - cam) * (1 - Math.exp(-dt * 7)); if (Math.abs(ct - cam) > 7) cam = ct - Math.sign(ct - cam) * 7;
+    if (Math.abs(ct - cam) < 0.002) cam = ct;
+  }
   const [r0, r1] = visRows();
   for (let r = r1; r >= r0; r--) x.drawImage(paintRow(r), 0, rowY(r), W, CS);
   // water sparkle
@@ -2176,6 +2260,12 @@ function draw(dt = 1 / 60) {
       if (i && zn !== 'swamp') { x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.arc(5, -1, 1.3, 0, 7); x.fill(); }
       x.restore();
     }
+  }
+  // 急流小溪：白色浪花快快地往下游跑
+  for (let r = r0; r <= r1; r++) {
+    if (rowT(r) !== 'w' || !rowOf(Wd, r).moat) continue;
+    const y = rowY(r), dv = r % 2 ? 1 : -1; x.strokeStyle = 'rgba(255,255,255,.8)'; x.lineWidth = 2.4; x.lineCap = 'round';
+    for (let i = 0; i < W / 30; i++) { const sx = mod(i * 53 + t * 110 * dv, W + 40) - 20, sy = y + 9 + ((i * 29) % 32), ln = 7 + (i % 3) * 3; x.beginPath(); x.moveTo(sx - dv * ln, sy + 1); x.quadraticCurveTo(sx - dv * ln * 0.2, sy - 2.5, sx + dv * ln * 0.7, sy); x.stroke(); }
   }
   const hRow = hero && (hero.st === 'hop') ? Math.min(hero.fr, hero.tr) : hero ? hero.r : 0;
   const flying = hero && (hero.st === 'fly' || hero.st === 'oops');
@@ -2198,6 +2288,7 @@ function draw(dt = 1 / 60) {
     if (row.t === 'b') drawWave(row, y);
     if (row.vent) for (const c of row.vent) drawVent(row, c, y);
     if (row.btn !== undefined) drawButton(row, y);
+    if (row.bnc) for (const c of row.bnc) drawShroom(r, c, y);
     // goodies and friends that live in this row
     Wd.berries.forEach((b, i) => { if (b.r === r && !(hero.bm >> i & 1)) { const bb = Math.sin(t * 3 + i * 2) * 2; x.fillStyle = 'rgba(40,60,20,.18)'; x.beginPath(); x.ellipse(colX(b.c), y + CS * 0.78, CS * 0.16, CS * 0.05, 0, 0, 7); x.fill(); drawBerry(colX(b.c), y + CS * 0.5 + bb, CS * 0.17); } });
     Wd.friends.forEach(f => { if (f.r === r && !f.hide) drawCritter(f.k, colX(f.c) + CS * 0.16, y + CS * (f.k === 'monkey' ? 0.95 : 0.88), CS * 0.3, t + f.c, f.hi, f.c > 0); });
@@ -2239,11 +2330,12 @@ function draw(dt = 1 / 60) {
   if (flying) drawHero();
   drawAmbient();
   drawEvent();
-  MG.fx.draw(x);
+  if (!HOWING) MG.fx.draw(x);
   if (theme() === 'night') drawNight(r0, r1);
   if (theme() === 'snow') drawSnow();
   if (theme() === 'rain') drawRain();
   if (theme() === 'sunset') { const sg = x.createLinearGradient(0, 0, 0, H); sg.addColorStop(0, 'rgba(255,140,70,.42)'); sg.addColorStop(0.55, 'rgba(255,190,120,.14)'); sg.addColorStop(1, 'rgba(255,110,130,.22)'); x.fillStyle = sg; x.fillRect(0, 0, W, H); }
+  if (HOWING) return;
   drawHints();
   drawPops();
   drawHud();
@@ -2269,7 +2361,7 @@ function drawPuddle(cx, cy, done, i, got) {
 }
 function drawFly(cx, cy, i, glow) {
   const by = cy + Math.sin(t * 5 + i * 2) * 4, bx = cx + Math.sin(t * 11 + i) * 2.5, fl = Math.sin(t * 38 + i) * 0.5;
-  x.save();
+  x.save(); if (HOWING) { x.translate(cx, cy); x.scale(1.7, 1.7); x.translate(-cx, -cy); }   // 圖解的格子小，小飛蟲畫大一點
   x.fillStyle = 'rgba(30,40,20,.14)'; x.beginPath(); x.ellipse(bx, cy + CS * 0.5, 7, 2.2, 0, 0, 7); x.fill();
   if (glow) {
     const a = 0.55 + 0.45 * Math.sin(t * 4 + i * 1.7);
@@ -2311,6 +2403,11 @@ function hintMove() {
   if (g.fly && dr === 0) return { wait: true };
   let want = dr > 0 ? 'u' : dr < 0 ? 'd' : Math.abs(dc) > 0.4 ? (dc < 0 ? 'l' : 'r') : 'u';
   let tg = target(Wd, hero, want, COLS);
+  // 前面是急急的小溪：先往旁邊走到 🍄 蘑菇上
+  if (want === 'u' && tg && !tg.blocked && rowOf(Wd, tg.r).moat) {
+    const cur = rowOf(Wd, hero.r), bc = (cur.bnc || []).slice().sort((a, b) => Math.abs(a - hero.x) - Math.abs(b - hero.x))[0];
+    if (bc !== undefined) { const d = bc < hero.x ? 'l' : 'r', t2 = target(Wd, hero, d, COLS); if (t2 && !t2.blocked) { want = d; tg = t2; } }
+  }
   if (!tg || tg.blocked) {
     tg = null;
     for (const d of (dc < -0.4 || (Math.abs(dc) <= 0.4 && hero.x > 0)) ? ['l', 'r'] : ['r', 'l']) { const t2 = target(Wd, hero, d, COLS); if (t2 && !t2.blocked) { want = d; tg = t2; break; } }
@@ -2331,7 +2428,7 @@ function drawHints() {
   // soft arrows on the cells next to the hero: tap one (or swipe that way)
   x.save(); x.lineCap = 'round'; x.lineJoin = 'round';
   for (const [d, dx, dy] of [['u', 0, -1], ['l', -1, 0], ['r', 1, 0], ['d', 0, 1]]) {
-    const tg = target(Wd, hero, d, COLS); if (!tg || tg.blocked) continue;
+    const tg = target(Wd, hero, d, COLS); if (!tg || tg.blocked || rowOf(Wd, tg.r).moat) continue;
     const cx = hx + dx * CS * 0.95, cy = hy + CS * 0.5 + dy * CS * 0.95, k = d === 'u' ? 1 : 0.72;
     x.globalAlpha = a * (d === 'u' ? 0.85 : 0.6); x.fillStyle = 'rgba(255,255,255,.9)'; x.strokeStyle = 'rgba(40,90,60,.55)'; x.lineWidth = 1.6;
     x.save(); x.translate(cx + dx * pu * 2, cy + dy * pu * 2); x.rotate(Math.atan2(dy, dx) + Math.PI / 2); x.scale(k, k);
@@ -2380,14 +2477,14 @@ function drawHero() {
   const R = HR;
   let r = heroRowF(), hx = heroXF(), lift = 0, sq = 0;
   if (hero.st === 'hop') { const p = clamp(hero.t / HOP, 0, 1); lift = Math.sin(p * Math.PI) * CS * 0.3; sq = -0.14 * Math.sin(p * Math.PI); }
-  else if (hero.st === 'fly') { const p = clamp(hero.t / hero.flyD, 0, 1); lift = Math.sin(p * Math.PI) * CS * (hero.flyK === 'home' ? 2.2 : 1.2); sq = -0.08; }
+  else if (hero.st === 'fly') { const p = clamp(hero.t / hero.flyD, 0, 1); lift = Math.sin(p * Math.PI) * CS * (hero.flyK === 'home' ? 2.2 : hero.flyK === 'bounce' ? 0.95 : 1.2); sq = hero.flyK === 'bounce' && p < 0.2 ? -0.16 : -0.08; }
   else if (hero.st === 'oops') { hx += Math.sin(hero.t * 50) * 0.06; sq = 0.12; }
   else if (hero.st === 'won') { lift = Math.abs(Math.sin(hero.t * 7)) * CS * 0.25; sq = -0.06 * Math.sin(hero.t * 14); }
   else { const lt = hero.landT; sq = lt < 0.18 ? 0.16 * (1 - lt / 0.18) : Math.sin(t * 3) * 0.025; }
   if (hero.bonk > 0 && hero.st === 'idle') { const k = hero.bonk / 0.25, d = hero.bdir; hx += (d === 'l' ? -1 : d === 'r' ? 1 : 0) * 0.12 * Math.sin(k * Math.PI); r += (d === 'u' ? 1 : d === 'd' ? -1 : 0) * 0.12 * Math.sin(k * Math.PI); }
   const sx = colX(hx), cy = rowY(r) + CS * 0.82 - R - lift;
   if (lift > 2) { x.fillStyle = 'rgba(30,40,20,.16)'; x.beginPath(); x.ellipse(sx, rowY(r) + CS * 0.84, R * 0.8, R * 0.18, 0, 0, 7); x.fill(); }
-  if (hero.st === 'fly' && hero.flyK === 'home') MG.fx.burst(sx, cy, { n: 1, colors: ['#ffd23f', '#fff', '#ff8ac2'], shape: 'star', speed: 30, up: 0, size: 4, life: 0.5, grav: 40 });
+  if (hero.st === 'fly' && hero.flyK === 'home' && !HOWING) MG.fx.burst(sx, cy, { n: 1, colors: ['#ffd23f', '#fff', '#ff8ac2'], shape: 'star', speed: 30, up: 0, size: 4, life: 0.5, grav: 40 });
   MG.puPu(x, sx, cy, R, hero.mood, sq, { look: hero.look, noLeaf: true, hideHorns: true, arms: hero.st === 'won' || hero.carry >= 0 ? 'up' : undefined });
   // 青蛙帽跟著身體一起壓扁、拉長
   x.save(); x.translate(sx, cy + R * 0.9); x.scale(1 + sq, 1 - sq); x.translate(0, -R * 0.9);
@@ -2440,6 +2537,7 @@ function drawNight(r0, r1) {
     if (tt === 'gd' && r === Wd.top + 1) hole(W / 2, y + CS * 0.4, CS * 1.6, 0.8);
     if (tt !== 'r' && tt !== 'g' && tt !== 's' && tt !== 't' && tt !== 'w') continue;
     const row = rowOf(Wd, r);
+    if (row.bnc) for (const c of row.bnc) hole(colX(c), y + CS * 0.55, CS * 0.8, 0.85);   // 蘑菇晚上會發光
     if ((row.t === 'g') && r % 3 === 0) { lamps.push([colX(-half(COLS)) - CS * 0.1, y + CS * 0.3]); lamps.push([colX(half(COLS)) + CS * 0.1, y + CS * 0.3]); }
     if (row.t === 'r') for (let n = 0; n < row.N; n++) {
       const ix = itemX(row, n, tau), sx = colX(ix), dir = Math.sign(row.v); if (sx < -CS * 4 || sx > W + CS * 4) continue;
@@ -2527,6 +2625,287 @@ function drawHud() {
 }
 
 // =====================================================================
+// 🖼️ 圖解（給還不認字的孩子）：借用遊戲自己的 draw()，把一小塊路（約 4 格寬、4 排高）畫在圖解的小格子上，
+//    所以車子、木頭、烏龜、噗噗和青蛙帽都跟遊戲裡一模一樣。開始畫面一條，每種新玩法第一次出現的說明也各有一條。
+// =====================================================================
+let HOWING = false;
+const HOWV = 200, HOWK = 1.6;   // 小場景 200×200（一格 50），畫成 320 px 再縮到圖解格子裡
+let howCv = null, howRows = new Map(), howDark = null;
+const howWorld = def => buildWorld(0, { ty: 'road', th: 'day', ...def });
+// 把遊戲的畫筆和狀態暫時換成小場景的，畫完馬上全部還回去
+function howShot(g, w, o) {
+  if (!howCv) { howCv = document.createElement('canvas'); howCv.width = howCv.height = Math.round(HOWV * HOWK); }
+  const hx = howCv.getContext('2d'); hx.setTransform(HOWK, 0, 0, HOWK, 0, 0); hx.clearRect(0, 0, HOWV, HOWV);
+  const keep = { x, W, H, COLS, Wd, hero, t, tau, cam, state, kids, tongue, pops, starFx, tapFx, dark, rainDone, rowCache, deliveredFx, bounceFx };
+  try {
+    x = hx; W = HOWV; H = HOWV; COLS = 5; Wd = w; hero = Object.assign(newHero(), o.hero || {}); t = o.t || 0; tau = o.tau == null ? t : o.tau; cam = o.cam || 0; state = o.state || 'play';
+    kids = o.kids || []; tongue = o.tongue || null; pops = []; starFx = []; tapFx = []; dark = howDark; rainDone = o.rainDone || 0; rowCache = howRows; deliveredFx = o.delivered || []; bounceFx = o.bounce || [];
+    HOWING = true; x.save(); draw(0); x.restore();
+  } finally { howDark = dark; ({ x, W, H, COLS, Wd, hero, t, tau, cam, state, kids, tongue, pops, starFx, tapFx, dark, rainDone, rowCache, deliveredFx, bounceFx } = keep); HOWING = false; }
+  g.drawImage(howCv, 0, 0, 100, 100);
+}
+// 小場景的格子 → 圖解格子（100×100）上的座標
+const hpX = c => 50 + c * 25, hpY = (r, cm = 0) => 87.5 - (r - cm) * 25;
+// 主角照著 hops 跳：hops = [[開始的 p, 方向, 終點 [排, 欄]（可省略）], …]；每一跳 D（整輪的比例）
+function howHop(p, r0, x0, hops, D = 0.08) {
+  let r = r0, xx = x0, landed = -1;
+  for (const [at, d, to] of hops) {
+    const tr = to ? to[0] : r + (d === 'u' ? 1 : d === 'd' ? -1 : 0), tx = to ? to[1] : xx + (d === 'l' ? -1 : d === 'r' ? 1 : 0);
+    if (p < at) break;
+    if (p < at + D) return { st: 'hop', fr: r, fx: xx, tr, tx, r, x: xx, t: (p - at) / D * HOP, dir: d, look: d === 'l' ? -1 : d === 'r' ? 1 : 0 };
+    r = tr; xx = tx; landed = at + D;
+  }
+  return { r, x: xx, st: 'idle', landT: landed < 0 ? 1 : (p - landed) * HOW_SEC, landed };
+}
+const HOW_SEC = 2.4;   // mini.js 圖解一輪 2.4 秒
+// 一隻手輪流點好幾個地方：pts = [[x, y, 按下去的 p], …]（手在兩個點中間移過去）
+function howTaps(g, H, pts) {
+  const ring = (px, py, k) => { if (k <= 0 || k >= 1) return; g.save(); g.globalAlpha = 1 - k; g.strokeStyle = '#ff8a1c'; g.lineWidth = 3; g.beginPath(); g.arc(px, py, 4 + k * 14, 0, 7); g.stroke(); g.restore(); };
+  if (H.still) {
+    for (const [px, py] of pts) { g.save(); g.strokeStyle = '#ff8a1c'; g.lineWidth = 3; for (const rr of [7, 13]) { g.globalAlpha = rr === 7 ? 0.9 : 0.5; g.beginPath(); g.arc(px, py, rr, 0, 7); g.stroke(); } g.restore(); }
+    const [lx, ly] = pts[pts.length - 1]; H.hand(lx, ly, { press: 1, size: 0.85 }); return;
+  }
+  const p = H.p; let i = 0; while (i < pts.length - 1 && p > pts[i][2] + 0.08) i++;
+  let [hx, hy] = pts[i];
+  if (i > 0) { const [ax, ay, aa] = pts[i - 1], [, , ba] = pts[i], k = clamp((p - aa - 0.08) / Math.max(0.01, ba - aa - 0.2), 0, 1), e = k * k * (3 - 2 * k); hx = ax + (hx - ax) * e; hy = ay + (hy - ay) * e; }
+  let lift = 1, press = 0;
+  for (const [px, py, at] of pts) { const d = p - at; if (d > -0.12 && d < 0.12) lift = Math.min(lift, Math.abs(d) / 0.12); if (d >= -0.02 && d < 0.05) press = 1; ring(px, py, d / 0.42); }
+  H.hand(hx + lift * 8, hy + lift * 10, { press, size: 0.85, alpha: clamp(Math.min((p - pts[0][2] + 0.24) / 0.08, (1 - p) / 0.08), 0, 1) });   // 手在第一下之前才出現，不會一直蓋住要看的東西
+}
+// 「等一下」：主角頭上冒出 ✋（遊戲裡車子快到時的提示也是 ✋）
+function howWait(g, px, py, on) { if (!on) return; g.save(); g.font = `18px ${EMO},sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('✋', px, py); g.restore(); }
+// 收集計數：左上角一排小圖，拿到的亮起來
+function howCount(g, n, got, kind = 'star', right = false) {
+  for (let i = 0; i < n; i++) {
+    const cx = right ? 90 - (n - 1 - i) * 13 : 10 + i * 13, cy = 10; g.save(); g.globalAlpha = i < got ? 1 : 0.32;
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(cx, cy, 6.5, 0, 7); g.fill();
+    if (kind === 'star') { g.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 2.4 : 5.2; g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } g.closePath(); g.fillStyle = '#ffc83d'; g.strokeStyle = '#d98a00'; g.lineWidth = 1; g.fill(); g.stroke(); }
+    else if (kind === 'drop') { g.fillStyle = '#4c9cf0'; g.strokeStyle = '#2a62b0'; g.lineWidth = 1; g.beginPath(); g.moveTo(cx, cy - 5); g.bezierCurveTo(cx + 5, cy + 0.5, cx + 3.6, cy + 4.6, cx, cy + 4.6); g.bezierCurveTo(cx - 3.6, cy + 4.6, cx - 5, cy + 0.5, cx, cy - 5); g.fill(); g.stroke(); }
+    else { g.fillStyle = '#ff8ac2'; for (let a = 0; a < 5; a++) { g.beginPath(); g.arc(cx + Math.cos(a * 1.257) * 2.6, cy + Math.sin(a * 1.257) * 2.6, 2.1, 0, 7); g.fill(); } g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(cx, cy, 1.6, 0, 7); g.fill(); }
+    g.restore();
+  }
+}
+// 一格圖解 = 一個小世界 def ＋ 每一刻的樣子 fn(p, w, H) → { hero, tau, cam, …, ui(g, H, p) 手勢 }
+const howPanel = (def, fn, still = 0.7) => { let w = null; return (g, H) => {
+  if (!w) { w = howWorld(def); if (def.setup) def.setup(w); }
+  const p = H.still ? still : H.p, o = fn(p, w, H) || {};
+  howShot(g, w, { t: p * HOW_SEC, ...o });
+  if (o.ui) o.ui(g, H, p);
+}; };
+const place = (row, n, xx, at) => { row.ph = xx - row.v * at - n * row.sp; };   // 第 n 台車／木頭在 τ = at 時剛好在 xx
+
+// ---------- 每一格場景 ----------
+const HOWS = {
+  // 點一下畫面 → 往前跳一格（連跳兩次）
+  tap: howPanel({ rows: [S, G(), G(), G()] }, p => {
+    const h = howHop(p, 0, 0, [[0.34, 'u'], [0.68, 'u']]);
+    return { hero: h, ui: (g, H) => howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.3], [hpX(0.3), hpY(2.2), 0.64]]) };
+  }),
+  // 往旁邊滑一下 → 往那邊跳
+  swipe: howPanel({ rows: [G(), G({ obs: [-2] }), G(), G({ obs: [1] })] }, p => {
+    const h = howHop(p, 1, -1, [[0.42, 'r']]);
+    return { hero: h, cam: 0, ui: (g, H) => H.swipe(hpX(-1.1), hpY(1) + 4, hpX(0.9), hpY(1) + 4, { a: 0.18, b: 0.42 }) };
+  }, 0.6),
+  // 車子開過去以後再跳（等的時候頭上有 ✋）
+  road: howPanel({ rows: [G(), R(1.6, 'car', 8, 0), G(), G()], setup: w => place(w.rows[1], 0, -2.6, 0) }, p => {
+    const tv = p * 4, cx = -2.6 + 1.6 * tv, h = howHop(p, 0, 0, [[0.64, 'u'], [0.82, 'u']]);
+    if (h.st === 'idle' && h.r === 0) h.mood = Math.abs(cx) < 1.9 ? 'wow' : 'happy';
+    return { hero: h, tau: tv, ui: (g, H, q) => { howWait(g, hpX(0.55), hpY(0) - 16, !H.still && q > 0.06 && q < 0.58); howTaps(g, H, [[hpX(0.2), hpY(1.2), 0.6], [hpX(0.2), hpY(2.2), 0.78]]); } };
+  }, 0.9),
+  night: howPanel({ th: 'night', rows: [G(), R(1.6, 'truck', 9, 0), G(), G()], setup: w => place(w.rows[1], 0, -3, 0) }, p => {
+    const tv = p * 4, cx = -3 + 1.6 * tv, h = howHop(p, 0, 0, [[0.7, 'u'], [0.86, 'u']]);
+    if (h.st === 'idle' && h.r === 0) h.mood = Math.abs(cx) < 2.2 ? 'wow' : 'happy';
+    return { hero: h, tau: tv, ui: (g, H, q) => { howWait(g, hpX(0.55), hpY(0) - 16, !H.still && q > 0.06 && q < 0.64); howTaps(g, H, [[hpX(0.2), hpY(1.2), 0.66], [hpX(0.2), hpY(2.2), 0.82]]); } };
+  }, 0.94),
+  // 🪵 木頭漂過來 → 跳上去，跟著漂 → 跳上岸
+  log: howPanel({ rows: [G(), Wl(0.5, 'log', 3, 7, 0), G(), G()], setup: w => place(w.rows[1], 0, -0.25, 1.52) }, p => {
+    const tv = p * 4, land = 1.52, h = howHop(p, 0, 0, [[0.3, 'u'], [0.7, 'u', [2, 1]]]);
+    if (h.st === 'idle' && h.r === 1) h.x = 0.5 * (tv - land);
+    if (h.st === 'hop' && h.fr === 1) h.fx = 0.5 * (0.7 * 4 - land);
+    return { hero: h, tau: tv, ui: (g, H) => howTaps(g, H, [[hpX(0.2), hpY(1.2), 0.26], [hpX(0.9), hpY(2.2), 0.66]]) };
+  }, 0.55),
+  pads: howPanel({ rows: [G(), P([-1, 0]), P([0, 1]), G()] }, p => {
+    const h = howHop(p, 0, 0, [[0.24, 'u'], [0.48, 'u'], [0.72, 'u']]);
+    return { hero: h, ui: (g, H) => howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.2], [hpX(0.3), hpY(2.2), 0.44], [hpX(0.3), hpY(3.1), 0.68]]) };
+  }, 0.6),
+  turtle: howPanel({ rows: [G(), Wl(-0.5, 'turtle', 3, 7, 0), G(), G()], setup: w => place(w.rows[1], 0, 0.25, 1.52) }, p => {
+    const tv = p * 4, land = 1.52, h = howHop(p, 0, 0, [[0.3, 'u'], [0.7, 'u', [2, -1]]]);
+    if (h.st === 'idle' && h.r === 1) h.x = -0.5 * (tv - land);
+    if (h.st === 'hop' && h.fr === 1) h.fx = -0.5 * (0.7 * 4 - land);
+    return { hero: h, tau: tv, ui: (g, H) => howTaps(g, H, [[hpX(0.2), hpY(1.2), 0.26], [hpX(-0.9), hpY(2.2), 0.66]]) };
+  }, 0.55),
+  croc: howPanel({ th: 'swamp', rows: [G(), Wl(0.5, 'croc', 3, 7, 0), G(), G()], setup: w => place(w.rows[1], 0, -0.25, 1.52) }, p => {
+    const tv = p * 4, land = 1.52, h = howHop(p, 0, 0, [[0.3, 'u'], [0.7, 'u', [2, 1]]]);
+    if (h.st === 'idle' && h.r === 1) { h.x = 0.5 * (tv - land); h.mood = 'love'; }
+    if (h.st === 'hop' && h.fr === 1) h.fx = 0.5 * (0.7 * 4 - land);
+    return { hero: h, tau: tv, ui: (g, H) => howTaps(g, H, [[hpX(0.2), hpY(1.2), 0.26], [hpX(0.9), hpY(2.2), 0.66]]) };
+  }, 0.55),
+  // 🫧 烏龜冒泡泡 → 趕快跳到木頭上，烏龜潛下去
+  dive: howPanel({ rows: [G(), Wl(-0.3, 'turtle', 3, 7, 0, { dive: 1 }), Wl(0.3, 'log', 3, 7, 0), G()], setup: w => {
+    const tr = w.rows[1]; place(tr, 1, 0, 0); tr.dph = 2.9 - (1.9 + tr.ph * 1.3);
+    place(w.rows[2], 0, -0.1, 0.92);
+  } }, p => {
+    const tv = p * 2.2, land = 0.42 * 2.2 + 0.08 * 2.2, h = howHop(p, 1, 0, [[0.42, 'u', [2, null]], [0.78, 'u', [3, 0]]]);
+    if (h.r === 1 && h.st === 'idle') { h.x = -0.3 * tv; h.mood = p > 0.2 ? 'wow' : 'happy'; }
+    if (h.st === 'hop' && h.fr === 1) { h.fx = -0.3 * 0.42 * 2.2; h.tx = h.fx; }
+    if (h.r === 2 && h.st === 'idle') h.x = -0.3 * 0.42 * 2.2 + 0.3 * (tv - land);
+    if (h.st === 'hop' && h.fr === 2) h.fx = -0.3 * 0.42 * 2.2 + 0.3 * (0.78 * 2.2 - land);
+    return { hero: h, tau: tv, ui: (g, H) => howTaps(g, H, [[hpX(0), hpY(2.2), 0.38], [hpX(0), hpY(3.1), 0.74]]) };
+  }, 0.62),
+  // ⭐ 把三顆星星都撿起來
+  star: howPanel({ rows: [S, G(), G(), G()], stars: [[1, 0], [2, 1], [3, 1]] }, p => {
+    const hops = [[0.16, 'u'], [0.36, 'u'], [0.52, 'r'], [0.72, 'u']], h = howHop(p, 0, 0, hops);
+    const got = [0.24, 0.6, 0.8].filter(a => p >= a).length; h.sm = (1 << got) - 1; if (got && p - [0.24, 0.6, 0.8][got - 1] < 0.25) h.mood = 'love';
+    return { hero: h, ui: (g, H) => { howCount(g, 3, H.still ? 3 : got); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.12], [hpX(0.3), hpY(2.2), 0.32], [hpX(1.1), hpY(2.1), 0.48], [hpX(1.3), hpY(3.1), 0.68]]); } };
+  }, 0.95),
+  // 🦆 跳到小鴨那一格，頂在頭上 → 帶回池塘
+  duck: howPanel({ rows: [G(), G(), G(), G()], ducks: [[2, 0]] }, p => {
+    const h = howHop(p, 0, 0, [[0.2, 'u'], [0.44, 'u'], [0.72, 'u']]); h.carry = p >= 0.52 ? 0 : -1;
+    if (p >= 0.52 && p < 0.75) h.mood = 'love';
+    return { hero: h, ui: (g, H) => howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.16], [hpX(0.3), hpY(2.2), 0.4], [hpX(0.3), hpY(3.1), 0.68]]) };
+  }, 0.62),
+  duckHome: howPanel({ rows: [G(), G(), HM], ducks: [[0, 9]] }, p => {
+    const h = howHop(p, 0, 0, [[0.2, 'u'], [0.46, 'u']]), home = p >= 0.54; h.carry = home ? -1 : 0; h.dm = home ? 1 : 0;
+    if (home) { h.st = 'won'; h.t = (p - 0.54) * HOW_SEC; h.mood = 'love'; }
+    return { hero: h, cam: 0.4, state: home ? 'won' : 'play', delivered: home ? [{ i: 0, t: (p - 0.54) * HOW_SEC, x: 0 }] : [], ui: (g, H) => howTaps(g, H, [[hpX(0.3), hpY(1.2, 0.4), 0.16], [hpX(0.3), hpY(2.2, 0.4), 0.42]]) };
+  }, 0.95),
+  // 🚦 紅燈車子停下來 → 從斑馬線走過去
+  light: howPanel({ th: 'city', rows: [G(), LT(2.1, 'car', 3), LT(-2, 'van', 2), G()] }, p => {
+    const tv = 3.3 + p * 4.4, h = howHop(p, 0, 0, [[0.42, 'u'], [0.6, 'u'], [0.78, 'u']]);
+    if (h.r === 0 && h.st === 'idle' && p < 0.4) h.mood = 'wow';
+    return { hero: h, tau: tv, ui: (g, H, q) => { howWait(g, hpX(0.55), hpY(0) - 16, !H.still && q > 0.04 && q < 0.33); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.38], [hpX(0.3), hpY(2.2), 0.56], [hpX(0.3), hpY(3.1), 0.74]]); } };
+  }, 0.68),
+  // ❄️ 跳到冰上會一直滑，滑到雪地才停
+  snow: howPanel({ th: 'snow', rows: [G(), I(), I(), G({ obs: [1] })] }, p => {
+    const h = howHop(p, 0, 0, [[0.3, 'u'], [0.38, 'u'], [0.46, 'u']]);
+    if (p > 0.36 && p < 0.6) h.mood = 'love';
+    return { hero: h, ui: (g, H) => { howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.26]]); if (H.still || (H.p > 0.38 && H.p < 0.62)) H.arrow(hpX(-0.7), hpY(1), hpX(-0.7), hpY(2.8), { color: '#5ab0ff', width: 3, head: 6 }); } };
+  }, 0.75),
+  // 🚂 噹噹噹、紅燈閃 → 等火車開過去再走
+  train: howPanel({ rows: [G(), T(8, 0, { dir: 1 }), G(), G()], setup: w => { w.rows[1].ph = 7.9; } }, (p, w) => {
+    const tv = p * 3.2, h = howHop(p, 0, 0, [[0.78, 'u'], [0.89, 'u']], 0.07);
+    if (h.r === 0 && h.st === 'idle') h.mood = trainWarn(w.rows[1], tv) ? 'wow' : 'happy';
+    return { hero: h, tau: tv, ui: (g, H, q) => { howWait(g, hpX(0.55), hpY(0) - 16, !H.still && q > 0.04 && q < 0.74); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.74], [hpX(0.3), hpY(2.2), 0.85]]); } };
+  }, 0.97),
+  // ♾️ 一直跳：路一直往上長
+  endless: howPanel({ rows: [S, G(), G({ obs: [-1] }), R(0.9, 'car', 5, 2.5), G({ obs: [1] }), G(), P([-1, 0, 1]), G(), G()] }, p => {
+    const hops = [[0.08, 'u'], [0.26, 'u'], [0.44, 'u'], [0.62, 'u'], [0.8, 'u']].map(([a, d]) => [a, d]);
+    const h = howHop(p, 0, 0, hops), hr = h.st === 'hop' ? h.fr + (h.tr - h.fr) * (h.t / HOP) : h.r;
+    return { hero: h, tau: 1.2 + p * 2.4, cam: Math.max(0, hr - 1), ui: (g, H) => { g.save(); g.font = `bold 13px system-ui,${EMO},sans-serif`; g.textAlign = 'right'; g.textBaseline = 'top'; g.fillStyle = 'rgba(255,255,255,.88)'; g.beginPath(); g.roundRect(62, 4, 34, 17, 8.5); g.fill(); g.fillStyle = '#23312b'; g.fillText('🐸 ' + (H.still ? 5 : Math.floor(hr + 0.5)), 93, 6); g.restore(); } };
+  }, 0.9),
+  // 🍦 冰淇淋車停下來叮咚叮咚 → 從旁邊走過去
+  icecream: howPanel({ rows: [G(), IC(-1.4, 2, 0), G(), G()] }, p => {
+    const tv = 3.6 + p * 3.8, h = howHop(p, 0, 0, [[0.46, 'u'], [0.7, 'u']]);
+    if (h.r === 0 && p < 0.42) h.mood = 'wow'; if (h.r === 1 && h.st === 'idle') h.mood = 'love';
+    return { hero: h, tau: tv, ui: (g, H, q) => { howWait(g, hpX(0.55), hpY(0) - 16, !H.still && q > 0.04 && q < 0.34); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.42], [hpX(0.3), hpY(2.2), 0.66]]); } };
+  }, 0.62),
+  // 🔴 踩紅色大按鈕 → 車子停下來 💤 → 過馬路
+  button: howPanel({ rows: [G({ btn: 0, ctl: [1, 2] }), R(1.4, 'car', 3.6, 0), R(-1.4, 'taxi', 3.6, 0), G()], setup: w => { place(w.rows[1], 0, -1.7, 0.9); place(w.rows[2], 0, 1.7, 0.9); } }, (p, w) => {
+    const tv = p * 3, h = howHop(p, 0, -1, [[0.2, 'r'], [0.46, 'u'], [0.62, 'u'], [0.8, 'u']]), pressed = p >= 0.28;
+    for (const r2 of [w.rows[1], w.rows[2]]) r2.pr = pressed ? [0.9] : [];
+    if (pressed && h.r === 0) h.mood = 'love';
+    return { hero: h, tau: tv, ui: (g, H) => howTaps(g, H, [[hpX(0.1), hpY(0) + 2, 0.16], [hpX(0.3), hpY(1.2), 0.42], [hpX(0.3), hpY(2.2), 0.58], [hpX(0.3), hpY(3.1), 0.76]]) };
+  }, 0.55),
+  // 💌 跳到朋友家旁邊 → 信送到了
+  mail: howPanel({ rows: [G(), G(), G(), G()], mail: [[2, 1, 'bunny']] }, (p, w) => {
+    const h = howHop(p, 0, 0, [[0.2, 'u'], [0.42, 'u']]), got = p >= 0.5; h.ml = got ? 1 : 0; w.mail[0].got = got ? 0.5 * HOW_SEC : undefined;
+    if (got) { h.mood = 'love'; h.look = 1; }
+    return { hero: h, ui: (g, H) => howTaps(g, H, [[hpX(0.2), hpY(1.2), 0.16], [hpX(0.2), hpY(2.2), 0.38]]) };
+  }, 0.75),
+  // 🌊 浪花沖上沙灘 → 退回去以後再跳過去
+  wave: howPanel({ th: 'beach', rows: [G(), B(8, 0, 1), G(), G()], setup: w => { w.rows[1].ph = 8 - 4.2 - 1.2; } }, p => {
+    const tv = p * 6, h = howHop(p, 0, 0, [[0.8, 'u'], [0.9, 'u']], 0.07);
+    if (h.r === 0 && h.st === 'idle') h.mood = p > 0.12 && p < 0.72 ? 'wow' : 'happy';
+    return { hero: h, tau: tv, ui: (g, H, q) => { howWait(g, hpX(0.55), hpY(0) - 16, !H.still && q > 0.1 && q < 0.72); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.76], [hpX(0.3), hpY(2.2), 0.86]]); } };
+  }, 0.97),
+  // 🌼 摘三朵花 → 送給青蛙媽媽
+  flower: howPanel({ rows: [S, G(), G(), G()], flowers: [[1, 0], [2, -1], [3, -1]] }, p => {
+    const hops = [[0.16, 'u'], [0.36, 'u'], [0.52, 'l'], [0.72, 'u']], h = howHop(p, 0, 0, hops);
+    const got = [0.24, 0.6, 0.8].filter(a => p >= a).length; h.sm = (1 << got) - 1; if (got && p - [0.24, 0.6, 0.8][got - 1] < 0.25) h.mood = 'love';
+    return { hero: h, ui: (g, H) => { howCount(g, 3, H.still ? 3 : got, 'flower', true); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.12], [hpX(0.3), hpY(2.2), 0.32], [hpX(-0.9), hpY(2.1), 0.48], [hpX(-0.7), hpY(3.1), 0.68]]); } };
+  }, 0.95),
+  flowerHome: howPanel({ rows: [G(), G(), HM], flowers: [[0, 9], [0, 9], [0, 9]] }, p => {
+    const h = howHop(p, 0, 0, [[0.2, 'u'], [0.46, 'u']]), home = p >= 0.54; h.sm = 7;
+    if (home) { h.st = 'won'; h.t = (p - 0.54) * HOW_SEC; h.mood = 'love'; }
+    return { hero: h, cam: 0.4, state: home ? 'won' : 'play', ui: (g, H) => howTaps(g, H, [[hpX(0.3), hpY(1.2, 0.4), 0.16], [hpX(0.3), hpY(2.2, 0.4), 0.42]]) };
+  }, 0.95),
+  // ♨️ 小洞咕嚕咕嚕 → 噴蒸氣 → 停了再走過去
+  steam: howPanel({ th: 'volcano', rows: [G(), G({ vent: [0], vph: 1.37 }), G(), G()] }, p => {
+    const tv = p * 3.6, h = howHop(p, 0, 0, [[0.8, 'u'], [0.9, 'u']], 0.07);
+    if (h.r === 0 && h.st === 'idle') h.mood = p > 0.06 && p < 0.76 ? 'wow' : 'happy';
+    return { hero: h, tau: tv, ui: (g, H, q) => { howWait(g, hpX(0.55), hpY(0) - 16, !H.still && q > 0.06 && q < 0.74); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.76], [hpX(0.3), hpY(2.2), 0.86]]); } };
+  }, 0.97),
+  // ✈️ 長長的飛機整台開過去，再走
+  plane: howPanel({ th: 'airport', rows: [G(), R(3, 'plane', 12, 0), G(), G()], setup: w => place(w.rows[1], 0, -3.6, 0) }, p => {
+    const tv = p * 3, h = howHop(p, 0, 0, [[0.72, 'u'], [0.86, 'u']], 0.07);
+    if (h.r === 0 && h.st === 'idle') h.mood = p < 0.68 ? 'wow' : 'happy';
+    return { hero: h, tau: tv, ui: (g, H, q) => { howWait(g, hpX(0.55), hpY(0) - 16, !H.still && q > 0.04 && q < 0.66); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.68], [hpX(0.3), hpY(2.2), 0.82]]); } };
+  }, 0.95),
+  // 🚲 小小腳踏車騎得快：看準空隙跳過去
+  bike: howPanel({ rows: [G(), BK(1.6, 3.4, 0), G(), G()], setup: w => place(w.rows[1], 0, 1.0, 1.41) }, p => {
+    const tv = p * 3, h = howHop(p, 0, 0, [[0.4, 'u'], [0.64, 'u']]);
+    if (h.r === 0 && h.st === 'idle') h.mood = p < 0.36 ? 'wow' : 'happy';
+    return { hero: h, tau: tv, ui: (g, H, q) => { howWait(g, hpX(0.55), hpY(0) - 16, !H.still && q > 0.04 && q < 0.33); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.36], [hpX(0.3), hpY(2.2), 0.6]]); } };
+  }, 0.75),
+  // 🦆 鴨媽媽帶小鴨走過去 → 等牠們走過再跳
+  ducks: howPanel({ rows: [G(), DK(1.2, 6, 0), G(), G()], setup: w => place(w.rows[1], 0, -1.8, 0) }, p => {
+    const tv = p * 4, h = howHop(p, 0, 0, [[0.66, 'u'], [0.84, 'u']], 0.07);
+    if (h.r === 0 && h.st === 'idle') h.mood = p < 0.62 ? 'wow' : 'happy';
+    return { hero: h, tau: tv, ui: (g, H, q) => { howWait(g, hpX(0.55), hpY(0) - 16, !H.still && q > 0.04 && q < 0.6); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.62], [hpX(0.3), hpY(2.2), 0.8]]); } };
+  }, 0.95),
+  // 🪰 站在小飛蟲那一排等牠飛過來 → 咻！伸舌頭吃到
+  flies: howPanel({ rows: [G(), G(), G(), G()], flies: [[1, -0.5, 1.3, 6, 0.678]] }, (p, w) => fliesAt(p, w, false), 0.68),
+  firefly: howPanel({ th: 'night', glow: true, rows: [G(), G(), G(), G()], flies: [[1, -0.5, 1.3, 6, 0.678]] }, (p, w) => fliesAt(p, w, true), 0.75),
+  // 🐸 跳到小青蛙那一格 → 牠跟在後面跳
+  escort: howPanel({ rows: [G(), G(), G(), G()], babies: [[1, 0]] }, p => {
+    const lands = [0.28, 0.54, 0.8], h = howHop(p, 0, 0, [[0.2, 'u'], [0.46, 'u'], [0.72, 'u']]), got = p >= lands[0];
+    h.sm = got ? 1 : 0; const kd = [];
+    if (got) { let j = 0; while (j < 2 && p >= lands[j + 1]) j++; const k0 = j ? { r: j, x: KID_OFF[0] } : { r: 1, x: 0 }, k1 = { r: j + 1, x: KID_OFF[0] }; kd.push({ i: 0, fr: k0.r, fx: k0.x, tr: k1.r, tx: k1.x, t: (p - lands[j]) * HOW_SEC - 0.05, d: 0.39 }); if (p - lands[j] < 0.2) h.mood = 'love'; }
+    return { hero: h, kids: kd, ui: (g, H) => howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.16], [hpX(0.3), hpY(2.2), 0.42], [hpX(0.3), hpY(3.1), 0.68]]) };
+  }, 0.95),
+  // 🌧️ 跳進水窪 → 啪啦！
+  rain: howPanel({ th: 'rain', rows: [G(), G(), G(), G()], puddles: [[1, 0], [2, 1]] }, (p, w) => {
+    const h = howHop(p, 0, 0, [[0.2, 'u'], [0.5, 'r'], [0.62, 'u', [2, 1]]]);
+    const hits = [0.28, 0.7], got = hits.filter(a => p >= a).length; h.sm = (1 << got) - 1;
+    w.stars.forEach((s, i) => { s.got = i < got ? hits[i] * HOW_SEC : undefined; }); if (got && p - hits[got - 1] < 0.25) h.mood = 'love';
+    return { hero: h, rainDone: got >= 2 ? 0.7 * HOW_SEC : 0, ui: (g, H) => { howCount(g, 2, H.still ? 2 : got, 'drop'); howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.16], [hpX(1.1), hpY(1.1), 0.46], [hpX(1.3), hpY(2.1), 0.58]]); } };
+  }, 0.85),
+  // 🍄 跳上蘑菇 → 咚～飛過急急的小溪
+  bounce: howPanel({ th: 'forest', rows: [G(), G({ bnc: [0] }), MO(), G(), G()] }, p => {
+    const h = howHop(p, 1, -1, [[0.2, 'r']]), b0 = 0.28, b1 = b0 + BOUNCE_D / HOW_SEC * 1.6;
+    let bfx = [];
+    if (p >= b0 && p < b1) { Object.assign(h, { st: 'fly', fr: 1, fx: 0, tr: 3, tx: 0, r: 1, x: 0, t: (p - b0) / (b1 - b0) * BOUNCE_D, flyD: BOUNCE_D, flyK: 'bounce', mood: 'love' }); }
+    else if (p >= b1) { h.r = 3; h.x = 0; h.landT = (p - b1) * HOW_SEC; h.mood = 'love'; }
+    if (p >= b0) bfx = [{ r: 1, c: 0, t: (p - b0) * HOW_SEC }];
+    return { hero: h, bounce: bfx, cam: 0.75, ui: (g, H) => { howTaps(g, H, [[hpX(0.1), hpY(1, 0.75) + 2, 0.16]]); if (H.still) H.arrow(hpX(0.8), hpY(1, 0.75) - 4, hpX(0.8), hpY(3, 0.75) + 6, { color: '#ff6fb5', width: 3, head: 6 }); } };
+  }, 0.62),
+};
+// 小飛蟲／螢火蟲：飛到旁邊就「咻」伸舌頭（螢火蟲會跟著你、把路照亮）
+function fliesAt(p, w, glow) {
+  const h = howHop(p, 0, 0, [[0.1, 'u'], [0.84, 'u']]), tv = p * HOW_SEC, f = w.flies[0];
+  let catchP = 1;
+  for (let q = 0.18; q < 0.84; q += 0.01) if (Math.abs(flyX(f, q * HOW_SEC)) <= FLY_REACH) { catchP = q; break; }
+  let tg = null;
+  if (p >= catchP) { h.fm = 1; const u = (p - catchP) * HOW_SEC; if (!glow && u < 0.3) tg = { x: flyX(f, catchP * HOW_SEC), r: 1, t: u }; if (u < 0.6) { h.mood = glow ? 'love' : 'tongue'; h.look = flyX(f, catchP * HOW_SEC) < 0 ? -1 : 1; } }
+  if (h.r === 1 && h.st === 'idle' && p < catchP) h.look = -1;
+  return { hero: h, tau: tv, tongue: tg, ui: (g, H) => howTaps(g, H, [[hpX(0.3), hpY(1.2), 0.06], [hpX(0.3), hpY(2.2), 0.8]]) };
+}
+// 開始畫面：點一下往前跳 → 往旁邊滑換位置 → 車子開過去再過馬路 → ⭐
+const HOW = { label: '點一下畫面往前跳；往旁邊滑換位置；車子開過去再跳；回到家就過關', panels: [HOWS.tap, HOWS.swipe, HOWS.road, '⭐'] };
+// 每種新玩法第一次出現的說明圖（只有一種新玩法時畫完整一條；好幾種一起來時每種畫一格）
+const NEWS_HOW = {
+  road: [HOWS.tap, HOWS.road], river: [HOWS.log, HOWS.pads], turtle: [HOWS.turtle], dive: [HOWS.dive], star: [HOWS.star], duck: [HOWS.duck, HOWS.duckHome],
+  light: [HOWS.light], night: [HOWS.night], snow: [HOWS.snow], train: [HOWS.train], endless: [HOWS.endless], icecream: [HOWS.icecream], button: [HOWS.button],
+  mail: [HOWS.mail], wave: [HOWS.wave], flower: [HOWS.flower, HOWS.flowerHome], steam: [HOWS.steam], croc: [HOWS.croc], plane: [HOWS.plane], bike: [HOWS.bike],
+  ducks: [HOWS.ducks], flies: [HOWS.flies], firefly: [HOWS.firefly], escort: [HOWS.escort], rain: [HOWS.rain], bounce: [HOWS.bounce],
+};
+function newsHow(keys) {
+  const ks = keys.filter(k => NEWS_HOW[k]); if (!ks.length) return null;
+  const panels = ks.length === 1 ? NEWS_HOW[ks[0]].slice(0, 3) : ks.slice(0, 3).map(k => NEWS_HOW[k][0]);
+  return { panels: [...panels, '⭐'], label: ks.map(k => NEWS[k][0]).join('、') + '的玩法圖解' };
+}
+
+// =====================================================================
 // menu & loop
 // =====================================================================
 const lvShort = n => `${n}${TYPES[LEVELS[n - 1].ty][0]}`;
@@ -2535,14 +2914,16 @@ function menu() {
   state = 'menu'; rest.show(false);
   if (!Wd) { Wd = buildWorld(clamp(MG.store.get('frog.pickLevel', 1), 1, N_LV)); if (Wd.endless) ensureRows(Wd, 40); hero = newHero(); cam = camTarget(); }
   MG.choose({
-    id: 'frog', title: '青蛙過馬路', levelsTitle: '選一關',
+    id: 'frog', title: '青蛙過馬路', levelsTitle: '選一關', how: HOW,
     html: '<p>青蛙好朋友在池塘等噗噗回家！<b>點一下畫面</b>往前跳，<b>往左右滑</b>（或點旁邊的格子）換位置，<b>往下滑</b>往後退。</p>' +
       '<p>躲開慢慢開的小車子、跳上木頭和烏龜過小河，還有 ⭐ 撿星星、🦆 帶小鴨回家、🚦 紅綠燈、🚂 平交道、🌙 晚上、❄️ 滑滑冰和 ♾️ 一直跳！</p>' +
       '<p>還有 🚧 工地、🏖️ 海邊浪花、🐊 鱷魚沼澤、✈️ 機場、🌋 火山蒸氣；可以 💌 送信給朋友、🌼 摘花送媽媽、🔴 踩按鈕讓車子停下來。路上找找 🍓 和躲起來的小動物喔！</p>' +
-      '<p>🆕 第 37～44 關：🚲 腳踏車道、🦆 鴨媽媽過馬路、🪰 伸舌頭吃小飛蟲、🐸 帶小青蛙排隊回家、🌧️ 下雨天踩水窪、✨ 螢火蟲幫你照路！停下來想一想的時候，畫面會出現<b>小箭頭和小手</b>告訴你可以往哪裡跳。</p>',
+      '<p>第 37～44 關：🚲 腳踏車道、🦆 鴨媽媽過馬路、🪰 伸舌頭吃小飛蟲、🐸 帶小青蛙排隊回家、🌧️ 下雨天踩水窪、✨ 螢火蟲幫你照路！停下來想一想的時候，畫面會出現<b>小箭頭和小手</b>告訴你可以往哪裡跳。</p>' +
+      '<p>🆕 第 45～52 關：🍄 <b>彈彈蘑菇</b>！跳上去「咚～」飛過前面一排，水流好急的小溪就靠它飛過去。</p>',
     modesTitle: '想怎麼玩？',
     modes: [{ id: 'relax', label: '🐢 慢慢玩', sub: '車子開慢慢・碰到也沒關係' }, { id: 'chal', label: '⭐ 挑戰', sub: '3 顆愛心・車子快一點' }],
-    levels: { count: N_LV, max: N_LV, label: lvLabel, short: lvShort, fresh: n => n > N_OLD },
+    // 🆕：新關卡還沒玩過才有小紅點（以前用「下一關」玩過、已經拿到星星的不算新的）
+    levels: { count: N_LV, max: N_LV, label: lvLabel, short: lvShort, fresh: n => n > N_OLD && !(loadBest()[n - 1] > 0) },
     keys: '點畫面往前跳・點旁邊的格子或滑一下換方向　電腦：<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 或 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>',
     playing: () => state === 'play',
     onPause: () => { pd = null; },
