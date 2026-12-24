@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>噗噗泡泡龍</title>
 <link rel="stylesheet" href="mini.css">
+<style>.bb-demo{display:block;margin:.1em auto .5em;width:min(100%,330px);height:auto}.bb-friends{margin:.2em 0 0;line-height:1}.bb-friends img{width:2.8em;height:2.8em;margin:0 .1em;vertical-align:middle}</style>
 </head>
 <body>
 <main class="mg-stage"><canvas id="cv" aria-label="遊戲畫面"></canvas></main>
@@ -12,7 +13,8 @@
 <script>
 'use strict';
 MG.init({ id: 'bubble', title: '噗噗泡泡龍', stats: ['level', 'score'] });
-const W = 360, H = 580, cv = document.getElementById('cv'), x = cv.getContext('2d');   // W×H = the playfield (rules live here)
+const W = 360, H = 580, cv = document.getElementById('cv');   // W×H = the playfield (rules live here)
+let x = cv.getContext('2d');   // 畫筆：平常畫在遊戲畫布上；畫圖解／新玩法小圖時暫時換成別張畫布
 // the canvas takes the stage's shape (CW×CH); the playfield is drawn as big as fits (scale FS at FX,FY) and the spare room
 // becomes side panels in landscape ('side'), a panel row under it in portrait ('bottom'), or none (goal + next stay in the field)
 const VX0 = 12.5, VY0 = 12, VW = 335, VH = 552;   // the part of the playfield that is shown (walls trimmed a little)
@@ -65,6 +67,8 @@ const COLORS = [
 ];
 const ROCK = 99;                 // grey stone: never pops, only falls when what holds it is gone
 const RAINBOW = 98, BOMB = 97, BOLT = 96;   // 🌈 shot that matches any colour, 💣 / ⚡ grid bubbles set off by a bubble landing next to them
+const WAND = 95;                 // 🪄 魔法棒泡泡（第 49 關起）：泡泡黏在它旁邊，畫面上所有跟那顆一樣顏色的泡泡一起消失
+const isTrig = v => v === BOMB || v === BOLT || v === WAND;   // 旁邊黏上泡泡就會發動的特別泡泡
 const isCol = v => v >= 0 && v < 8;
 // little friends trapped in bubbles (drawn in code): chick, bunny, kitten, puppy, panda, frog, hamster, koala
 const FRIENDS = ['小雞', '小兔', '小貓', '小狗', '熊貓', '青蛙', '倉鼠', '無尾熊'];
@@ -72,6 +76,8 @@ const FRIENDS = ['小雞', '小兔', '小貓', '小狗', '熊貓', '青蛙', '�
 // pet = animals to free (goal), color = clear one colour (goal), hang = big bunch hanging from two bubbles,
 // bomb / bolt / ice = special bubbles in the grid, rainbow = every 4th shot is a 🌈
 // 41+: shape = the bubbles make a picture, push = new rows squeeze in from the top every few shots, sway = the bunch swings
+// 49+（新）：wand = 🪄 魔法棒泡泡（一次清掉一整個顏色），cham = 🦎 變色泡泡（每射一顆就換一個顏色）
+// 進度用關卡號碼存（bubble.done），所以新關卡只能加在最後面，前面的關卡不能改
 const LT = {
   21: { k: 'pet', pet: 3, b: 6 }, 22: { k: 'pet', pet: 4, b: 8 }, 23: { k: 'bomb', bomb: 2, b: 8 }, 24: { k: 'bomb', bomb: 2, pet: 3, b: 9 },
   25: { k: 'color', color: 1, b: 9 }, 26: { k: 'color', color: 1, bomb: 1, b: 10 }, 27: { k: 'rainbow', rainbow: 1, b: 10 }, 28: { k: 'rainbow', rainbow: 1, pet: 4, b: 11 },
@@ -82,7 +88,13 @@ const LT = {
   44: { k: 'shape', shape: 'star', pet: 3, b: 10, th: 'night' }, 45: { k: 'push', push: 4, every: 5, bomb: 2, b: 12, th: 'sea' },
   46: { k: 'final', sway: 1, pet: 4, petTop: 1, ice: 5, rainbow: 1, b: 16, th: 'forest' }, 47: { k: 'final', shape: 'fish', push: 4, every: 4, bolt: 2, ice: 3, b: 18, th: 'snow' },
   48: { k: 'final', sway: 1, push: 4, every: 5, bomb: 1, ice: 4, b: 20, th: 'night' },
+  49: { k: 'wand', wand: 2, b: 9, th: 'candy' }, 50: { k: 'wand', wand: 2, pet: 4, b: 12, th: 'sky' },
+  51: { k: 'cham', cham: 4, b: 9, th: 'forest' }, 52: { k: 'cham', cham: 5, pet: 3, b: 12, th: 'sea' },
+  53: { k: 'wand', wand: 2, cham: 5, b: 14, th: 'night' }, 54: { k: 'cham', cham: 5, ice: 4, rainbow: 1, b: 15, th: 'snow' },
+  55: { k: 'wand', wand: 2, push: 4, every: 5, cham: 3, b: 16, th: 'sea' },
+  56: { k: 'final', sway: 1, wand: 2, cham: 4, pet: 4, b: 20, th: 'candy' },
 };
+const OLDN = 48;   // 第 49 關以後是新加的（還沒過的會有 🆕 小紅點）
 const NEWS = {
   pet: ['🐣', '救小動物', '小動物被關在泡泡裡了！把裝著小動物的泡泡打破或弄掉，救出<b>全部的小動物</b>就過關，其他泡泡不用全部清完喔。'],
   bomb: ['💣', '炸彈泡泡', '把泡泡黏在<b>炸彈泡泡</b>旁邊，砰！附近的泡泡全部炸掉，連石頭也炸得掉喔。'],
@@ -96,6 +108,8 @@ const NEWS = {
   sway: ['🎈', '搖搖泡泡', '泡泡串被氣球吊著<b>左右搖來搖去</b>！看準時機再發射。泡泡碰到牆壁就搖不動了。'],
   big: ['🔥', '超級大挑戰', ''],
   final: ['🏆', '終極大挑戰', ''],
+  wand: ['🪄', '魔法棒泡泡', '把泡泡黏在<b>魔法棒泡泡</b>旁邊，叮！畫面上<b>所有跟它一樣顏色</b>的泡泡一起消失！'],
+  cham: ['🦎', '變色泡泡', '有轉圈箭頭的<b>變色泡泡</b>每射一顆就<b>換一個顏色</b>。等它變成你手上的顏色再打它！'],
 };
 const SHAPES = {
   heart: ['.XX..XX.', 'XXXXXXX', 'XXXXXXXX', '.XXXXX.', '..XXXX..', '..XXX..', '...XX...'],
@@ -119,12 +133,12 @@ const DIFF = {
   normal: { cl: 0.3, guide: 'bounce', sway: 1.05, colors: n => Math.min(8, 4 + Math.floor((n - 1) / 3)), rows: n => Math.min(9, 5 + Math.ceil(n / 3)), rocks: n => n >= 5 ? Math.min(9, Math.floor((n - 3) / 2)) : 0, drop: n => Math.max(3, 7 - Math.floor(n / 4)) },
   hard: { cl: 0.12, guide: 150, sway: 1.35, colors: n => Math.min(8, 5 + Math.floor((n - 1) / 4)), rows: n => Math.min(9, 6 + Math.ceil(n / 4)), rocks: n => n >= 3 ? Math.min(14, n) : 0, drop: n => Math.max(3, 6 - Math.floor(n / 4)) },
 };
-const NLEVELS = 48;
+const NLEVELS = 56;
 let mode = 'relax', diff = 'normal';
 const D_ = () => DIFF[diff];
 MG.fit(cv, layout);
 let grid, ceilY, level, score, nColors, shot, cur, nxt, aim = -Math.PI / 2, misses, dropEvery, state = 'ready', falling = [], pops = [], t = 0, shakeT = 0, combo = 0;
-let boomKind = 0, LV = {}, ice = [], pet = [], target = -1, shotN = 0, freed = [], bolts = [], popA = [], theme = 'sea';
+let boomKind = 0, wandCol = 0, zaps = [], cham = [], chamT = 0, LV = {}, ice = [], pet = [], target = -1, shotN = 0, freed = [], bolts = [], popA = [], theme = 'sea';
 let pushLeft = 0, pushEvery = 6, pushShots = 0, pushA = 0;          // 🌊 rows squeezing in
 let SX = 0, swA = 0, swT = 0, swW = 1;                               // 🎈 swinging bunch: offset SX = swA·sin(swT)
 let petKinds = [], saved = [], startCount = 1, heroMood = 'happy', moodT = 0, heroSq = 0, winT = 0, celeb = [], fireT = 0;
@@ -157,7 +171,7 @@ function newLevel(n) {
   const rows = mask ? mask.length : LV.push ? Math.min(5, D_().rows(b)) : D_().rows(b) + (LV.hang ? 1 : 0), cl = D_().cl;
   dropEvery = D_().drop(b);
   grid = Array.from({ length: ROWS }, (_, r) => Array(cols(r)).fill(-1));
-  ice = grid.map(row => row.map(() => false)); pet = grid.map(row => row.map(() => 0));
+  ice = grid.map(row => row.map(() => false)); pet = grid.map(row => row.map(() => 0)); cham = grid.map(row => row.map(() => false));
   const all = [...Array(nColors).keys()];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols(r); c++) {
     if (mask && mask[r][c] !== 'X') continue;
@@ -177,17 +191,20 @@ function newLevel(n) {
   }
   pruneLoose();
   // special bubbles / overlays on random colour cells (never on top of each other)
-  const spot = (r0, r1) => { for (let k = 0; k < 300; k++) { const r = MG.randi(r0, Math.max(r0, r1)), c = MG.randi(0, cols(r) - 1); if (isCol(grid[r][c]) && !ice[r][c] && !pet[r][c] && !(LV.hang && r <= 1)) return [r, c]; } return null; };
+  const spot = (r0, r1) => { for (let k = 0; k < 300; k++) { const r = MG.randi(r0, Math.max(r0, r1)), c = MG.randi(0, cols(r) - 1); if (isCol(grid[r][c]) && !ice[r][c] && !pet[r][c] && !cham[r][c] && !(LV.hang && r <= 1)) return [r, c]; } return null; };
   for (let k = 0; k < (LV.bomb || 0); k++) { const q = spot(1, rows - 2); if (q) grid[q[0]][q[1]] = BOMB; }
   for (let k = 0; k < (LV.bolt || 0); k++) { const q = spot(2, rows - 1); if (q) grid[q[0]][q[1]] = BOLT; }
+  // 🪄 魔法棒放在下半部，一開始就打得到；兩根不會擠在一起
+  for (let k = 0, tries = 0; k < (LV.wand || 0) && tries < 40; tries++) { const q = spot(Math.max(1, Math.floor(rows / 2)), rows - 1); if (q && (tries > 30 || !neighbors(q[0], q[1]).some(([a, b]) => grid[a][b] === WAND))) { grid[q[0]][q[1]] = WAND; k++; } }
   // friends: the goal in 🐣 levels, and one or two to rescue for fun in every other level
   const pk = MG.shuffle([...Array(8).keys()]), np = LV.pet || (n <= 4 ? 1 : 2);
   petKinds = [];
   for (let k = 0; k < np; k++) { const q = LV.petTop ? spot(0, 1) : spot(LV.hang ? 2 : 0, Math.max(1, Math.floor(rows / 2))); if (q) { pet[q[0]][q[1]] = pk[k % 8] + 1; petKinds.push(pk[k % 8]); } }
   for (let k = 0; k < (LV.ice || 0); k++) { const q = spot(1, rows - 1); if (q) ice[q[0]][q[1]] = true; }
+  for (let k = 0; k < (LV.cham || 0); k++) { const q = spot(1, rows - 1); if (q) cham[q[0]][q[1]] = true; }
   target = -1;
   if (LV.color) { const cnt = Array(8).fill(0); for (const row of grid) for (const v of row) if (isCol(v)) cnt[v]++; target = cnt.indexOf(Math.max(...cnt)); }
-  ceilY = TOP0; misses = 0; shot = null; falling = []; combo = 0; shotN = 0; freed = []; bolts = []; popA = []; celeb = []; wob.clear(); drops = []; cheerT = 0; idleT = 0;
+  ceilY = TOP0; misses = 0; shot = null; falling = []; combo = 0; shotN = 0; freed = []; bolts = []; zaps = []; chamT = 0; popA = []; celeb = []; wob.clear(); drops = []; cheerT = 0; idleT = 0;
   pushLeft = LV.push || 0; pushEvery = LV.every || 6; pushShots = 0; pushA = 0;
   SX = 0; swT = 0; swW = D_().sway; swA = LV.sway ? swayMax() : 0;
   startCount = Math.max(1, countLeft()); heroMood = 'happy'; moodT = 0; winT = 0;
@@ -216,9 +233,9 @@ function intro() {
   const ks = Object.keys(NEWS).filter(k => k !== 'big' && k !== 'final' && LV[k] && !MG.store.get('bubble.seen.' + k, false));
   if (!ks.length) return;
   ks.forEach(k => MG.store.set('bubble.seen.' + k, true));
-  MG.panel({ title: ks.map(k => NEWS[k][0] + ' ' + NEWS[k][1]).join('＋'), html: ks.map(k => `<p>${NEWS[k][2]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
+  MG.panel({ title: ks.map(k => NEWS[k][0] + ' ' + NEWS[k][1]).join('＋'), html: ks.map(k => `<p>${NEWS[k][2]}</p>` + (DEMO[k] ? `<img class="bb-demo" alt="" src="${demoImg(k)}">` : '')).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
 }
-function go(n) { newLevel(n); state = 'play'; MG.hide(); intro(); }
+function go(n) { newLevel(n); state = 'play'; MG.hide(); if (n > OLDN) MG.stamp('bubble', 'L' + n); intro(); }   // 「下一關」進來的新關卡也蓋 🎟️、拿掉 🆕
 const petsLeft = () => { let n = 0; for (const row of pet) for (const p of row) if (p) n++; return n; };
 const targetLeft = () => { let n = 0; for (const row of grid) for (const v of row) if (v === target) n++; return n; };
 function goalDone() {
@@ -340,6 +357,8 @@ function stepFx(dt) {
   cheerT = Math.max(0, cheerT - dt);
   for (const f of freed) { f.y += f.vy * dt; f.x += Math.sin(f.life * 5) * 24 * dt; f.life -= dt; } freed = freed.filter(f => f.life > 0);
   for (const b of bolts) b.life -= dt; bolts = bolts.filter(b => b.life > 0);
+  for (const z of zaps) z.life -= dt; if (zaps.length) zaps = zaps.filter(z => z.life > 0);
+  chamT = Math.max(0, chamT - dt);
   for (const p of popA) p.life -= dt; popA = popA.filter(p => p.life > 0);
   moodT -= dt; if (moodT <= 0) heroMood = 'happy';
   heroSq = Math.max(0, heroSq - dt * 1.2); swapT = Math.max(0, swapT - dt); fireT = Math.max(0, fireT - dt);
@@ -368,7 +387,7 @@ function freePet(px, py, kind) {
   freed.push({ x: px, y: py, kind, vy: -130, life: 1.8 }); saved.push(kind); MG.sfx('yay'); setTimeout(() => MG.sfx('coin'), 120); mood('love', 1.2);
   MG.fx.burst(px, py, { n: 14, colors: ['#ff8fbf', '#ffd23f', '#fff'], shape: 'star', speed: 160, up: 80, size: 5, life: 0.9 });
 }
-function clearCell(a, b) { const v = grid[a][b], p = pet[a][b]; grid[a][b] = -1; ice[a][b] = false; pet[a][b] = 0; if (p) freePet(gx(a, b), cy(a), p - 1); return v; }
+function clearCell(a, b) { const v = grid[a][b], p = pet[a][b]; grid[a][b] = -1; ice[a][b] = false; pet[a][b] = 0; cham[a][b] = false; if (p) freePet(gx(a, b), cy(a), p - 1); return v; }
 // 💣 / ⚡ set off: add what they clear to `kill` (they can set each other off)
 function trigger(a, b, kill, fired) {
   const k0 = a + ',' + b; if (fired.has(k0)) return; fired.add(k0); kill.add(k0);
@@ -376,11 +395,15 @@ function trigger(a, b, kill, fired) {
   if (v === BOMB) {
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < cols(r); c++) if (grid[r][c] >= 0 && Math.hypot(cx(r, c) - cx(a, b), cy(r) - cy(a)) < D * 1.8) out.push([r, c]);
     MG.fx.burst(gx(a, b), cy(a), { n: 30, colors: ['#ffd23f', '#ff7a2a', '#ff4f4f', '#fff'], speed: 300, up: 60, size: 6, life: 0.7, shape: 'star' }); shakeT = 0.45; MG.sfx('hit'); snd('whoosh');
-  } else {
+  } else if (v === BOLT) {
     for (let c = 0; c < cols(a); c++) if (grid[a][c] >= 0) out.push([a, c]);
     bolts.push({ y: cy(a), life: 0.5 }); shakeT = 0.3; snd('whoosh'); MG.sfx('sparkle');
   }
-  for (const [r, c] of out) { kill.add(r + ',' + c); if ((grid[r][c] === BOMB || grid[r][c] === BOLT)) trigger(r, c, kill, fired); }
+  if (v === WAND) {   // 🪄 所有跟射出那顆一樣顏色的泡泡（冰住的也算）：魔法星星從魔法棒飛過去
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < cols(r); c++) if (grid[r][c] === wandCol) { out.push([r, c]); zaps.push({ x0: gx(a, b), y0: cy(a), x1: gx(r, c), y1: cy(r), col: wandCol, life: 0.7 }); }
+    MG.fx.burst(gx(a, b), cy(a), { n: 24, colors: ['#fff6a8', '#ffd23f', '#d6b8ff', '#fff'], speed: 220, up: 40, size: 5, life: 0.8, shape: 'star' }); shakeT = 0.2; MG.sfx('sparkle'); setTimeout(() => MG.sfx('coin'), 140);
+  }
+  for (const [r, c] of out) { kill.add(r + ',' + c); if (isTrig(grid[r][c])) trigger(r, c, kill, fired); }
 }
 function settle() {
   const best = landingCell(shot.x, shot.y);
@@ -404,7 +427,8 @@ function settle() {
   } else {
     group = flood(r, c, col); if (group.length >= 3) for (const [a, b] of group) kill.add(a + ',' + b);
   }
-  for (const [a, b] of neighbors(r, c)) if (grid[a][b] === BOMB || grid[a][b] === BOLT) trigger(a, b, kill, fired);
+  wandCol = col;   // 🪄 魔法棒會清掉的顏色＝這一顆的顏色（🌈 是它變成的顏色）
+  for (const [a, b] of neighbors(r, c)) if (isTrig(grid[a][b])) trigger(a, b, kill, fired);
   group = [...kill].map(k => k.split(',').map(Number));
   if (group.length >= 3 || fired.size) {
     combo++;
@@ -429,7 +453,7 @@ function settle() {
     if (dropped) { snd('whoosh'); setTimeout(() => MG.sfx('coin'), 180); } else if (group.length >= 5) snd('sparkle');
     if (combo >= 2 || dropped >= 3 || fired.size) mood('wow', 0.9);
     pops.push({ x: gx(r, c), y: cy(r), t: `+${pts}`, life: 1 });
-    const word = fired.size ? (boomKind === BOLT ? 'Zap! ⚡' : 'Boom! 💥') : combo >= 2 ? MG.WORDS.combo(combo) : dropped >= 3 ? 'Drop! ⬇️' : group.length >= 5 ? MG.praise(Math.min(5, group.length - 3)) : '';
+    const word = fired.size ? (boomKind === BOLT ? 'Zap! ⚡' : boomKind === WAND ? 'Magic! 🪄' : 'Boom! 💥') : combo >= 2 ? MG.WORDS.combo(combo) : dropped >= 3 ? 'Drop! ⬇️' : group.length >= 5 ? MG.praise(Math.min(5, group.length - 3)) : '';
     if (word) pops.push({ x: gx(r, c), y: cy(r) - 24, t: word, life: 1.2, big: true });
     if (goalDone()) return levelClear();
   } else {
@@ -444,18 +468,30 @@ function settle() {
   }
   // lost?
   for (let a = 0; a < ROWS; a++) for (let b = 0; b < cols(a); b++) if (grid[a][b] >= 0 && rowY(a) + R >= DANGER) return gameOver();
+  if (LV.cham) chamStep();
   // keep the queued colours valid
   const present = new Set(); for (const row of grid) for (const v of row) if (isCol(v)) present.add(v);
   if (cur !== RAINBOW && !present.has(cur)) cur = pickColor(); if (nxt !== RAINBOW && !present.has(nxt)) nxt = pickColor();
   if (goalDone()) return levelClear();   // e.g. the only bubbles left were stones that just fell
   hud();
 }
+// 🦎 每射一顆，變色泡泡就換成下一個還在畫面上的顏色（照固定順序輪，所以看得出下一個是什麼）
+function chamStep() {
+  const present = [...new Set(grid.flat().filter(isCol))].sort((a, b) => a - b);
+  if (present.length < 2) return;
+  let n = 0;
+  for (let a = 0; a < ROWS; a++) for (let b = 0; b < cols(a); b++) if (cham[a][b] && isCol(grid[a][b])) {
+    grid[a][b] = present[(present.indexOf(grid[a][b]) + 1) % present.length]; n++;
+    MG.fx.burst(gx(a, b), cy(a), { n: 6, colors: [COLORS[grid[a][b]].c, '#fff'], speed: 90, up: 10, size: 3, life: 0.45, shape: 'star' });
+  }
+  if (n) { chamT = 0.45; snd('flip', 0, 120); }
+}
 function doPush() {
   pushLeft--; pushShots = 0;
-  for (let r = ROWS - 1; r >= 2; r--) { grid[r] = grid[r - 2]; ice[r] = ice[r - 2]; pet[r] = pet[r - 2]; }
+  for (let r = ROWS - 1; r >= 2; r--) { grid[r] = grid[r - 2]; ice[r] = ice[r - 2]; pet[r] = pet[r - 2]; cham[r] = cham[r - 2]; }
   const present = new Set(); for (const row of grid) for (const v of row) if (isCol(v)) present.add(v);
   const cs = present.size ? [...present] : [...Array(nColors).keys()];
-  for (const r of [1, 0]) { grid[r] = Array(cols(r)).fill(-1); ice[r] = grid[r].map(() => false); pet[r] = grid[r].map(() => 0); }
+  for (const r of [1, 0]) { grid[r] = Array(cols(r)).fill(-1); ice[r] = grid[r].map(() => false); pet[r] = grid[r].map(() => 0); cham[r] = grid[r].map(() => false); }
   for (const r of [0, 1]) for (let c = 0; c < cols(r); c++) if (inBand(r, c)) grid[r][c] = clumpCell(r, c, D_().cl + 0.15, cs);
   wob.clear(); pushA = 2 * RH; shakeT = 0.25; MG.sfx('whoosh'); setTimeout(() => MG.sfx('boing'), 120);
   pops.push({ x: W / 2, y: ceilY + 70, t: 'Squeeze! 🌊', life: 1.2, big: true });
@@ -580,6 +616,33 @@ function boltSprite(rp) {
     gloss(g, r);
   });
 }
+// 🪄 淡紫色玻璃泡泡，裡面一根星星魔法棒
+function wandSprite(rp) {
+  return sprite('wand', rp, (g, r) => {
+    ballBody(g, r, { c: '#e4d4ff', l: '#ffffff', d: '#b394ee', o: '#7a58c4' });
+    g.lineCap = 'round';
+    g.strokeStyle = '#5a3a8a'; g.lineWidth = r * 0.26; g.beginPath(); g.moveTo(-r * 0.46, r * 0.5); g.lineTo(r * 0.12, -r * 0.08); g.stroke();
+    g.strokeStyle = '#ff7ac8'; g.lineWidth = r * 0.15; g.stroke();
+    g.strokeStyle = '#fff'; g.lineWidth = r * 0.15; g.beginPath(); g.moveTo(-r * 0.3, r * 0.34); g.lineTo(-r * 0.18, r * 0.22); g.stroke();   // 白色條紋
+    starPath(g, r * 0.2, -r * 0.2, r * 0.46, r * 0.21); g.fillStyle = '#ffd23f'; g.fill(); g.strokeStyle = '#c98a00'; g.lineWidth = r * 0.08; g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.8)'; ell(g, r * 0.1, -r * 0.32, r * 0.1, r * 0.06, -0.6); g.fill();
+    gloss(g, r);
+  });
+}
+// 🦎 變色泡泡：外面兩支一直轉的白色箭頭（剛換顏色時轉得快、變大一點）
+function chamRing(px, py, r) {
+  const k = 1 + chamT * 0.5, rot = t * 1.4 + chamT * 9, rr = r * 1.02 * k;
+  x.save(); x.lineCap = 'round';
+  for (let i = 0; i < 2; i++) {
+    const a0 = rot + i * Math.PI + 0.35, a1 = a0 + Math.PI - 0.95, hx = px + Math.cos(a1) * rr, hy = py + Math.sin(a1) * rr, ta = a1 + Math.PI / 2, hs = r * 0.36;
+    for (const [col, lw] of [['rgba(50,30,80,.6)', r * 0.3], ['#fff', r * 0.15]]) {
+      x.strokeStyle = col; x.fillStyle = col; x.lineWidth = lw; x.beginPath(); x.arc(px, py, rr, a0, a1); x.stroke();
+      const e = col === '#fff' ? 0 : r * 0.08;
+      x.beginPath(); x.moveTo(hx + Math.cos(ta) * (hs + e), hy + Math.sin(ta) * (hs + e)); x.lineTo(hx + Math.cos(ta + 2.3) * (hs * 0.75 + e), hy + Math.sin(ta + 2.3) * (hs * 0.75 + e)); x.lineTo(hx + Math.cos(ta - 2.3) * (hs * 0.75 + e), hy + Math.sin(ta - 2.3) * (hs * 0.75 + e)); x.closePath(); x.fill();
+    }
+  }
+  x.restore();
+}
 function iceSprite(rp) {
   return sprite('ice', rp, (g, r) => {
     const gr = g.createLinearGradient(-r, -r, r, r); gr.addColorStop(0, 'rgba(240,252,255,.5)'); gr.addColorStop(1, 'rgba(160,220,250,.28)');
@@ -669,6 +732,11 @@ function bubble(px, py, col, r = R, v = 'n', sq = 0) {
   if (col === BOLT) {
     blit(boltSprite(rp), px, py, r, sq);
     if ((t * 3 + px * 0.05) % 2 < 0.15) { x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); }
+    return;
+  }
+  if (col === WAND) {
+    blit(wandSprite(rp), px, py, r, sq);
+    x.fillStyle = '#fff6a8'; for (let i = 0; i < 3; i++) { const a = t * 1.6 + i * TAU / 3 + px * 0.01, tw = 0.5 + 0.5 * Math.sin(t * 5 + i * 2); starPath(x, px + Math.cos(a) * r * 1.05, py + Math.sin(a) * r * 1.05, r * 0.24 * tw + 0.5, r * 0.08 * tw + 0.2, 4); x.fill(); }
     return;
   }
   if (col === ROCK) { blit(rockSprite(rp), px, py, r, sq); return; }
@@ -1047,6 +1115,7 @@ function draw() {
     else if (isCol(v)) { const blink = ((t * 0.7 + ph * 0.37) % 4) < 0.12; bubble(px, py, v, R, near && r >= 6 ? 'w' : blink ? 'b' : 'n', br); }
     else bubble(px, py, v, R);
     if (ice[r][c]) blit(iceSprite(R * SC), px, py, R);
+    if (cham[r][c]) chamRing(px, py, R);
     if (LV.hang && r === 0 && state === 'play') {   // ✂️ the bubbles everything hangs from glow
       x.strokeStyle = `rgba(255,210,63,${0.6 + Math.sin(t * 5) * 0.35})`; x.lineWidth = 3; x.setLineDash([5, 4]); x.beginPath(); x.arc(px, py, R + 3 + Math.sin(t * 5) * 1.5, 0, 7); x.stroke(); x.setLineDash([]);
     }
@@ -1058,6 +1127,12 @@ function draw() {
     x.fillStyle = bc.o; x.beginPath(); x.moveTo(px - 2.5, by + 13); x.lineTo(px + 2.5, by + 13); x.lineTo(px, by + 10); x.fill();
     x.fillStyle = 'rgba(255,255,255,.7)'; ell(x, px - 3, by - 4, 2.5, 4, -0.4); x.fill();
   }
+  for (const z of zaps) {   // 🪄 魔法星星從魔法棒飛到每一顆要消失的泡泡
+    const k2 = Math.min(1, (0.7 - z.life) / 0.35), a = Math.min(1, z.life * 3), sx = z.x0 + (z.x1 - z.x0) * k2, sy = z.y0 + (z.y1 - z.y0) * k2 - Math.sin(k2 * Math.PI) * 18;
+    x.globalAlpha = a * 0.55; x.strokeStyle = '#fff6a8'; x.lineWidth = 3; x.beginPath(); x.moveTo(z.x0, z.y0); x.quadraticCurveTo((z.x0 + sx) / 2, (z.y0 + sy) / 2 - 12, sx, sy); x.stroke();
+    x.globalAlpha = a; x.fillStyle = '#ffd23f'; x.strokeStyle = '#fff'; x.lineWidth = 1.5; starPath(x, sx, sy, 7, 3); x.fill(); x.stroke();
+  }
+  x.globalAlpha = 1;
   for (const b of bolts) { x.globalAlpha = Math.min(1, b.life * 2.5); x.fillStyle = '#fff6a0'; x.fillRect(X0, b.y - R * b.life * 2, W - 2 * X0, R * b.life * 4); x.globalAlpha = 1; }
   for (const p of popA) {   // pop rings
     const k2 = 1 - p.life / (p.land ? 0.25 : 0.3);
@@ -1236,16 +1311,226 @@ function drawBand() {
   if (CARDS.next) nextCard(CARDS.next);
 }
 
+// ---------- 小圖：開始畫面的圖解、新玩法第一次出現時的說明圖（都用遊戲自己的泡泡畫，孩子看到的就是遊戲裡的樣子） ----------
+// pen(g, sc, fn)：把畫筆暫時換成 g（sc = 每個單位幾個裝置像素），畫完換回來
+function pen(g, sc, fn) { const kx = x, ks = SC; x = g; SC = sc; try { fn(); } finally { x = kx; SC = ks; } }
+// 小格子：第 row 排第 c 顆的中心（奇數排往右半顆，跟遊戲一樣）
+const dX = (ox, row, c, r) => ox + r + c * r * 2 + (row % 2 ? r : 0), dY = (oy, row, r) => oy + r + row * r * 1.74;
+// cells = [[row, c, 種類, 選項]]；種類：顏色 0～7、WAND/BOMB/BOLT/ROCK/RAINBOW，或 'p色:動物'；選項 { ice, cham, glow, dy, face, a }
+function dCells(cells, ox, oy, r) {
+  for (const [row, c, v, o = {}] of cells) {
+    const px = dX(ox, row, c, r), py = dY(oy, row, r) + (o.dy || 0);
+    x.globalAlpha = o.a == null ? 1 : o.a;
+    if (typeof v === 'string') { const [col, kind] = v.slice(1).split(':').map(Number); blit(petSprite(col, kind, r * SC), px, py, r); }
+    else bubble(px, py, v, r, o.face || 'n');
+    if (o.ice) blit(iceSprite(r * SC), px, py, r);
+    if (o.cham) chamRing(px, py, r);
+    if (o.glow) { x.strokeStyle = '#ffd23f'; x.lineWidth = 2.5; x.setLineDash([4, 3]); x.beginPath(); x.arc(px, py, r + 3, 0, TAU); x.stroke(); x.setLineDash([]); }
+    if (o.ring) { x.strokeStyle = '#ff6a3a'; x.lineWidth = 2.5; x.setLineDash([3, 3]); x.beginPath(); x.arc(px, py, r + 3.5, 0, TAU); x.stroke(); x.setLineDash([]); }
+    x.globalAlpha = 1;
+  }
+}
+function dArrow(x0, y0, x1, y1, col = '#ff9f1c', bend = 0) {   // 虛線箭頭（射出去的路線）
+  const mx = (x0 + x1) / 2 + bend, my = (y0 + y1) / 2, an = Math.atan2(y1 - my, x1 - mx);
+  x.strokeStyle = col; x.lineWidth = 3.5; x.lineCap = 'round'; x.setLineDash([2, 7]); x.beginPath(); x.moveTo(x0, y0); x.quadraticCurveTo(mx, my, x1, y1); x.stroke(); x.setLineDash([]);
+  x.fillStyle = col; x.beginPath(); x.moveTo(x1 + Math.cos(an) * 4, y1 + Math.sin(an) * 4); x.lineTo(x1 - Math.cos(an - 0.6) * 9, y1 - Math.sin(an - 0.6) * 9); x.lineTo(x1 - Math.cos(an + 0.6) * 9, y1 - Math.sin(an + 0.6) * 9); x.closePath(); x.fill();
+}
+function dSpark(px, py, s, col = '#ffd23f') { x.fillStyle = col; x.strokeStyle = '#fff'; x.lineWidth = 1.2; starPath(x, px, py, s, s * 0.42); x.fill(); x.stroke(); }
+function dPop(px, py, r) { for (let i = 0; i < 5; i++) { const a = i * TAU / 5 + 0.4; dSpark(px + Math.cos(a) * r * 0.75, py + Math.sin(a) * r * 0.75, r * 0.36); } x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 2; x.beginPath(); x.arc(px, py, r * 1.1, 0, TAU); x.stroke(); }
+function dNext(px, py) { x.font = '900 30px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#c99a5a'; x.fillText('➜', px, py); }
+function dCheck(px, py, s) { x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#fff'; x.lineWidth = s * 0.5; x.beginPath(); x.moveTo(px - s, py); x.lineTo(px - s * 0.25, py + s * 0.75); x.lineTo(px + s, py - s * 0.8); x.stroke(); x.strokeStyle = '#2fa84f'; x.lineWidth = s * 0.3; x.stroke(); }
+function dDown(px, py, col = '#ff9f1c') { x.fillStyle = col; x.beginPath(); x.moveTo(px - 5, py - 12); x.lineTo(px + 5, py - 12); x.lineTo(px + 5, py); x.lineTo(px + 10, py); x.lineTo(px, py + 10); x.lineTo(px - 10, py); x.lineTo(px - 5, py); x.closePath(); x.fill(); }
+function dBalloon(px, py, s = 1) {   // 救出來的朋友頭上的粉紅氣球
+  x.strokeStyle = '#8a7a6a'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px - 3, py - 8 * s, px + 3, py - 14 * s); x.stroke();
+  x.fillStyle = '#ff7aa8'; x.strokeStyle = '#d04a80'; ell(x, px + 3, py - 22 * s, 7 * s, 9 * s); x.fill(); x.stroke(); x.fillStyle = 'rgba(255,255,255,.7)'; ell(x, px + 0.5, py - 25 * s, 2 * s, 3 * s); x.fill();
+}
+function dHeart(px, py, s) { x.fillStyle = '#ff6a9a'; x.beginPath(); x.moveTo(px, py + s); x.bezierCurveTo(px - s * 1.7, py - s * 0.2, px - s * 0.7, py - s * 1.4, px, py - s * 0.5); x.bezierCurveTo(px + s * 0.7, py - s * 1.4, px + s * 1.7, py - s * 0.2, px, py + s); x.fill(); }
+function dCeil(x0, w, y = 6) { x.fillStyle = '#e09a55'; x.fillRect(x0, y - 6, w, 7); x.fillStyle = 'rgba(255,255,255,.45)'; x.fillRect(x0, y - 5, w, 2); }
+const DR = 13;   // 說明圖裡泡泡的半徑
+const DEMO = {
+  pet: () => {
+    dCells([[0, 0, 'p0:0'], [0, 1, 0], [0, 2, 3], [0, 3, 2], [1, 2, 3]], 8, 16, DR);
+    bubble(36, 128, 0, DR); dArrow(36, 112, 36, 66);
+    dNext(150, 75);
+    dCells([[0, 2, 3], [0, 3, 2], [1, 2, 3]], 168, 16, DR);
+    const fx = 200, fy = 72; dBalloon(fx + 2, fy - 12); blit(friendSprite(0, 'happy', 16 * SC), fx, fy, 16); dHeart(fx - 20, fy - 14, 5); dHeart(fx + 22, fy - 4, 4);
+    dSpark(184, 30, 6); dSpark(214, 26, 5);
+  },
+  bomb: () => {
+    dCells([[0, 0, 2], [0, 1, 1], [0, 2, 3], [0, 3, 2], [1, 0, 0], [1, 1, BOMB], [1, 2, 1]], 8, 16, DR);
+    bubble(62, 128, 0, DR); dArrow(62, 112, 58, 84);
+    dNext(150, 75);
+    dCells([[0, 0, 2], [0, 3, 2]], 168, 16, DR);
+    for (let i = 0; i < 9; i++) { const a = i * TAU / 9, d = 18 + (i % 3) * 7; dSpark(230 + Math.cos(a) * d, 52 + Math.sin(a) * d, 6 - (i % 3), ['#ffd23f', '#ff7a2a', '#ff4f4f'][i % 3]); }
+    x.fillStyle = '#ff7a2a'; starPath(x, 230, 52, 16, 8, 8); x.fill(); x.fillStyle = '#fff6a8'; starPath(x, 230, 52, 8, 4, 8); x.fill();
+  },
+  color: () => {
+    const before = [[0, 0, 3, { ring: 1 }], [0, 1, 0], [0, 2, 3, { ring: 1 }], [0, 3, 2], [1, 0, 1], [1, 1, 3, { ring: 1 }], [1, 2, 0]];
+    dCells(before, 8, 30, DR);
+    dNext(150, 75);
+    dCells(before.filter(q => q[2] !== 3), 168, 30, DR);
+    bubble(270, 120, 3, 11); dCheck(286, 112, 9);
+  },
+  rainbow: () => {
+    dCells([[0, 0, 2], [0, 1, 2], [0, 2, 1], [0, 3, 3]], 8, 24, DR);
+    bubble(36, 124, RAINBOW, DR); dArrow(36, 108, 36, 76);
+    dNext(150, 75);
+    dCells([[0, 2, 1], [0, 3, 3]], 168, 24, DR);
+    dPop(181, 37, DR); dPop(207, 37, DR); dPop(194, 60, DR);
+  },
+  hang: () => {
+    const bunch = [[1, 0, 2], [1, 1, 3], [1, 2, 0], [2, 0, 2], [2, 1, 4], [2, 2, 1], [2, 3, 3]];
+    dCells([[0, 1, 1, { glow: 1 }], [0, 2, 1, { glow: 1 }], ...bunch], 22, 10, DR);
+    dCells([[0, 0, 1]], 22, 10, DR); bubble(14, 134, 1, DR); dArrow(14, 118, 30, 44, '#ff9f1c', -22);
+    dNext(150, 75);
+    dCells([...bunch.map(q => [q[0], q[1], q[2], { dy: 36, face: 'w' }])], 178, 10, DR);
+    dDown(170, 92); dDown(294, 92); dPop(191, 23, DR); dPop(217, 23, DR); dPop(243, 23, DR);
+  },
+  ice: () => {
+    dCells([[0, 0, 3], [0, 1, 3], [0, 2, 0, { ice: 1 }], [0, 3, 2]], 8, 24, DR);
+    bubble(20, 124, 3, DR); dArrow(20, 108, 22, 66);
+    dNext(150, 75);
+    dCells([[0, 2, 0], [0, 3, 2]], 168, 24, DR);
+    x.fillStyle = '#d4f3ff'; x.strokeStyle = '#4aa6d6'; x.lineWidth = 1.5;
+    for (const [a, b, s] of [[222, 20, 6], [246, 58, 5], [214, 60, 4], [254, 22, 4]]) { x.beginPath(); x.moveTo(a, b - s); x.lineTo(a + s, b + s * 0.6); x.lineTo(a - s * 0.8, b + s * 0.4); x.closePath(); x.fill(); x.stroke(); }
+    dPop(181, 37, DR); dPop(207, 37, DR);
+  },
+  bolt: () => {
+    const top = [[0, 0, 2], [0, 1, 0], [0, 2, 3], [0, 3, 2]];
+    dCells([...top, [1, 0, 4], [1, 1, BOLT], [1, 2, 0]], 8, 16, DR);
+    bubble(88, 128, 1, DR); dArrow(88, 112, 84, 86);
+    dNext(150, 75);
+    dCells(top, 168, 16, DR);
+    const by = dY(16, 1, DR); x.fillStyle = 'rgba(255,246,160,.85)'; x.fillRect(168, by - 9, 120, 18);
+    x.strokeStyle = '#ffb400'; x.lineWidth = 3; x.beginPath(); x.moveTo(170, by); for (let i = 1; i <= 8; i++) x.lineTo(170 + i * 15, by + (i % 2 ? -6 : 6)); x.stroke();
+  },
+  shape: () => {
+    const heart = [[0, 0, 0], [0, 1, 7], [0, 3, 0], [0, 4, 7], [1, 0, 7], [1, 1, 0], [1, 2, 7], [1, 3, 0], [2, 1, 0], [2, 2, 7], [2, 3, 0], [3, 1, 7], [3, 2, 0], [4, 2, 7]];
+    dCells(heart, 4, 6, 11.5);
+    dNext(150, 75);
+    dCells(heart.map(q => [q[0], q[1], q[2], { dy: 22, face: 'w' }]), 168, 6, 11.5);
+    dDown(160, 60); dDown(292, 60); dSpark(230, 12, 6); dSpark(196, 18, 4);
+  },
+  push: () => {
+    const old = [[0, 0, 2], [0, 1, 3], [0, 2, 0], [0, 3, 1], [1, 0, 0], [1, 1, 2], [1, 2, 4]];
+    dCeil(6, 120, 10); for (let i = 0; i < 4; i++) { x.fillStyle = i < 1 ? '#ff6a6a' : 'rgba(255,255,255,.55)'; ell(x, 48 + i * 12, 5, 4, 4); x.fill(); }
+    dCells(old, 8, 12, DR);
+    dNext(150, 75);
+    dCeil(166, 120, 10);
+    dCells([[0, 0, 4, { glow: 1 }], [0, 1, 1, { glow: 1 }], [0, 2, 3, { glow: 1 }], [0, 3, 0, { glow: 1 }], [1, 0, 3, { glow: 1 }], [1, 1, 0, { glow: 1 }], [1, 2, 2, { glow: 1 }], ...old.map(q => [q[0] + 2, q[1], q[2]])], 168, 12, DR);
+    dDown(160, 44, '#2f9fd0'); dDown(294, 44, '#2f9fd0');
+  },
+  sway: () => {
+    const bunch = [[0, 1, 0], [0, 2, 3], [1, 0, 1], [1, 1, 2], [1, 2, 4], [2, 1, 0], [2, 2, 1]];
+    for (const [ox, dir] of [[0, -1], [172, 1]]) {   // 左邊：盪到左邊；右邊：盪到右邊（氣球綁在天花板同一個地方）
+      const sw = dir * 14, ax = ox + 64;
+      dCeil(ox + 4, 120, 8);
+      for (const c of [1, 2]) { const bx = dX(ox + 6 + sw, 0, c, DR); x.strokeStyle = 'rgba(90,70,60,.8)'; x.lineWidth = 1.3; x.beginPath(); x.moveTo(ax + (c - 1.5) * 26, 8); x.lineTo(bx, 24); x.stroke(); }
+      dCells(bunch, ox + 6 + sw, 22, DR);
+      const y = 124, x0 = ax - dir * 22, x1 = ax + dir * 26; x.strokeStyle = '#ff9f1c'; x.lineWidth = 5; x.lineCap = 'round'; x.beginPath(); x.moveTo(x0, y); x.quadraticCurveTo(ax, y + 8, x1, y); x.stroke();
+      x.fillStyle = '#ff9f1c'; x.beginPath(); x.moveTo(x1 + dir * 9, y - 1); x.lineTo(x1 - dir * 3, y - 9); x.lineTo(x1 - dir * 3, y + 7); x.closePath(); x.fill();
+    }
+    x.font = '900 30px system-ui,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#c99a5a'; x.fillText('⇄', 150, 75);
+  },
+  wand: () => {
+    dCells([[0, 0, 0], [0, 1, 2], [0, 2, 3], [0, 3, 0], [1, 0, 1], [1, 1, WAND], [1, 2, 0], [2, 3, 0]], 8, 10, DR);
+    bubble(40, 132, 0, DR); dArrow(40, 116, 46, 86);
+    dNext(150, 75);
+    dCells([[0, 1, 2], [0, 2, 3], [1, 0, 1]], 168, 10, DR);
+    const wx = dX(168, 1, 1, DR), wy = dY(10, 1, DR);
+    for (const [row, c] of [[0, 0], [0, 3], [1, 2], [2, 3]]) { const px = dX(168, row, c, DR), py = dY(10, row, DR); x.strokeStyle = 'rgba(255,214,63,.8)'; x.lineWidth = 2.5; x.setLineDash([2, 5]); x.beginPath(); x.moveTo(wx, wy); x.lineTo(px, py); x.stroke(); x.setLineDash([]); dSpark(px, py, 8); }
+    x.fillStyle = '#d6b8ff'; starPath(x, wx, wy, 14, 6, 8); x.fill(); dSpark(wx, wy, 8, '#fff6a8');
+  },
+  cham: () => {
+    const T0 = t; t = 0.4;   // 箭頭停在同一個角度
+    dCells([[0, 0, 3], [0, 1, 3], [0, 2, 0, { cham: 1 }]], 4, 40, DR);
+    dNext(98, 54); bubble(98, 92, 2, 8); dArrow(98, 82, 98, 70, '#b9c6da');
+    dCells([[0, 0, 3], [0, 1, 3], [0, 2, 3, { cham: 1 }]], 112, 40, DR);
+    bubble(151, 128, 3, DR); dArrow(151, 112, 146, 80);
+    dNext(206, 54);
+    for (const px of [236, 262, 288]) dPop(px - 4, 53, DR);
+    t = T0;
+  },
+};
+const demoCache = {};
+function friendImg(k) {   // 開心的小動物大頭（過關畫面用）
+  const key = 'f' + k; if (demoCache[key]) return demoCache[key];
+  const c = document.createElement('canvas'); c.width = c.height = 112;
+  pen(c.getContext('2d'), 1, () => blit(friendSprite(k, 'happy', 44), 56, 60, 44));
+  return (demoCache[key] = c.toDataURL());
+}
+function demoImg(k) {   // 300×150 的說明圖（畫成 600×300），存成圖片給說明視窗用
+  if (demoCache[k]) return demoCache[k];
+  const c = document.createElement('canvas'); c.width = 600; c.height = 300;
+  const g = c.getContext('2d'); g.scale(2, 2); g.lineCap = 'round'; g.lineJoin = 'round';
+  pen(g, 2, () => { try { DEMO[k](); } catch (e) { console.warn(e); } });
+  return (demoCache[k] = c.toDataURL());
+}
+// 開始畫面的圖解（100×100 的小格子）：①手指拖一拖瞄準 ②放開，泡泡黏上去，三顆一樣的破掉 ③下面吊著的掉下來、小動物得救 ④⭐
+const HR = 8, hX = (row, c) => 18 + c * 16 + (row % 2 ? 8 : 0), hY = row => 14 + row * 13.9;
+const HOW_TOP = [[0, 0, 3], [0, 3, 2], [0, 4, 1], [1, 3, 3]], HOW_RED = [[0, 1], [0, 2]], HOW_HANG = [[1, 1, 1], [2, 2, 'p2:3']];
+const HOW_SHOT = { x: hX(1, 0), y: hY(1) }, HOW_GUN = { x: 50, y: 86 };
+function howField(g, H, withGun = true) {
+  H.bg('#e6f7ff', '#b9e3f6');
+  g.fillStyle = '#ffcf9a'; g.fillRect(0, 0, 100, 5); g.fillStyle = '#c98a4a'; g.fillRect(0, 5, 100, 1.5);
+  g.strokeStyle = 'rgba(255,80,90,.5)'; g.lineWidth = 1.2; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(0, 74); g.lineTo(100, 74); g.stroke(); g.setLineDash([]);
+  g.fillStyle = '#f7e5b5'; g.fillRect(0, 94, 100, 6);
+  if (withGun) {
+    g.fillStyle = '#4a5268'; for (const sd of [-1, 1]) { ell(g, HOW_GUN.x + sd * 9, 96, 3, 3); g.fill(); }
+    g.fillStyle = '#3d9bff'; g.strokeStyle = '#1d64c0'; g.lineWidth = 1.2; g.beginPath(); g.roundRect(HOW_GUN.x - 14, 87, 28, 9, 4); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.5)'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(HOW_GUN.x, HOW_GUN.y, HR + 1.6, 0, TAU); g.fill(); g.stroke();
+    H.pupu(20, 88, 8.5, 'happy');
+  }
+}
+function howCells(cells, o = {}) { for (const [row, c, v] of cells) { const px = hX(row, c), py = hY(row) + (o.dy || 0); if (typeof v === 'string') { const [col, kind] = v.slice(1).split(':').map(Number); blit(petSprite(col, kind, HR * SC), px, py, HR); } else bubble(px, py, v, HR, o.face || 'n'); } }
+const howPen = (g, fn) => pen(g, g.getTransform().a, fn);
+const HOW = [
+  (g, H) => howPen(g, () => {   // 手指按住拖一拖：虛線跟著轉，瞄準兩顆紅色旁邊
+    howField(g, H); howCells(HOW_TOP); howCells(HOW_RED.map(([r, c]) => [r, c, 0])); howCells(HOW_HANG);
+    bubble(HOW_GUN.x, HOW_GUN.y, 0, HR);
+    const k = H.k(0.12, 0.62), a0 = Math.atan2(-60, 30), a1 = Math.atan2(HOW_SHOT.y - HOW_GUN.y, HOW_SHOT.x - HOW_GUN.x), a = a0 + (a1 - a0) * k;
+    const len = (HOW_GUN.y - HOW_SHOT.y) / Math.sin(-a1), L = k < 1 ? 62 : len;
+    for (let d = 12; d < L - (k >= 1 ? HR * 0.6 : 0); d += 7) { g.fillStyle = '#fff'; g.beginPath(); g.arc(HOW_GUN.x + Math.cos(a) * d, HOW_GUN.y + Math.sin(a) * d, 2.4, 0, TAU); g.fill(); g.fillStyle = COLORS[0].c; g.beginPath(); g.arc(HOW_GUN.x + Math.cos(a) * d, HOW_GUN.y + Math.sin(a) * d, 1.6, 0, TAU); g.fill(); }
+    if (k >= 1) { g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.setLineDash([3, 2]); g.beginPath(); g.arc(HOW_SHOT.x, HOW_SHOT.y, HR - 1, 0, TAU); g.stroke(); g.setLineDash([]); }
+    const fx = a => [HOW_GUN.x + Math.cos(a) * 34, HOW_GUN.y + Math.sin(a) * 34];
+    H.drag([fx(a0), fx(a0 + (a1 - a0) * 0.5), fx(a1)], { a: 0.12, b: 0.62, size: 0.62 });
+  }),
+  (g, H) => howPen(g, () => {   // 放開：泡泡飛上去黏住，三顆紅色一起破掉
+    howField(g, H); howCells(HOW_TOP); howCells(HOW_HANG);
+    const f = H.still ? 1 : H.k(0, 0.38), pop = H.still ? 0.45 : H.k(0.4, 0.8);
+    const reds = [...HOW_RED.map(([r, c]) => [hX(r, c), hY(r)]), [HOW_SHOT.x, HOW_SHOT.y]];
+    if (f < 1) { bubble(HOW_GUN.x + (HOW_SHOT.x - HOW_GUN.x) * f, HOW_GUN.y + (HOW_SHOT.y - HOW_GUN.y) * f, 0, HR); reds.pop(); }
+    for (const [px, py] of reds) { if (pop >= 1) continue; g.globalAlpha = 1 - pop * 0.8; bubble(px, py, 0, HR * (1 + pop * 0.4), pop > 0 ? 'h' : 'n'); g.globalAlpha = 1; }
+    if (pop > 0.2) for (const [px, py] of reds) for (let i = 0; i < 4; i++) { const an = i * 1.57 + 0.5, d = 6 + pop * 7; H.spark(px + Math.cos(an) * d, py + Math.sin(an) * d, 3.2, H.still ? 1 : 1 - pop * 0.5); }
+    if (!H.still && f < 0.25) H.hand(64, 58, { size: 0.6, alpha: 1 - f * 4 });   // 手指剛放開
+  }),
+  (g, H) => howPen(g, () => {   // 沒有黏住的泡泡掉下來，小動物被救出來
+    howField(g, H); howCells(HOW_TOP);
+    const f = H.still ? 0.75 : H.k(0.05, 0.5), free = H.still ? 1 : H.k(0.5, 0.9);
+    if (free <= 0) howCells(HOW_HANG, { dy: f * 46, face: 'w' });
+    else {
+      bubble(hX(1, 1) - 12, hY(1) + 46 + 3, 1, HR, 'w');
+      const fy = 68 - free * 16, fxp = hX(2, 2) + 6;
+      dBalloon(fxp + 1, fy - 8, 0.62); blit(friendSprite(3, 'happy', 10 * SC), fxp, fy, 10);
+      dHeart(fxp - 13, fy - 8, 3); dHeart(fxp + 14, fy - 2, 2.6);
+    }
+    if (!H.still && f > 0 && f < 1) for (const sd of [-1, 1]) { g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(hX(1, 1) + sd * 11, hY(1) + f * 46 - 10); g.lineTo(hX(1, 1) + sd * 11, hY(1) + f * 46 - 2); g.stroke(); }
+  }),
+  '⭐',
+];
 // ---------- flow ----------
 function levelClear() {
   state = 'between'; const bonus = 100 + level * 50; score += bonus; hud(); MG.sfx('win'); setTimeout(() => MG.sfx('yay'), 250);
   MG.record('bubble', score); MG.store.set('bubble.level', Math.max(MG.store.get('bubble.level', 1), level + 1));
   const done = MG.store.get('bubble.done', {}); done[level] = 1; MG.store.set('bubble.done', done);
+  MG.store.set('bubble.pickLevel', level < NLEVELS ? level + 1 : 1);   // 選關畫面下次直接停在下一關（就算沒按「下一關」）
   MG.fx.burst(W / 2, 260, { n: 40, colors: COLORS.map(c => c.c), speed: 260, up: 120, size: 6, shape: 'star', life: 1.2 });
   winT = 0.001; startCeleb();
   const why = LV.pet ? '小動物全部救出來了！' : LV.color ? '指定的顏色全部清光了！' : '';
-  const friendsLine = petKinds.length ? `<p>救出了 ${petKinds.map(k => FRIENDS[k]).join('、')} 💗</p>` : '';
-  setTimeout(() => MG.panel({
+  // 救出來的朋友用圖畫出來（還不認字也看得懂），下面保留名字
+  const friendsLine = petKinds.length ? `<p class="bb-friends">${petKinds.map(k => `<img alt="" src="${friendImg(k)}">`).join('')}</p><p>救出了 ${petKinds.map(k => FRIENDS[k]).join('、')} 💗</p>` : '';
+  // 過關畫面晚 1.3 秒才出來：這段時間按了 ☰ 去選別關（或已經開始玩別關），就不要再蓋上舊的過關畫面
+  setTimeout(() => state === 'between' && MG.panel({
     title: `第 ${level} 關過關！`, html: `<p>${why}過關獎勵 +${bonus}</p>${friendsLine}<div class="big">${score} 分</div>` +
       (level < NLEVELS ? `<p>${nextNote(level + 1)}</p>` : `<p>全部 ${NLEVELS} 關都過了，你是泡泡龍大師！</p>`),
     buttons: [{ label: level < NLEVELS ? '下一關' : '回到第 1 關', on: () => { const n = level < NLEVELS ? level + 1 : 1; MG.store.set('bubble.pickLevel', n); go(n); } }, { label: '選關卡', alt: true, on: menu }],
@@ -1272,12 +1557,12 @@ function menu() {
   state = 'ready';
   const done = MG.store.get('bubble.done', {});
   MG.choose({
-    id: 'bubble', title: '噗噗泡泡龍',
-    html: `<p>瞄準後發射泡泡，碰到<b>三個以上一樣顏色</b>就會破掉，沒黏住的泡泡會一起掉下來！順便把關在泡泡裡的小動物救出來。</p><p>一路從 🐠 海底、☁️ 天空、🍭 糖果屋、🍄 森林、🌙 星空玩到 ⛄ 雪國。第 21 關起有新玩法：🐣 救小動物、💣 炸彈、🎨 指定顏色、🌈 彩虹、✂️ 吊吊泡泡、🧊 冰凍、⚡ 閃電；第 41 關起還有 💖 形狀泡泡、🌊 泡泡擠下來、🎈 搖搖泡泡，最後是 🏆 終極大挑戰！</p>${('ontouchstart' in window) && innerWidth > innerHeight && innerHeight < 500 ? '<p class="new">📱 把手機直放，泡泡會更大！</p>' : ''}`,
+    id: 'bubble', title: '噗噗泡泡龍', how: HOW,
+    html: `<p>瞄準後發射泡泡，碰到<b>三個以上一樣顏色</b>就會破掉，沒黏住的泡泡會一起掉下來！順便把關在泡泡裡的小動物救出來。</p><p>一路從 🐠 海底、☁️ 天空、🍭 糖果屋、🍄 森林、🌙 星空玩到 ⛄ 雪國。第 21 關起有新玩法：🐣 救小動物、💣 炸彈、🎨 指定顏色、🌈 彩虹、✂️ 吊吊泡泡、🧊 冰凍、⚡ 閃電；第 41 關起還有 💖 形狀泡泡、🌊 泡泡擠下來、🎈 搖搖泡泡，最後是 🏆 終極大挑戰！🆕 第 49 關起有 🪄 魔法棒泡泡和 🦎 變色泡泡！</p>${('ontouchstart' in window) && innerWidth > innerHeight && innerHeight < 500 ? '<p class="new">📱 把手機直放，泡泡會更大！</p>' : ''}`,
     modesTitle: '天花板',
     picks: [{ key: 'diff', title: '難度', def: 'normal', options: [{ id: 'easy', label: '🐣 簡單', sub: '顏色少、瞄準線完整' }, { id: 'normal', label: '⭐ 普通', sub: '瞄準線只到第一次反彈' }, { id: 'hard', label: '🔥 困難', sub: '顏色多、石頭多、瞄準線很短' }] }],
     modes: [{ id: 'relax', label: '🐢 慢慢玩', sub: '天花板不會往下降' }, { id: 'timed', label: '⏬ 天花板會降', sub: '一直沒消除天花板會下降' }],
-    levels: { count: NLEVELS, max: NLEVELS, label: n => { const L = LT[n], th = TH[themeOf(n)]; return (L && NEWS[L.k] ? `${n}（${NEWS[L.k][0]} ${NEWS[L.k][1]}）` : `${n}（${th.icon} ${th.name}）`) + (done[n] ? ' ✓' : ''); }, short: n => { const L = LT[n]; return `${n}${L && NEWS[L.k] ? NEWS[L.k][0] : (n - 1) % 4 === 0 ? TH[themeOf(n)].icon : ''}${done[n] ? '✓' : ''}`; } },
+    levels: { count: NLEVELS, max: NLEVELS, fresh: n => n > OLDN && !done[n], label: n => { const L = LT[n], th = TH[themeOf(n)]; return (L && NEWS[L.k] ? `${n}（${NEWS[L.k][0]} ${NEWS[L.k][1]}）` : `${n}（${th.icon} ${th.name}）`) + (done[n] ? ' ✓' : ''); }, short: n => { const L = LT[n]; return `${n}${L && NEWS[L.k] ? NEWS[L.k][0] : (n - 1) % 4 === 0 ? TH[themeOf(n)].icon : ''}${done[n] ? '✓' : ''}`; } },
     keys: '手指按住拖曳瞄準、放開發射　電腦：滑鼠瞄準點擊，或 <kbd>←</kbd><kbd>→</kbd> 瞄準、<kbd>空白鍵</kbd> 發射、<kbd>S</kbd> 交換',
     playing: () => state === 'play',
     start: (m, lv, pk) => start(m, lv, pk),
@@ -1287,7 +1572,7 @@ score = 0; newLevel(1); menu();
 window.BBT = { toClient(px, py) { const r = cv.getBoundingClientRect(), k = (r.width - 6) / CW; return { x: r.left + 3 + (FX + (px - VX0) * FS) * k, y: r.top + 3 + (FY + (py - VY0) * FS) * k }; }, get swapBtn() { return SWAPB; }, get nxt() { return nxt; }, get state() { return state; }, pops: () => pops.map(p => p.t), grid: () => grid.map(r => r.slice()), cell: (r, c) => ({ x: gx(r, c), y: cy(r) }), get cur() { return cur; }, get shot() { return !!shot; }, SHOOT,
   aimAt(px, py) { aim = Math.max(-Math.PI + 0.16, Math.min(-0.16, Math.atan2(py - SHOOT.y, px - SHOOT.x))); }, fire: () => fire(), setCur(c) { cur = c; },
   // levels 21+ and a simple greedy player for the tests
-  get info() { return { level, diff, mode, theme, lay: LAY, type: LV.k || '', pets: petsLeft(), friends: petKinds.length, saved: saved.length, target, targetLeft: target >= 0 ? targetLeft() : 0, left: countLeft(), ice: ice.flat().filter(Boolean).length, bombs: grid.flat().filter(v => v === BOMB).length, bolts: grid.flat().filter(v => v === BOLT).length, rainbow: cur === RAINBOW || nxt === RAINBOW, pushLeft, pushShots, sway: !!LV.sway, swayAmp: swA, SX, shape: LV.shape || '' }; },
+  get info() { return { level, diff, mode, theme, lay: LAY, type: LV.k || '', pets: petsLeft(), friends: petKinds.length, saved: saved.length, target, targetLeft: target >= 0 ? targetLeft() : 0, left: countLeft(), ice: ice.flat().filter(Boolean).length, bombs: grid.flat().filter(v => v === BOMB).length, bolts: grid.flat().filter(v => v === BOLT).length, wands: grid.flat().filter(v => v === WAND).length, cham: cham.flat().filter(Boolean).length, chamCols: grid.flat().filter((v, i) => cham.flat()[i]), rainbow: cur === RAINBOW || nxt === RAINBOW, pushLeft, pushShots, sway: !!LV.sway, swayAmp: swA, SX, shape: LV.shape || '' }; },
   go: n => go(n), setDiff(d) { diff = d; }, setMode(m) { mode = m; }, swap: () => swap(), win: () => { if (state === 'play') levelClear(); },
   get level() { return level; },
   sim(a) {   // follows the shot, including a 🎈 bunch that keeps swinging while it flies
@@ -1311,6 +1596,7 @@ window.BBT = { toClient(px, py) { const r = cv.getBoundingClientRect(), k = (r.w
       best = Math.max(best, v);
     }
     if (neighbors(r, c).some(([p, q]) => grid[p][q] === BOMB || grid[p][q] === BOLT)) best += 9;
+    if (neighbors(r, c).some(([p, q]) => grid[p][q] === WAND) && isCol(col)) best += 4 + grid.flat().filter(v => v === col).length;
     if (rowY(r) + R >= DANGER - 2) best -= 100;
     return best - r * 0.25;
   },
