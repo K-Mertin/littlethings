@@ -140,6 +140,8 @@ const UI = {
       (tabs.length ? `<div class="tabs">${tabs.map(([v, n]) => `<button data-a="tab" data-v="${v}" class="${v === tb ? 'on' : ''}">${n}</button>`).join('')}</div>` : '') +
       `<div class="pb">${body}</div>`;
     this.pnl.querySelector('.pb').scrollTop = sc;
+    const tr = this.pnl.querySelector('.tabs'), on = tr && tr.querySelector('.on'); // 分頁太多放不下時，把選到的那一頁捲進來
+    if (on) tr.scrollLeft = on.offsetLeft - (tr.clientWidth - on.offsetWidth) / 2;
   },
   img(c, s = 3, cls = '') { return `<img class="px ${cls}" src="${Art.url(c, s)}" alt="">`; },
   p_build(tb) {
