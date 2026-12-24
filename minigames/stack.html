@@ -16,6 +16,7 @@
   html.mg-big .mg-bar .bx2{display:none}
 }
 @media (max-width:380px){html.mg-big .mg-bar{gap:3px;padding-left:3px;padding-right:3px}html.mg-big .mg-bar a.back{font-size:14px;padding:0 6px}html.mg-big .mg-bar .stat{font-size:13px;padding:3px 5px}html.mg-big .mg-barbtn:not(.mg-menu){padding:0 6px!important}}
+.stk-demo{display:block;margin:.2em auto .4em;width:min(100%,330px);height:auto}
 @media (max-width:440px){.mg-bar button{flex-shrink:0}}
 @media (max-width:380px){.mg-bar .bx2{display:none}.mg-bar{gap:4px;padding-left:4px;padding-right:4px}}
 </style>
@@ -120,21 +121,39 @@ const LEVELS = [
   { n: '紅綠藍', b: 'house', gt: 'colors', rb: [0, 2, 3], g: 6, w: 1.2, sp: [115, 2, 140], pw: 7, mk: '🌈' },
   { n: '按住搖搖蛋糕', b: 'cake', gt: 'floors', g: 10, w: 1.15, sp: [100, 3, 170], pw: 6, hold: 1, sway: 0.35, mk: '✋' },
   { n: '彩虹高高樓', b: 'house', gt: 'colors', rb: [0, 1, 2, 3, 4, 5, 6], g: 7, w: 1.2, sp: [120, 2, 150], pw: 6, wind: 0.3, mk: '🌈' },
+  // ---- 🆕 47+: 🐦 小鳥飛過（小鳥在吊著的樓層和樓頂中間飛過去；牠在樓層下面時放下去會撞到牠，樓層會被吊鉤拉回去，等牠飛走再放）----
+  // bird = 小鳥多常來、飛多快（0..1）
+  { n: '小鳥飛過來', b: 'house', gt: 'floors', g: 6, w: 1.25, sp: [92, 2, 140], pw: 7, bird: 0.35, mk: '🐦' },
+  { n: '海鷗燈塔', b: 'light', gt: 'floors', g: 8, w: 1.15, sp: [100, 3, 160], pw: 6, bird: 0.5, mk: '🐦' },
+  { n: '小鳥和星星', b: 'cake', gt: 'targets', g: 4, w: 1.2, sp: [92, 2, 150], pw: 7, tw: 10, bird: 0.45, mk: '🎯' },
+  { n: '樹屋小鳥', b: 'tree', gt: 'floors', g: 10, w: 1.1, sp: [105, 3, 180], pw: 6, bird: 0.6, sx: { rubber: 0.2 }, mk: '🐦' },
+  { n: '按住等小鳥', b: 'house', gt: 'floors', g: 8, w: 1.15, sp: [100, 3, 170], pw: 6, hold: 1, bird: 0.55, mk: '✋' },
+  { n: '彩虹小鳥', b: 'cake', gt: 'colors', rb: [0, 3, 2], g: 5, w: 1.25, sp: [110, 1, 130], pw: 7, bird: 0.4, mk: '🌈' },
+  { n: '搖搖鳥巢', b: 'hive', gt: 'floors', g: 12, w: 1.05, sp: [110, 4, 200], pw: 6, sway: 0.5, bird: 0.7, mk: '🌊' },
+  { n: '小鳥大考驗', b: 'castle', gt: 'floors', g: 16, w: 1, sp: [115, 4, 220], pw: 5, bird: 0.9, gust: 0.4, sx: { gold: 0.1, glass: 0.15 }, mk: '🏆' },
 ];
 // 🌈 colour names (HUES order) for the colour levels
 const HUE_NM = ['Red', 'Orange', 'Green', 'Blue', 'Purple', 'Pink', 'Mint'], HUE_EM = ['🔴', '🟠', '🟢', '🔵', '🟣', '🩷', '🩵'];
 const ENDLESS = LEVELS.length + 1;
-// ♾️ was number 41 before the ✋🌈 levels came in
-if (!MG.store.get('stack.v3', false)) { if (MG.store.get('stack.pickLevel', 1) === 41) MG.store.set('stack.pickLevel', ENDLESS); MG.store.set('stack.v3', true); }
+// ♾️ 一直蓋的編號會跟著關卡數變：v2 以前是 41，v3（✋🌈）是 47，v4（🐦）起是 LEVELS.length + 1
+// 選關記住的「上次那一格」和 🎟️ 印章（tried.stack 的 'L47'）都要跟著搬到新的 ♾️，不然會變成「已經玩過新的第 47 關」
+{ const OLD = !MG.store.get('stack.v3', false) ? 41 : !MG.store.get('stack.v4', false) ? 47 : 0;
+  if (OLD && OLD !== ENDLESS) {
+    if (MG.store.get('stack.pickLevel', 1) === OLD) MG.store.set('stack.pickLevel', ENDLESS);
+    const tr = MG.store.get('tried.stack', []);
+    if (Array.isArray(tr) && tr.includes('L' + OLD)) MG.store.set('tried.stack', [...new Set(tr.map(k => k === 'L' + OLD ? 'L' + ENDLESS : k))]);
+  }
+  MG.store.set('stack.v3', true); MG.store.set('stack.v4', true); }
 let cHit = 0;
 const wantHue = () => L && L.rb ? L.rb[cHit % L.rb.length] : -1;
-let level = ENDLESS, L = null, mode = 'normal', pTot = 0, streak = 0, topper = 0, tHit = 0, calm = 1, calmS = 1, tgt = null, lift = 0;
+let level = ENDLESS, L = null, mode = 'normal', pTot = 0, streak = 0, bestRun = 0, topper = 0, tHit = 0, calm = 1, calmS = 1, tgt = null, lift = 0;
 const bld = () => L ? L.b : 'house';
 const skyK = () => L && L.b === 'rocket' && L.gt === 'floors' ? 50 / L.g : L && L.gt === 'floors' ? Math.max(1, 18 / L.g) : 1;    // 🚀 reaches outer space at the top, short towers still see the sunset
 const lvName = n => n === ENDLESS ? '♾️ 一直蓋' : `${BLD[LEVELS[n - 1].b].ic} ${LEVELS[n - 1].n}`;
 const goalTxt = () => L.gt === 'colors' ? `🌈 ${cHit}/${L.g}` : L.gt === 'floors' ? `${BLD[L.b].ic} ${floors.length - 1}/${L.g}` : L.gt === 'perfects' ? `🌟 ${pTot}/${L.g}` : L.gt === 'targets' ? `🎯 ${tHit}/${L.g}` : `🔥 ${streak}/${L.g}`;
 const goalDone = () => !L ? 0 : L.gt === 'colors' ? cHit / L.g : L.gt === 'floors' ? (floors.length - 1) / L.g : L.gt === 'perfects' ? pTot / L.g : L.gt === 'targets' ? tHit / L.g : streak / L.g;
 
+let birds = [], birdT = 0, birdSide = 1;   // 🐦 小鳥（第 47 關起）
 let floors, mover, debris, camY, camT, state = 'ready', t = 0, perfect = 0, pops = [], shake = 0, stars = [], sky = [], picCache = null, fireT = 0, puffs = [], curF = null, heroM = null, heroMT = 0;
 const heroSay = (m, d = 1) => { heroM = m; heroMT = d; };   // 駕駛艙裡的主角表情：love / wink / ouch …
 function dust(cx, y, dir, n = 6) { for (let i = 0; i < n; i++) puffs.push({ x: cx, y: y - Math.random() * 4, vx: dir * MG.rand(30, 120) * kx, vy: -MG.rand(4, 34), r: MG.rand(4, 8) * kx, life: 0, max: MG.rand(0.45, 0.8), k: 0 }); }
@@ -145,9 +164,70 @@ const swayK = () => L && L.sway ? L.sway * (mode === 'relax' ? 0.6 : 1) * calmS 
 const swOff = (n, tt = t) => { const s = swayK(); return s ? Math.sin(tt * 1.6) * Math.min(n * 4, 44) * kx * s : 0; };
 const gustNow = (tt = t) => L && L.gust ? L.gust * (mode === 'relax' ? 0.6 : 1) * (Math.sin(tt * 0.75) * 0.8 + Math.sin(tt * 1.9 + 1) * 0.35) : 0;
 
+// ---------- 🐦 小鳥：從吊著的樓層和樓頂中間飛過去 ----------
+// 小鳥在「吊著的樓層」和「樓頂」中間那一條空隙飛過去；樓層掉下去時碰到小鳥 → 小鳥嚇一跳飛走，樓層被吊鉤拉回去（不會少一層，只是要等一下）
+const birdK = () => L && L.bird ? L.bird : 0;
+const birdY = () => floorY(floors.length - 1) - HANG * 0.5;   // 空隙的正中間（世界座標）
+const birdR = () => Math.max(9, Math.min(HANG * 0.3, FH * 0.42));   // 小鳥身體半徑
+// 每種樓配一種看得清楚的小鳥：大樓黃色金絲雀、燈塔白海鷗、樹屋橘色知更鳥、蛋糕和蜂蜜塔藍色小鳥、城堡紅色小鳥
+const BIRD_C = { light: ['#ffffff', '#d6dfec', '#ffb02a'], tree: ['#ff8a5c', '#ffe3c8', '#ffb02a'], cake: ['#4cb0f0', '#e6f6ff', '#ffb02a'], hive: ['#4cb0f0', '#e6f6ff', '#ff8a2a'], castle: ['#ff6f6f', '#ffe6e0', '#ffb02a'] };
+const birdCol = () => BIRD_C[bld()] || ['#ffcf3a', '#fff6c8', '#ff8a2a'];
+function birdGap() { const k = birdK(); return MG.rand(0.75, 1.3) * (3.6 - 2.2 * k) * (mode === 'relax' ? 1.4 : 1); }
+function birdStep(dt) {
+  const k = birdK(); if (!k) return;
+  for (const b of birds) {
+    b.ph += dt * (b.hit ? 30 : 16); b.x += b.dir * b.sp * dt;
+    if (b.hit) { b.vy += 90 * dt; b.y += b.vy * dt; b.hit += dt; b.rot = -b.dir * Math.PI * 2 * Math.min(1, b.hit / 0.7); }   // 嚇一跳：翻個跟斗往上飛走
+    else b.y = birdY() + Math.sin(b.ph * 0.35) * 2.5;
+  }
+  birds = birds.filter(b => b.x > -90 * kx && b.x < CW + 90 * kx && b.hit < 2.5);
+  if (state !== 'play' || !mover) return;
+  if (!birds.length && (birdT -= dt) <= 0) {   // 來一隻新的小鳥（難的關卡有時一次兩隻），從左邊或右邊飛進來
+    birdSide = Math.random() < 0.65 ? -birdSide : birdSide;
+    const dir = birdSide, sp = (150 + 90 * k) * kx * (mode === 'relax' ? 0.8 : 1), n = k >= 0.8 && Math.random() < 0.4 ? 2 : 1;
+    for (let i = 0; i < n; i++) birds.push({ x: dir > 0 ? -50 * kx - i * 58 * kx : CW + 50 * kx + i * 58 * kx, y: birdY(), dir, sp, ph: Math.random() * 6, hit: 0, vy: 0, rot: 0 });
+    birdT = birdGap(); MG.note(1760, 0.08, 0.045); MG.note(2093, 0.08, 0.04, 0.09);   // 啾啾
+  }
+}
+// 掉下去的樓層現在有沒有碰到小鳥？
+function birdHit() {
+  if (!birds.length || !mover || mover.bounce) return null;
+  const r = birdR(), top = mover.y, bot = mover.y + FH;
+  for (const b of birds) if (!b.hit && bot >= b.y - r * 0.8 && top <= b.y + r * 0.8 && mover.x < b.x + r * 1.1 && mover.x + mover.w > b.x - r * 1.1) return b;
+  return null;
+}
+function bonk(b) {   // 撞到小鳥：小鳥嚇一跳飛走、掉幾根羽毛，樓層被吊鉤拉回去
+  HOOK.bonks++;
+  const c = birdCol();
+  b.hit = 0.001; b.vy = -240; b.sp = Math.max(b.sp, 120 * kx) * 1.5;
+  MG.fx.burst(b.x, b.y, { n: 12, colors: [c[0], c[1], '#fff'], speed: 120, up: 60, size: 5, grav: 90, life: 1, shape: 'sq' });
+  mover.falling = false; mover.vy = 0; mover.y = Math.min(mover.y, b.y - birdR() - FH); if (mover.drift && !mover.hold) mover.x = mover.x0;
+  mover.bonk = 0.5; perfect = 0; streak = 0;
+  MG.sfx('boing'); snd('whoosh'); MG.note(2350, 0.07, 0.05); MG.note(1980, 0.09, 0.05, 0.07);
+  heroSay('ouch', 1.1); say('Oops! 🐦', floorY(floors.length - 1) - HANG - 20, '#2f86b8'); shake = 0.1; hud();
+}
+function drawBird(b, r = birdR()) {   // 圓滾滾的小鳥：身體、肚子、眼睛、嘴巴、會拍的翅膀（撞到時眼睛變成 ×）
+  const c = birdCol(), fl = Math.sin(b.ph) * 0.9;
+  x.save(); x.translate(b.x, b.y); x.rotate(b.rot); x.scale(b.dir, 1);
+  const sh = b.sh != null ? b.sh : floors ? floorY(floors.length - 1) - b.y : 0;   // 影子落在樓頂上：看得出小鳥就在樓頂上面
+  if (!b.hit && !b.rot && sh > r) { x.fillStyle = 'rgba(40,40,70,.15)'; x.beginPath(); x.ellipse(0, sh - 1, r * 0.8, r * 0.2, 0, 0, 7); x.fill(); }
+  x.lineJoin = 'round'; x.strokeStyle = 'rgba(40,40,70,.55)'; x.lineWidth = Math.max(1.2, r * 0.1);
+  x.fillStyle = rgb(shade(c[0].match(/\w\w/g).map(h => parseInt(h, 16)), -0.12));   // 尾巴
+  x.beginPath(); x.moveTo(-r * 0.8, -r * 0.1); x.lineTo(-r * 1.55, -r * 0.55); x.lineTo(-r * 1.45, r * 0.2); x.closePath(); x.fill(); x.stroke();
+  x.fillStyle = c[0]; x.beginPath(); x.ellipse(0, 0, r * 1.05, r * 0.9, 0, 0, 7); x.fill(); x.stroke();
+  x.fillStyle = c[1]; x.beginPath(); x.ellipse(r * 0.2, r * 0.32, r * 0.62, r * 0.45, 0, 0, 7); x.fill();
+  x.fillStyle = c[2]; x.beginPath(); x.moveTo(r * 0.95, -r * 0.2); x.lineTo(r * 1.45, r * 0.02); x.lineTo(r * 0.95, r * 0.22); x.closePath(); x.fill();
+  if (b.hit) { x.strokeStyle = '#2a2a3a'; x.lineWidth = Math.max(1.4, r * 0.12); const ex = r * 0.45, ey = -r * 0.25, q = r * 0.15; x.beginPath(); x.moveTo(ex - q, ey - q); x.lineTo(ex + q, ey + q); x.moveTo(ex + q, ey - q); x.lineTo(ex - q, ey + q); x.stroke(); }
+  else { x.fillStyle = '#2a2a3a'; x.beginPath(); x.arc(r * 0.45, -r * 0.25, r * 0.15, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.arc(r * 0.5, -r * 0.31, r * 0.06, 0, 7); x.fill(); }
+  x.fillStyle = 'rgba(255,120,150,.55)'; x.beginPath(); x.ellipse(r * 0.35, r * 0.12, r * 0.16, r * 0.1, 0, 0, 7); x.fill();
+  x.fillStyle = rgb(shade(c[0].match(/\w\w/g).map(h => parseInt(h, 16)), -0.18)); x.strokeStyle = 'rgba(40,40,70,.55)';   // 翅膀
+  x.beginPath(); x.moveTo(-r * 0.5, -r * 0.1); x.quadraticCurveTo(-r * 0.1, -r * (0.2 + 1.2 * fl), r * 0.35, -r * 0.05); x.quadraticCurveTo(-r * 0.05, r * 0.25, -r * 0.5, -r * 0.1); x.closePath(); x.fill(); x.stroke();
+  x.restore();
+}
+
 function reset() {
   floors = [{ x: CW / 2 - BASEW / 2, w: BASEW, n: 0, seed: 1, px: 0 }];
-  debris = []; camY = 0; camT = 0; perfect = 0; pTot = 0; cHit = 0; streak = 0; topper = 0; tHit = 0; calm = 1; calmS = 1; tgt = null; lift = 0; pops = []; puffs = []; heroM = null; heroMT = 0; MG.fx.clear();
+  debris = []; camY = 0; camT = 0; perfect = 0; pTot = 0; cHit = 0; streak = 0; bestRun = 0; topper = 0; birds = []; birdT = 1.2; tHit = 0; calm = 1; calmS = 1; tgt = null; lift = 0; pops = []; puffs = []; heroM = null; heroMT = 0; MG.fx.clear();
   // things in the sky, at different heights (in floors): birds and balloons low down, planes higher, then satellites, planets and a UFO
   sky = [];
   const K = skyK();
@@ -225,7 +305,7 @@ function land() {
   const gold = m.sp === 'gold';
   const pxOf = lx => (m.px || 0) + (lx - m.x);   // 🖼️ which part of the picture this piece shows
   if (Math.abs(off) < pw || gold) {      // perfect (or ✨ gold: always snaps on top)
-    perfect++; pTot++; streak++; L0 = topX; Rr = topX + top.w;
+    perfect++; pTot++; streak++; bestRun = Math.max(bestRun, streak); L0 = topX; Rr = topX + top.w;
     let w = top.w;
     if (perfect >= 3 && w < BASEW && !(L && L.b === 'pic')) { w = Math.min(BASEW, w + 10 * kx); L0 -= 5 * kx; perfect = 0; say('Wider! ↔️', floorY(m.n) - 30); MG.sfx('yay'); }
     floors.push({ x: L0 - swOff(m.n), w: Math.max(w, Rr - L0), n: m.n, seed: m.seed, glow: 0.5, squash: 0.25, sp: m.sp, px: m.px, hue: m.hue });
@@ -265,10 +345,17 @@ function land() {
   if (L && goalDone() >= 1) return win();
   spawn();
 }
+function release() {   // ✋ 按住關放開手指／放開按鍵：樓層掉下去（選單開著的時候只停下來，不掉）
+  if (!mover || !mover.hold || !mover.press) return;
+  if (state !== 'play' || MG.panelOpen()) { mover.press = false; return; }
+  drop();
+}
 cv.addEventListener('pointerdown', e => { e.preventDefault(); if (mover && mover.hold) { press(); return; } drop(); });
-for (const ev of ['pointerup', 'pointercancel']) cv.addEventListener(ev, () => { if (mover && mover.hold && mover.press) drop(); });
+// 放開手指要聽整個視窗：滑鼠拖到畫布外面才放開、或手指滑出去，樓層也要掉下來（以前會一直跑到底、要再點一次才掉）
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, release);
+addEventListener('blur', () => { if (mover && mover.press) mover.press = false; });   // 切到別的 App：停下來，不要自己掉
 addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown') { if (state === 'play' && !MG.panelOpen()) { e.preventDefault(); if (mover && mover.hold) { if (!e.repeat) press(); return; } drop(); } } });
-addEventListener('keyup', e => { if ((e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown') && mover && mover.hold && mover.press) drop(); });
+addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown') release(); });
 
 let lastOff = null;
 function aimOff() {   // how far the floor would land from where it should (test helper)
@@ -279,7 +366,13 @@ function aimOff() {   // how far the floor would land from where it should (test
 function bot() {   // test bot: drop when the floor (after the wind and the sway) will sit right on top / on the star
   if (!mover || mover.falling) return;
   if (L && L.rb && mover.hue !== wantHue()) return;   // 🌈 wait for the right colour
-  if (mover.hold && !mover.press) { press(); return; }
+  if (mover.hold && !mover.press) {   // ✋＋🐦：等到下一隻小鳥來之前來得及移過去，才開始按
+    const need = birdK() ? Math.abs(aimOff()) / mover.hsp + 0.5 : 0;
+    if (!birdK() || (!birds.some(b => !b.hit) && birdT > need)) press();
+    return;
+  }
+  if (mover.hold && Math.abs(Math.abs(mover.hx - CW / 2) - mover.hamp) < 0.5 && Math.sign(mover.hx - CW / 2) === mover.dir) { lastOff = null; drop(); return; }   // 移到底了：只好放
+  if (birds.some(b => !b.hit && Math.abs(b.x + b.dir * b.sp * 0.2 - (mover.x + mover.drift + mover.w / 2)) < mover.w / 2 + birdR() * 1.5 + b.sp * 0.12)) { lastOff = null; return; }   // 🐦 等小鳥飛過去
   const off = aimOff();
   if (Math.abs(off) < 1.6 * kx || (lastOff != null && Math.sign(off) !== Math.sign(lastOff) && Math.abs(off) < 3 * kx)) { lastOff = null; drop(); return; }
   lastOff = off;
@@ -292,7 +385,9 @@ function update(dt) {
       mover.vy += 1800 * dt; mover.y += mover.vy * dt;
       if (mover.bounce) { mover.bt += dt; mover.x = mover.bx0 + (mover.bx1 - mover.bx0) * Math.min(1, mover.bt / 0.36); }
       else if (mover.drift) mover.x = mover.x0 + mover.drift * Math.max(0, Math.min(1, (mover.y - mover.y0) / (floorY(mover.n) - mover.y0)));
-      if (mover.y >= floorY(mover.n) && mover.vy > 0) { mover.y = floorY(mover.n); if (mover.bounce) mover.x = mover.bx1; land(); }
+      const hb = birdHit();
+      if (hb) bonk(hb);
+      else if (mover.y >= floorY(mover.n) && mover.vy > 0) { mover.y = floorY(mover.n); if (mover.bounce) mover.x = mover.bx1; land(); }
     } else {
       if (mover.hold) {   // ✋ only moves while the finger is down; stops at the far end
         if (mover.press) mover.hx = Math.max(CW / 2 - mover.hamp, Math.min(CW / 2 + mover.hamp, mover.hx + mover.dir * mover.hsp * dt));
@@ -308,6 +403,8 @@ function update(dt) {
       if (HOOK.auto && Math.abs(mover.y - hangY) < 6) bot();
     }
   }
+  if (mover && mover.bonk) mover.bonk = Math.max(0, mover.bonk - dt);
+  birdStep(dt);
   if (tgt) tgt.pop = Math.min(1, tgt.pop + dt * 3);
   calmS += (calm - calmS) * Math.min(1, dt * 1.5);
   for (const f of floors) if (f.squash) f.squash = Math.max(0, f.squash - dt);
@@ -1060,6 +1157,7 @@ function draw() {
   if (topper) drawTopper(floors[floors.length - 1]);
   x.restore();
   if (bld() === 'hive') { const top = floors[floors.length - 1]; for (let i = 0; i < (state === 'won' ? 9 : 4); i++) { const a = t * (0.9 + i * 0.13) + i * 1.7, cy = floorY(Math.max(0, top.n - (i % 4) * 2)) + FH / 2; bee(CW / 2 + Math.cos(a) * (top.w / 2 + 22 + i * 6), cy + Math.sin(a * 2) * 14, 0.9 * Math.min(1.3, kx)); } }
+  for (const b of birds) if (!b.hit) drawBird(b);
   for (const d of debris) { x.save(); x.translate(d.x + d.w / 2, d.y + FH / 2); x.rotate(d.rot); block(-d.w / 2, -FH / 2, d.w, d.n, d.seed, 0.95, 0, d.sp, d.px); x.restore(); }
   // 🎯 the star to aim at
   if (tgt && mover && state === 'play') {
@@ -1082,7 +1180,9 @@ function draw() {
     const hookY = mover.falling ? hangY - Math.max(0, mover.y - hangY) * 0.3 - 10 : my - 14;
     hookInfo = [mover.falling ? (mover.x0 + mover.w / 2) : cx, hookY + camY, my + camY, mover.falling ? 0 : Math.min(mover.w, 120)];
     { const top = floors[floors.length - 1], tx = top.x + swOff(top.n), dd = mover.falling ? 0 : mover.drift, a = Math.max(tx, mover.x + dd), b2 = Math.min(tx + top.w, mover.x + mover.w + dd); if (b2 > a) { x.fillStyle = 'rgba(40,30,70,.17)'; x.fillRect(a, floorY(top.n), b2 - a, 4); } }   // 吊著的樓層投在樓頂的影子
+    if (mover.bonk) { x.save(); x.translate(mover.x + mover.w / 2, my); x.rotate(Math.sin(mover.bonk * 34) * 0.06 * mover.bonk / 0.5); x.translate(-mover.x - mover.w / 2, -my); }   // 撞到小鳥：樓層晃一晃
     block(mover.x, my, mover.w, mover.hue != null ? mover.hue + 7 : mover.n, mover.seed, 1, 0, mover.sp, mover.px);
+    if (mover.bonk) x.restore();
     if (mover.hues && !mover.falling && mover.hue === wantHue()) { x.strokeStyle = `rgba(255,255,255,${0.7 + Math.sin(t * 12) * 0.3})`; x.lineWidth = 4; rr(mover.x - 3, my - 3, mover.w + 6, FH + 6, 6); x.stroke(); }
     if (mover.hold && !mover.falling && !mover.press && floors.length < 5) {   // ✋ a hint: hold → it moves this way
       const hx = mover.x + mover.w / 2, hy = my + FH + 24 + Math.sin(t * 5) * 3, d = mover.dir, fs = Math.max(15, TXT(13));
@@ -1098,6 +1198,7 @@ function draw() {
       if (mover.drift && Math.abs(mover.drift) > 3 * kx) { x.save(); x.translate(cx, my + FH + 16); if (mover.drift < 0) x.scale(-1, 1); x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = 3; x.lineCap = 'round'; const len = 10 + Math.min(28, Math.abs(mover.drift) * 0.6); x.beginPath(); x.moveTo(-len, 0); x.lineTo(len, 0); x.moveTo(len - 6, -5); x.lineTo(len, 0); x.lineTo(len - 6, 5); x.stroke(); x.restore(); }
     }
   }
+  for (const b of birds) if (b.hit) drawBird(b);   // 嚇到的小鳥畫在樓層前面，看得到牠翻滾飛走
   for (const p of puffs) {   // 落地灰塵、完美閃光
     if (p.life <= 0) continue; const k = p.life / p.max;
     if (p.k) { const q = p.r * Math.sin(k * Math.PI); x.fillStyle = k < 0.5 ? '#ffffff' : '#fff3a8'; x.beginPath(); x.moveTo(p.x, p.y - q * 1.5); x.quadraticCurveTo(p.x, p.y, p.x + q * 1.1, p.y); x.quadraticCurveTo(p.x, p.y, p.x, p.y + q * 1.5); x.quadraticCurveTo(p.x, p.y, p.x - q * 1.1, p.y); x.quadraticCurveTo(p.x, p.y, p.x, p.y - q * 1.5); x.fill(); }
@@ -1150,7 +1251,7 @@ function drawBadge(climbed) { cachedPanel('badge', panelKey(climbed), 0, 0, Math
 function drawSides0(climbed) {   // 平板：左邊一張大資訊牌（關卡、層數、目標、進度小樓）
   const sw = CX0, pad = Math.max(10, sw * 0.065), cw = sw - pad * 2, big = MG.big;
   const f1 = Math.min(cw * 0.135, TXT(21)), f2 = Math.min(cw * 0.5, TXT(76));
-  const chips = []; if (L) { if (L.sway) chips.push('🌊 搖搖'); if (L.gust) chips.push('🌬️ 轉向風'); if (L.wind) chips.push('💨 風'); if (L.sx) for (const k of Object.keys(L.sx)) chips.push({ gold: '✨ 金磚', glass: '🧊 玻璃', rubber: '🟣 橡皮' }[k]); if (L.b === 'pic') chips.push('🖼️ 拼圖'); if (L.w < 0.9) chips.push('📏 細'); if (L.hold) chips.push('✋ 按住'); }
+  const chips = []; if (L) { if (L.sway) chips.push('🌊 搖搖'); if (L.gust) chips.push('🌬️ 轉向風'); if (L.wind) chips.push('💨 風'); if (L.sx) for (const k of Object.keys(L.sx)) chips.push({ gold: '✨ 金磚', glass: '🧊 玻璃', rubber: '🟣 橡皮' }[k]); if (L.b === 'pic') chips.push('🖼️ 拼圖'); if (L.w < 0.9) chips.push('📏 細'); if (L.hold) chips.push('✋ 按住'); if (L.bird) chips.push('🐦 小鳥'); }
   const chipRows = chips.length ? Math.min(3, Math.ceil(chips.length / 2)) : 0;
   const y0 = JY + 30, baseH = f1 * 6.5 + f2 * 1.1 + (L ? f1 * 2.75 : 0) + chipRows * f1 * 1.3;
   let meterH = L ? Math.min(GROUNDY - 16 - y0 - baseH, f1 * 9.5) : 0; if (meterH < f1 * 3.5) meterH = 0;
@@ -1237,12 +1338,13 @@ const NEWS = {
   hold: ['✋ 按住再放開', '這一關樓層不會自己動！<b>按住畫面</b>，樓層就慢慢往旁邊移；移到對的地方<b>放開手指</b>，它就掉下去了。'],
   colors: ['🌈 看顏色放', '吊車上的樓層每走到邊邊就會<b>換一個顏色</b>！看樓頂上的<b>小旗子</b>是什麼顏色，等樓層變成一樣的顏色（會閃白框）再點一下。顏色對了才算數喔。'],
   narrow: ['📏 細細的樓層', '這一關的樓層比較窄，要更專心對準喔！'],
+  bird: ['🐦 小鳥飛過', '小鳥會從樓頂上面<b>飛過去</b>！小鳥在樓層下面的時候放下去，會撞到小鳥，樓層會被吊鉤<b>拉回去</b>。<b>等小鳥飛走</b>再點一下喔。'],
 };
 function intro() {
-  const ks = ['goal', L.gt, ...Object.keys(L.sx || {}), L.wind ? 'wind' : '', L.gust ? 'gust' : '', L.sway ? 'sway' : '', L.b === 'pic' ? 'pic' : '', L.w < 0.9 ? 'narrow' : '', L.hold ? 'hold' : ''].filter(k => NEWS[k] && !MG.store.get('stack.seen.' + k, false));
+  const ks = ['goal', L.gt, ...Object.keys(L.sx || {}), L.wind ? 'wind' : '', L.gust ? 'gust' : '', L.sway ? 'sway' : '', L.b === 'pic' ? 'pic' : '', L.w < 0.9 ? 'narrow' : '', L.hold ? 'hold' : '', L.bird ? 'bird' : ''].filter(k => NEWS[k] && !MG.store.get('stack.seen.' + k, false));
   if (!ks.length) return false;
   ks.forEach(k => MG.store.set('stack.seen.' + k, true));
-  MG.panel({ title: ks.map(k => NEWS[k][0]).join('＋'), html: ks.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
+  MG.panel({ title: ks.map(k => NEWS[k][0]).join('＋'), html: ks.map(k => `<p>${NEWS[k][1]}</p>` + (DEMO[k] ? `<img class="stk-demo" alt="" src="${demoImg(k)}">` : '')).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
   return true;
 }
 function startLevel(n) {
@@ -1270,7 +1372,7 @@ function gameOver(rested) {
   const n = floors.length - 1; hud();
   if (L) return setTimeout(() => MG.panel({
     title: '沒疊到！',
-    html: `<p>這次蓋了 ${n} 層` + (L.gt === 'floors' ? `（目標 ${L.g} 層）` : L.gt === 'perfects' ? `，完美 ${pTot} 次（目標 ${L.g} 次）` : L.gt === 'targets' ? `，星星 ${tHit} 顆（目標 ${L.g} 顆）` : '') + `</p><p>再試一次！覺得太難可以選 🐢 慢慢玩，沒疊到也可以再放一次。</p>`,
+    html: `<p>這次蓋了 ${n} 層` + (L.gt === 'floors' ? `（目標 ${L.g} 層）` : L.gt === 'perfects' ? `，完美 ${pTot} 次（目標 ${L.g} 次）` : L.gt === 'targets' ? `，星星 ${tHit} 顆（目標 ${L.g} 顆）` : L.gt === 'colors' ? `，對的顏色 ${cHit} 層（目標 ${L.g} 層）` : `，最多連續完美 ${bestRun} 次（目標 ${L.g} 次）`) + `</p><p>再試一次！覺得太難可以選 🐢 慢慢玩，沒疊到也可以再放一次。</p>`,
     buttons: [{ label: '再試一次', on: () => startLevel(level) }, { label: '選關卡', alt: true, on: menu }],
   }), 700);
   const rec = mode === 'relax' ? null : MG.record('stack', n);
@@ -1281,11 +1383,123 @@ function gameOver(rested) {
     buttons: [{ label: '再蓋一次', on: () => startLevel(ENDLESS) }, { label: '選關卡', alt: true, on: menu }],
   }), rested ? 0 : 700);
 }
+// ---------- 圖解（開始畫面最上面）和新玩法的說明圖：用遊戲自己的樓層畫法 ----------
+function miniArt(g, fn) { const keep = x; x = g; try { fn(); } finally { x = keep; } }   // 把遊戲的畫圖函式借來畫在別的畫布上
+function miniBlock(cx, y, w, fh, n, b = 'house', sp = null) {   // 一層樓：中間在 cx、上緣在 y、寬 w、高 fh（畫布單位）
+  const k = fh / FH; x.save(); x.translate(cx - w / 2, y); x.scale(k, k); drawBlock(0, 0, w / k, n, 3 + n * 7, false, b, sp); x.restore();
+}
+function miniHook(cx, y0, hy, w) {   // 吊車的鋼索、黃色吊鉤、兩條吊帶拉到樓層上緣（hy = 樓層上緣）
+  x.strokeStyle = '#3a3f52'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(cx - 1.6, y0); x.lineTo(cx - 1.6, hy - 9); x.moveTo(cx + 1.6, y0); x.lineTo(cx + 1.6, hy - 9); x.stroke();
+  x.fillStyle = '#ffb000'; x.strokeStyle = '#8a5a00'; x.lineWidth = 1; rr(cx - 5, hy - 12, 10, 6, 2); x.fill(); x.stroke();
+  x.strokeStyle = 'rgba(74,79,98,.85)'; x.lineWidth = 1; x.beginPath(); x.moveTo(cx, hy - 6); x.lineTo(cx - w * 0.38, hy); x.moveTo(cx, hy - 6); x.lineTo(cx + w * 0.38, hy); x.stroke();
+}
+function miniJib(w) {   // 最上面的黃色吊臂
+  x.fillStyle = '#ffd23f'; x.fillRect(0, 2, w, 5); x.strokeStyle = '#a86c00'; x.lineWidth = 1; x.strokeRect(-1, 2, w + 2, 5);
+  x.beginPath(); for (let i = 0; i < w; i += 8) { x.moveTo(i, 7); x.lineTo(i + 4, 2); x.lineTo(i + 8, 7); } x.stroke();
+}
+function miniScene(g, H, gy = 86) { H.bg('#9fd8ff', '#e8f6ff'); g.fillStyle = '#7cc45a'; g.fillRect(0, gy, 100, 100 - gy); g.fillStyle = '#5ea844'; g.fillRect(0, gy, 100, 2); }
+const HOW_FH = 12, HOW_W = 52;
+const HOW = { label: '圖解：樓層吊在吊車上左右移動，點一下就放下來，疊到旗子那麼高就完成了', panels: [
+  (g, H) => miniArt(g, () => {   // 1. 樓層吊在吊車上，左右左右地移動
+    miniScene(g, H); miniJib(100);
+    for (let i = 0; i < 2; i++) miniBlock(50, 86 - (i + 1) * HOW_FH, HOW_W, HOW_FH, i);
+    const cx = H.still ? 72 : 50 + Math.sin(H.p * Math.PI * 2) * 24;
+    miniHook(cx, 7, 34, HOW_W); miniBlock(cx, 34, HOW_W, HOW_FH, 2);
+    H.arrow(cx - 8, 53, cx - 26, 53, { width: 3, head: 6 }); H.arrow(cx + 8, 53, cx + 26, 53, { width: 3, head: 6 });
+  }),
+  (g, H) => miniArt(g, () => {   // 2. 點一下：樓層掉下去，剛好疊在上面 🌟
+    miniScene(g, H); miniJib(100);
+    for (let i = 0; i < 2; i++) miniBlock(50, 86 - (i + 1) * HOW_FH, HOW_W, HOW_FH, i);
+    const k = H.k(0.36, 0.5), y = 30 + k * (86 - 3 * HOW_FH - 30);
+    miniHook(50, 7, k > 0 ? 26 - k * 4 : 30, k > 0 ? 0 : HOW_W);
+    miniBlock(50, y, HOW_W, HOW_FH, 2);
+    if (k >= 1) for (const [sx, sy, d] of [[18, 44, 0], [82, 40, 0.25], [50, 36, 0.5]]) H.spark(sx, sy, 6, H.still ? 1 : Math.abs(Math.sin((H.p + d) * 9)));
+    H.tap(80, 36, { at: 0.34, size: 0.85 });
+  }),
+  (g, H) => miniArt(g, () => {   // 3. 疊到 🏁 旗子那麼高：蓋上屋頂，完成！
+    miniScene(g, H); const top = 86 - 5 * HOW_FH, k = H.k(0.15, 0.4);
+    x.strokeStyle = '#f0b800'; x.lineWidth = 2; x.setLineDash([4, 3]); x.beginPath(); x.moveTo(4, top); x.lineTo(96, top); x.stroke(); x.setLineDash([]);
+    for (const fx of [8, 92]) { x.strokeStyle = '#5a4a3a'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(fx, top); x.lineTo(fx, top - 14); x.stroke(); x.fillStyle = '#ff5a6e'; x.beginPath(); x.moveTo(fx, top - 14); x.lineTo(fx + (fx < 50 ? 10 : -10), top - 11); x.lineTo(fx, top - 7); x.fill(); }
+    for (let i = 0; i < 5; i++) miniBlock(50, 86 - (i + 1) * HOW_FH, HOW_W, HOW_FH, i);
+    if (k > 0) {   // 紅屋頂彈出來
+      const s2 = 0.4 + 0.6 * k + Math.sin(k * Math.PI) * 0.15; x.save(); x.translate(50, top); x.scale(s2, s2);
+      x.fillStyle = '#e8463c'; x.strokeStyle = '#8e2018'; x.lineWidth = 1.5; x.lineJoin = 'round'; x.beginPath(); x.moveTo(-HOW_W / 2 - 4, 0); x.lineTo(0, -18); x.lineTo(HOW_W / 2 + 4, 0); x.closePath(); x.fill(); x.stroke();
+      x.fillStyle = '#fff'; x.beginPath(); x.arc(0, -7, 3, 0, 7); x.fill(); x.restore();
+    }
+    if (k >= 1) for (const [sx, sy, d] of [[22, 12, 0], [78, 10, 0.3], [86, 40, 0.6], [14, 44, 0.45]]) H.spark(sx, sy, 5.5, H.still ? 1 : Math.abs(Math.sin((H.p + d) * 8)));
+  }),
+  '⭐',
+] };
+// 新玩法第一次出現時的說明圖（300×160，兩格）：每格有地面和兩層樓，mark = 'ok' ✅／'no' ❌／null（前 → 後，中間畫箭頭）
+const DFH = 18, DW = 78, DGY = 150, DTOP = DGY - 2 * DFH;
+function demoPanels(b, panels) {
+  panels.forEach((p, i) => {
+    x.save(); x.translate(i * 150, 0);
+    x.fillStyle = p.mark === 'ok' ? '#e6f8ea' : p.mark === 'no' ? '#fdeaea' : '#e8f4ff'; rr(4, 4, 142, 152, 14); x.fill();
+    x.fillStyle = '#7cc45a'; x.fillRect(4, DGY, 142, 6);
+    for (let k = 0; k < 2; k++) miniBlock(75, DGY - (k + 1) * DFH, DW, DFH, k, b);
+    p.fn();
+    x.lineCap = 'round'; x.lineJoin = 'round'; x.lineWidth = 6;
+    if (p.mark === 'ok') { x.strokeStyle = '#2fa84f'; x.beginPath(); x.moveTo(18, 30); x.lineTo(28, 41); x.lineTo(46, 18); x.stroke(); }
+    else if (p.mark === 'no') { x.strokeStyle = '#e8404e'; x.beginPath(); x.moveTo(16, 18); x.lineTo(38, 40); x.moveTo(38, 18); x.lineTo(16, 40); x.stroke(); }
+    x.restore();
+  });
+  if (panels[0].mark == null) { x.fillStyle = '#f08a1c'; x.beginPath(); x.moveTo(141, 70); x.lineTo(159, 80); x.lineTo(141, 90); x.closePath(); x.fill(); }   // 前 ➜ 後
+}
+const dStars = pts => { x.fillStyle = '#ffd23f'; x.strokeStyle = '#e8a400'; x.lineWidth = 1.2; for (const [px, py, r] of pts) { star5(px, py, r); x.fill(); x.stroke(); } };
+const dEmoji = (ch, px, py, size) => { x.save(); x.font = `${size}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(ch, px, py); x.restore(); };
+const dArrow = (x0, y0, x1, y1, col = '#ff8a1c') => { x.strokeStyle = col; x.fillStyle = col; x.lineWidth = 4; x.lineCap = 'round'; x.setLineDash([2, 7]); x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); x.setLineDash([]); const a = Math.atan2(y1 - y0, x1 - x0); x.beginPath(); x.moveTo(x1 + Math.cos(a) * 4, y1 + Math.sin(a) * 4); x.lineTo(x1 - Math.cos(a - 0.6) * 9, y1 - Math.sin(a - 0.6) * 9); x.lineTo(x1 - Math.cos(a + 0.6) * 9, y1 - Math.sin(a + 0.6) * 9); x.closePath(); x.fill(); };
+const dHang = (cx, n = 2, b = 'house', sp = null, w = DW) => { const hy = DTOP - DFH - 34; miniHook(cx, 8, hy, w); miniBlock(cx, hy, w, DFH, n, b, sp); return hy; };
+const DEMO = {
+  bird: () => demoPanels('house', [   // 🐦 小鳥在樓層下面 → ❌；小鳥飛走了 → ✅
+    { mark: 'no', fn: () => { dHang(75); drawBird({ x: 75, y: DTOP - 17, dir: 1, ph: 1.2, hit: 0, rot: 0, sh: 17 }, 10); } },
+    { mark: 'ok', fn: () => { miniBlock(75, DTOP - DFH, DW, DFH, 2); drawBird({ x: 128, y: DTOP - 40, dir: 1, ph: 2.4, hit: 0, rot: -0.2 }, 10); dStars([[108, 86, 6], [40, 80, 5]]); } },
+  ]),
+  hold: () => demoPanels('house', [   // ✋ 按住：樓層往旁邊移 → 放開：掉下去
+    { mark: null, fn: () => { dHang(48); dArrow(44, 90, 104, 90); dEmoji('👇', 116, 36, 26); } },
+    { mark: 'ok', fn: () => { const hy = DTOP - DFH - 40; miniBlock(75, hy, DW, DFH, 2); dArrow(75, hy + DFH + 4, 75, DTOP - DFH - 4); dEmoji('🖐️', 122, 46, 26); dStars([[30, 70, 5]]); } },
+  ]),
+  colors: () => demoPanels('house', [   // 🌈 小旗子是紅色：吊著藍色 → ❌；吊著紅色（閃白框）→ ✅
+    ...[[3, 'no'], [0, 'ok']].map(([hu, mark]) => ({ mark, fn: () => {
+      const fx = 75; x.strokeStyle = '#5a4a3a'; x.lineWidth = 2; x.beginPath(); x.moveTo(fx, DTOP); x.lineTo(fx, DTOP - 26); x.stroke();
+      x.fillStyle = rgb(HUES[0]); x.strokeStyle = rgb(shade(HUES[0], -0.45)); x.lineWidth = 1.5; x.beginPath(); x.moveTo(fx, DTOP - 26); x.lineTo(fx + 20, DTOP - 22); x.lineTo(fx, DTOP - 15); x.closePath(); x.fill(); x.stroke();
+      const hy = DTOP - DFH - 40; miniHook(75, 8, hy, DW); miniBlock(75, hy, DW, DFH, hu + 7);
+      if (mark === 'ok') { x.strokeStyle = '#fff'; x.lineWidth = 3; rr(75 - DW / 2 - 3, hy - 3, DW + 6, DFH + 6, 5); x.stroke(); }
+    } })),
+  ]),
+  targets: () => demoPanels('cake', [   // 🎯 樓層的正中間沒有對到星星 → ❌；正中間在星星上 → ✅
+    ...[[50, 'no'], [96, 'ok']].map(([cx, mark]) => ({ mark, fn: () => {
+      const sx = 96, sy = DTOP - 7; x.fillStyle = '#ffd23f'; x.strokeStyle = '#e0408a'; x.lineWidth = 2; star5(sx, sy, 7); x.fill(); x.stroke();
+      const hy = dHang(cx, 2, 'cake', null, 58); x.strokeStyle = 'rgba(224,64,138,.8)'; x.lineWidth = 2; x.setLineDash([3, 3]); x.beginPath(); x.moveTo(cx, hy + DFH); x.lineTo(cx, DTOP - 2); x.stroke(); x.setLineDash([]);
+      if (mark === 'ok') dStars([[120, 52, 5], [70, 46, 4]]);
+    } })),
+  ]),
+  glass: () => demoPanels('house', [   // 🧊 玻璃磚歪了 → 碎掉 ❌；放正 → ✅
+    { mark: 'no', fn: () => { miniBlock(102, DTOP - DFH, DW, DFH, 2, 'house', 'glass'); x.fillStyle = '#9fdcff'; for (const [px, py, r] of [[124, 98, 4], [138, 86, 3], [132, 106, 3], [146, 96, 2.5], [116, 84, 3]]) { x.save(); x.translate(px, py); x.rotate(px); x.fillRect(-r, -r, r * 2, r * 2); x.restore(); } dEmoji('💥', 104, 80, 22); } },
+    { mark: 'ok', fn: () => { miniBlock(75, DTOP - DFH, DW, DFH, 2, 'house', 'glass'); dStars([[118, 70, 5], [32, 74, 4.5]]); } },
+  ]),
+  gold: () => demoPanels('house', [   // ✨ 金磚放歪了也會自己對齊
+    { mark: null, fn: () => { const hy = DTOP - DFH - 14; miniBlock(98, hy, DW, DFH, 2, 'house', 'gold'); dArrow(104, hy - 10, 80, hy - 10); } },
+    { mark: 'ok', fn: () => { miniBlock(75, DTOP - DFH, DW, DFH, 2, 'house', 'gold'); dStars([[118, 66, 6], [30, 70, 5], [75, 58, 4]]); } },
+  ]),
+  wind: () => demoPanels('light', [   // 💨 風把樓層吹歪：看白色虛線，那裡才是真的會掉下去的地方
+    { mark: null, fn: () => { const cx = 56, hy = dHang(cx, 2, 'light'); x.strokeStyle = '#4a90d9'; x.lineWidth = 2.5; x.setLineDash([4, 4]); for (const ex of [cx + 19 - DW / 2, cx + 19 + DW / 2]) { x.beginPath(); x.moveTo(ex, hy + DFH); x.lineTo(ex, DTOP); x.stroke(); } x.setLineDash([]); dEmoji('💨', 24, 40, 24); } },
+    { mark: 'ok', fn: () => { miniBlock(75, DTOP - DFH, DW, DFH, 2, 'light'); dStars([[118, 70, 5], [32, 74, 4.5]]); } },
+  ]),
+};
+const demoCache = {};
+function demoImg(k) {   // 說明圖畫成一張圖片（2 倍解析度）
+  if (demoCache[k]) return demoCache[k];
+  const c = document.createElement('canvas'); c.width = 600; c.height = 320;
+  const g = c.getContext('2d'); g.scale(2, 2);
+  try { miniArt(g, DEMO[k]); } catch (e) { console.error(e); }
+  return (demoCache[k] = c.toDataURL());
+}
 function menu() {
   state = 'ready'; rest.show(false);
   MG.choose({
-    id: 'stack', title: '疊疊高樓',
-    html: `<p>吊車把樓層吊過來左右移動，<b>點一下</b>就放下來。超出下面那層的部分會被切掉，放得剛剛好是「完美」🌟！</p><p>${LEVELS.length} 關蓋 🏢 大樓、🗼 燈塔、🎂 蛋糕、🚀 火箭、🌳 樹屋、🏰 城堡和 🍯 蜂蜜塔；還有 🌊 會搖的塔、🌬️ 轉向的風、🎯 對準星星、🖼️ 疊出一幅圖，以及 ✨ 金磚、🧊 玻璃磚、🟣 橡皮磚；🆕 ✋ 按住再放開、🌈 看顏色放。最後一格是 ♾️ 一直蓋。</p>`,
+    id: 'stack', title: '疊疊高樓', how: HOW,
+    html: `<p>吊車把樓層吊過來左右移動，<b>點一下</b>就放下來。超出下面那層的部分會被切掉，放得剛剛好是「完美」🌟！</p><p>${LEVELS.length} 關蓋 🏢 大樓、🗼 燈塔、🎂 蛋糕、🚀 火箭、🌳 樹屋、🏰 城堡和 🍯 蜂蜜塔；還有 🌊 會搖的塔、🌬️ 轉向的風、🎯 對準星星、🖼️ 疊出一幅圖，以及 ✨ 金磚、🧊 玻璃磚、🟣 橡皮磚、✋ 按住再放開、🌈 看顏色放；🆕 第 47 關起 🐦 小鳥會飛過樓頂，等牠飛走再放。最後一格是 ♾️ 一直蓋。</p>`,
     modes: [{ id: 'normal', label: '🏗️ 一般', sub: '沒疊到就要重來' }, { id: 'relax', label: '🐢 慢慢玩', sub: '沒疊到可以再放一次' }],
     levels: { count: ENDLESS, max: ENDLESS, label: n => n === ENDLESS ? `♾️ 一直蓋（最高 ${MG.best('stack') ?? 0} 層）` : `${n}（${lvName(n)}）`,
       fresh: n => n >= 41 && n < ENDLESS,
@@ -1301,10 +1515,12 @@ menu();
 // test hook
 const HOOK = window.STK = { auto: false, fast: 1, start(n, m = 'normal') { mode = m; startLevel(n); }, get state() { return state; }, get level() { return level; }, get floors() { return floors.length - 1; }, get perfects() { return pTot; }, get streak() { return streak; },
   get targets() { return tHit; }, get colors() { return cHit; }, get sway() { return floors ? swOff(floors.length - 1) : 0; }, get gust() { return gustNow(); }, get tgt() { return tgt && { dx: tgt.dx, tw: tgt.tw }; },
-  get count() { return ENDLESS; }, levels: LEVELS, get mover() { return mover && { sp: mover.sp, drift: mover.drift, w: mover.w, x: mover.x, falling: mover.falling }; }, drop: () => drop(), menu: () => menu(), aim: () => mover && !mover.falling && Math.abs(mover.y - floorY(mover.n) + HANG) < 6 ? aimOff() / kx : null, win: () => { if (state === 'play' && L) win(); } };
+  get count() { return ENDLESS; }, levels: LEVELS, get mover() { return mover && { sp: mover.sp, drift: mover.drift, w: mover.w, x: mover.x, falling: mover.falling }; }, drop: () => drop(), menu: () => menu(), aim: () => mover && !mover.falling && Math.abs(mover.y - floorY(mover.n) + HANG) < 6 ? aimOff() / kx : null, win: () => { if (state === 'play' && L) win(); },
+  get birds() { return birds.map(b => ({ x: b.x, y: b.y, dir: b.dir, hit: b.hit })); }, bonks: 0, demo: k => demoImg(k), press: () => press(), release: () => release() };
 let frameMs = 0;
 MG.loop(dt => {
   const t0 = performance.now();
+  if (MG.panelOpen() && mover && mover.press) mover.press = false;   // ☰ 暫停時手指還按著：繼續玩之後要重新按，樓層不會自己跑
   if ((state === 'play' && !MG.panelOpen()) || state === 'over' || state === 'won') {
     const sub = HOOK.auto ? 12 : 1, n = (HOOK.fast | 0) || 1;
     for (let i = 0; i < n * sub; i++) update(dt / sub);
