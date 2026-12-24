@@ -226,6 +226,7 @@ function buildHelp() { if (EM.howGrid) $('hHow').replaceChildren(...EM.howGrid()
 function fmt(t) { const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = Math.floor(t % 60); return (h ? h + ':' : '') + String(m).padStart(h ? 2 : 1, '0') + ':' + String(s).padStart(2, '0'); }
 function buildTitle() {
   save = EM.loadSave();
+  $('tNew').dataset.sure = ''; $('tNew').textContent = '新的旅程';   // 每次回到標題，要清存檔都要重新按兩下
   $('tContinue').hidden = !save || save.done && !save.bench;
   assistPref = !!(save && save.assist);
   $('tInfo').textContent = save ? `${save.visited.length} 個房間・${save.items.length} / ${EM.totalItems()} 收集・印記 ${save.sigils} / 3・${fmt(save.time)}${save.done ? '・已通關' : ''}` : '';

@@ -296,16 +296,23 @@ function killBoss(b) {
   g.save.bosses.push(b.type);
   if (b.type === 'king') { g.ending = { t: 0 }; EM.persist(); return; }
   g.save.sigils = g.save.bosses.filter(t => t !== 'king').length;
-  const gives = BOSS[b.type].gives;
-  const R = roomRect(b.room);
-  // 能力的光球出現在房間地面上
-  const cx = Math.max(R.x + 3 * T, Math.min(R.x + R.w - 3 * T, b.x + b.w / 2));
-  let gy = b.y + b.h; for (let k = 0; k < 20 && !EM.solidTile(Math.floor(cx / T), Math.floor((gy + 2) / T)); k++) gy += T;
-  g.W.items.push({ kind: 'ability', id: gives, x: cx, y: Math.floor((gy + 2) / T) * T - 30, room: b.room });
+  dropAbility(b.type, b.room, b.x + b.w / 2, b.y + b.h);
   EM.persist();
   EM.music && EM.music('area');
 }
 EM.killBoss = killBoss;
+// 能力的光球出現在房間地面上
+function dropAbility(type, room, x, y) {
+  const g = G(), gives = BOSS[type].gives, R = roomRect(room);
+  const cx = Math.max(R.x + 3 * T, Math.min(R.x + R.w - 3 * T, x));
+  let gy = y; for (let k = 0; k < 20 && !EM.solidTile(Math.floor(cx / T), Math.floor((gy + 2) / T)); k++) gy += T;
+  g.W.items.push({ kind: 'ability', id: gives, x: cx, y: Math.floor((gy + 2) / T) * T - 30, room });
+}
+// 打倒頭目、還沒碰光球就關掉遊戲：下次進來光球要還在，不然能力永遠拿不到，後面的路就過不去了
+EM.restoreAbilities = function () {
+  const g = G();
+  for (const d of g.W.bosses) { const gives = BOSS[d.type].gives; if (gives && g.save.bosses.includes(d.type) && !g.save.abil[gives]) dropAbility(d.type, d.room, d.x, d.y); }
+};
 
 function stepBoss(b, dt, P) {
   const g = G(), R = roomRect(b.room);

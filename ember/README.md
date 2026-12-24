@@ -81,6 +81,7 @@
 localStorage `ember.v1`：
 `{ v:1, bench, abil:{dash,wall,double}, maxHp, maxFlask, items[], bosses[], walls[], visited[], benches[], sigils, deaths, time, done, mute, read[], assist }`。
 `benches[]` 是休息過的篝火（也就是可以傳送的地方）。`assist`（輕鬆一點）是後來加的欄位：舊存檔沒有，載入時 `Object.assign(newSave(), 存檔)` 會補上 `false`，所以不用遷移。
+打倒頭目、還沒碰能力光球就關掉遊戲：下次載入時 `EM.restoreAbilities()` 會把光球放回頭目房；打倒空殼之王、結局還沒出來就關掉：下次「繼續旅程」會接著看結局。
 **改格式要做遷移**（`v` 欄位就是為了這個），不然玩家的進度會不見。
 
 ## 測試

@@ -94,6 +94,8 @@ EM.initGame = function (save) {
   Wd.items = Wd.items.filter(it => !save.items.includes(it.id));
   if (save.sigils >= 3) openSigil();
   EM.spawnActors();
+  EM.restoreAbilities();
+  if (save.bosses.includes('king') && !save.done) G.ending = { t: 0 };   // 打倒最後的王、結局還沒出來就關掉：接著看結局
   const b = save.bench && Wd.benches.find(x => x.id === save.bench);
   const sp = b || Wd.spawn;
   G.P = makePlayer(sp.x, sp.y);
