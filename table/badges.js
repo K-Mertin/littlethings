@@ -19,8 +19,8 @@
   const fcStreak = () => ((get('poker:streak:freecell', null) || {}).best || 0);   // 空當接龍最佳連勝
   const chapterFull = (pre, si, n) => { const s = get(pre + ':stars', {}) || {}; let c = 0; for (let i = 0; i < n; i++) if ((s[si + '-' + i] || 0) >= 3) c++; return c; };
 
-  const BOARD = ['xiangqi', 'banqi', 'chess', 'gomoku', 'reversi', 'go', 'checkers'];
-  const ALL = ['xiangqi', 'banqi', 'chess', 'gomoku', 'reversi', 'go', 'checkers', 'poker', 'mahjong', 'sudoku', 'mines', 'xq-puzzle', 'chess-puzzle', 'go-learn-cap'];
+  const BOARD = ['xiangqi', 'banqi', 'chess', 'gomoku', 'reversi', 'go', 'checkers', 'ludo'];
+  const ALL = ['xiangqi', 'banqi', 'chess', 'gomoku', 'reversi', 'go', 'checkers', 'ludo', 'poker', 'mahjong', 'sudoku', 'mines', 'xq-puzzle', 'chess-puzzle', 'go-learn-cap'];
   const ONLINE = ['xiangqi-online', 'gomoku-online', 'banqi-online', 'mahjong-online'];
   const goWon = (sizes, lvs) => { let a = 0; sizes.forEach(n => lvs.forEach(l => { a += st('go', 'won-' + n + '-lv' + l); })); return a; };
 
@@ -48,6 +48,9 @@
     { id: 'ck-hard', g: '棋類', i: '🔷', n: '跳過高手', d: '跳棋贏過「困難」電腦', c: () => yes(st('checkers', 'won-vs-lv2')) },
     { id: 'ck-hard5', g: '棋類', i: '💠', n: '跳棋常勝軍', d: '跳棋贏「困難」電腦 5 次', c: () => at(st('checkers', 'won-vs-lv2'), 5) },
     { id: 'ck-3hard', g: '棋類', i: '🌟', n: '以一敵三', d: '跳棋一局裡贏過 3 位以上「困難」電腦', c: () => yes(st('checkers', 'won-vs-3hard')) },
+    { id: 'ld-1', g: '棋類', i: '✈️', n: '平安降落', d: '玩完一局飛行棋', c: () => yes(st('ludo', 'played')) },
+    { id: 'ld-family', g: '棋類', i: '👨‍👩‍👧', n: '全家起飛', d: '兩個人以上一起玩完 5 局飛行棋', c: () => at(st('ludo', 'family'), 5) },
+    { id: 'ld-fly', g: '棋類', i: '🛫', n: '抄捷徑', d: '飛行棋飛過 20 次捷徑', c: () => at(st('ludo', 'fly'), 20) },
     { id: 'elo-1300', g: '棋類', i: '🥋', n: '初段', d: '任一種棋的等級分達到 1300（初段）', c: () => at(eloBest(), 1300) },
     { id: 'elo-1600', g: '棋類', i: '🎖️', n: '三段', d: '任一種棋的等級分達到 1600（三段）', c: () => at(eloBest(), 1600) },
     { id: 'elo-1900', g: '棋類', i: '👑', n: '五段', d: '任一種棋的等級分達到 1900（五段）', c: () => at(eloBest(), 1900) },

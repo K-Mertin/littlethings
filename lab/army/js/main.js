@@ -7,6 +7,8 @@ import { UnitMeshes } from './units.js';
 import { BATTLES, FREE_TERRAINS, freeBattle } from './battles.js';
 import { Sound } from './audio.js';
 import { Dust } from './dust.js';
+import { Lesson, openGuide, guideOpen, tapHand } from '../../kit/guide.js';
+import { cell, pick, ROWS } from './howto.js';
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -56,6 +58,7 @@ const cam = { x: 0, z: 30, yaw: 0, pitch: 0.95, dist: 120 };
 let markers = [];
 
 function loadBattle(d, idx) {
+  stopTeach();
   def = d; defIdx = idx;
   if (world) { scene.remove(world); world.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
   world = new THREE.Group(); scene.add(world);
@@ -210,7 +213,9 @@ function updMarkers(dt = 0.016) {
 // ---------------------------------------------------------------- 下方按鈕
 function dock() {
   const d = $('dock'); d.innerHTML = '';
-  const add = (html, title, fn, cls = '') => { const x = document.createElement('button'); x.className = 'db ' + cls; x.innerHTML = html; x.title = title; x.onclick = fn; d.appendChild(x); return x; };
+  const add = (html, title, fn, cls = '') => { const x = document.createElement('button'); x.className = 'db ' + cls; x.innerHTML = html; x.title = title; x.dataset.t = html.replace(/<b>.*<\/b>/, ''); x.onclick = fn; d.appendChild(x); return x; };
+  // 手機上按鈕會排成兩排：小地圖、已選、訊息都放在按鈕上面
+  setTimeout(() => document.documentElement.style.setProperty('--dockH', Math.round(innerHeight - d.getBoundingClientRect().top) + 'px'), 0);
   add('<b>👥</b>全選', '選取全部藍軍', () => { sel.clear(); for (const sq of b.squads) if (sq.team === 0 && sq.alive) sel.add(sq); updSel(); });
   add('<b>⚔️</b>只選劍兵', '選劍盾兵', () => selType(T.SWORD));
   add('<b>🏹</b>只選弓兵', '選弓箭手', () => selType(T.ARCHER));
@@ -222,7 +227,7 @@ function dock() {
   }, cmd === 'line' ? 'on' : '');
   if (phase === 'deploy') { add('<b>📯</b>開戰！', '開始戰鬥', fight, 'go'); return; }
   const s = document.createElement('span'); s.className = 'sep'; d.appendChild(s);
-  add('<b>🚩</b>衝鋒', '選取的隊伍（沒選就是全軍）往最近的敵人衝', () => { for (const sq of targets()) { sq.mode = 'charge'; if (sq.order) sq.order.move = false; } toast('衝啊！'); });
+  add('<b>🚩</b>衝鋒', '選取的隊伍（沒選就是全軍）往最近的敵人衝', () => { for (const sq of targets()) { sq.mode = 'charge'; if (sq.order) sq.order.move = false; } charged++; toast('衝啊！'); });
   add('<b>✋</b>停下', '選取的隊伍停在原地', () => { for (const sq of targets()) { sq.mode = 'hold'; b.orderSquad(sq, sq.cx, sq.cz, sq.order.fx, sq.order.fz, sq.order.cols * STATS[sq.type].spacing); } toast('原地守住'); });
   add('<b>✖️</b>取消選取', '取消選取', () => { sel.clear(); cmd = null; updSel(); dock(); });
 }
@@ -231,7 +236,7 @@ const targets = () => (sel.size ? [...sel] : b.squads.filter((sq) => sq.team ===
 function updSel() {
   const el = $('selInfo');
   if (!sel.size) { el.classList.add('hidden'); return; }
-  const by = [0, 0, 0, 0], men = [0, 0, 0, 0];
+  const by = [0, 0, 0, 0, 0], men = [0, 0, 0, 0, 0];   // 五種兵（少一格的話投石車會算成 NaN、不顯示）
   for (const sq of sel) { by[sq.type]++; men[sq.type] += sq.alive; }
   el.innerHTML = '已選：' + [0, 1, 2, 3, 4].filter((t) => by[t]).map((t) => `${STATS[t].name} ${by[t]} 隊（${men[t]} 人）`).join('、') + `<br><span style="opacity:.75">${cmd === 'line' ? '📏 在地上拖一條線排隊形' : '點地面＝走過去 · 長按另一隊＝加選 · 📏＝畫線排隊形'}</span>`;
   el.classList.remove('hidden');
@@ -244,6 +249,28 @@ function fight() {
 let toastT;
 function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 1800); }
 
+// ---------------------------------------------------------------- 看圖就會玩：❓ 圖解面板；第一次用手指打第 1 場（存檔 taught＝看過了）示範 👥 全選 → 點地上 → 📯 開戰 → 🚩 衝鋒
+let charged = 0;
+function stopTeach() { Lesson.stop(); document.body.classList.remove('teaching'); }
+function teach() {
+  const v = new THREE.Vector3(), btn = (t) => document.querySelector(`#dock [data-t="${t}"]`), mid = (t) => { const e = btn(t); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const gx = 0, gz = 13, spot = () => { v.set(gx, ter.height(gx, gz), gz).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
+  let g0 = null, c0 = 0;
+  const tapBtn = (id, t, label, pics, ok, max, begin) => ({ id, label, pics, begin, marks: () => [btn(t)], hands: [{ size: 150, at: () => mid(t), cell: tapHand }], ok, max });
+  document.body.classList.add('teaching');
+  Lesson.start({
+    when: () => !guideOpen() && !document.hidden && $('menu').classList.contains('hidden') && $('result').classList.contains('hidden'),
+    end: () => { stopTeach(); save.taught = 1; persist(); },
+    steps: [
+      tapBtn('all', '全選', '按這顆，全部的藍軍都選起來', [pick.all, cell.select], () => sel.size > 0, 12),
+      { id: 'move', label: '點地上，他們就走過去', pics: [cell.move], begin: () => { g0 = ghostLast; }, marks: () => { const [x, y] = spot(); return [{ x, y, r: 28 }]; }, hands: [{ size: 160, at: spot, cell: tapHand }], ok: () => ghostLast !== g0, max: 12 },
+      tapBtn('go', '開戰！', '按這顆開戰', [pick.go, cell.fight], () => phase !== 'deploy', 25),
+      tapBtn('charge', '衝鋒', '按這顆，大家往前衝', [pick.charge, cell.fight], () => charged > c0, 12, () => { c0 = charged; }),
+    ],
+  });
+}
+$('howBtn').onclick = () => { stopTeach(); openGuide({ title: '⚔️ 怎麼指揮', rows: ROWS, replay: isTouch ? () => { loadBattle(BATTLES[0], 0); started = true; teach(); } : null }); };
+
 // ---------------------------------------------------------------- 選單
 function closeAll() { $('menu').classList.add('hidden'); $('result').classList.add('hidden'); }
 function showMenu() {
@@ -252,7 +279,7 @@ function showMenu() {
     const s = save.stars[d.id] || 0, x = document.createElement('button'); x.className = 'card';
     const nb = d.blue.reduce((a, s2) => a + s2.n, 0), nr = d.red.reduce((a, s2) => a + s2.n, 0);
     x.innerHTML = `<div class="h"><span>${d.icon}</span>${i + 1}. ${d.name}</div><p>藍 ${Math.round(nb * SCALE)} 人 vs 紅 ${Math.round(nr * SCALE)} 人</p><div class="st">${'★'.repeat(s)}${'☆'.repeat(3 - s)}</div>`;
-    x.onclick = () => loadBattle(d, i); L.appendChild(x);
+    x.onclick = () => { loadBattle(d, i); started = true; if (isTouch && !save.taught && i === 0) teach(); }; L.appendChild(x);
   });
   // 自由對戰設定
   const F = save.free, f = $('free'); f.innerHTML = '<span></span><span class="hd b">藍軍（你）</span><span class="hd r">紅軍</span>';
@@ -269,9 +296,12 @@ function showMenu() {
   }
   const sel2 = $('freeTer'); sel2.innerHTML = Object.entries(FREE_TERRAINS).map(([k, v]) => `<option value="${k}"${k === F.terrain ? ' selected' : ''}>${v.name}</option>`).join('');
   sel2.onchange = () => { F.terrain = sel2.value; persist(); };
+  $('menuBack').classList.toggle('hidden', !started || phase === 'done');   // 不小心按到 ☰：可以回到剛剛的戰場（選單開著的時候戰鬥先停住）
   $('menu').classList.remove('hidden');
 }
-$('freeGo').onclick = () => loadBattle(freeBattle(save.free), -1);
+let started = false;
+$('menuBack').onclick = closeAll;
+$('freeGo').onclick = () => { loadBattle(freeBattle(save.free), -1); started = true; };
 $('menuBtn').onclick = showMenu;
 $('rMenu').onclick = showMenu;
 $('rRetry').onclick = () => loadBattle(def, defIdx);
@@ -405,7 +435,8 @@ function arrange(list, cx, cz, fx, fz, front) {
     return depth;
   };
   // 沒有近戰兵：選到的全部排成一排
-  if (!frontRow.length) { row(arch.length ? arch : cav, 0, front); if (arch.length && cav.length) placeCav(cav, out, cx, cz, fx, fz, (front || arch.reduce((a, q) => a + defWidth(q) + 3, -3)) / 2, 0); return out; }
+  if (!frontRow.length) { const cats = list.filter((q) => q.type === T.CAT); if (!arch.length && !cav.length) { row(cats, 0, front); return out; }   // 只選投石車也要走得動
+    row(arch.length ? arch : cav, 0, front); if (arch.length && cav.length) placeCav(cav, out, cx, cz, fx, fz, (front || arch.reduce((a, q) => a + defWidth(q) + 3, -3)) / 2, 0); return out; }
   const d1 = row(frontRow, 0, front);
   if (arch.length) row(arch, d1 + 5, front ? Math.min(front, arch.reduce((a, q) => a + defWidth(q) + 3, -3) * 1.3) : 0);
   const half = (front || frontRow.reduce((a, q) => a + defWidth(q) + 3, -3)) / 2;
@@ -540,11 +571,11 @@ const miniGo = (e) => { const r = mini.getBoundingClientRect(); cam.x = (e.clien
 mini.addEventListener('pointerdown', (e) => { miniDrag = true; mini.setPointerCapture(e.pointerId); miniGo(e); });
 mini.addEventListener('pointermove', (e) => { if (miniDrag) miniGo(e); });
 mini.addEventListener('pointerup', () => { miniDrag = false; });
-addEventListener('resize', miniSize);
+addEventListener('resize', () => { miniSize(); if (b) dock(); });
 
 let checkT = 0;
 function update(dt) {
-  if (phase === 'fight' && !paused) {
+  if (phase === 'fight' && !paused && $('menu').classList.contains('hidden') && !guideOpen()) {
     const h = dt * speed, n = Math.ceil(h / 0.034);
     for (let i = 0; i < n; i++) b.step(h / n);
     dust.emit(b, h);
@@ -615,6 +646,7 @@ if (!params.has('paused') && !params.has('nomenu')) showMenu();
 
 // 自動測試用
 window.__army = {
+  Lesson, save,
   get b() { return b; }, get ter() { return ter; }, cam, sel, sun, renderer, scene, BATTLES, WEBGPU, HIGH, SCALE,
   load: (i) => loadBattle(BATTLES[i], i), fight, tapAt: (x, z) => tapAt(new THREE.Vector3(x, 0, z)), lineOrder: (x0, z0, x1, z1) => lineOrder(new THREE.Vector3(x0, 0, z0), new THREE.Vector3(x1, 0, z1)),
   get phase() { return phase; },

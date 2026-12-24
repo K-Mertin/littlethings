@@ -19,6 +19,7 @@ three.js **0.187.0** WebGPURenderer（沒有 WebGPU 自動退回 WebGL2）。
 | `js/sim.js` | **戰鬥模擬（CPU）**：typed array＋空間格子（2 m 一格）；找最近敵人、移動、互相閃開、近戰、弓箭拋物線、電腦 AI（hold／wait／advance／flank） |
 | `js/units.js` | **士兵外形與動畫（GPU）**：程式拼的低多邊形人和馬；每個頂點記住部位和轉軸，頂點 shader 依「跑步相位、攻擊、倒下」轉手腳；每種兵一次 draw call；有披風（part 7，跑起來往後飄）、肩甲、箭袋、馬衣等細節；箭也是 instancing |
 | `js/terrain.js` | 地形：山丘、河流（淺灘、橋）、樹林、草叢和小花（自己做 instancing、隨風擺）、石頭、天空、遠山、雲、地圖外的草原；`height()`、`speedAt()` 給模擬用 |
+| `js/howto.js` | 圖解：每一格小畫布畫什麼（草地上的小兵）、`ROWS`＝❓ 面板的每一排（面板在 `../kit/guide.js`） |
 | `js/dust.js` | 塵土粒子：跑步（騎兵最多）揚起的土、倒下時的一團灰；CPU 粒子池，自己做面向鏡頭（每顆大小不同） |
 | `js/battles.js` | 12 場戰役（第 10 場「投石車來了」、第 11 場「城牆攻防戰」）與自由對戰的部隊配置（第 8 場「守住石橋」用很深的河 `river.deep`：涉水速度 ×0.22；第 9 場「嚇跑新兵」敵人士氣只有 55） |
 | `js/audio.js` | WebAudio 合成：戰鼓、刀劍、箭雨、號角 |
@@ -81,7 +82,12 @@ three.js **0.187.0** WebGPURenderer（沒有 WebGPU 自動退回 WebGL2）。
 - 霧的 near／far 跟著鏡頭距離調，拉遠時才不會整片白。
 
 ## 存檔
-`localStorage['mwLabArmy.v1']` = `{ stars: { <戰役 id>: 1–3 }, free: { blue: { sword, spear, archer, cav }, red, terrain }, soundOff }`（舊存檔沒有 spear，載入時補 0）
+`localStorage['mwLabArmy.v1']` = `{ stars: { <戰役 id>: 1–3 }, free: { blue: { sword, spear, archer, cav }, red, terrain }, soundOff, taught: 看過手勢示範 }`（舊存檔沒有 spear，載入時補 0）
+
+## 看圖就會玩（給還不認字的孩子）
+- 第一次用觸控打第 1 場（存檔沒有 `taught`）：示範 👥 全選 → 點地上 → 📯 開戰 → 🚩 衝鋒（`teach()`，照做就打勾，不做也會自己往下走，▶▶ 跳過）。
+- 頂列 ❓：會動的圖解；看圖解、開 ☰ 選單的時候戰鬥先停住，選單右上「▶ 回到戰場」可以回去。
+- 手機直拿時按鈕排成格子全部看得到（以前「開戰！」要往右滑）；`--dockH`（按鈕列高度）決定小地圖、已選、訊息的位置。
 
 ## 測試
 - `?q=low|high`、`?gl=1`、`?scale=0.3`（人數倍率）、`?offscreen=1&paused=1`、`?nomenu`。

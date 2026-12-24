@@ -78,7 +78,7 @@
       shelf: {
         back: 'n', title: '娃娃架',
         draw: s => A.closeBg('#a9c8e8', 'star') + `<g filter="url(#ds)"><rect x="80" y="130" width="840" height="340" rx="14" fill="#f6e2c8" ${SW}/><rect x="100" y="150" width="800" height="300" rx="8" fill="#fdf2e2" ${SW2}/>${[0, 1, 2].map(i => `<path d="M${300 + i * 200} 150v300" ${SW2}/>`).join('')}</g>` +
-          s.slots.map((k, i) => k ? plush(k, 200 + i * 200, 420, 2) : A.txt(200 + i * 200, 320, i + 1, 60, '#e0c8a8', 'middle', 900)).join('') + A.txt(500, 540, '拿著娃娃點空位放上去；點架子上的娃娃可以拿下來。', 24, '#2c3e66', 'middle', 700) + A.light(),
+          s.slots.map((k, i) => k ? plush(k, 200 + i * 200, 420, 2) : A.txt(200 + i * 200, 320, i + 1, 60, '#e0c8a8', 'middle', 900)).join('') + A.cap(540, '拿著娃娃點空位放上去；點架子上的娃娃可以拿下來。', 24, '#2c3e66', 700) + A.light(),
         hot: s => s.slots.map((k, i) => ({ id: 'slot' + i, r: [110 + i * 200, 160, 180, 280], on: C => { if (s.drawerOpen) { G.toast(`${PL[k]}乖乖坐好了。`); return; } if (k) { s.slots[i] = null; C.give(k, true); Snd.play('select'); } else G.toast('空位。拿著娃娃點這裡就能放上去。'); }, use: Object.fromEntries(Object.keys(PL).map(p => [p, C => { if (s.slots[i]) { G.toast('這裡已經坐了別人。'); return; } C.take(p); s.slots[i] = p; Snd.play('tap'); checkShelf(C); }])) })),
       },
       e: {

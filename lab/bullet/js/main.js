@@ -9,6 +9,8 @@ import { playerShip, enemyShip, bossShip } from './ships.js';
 import { STAGES, ENEMIES, DIFFS, SHIPS } from './stages.js';
 import { Sound } from './audio.js';
 
+import { Lesson, openGuide, guideOpen, tapHand, dragHand } from '../../kit/guide.js';
+import { cell, ROWS } from './howto.js';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -356,6 +358,7 @@ function startStage(i, fresh) {
   sound.start(); sound.music([55, 49, 41.2, 61.7, 46.2, 36.7][i]);
   if (isTouch) { $('bombBtn').classList.remove('hidden'); $('touchHint').classList.remove('hidden'); $('touchHint').style.opacity = 1; setTimeout(() => { $('touchHint').style.opacity = 0; }, 6000); }
   hud();
+  if (isTouch && fresh && !G.show && (!save.taught || wantTeach)) teach(); else stopTeach();
 }
 function updateStage(dt) {
   if (G.phase === 'clear') {
@@ -367,12 +370,32 @@ function updateStage(dt) {
     }
     return;
   }
-  if (G.phase !== 'play') return;
+  if (G.phase !== 'play' || Lesson.on) return;   // 手勢示範的時候敵人先不出來
   G.stT += dt;
   const W = G.st.waves;
   while (G.wave < W.length && W[G.wave].t <= G.stT) spawn(W[G.wave++]);
   if (!G.boss && G.wave >= W.length && G.stT > G.st.end && G.enemies.length === 0) spawnBoss();
 }
+// 看圖就會玩：第一次用手指玩（存檔 taught＝看過了）先示範拖曳移動和炸彈，做完敵人才出來；❓ 隨時可以看圖解
+let wantTeach = false;
+function stopTeach() { Lesson.stop(); document.body.classList.remove('teaching'); }
+function teach() {
+  wantTeach = false; let x0 = 0, far = 0, n0 = 0; const v = new THREE.Vector3();
+  const shipAt = () => { v.set(G.px, 0.3, G.pz).project(camera); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, r: 30 }; };
+  document.body.classList.add('teaching');
+  Lesson.start({
+    when: () => G.phase === 'play' && !guideOpen(),
+    end: () => { stopTeach(); save.taught = 1; persist(); G.bombs = Math.max(G.bombs, 3); G.inv = 2; hud(); banner(`第 ${G.stage + 1} 關 · ${G.st.name}`, G.st.intro); },
+    steps: [
+      { id: 'move', label: '手指在畫面上拖，戰機跟著走', pics: [cell.move, cell.dodge], begin: () => { x0 = G.px; far = 0; }, marks: () => [shipAt()],
+        hands: [{ size: 190, at: () => [innerWidth / 2, Math.min(innerHeight - 70, shipAt().y + 70)], cell: dragHand(26) }], ok: () => { far += Math.abs(G.px - x0); x0 = G.px; return far > 5 && !ptrs.size; }, max: 14 },
+      { id: 'bomb', label: '按炸彈，子彈全部變成星星', pics: [cell.bomb], begin: () => { n0 = G.bombs; }, marks: () => [$('bombBtn')],
+        hands: [{ size: 160, at: () => { const r = $('bombBtn').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, cell: tapHand }], ok: () => G.bombs < n0, max: 10 },
+    ],
+  });
+}
+const showHow = () => openGuide({ title: '✨ 怎麼玩', rows: ROWS, replay: isTouch && G.phase === 'menu' ? () => { wantTeach = true; $('stageList').firstChild.click(); } : null });
+for (const b of document.querySelectorAll('.howBtn')) b.onclick = showHow;
 function recordBest() { const k = `${save.diff}`; save.best[k] = Math.max(save.best[k] || 0, G.score); }
 function gameOver() {
   recordBest(); persist();
@@ -395,12 +418,15 @@ function hud() {
   if (liveT <= 0) { liveT = 0.25; $('bcount').textContent = `${WEBGPU ? 'WebGPU' : '相容模式'} · 子彈 ${(bullets.live || 0).toLocaleString()} 顆`; }
   const s = `${G.score}|${G.graze}|${G.lives}|${G.bombs}|${G.power}`; if (s === hudCache) return; hudCache = s;
   $('score').textContent = G.score.toLocaleString(); $('grazeN').textContent = G.graze;
-  $('lives').textContent = G.lives >= 0 ? '❤️'.repeat(Math.min(G.lives, 6)) || '—' : '—'; $('bombs').textContent = '💣'.repeat(G.bombs) || '—'; $('power').textContent = G.power === 4 ? 'MAX' : G.power;
+  // 手機窄：命和炸彈很多的時候改寫成 ❤️×5，頂列才不會折成兩行蓋到魔王血條
+  const many = (ic, n) => (n <= 0 ? '—' : innerWidth <= 900 && G.lives + G.bombs > 6 ? `${ic}×${n}` : ic.repeat(Math.min(n, 6)));
+  $('lives').textContent = many('❤️', G.lives); $('bombs').textContent = many('💣', G.bombs); $('power').textContent = G.power === 4 ? 'MAX' : G.power;
 }
 
 // ---------------------------------------------------------------- 選單
 function closeAll() { for (const id of ['menu', 'pause', 'result']) $(id).classList.add('hidden'); }
 function showMenu() {
+  stopTeach();
   G.phase = 'menu'; sound.stopMusic(); closeAll();
   { const k = Math.min(save.cleared, STAGES.length - 1); space.setStage(STAGES[k].tint[0], STAGES[k].tint[1]); backdrop.setStage(k); } $('menu').classList.remove('hidden'); $('bombBtn').classList.add('hidden'); $('boss').classList.add('hidden');
   const seg = $('diffSeg'); for (const b of seg.children) b.classList.toggle('on', +b.dataset.v === save.diff);
@@ -494,6 +520,7 @@ window.__ready = true;
 
 // ---------------------------------------------------------------- 測試掛勾
 window.__bh = {
+  Lesson, save,
   G, bullets, renderer, WEBGPU, NE, PER,
   start(i = 0, d = 1) { save.diff = d; G.diff = DIFFS[d]; G.show = false; bullets.gain.value = 1; startStage(i, true); },
   show: () => startShow(), ship: (i) => setShip(i),

@@ -320,6 +320,12 @@ const A = {
     return `<ellipse cx="${(cx + dx).toFixed(1)}" cy="${(cy + ry * 0.15).toFixed(1)}" rx="${(rx * 1.22).toFixed(1)}" ry="${(ry * 1.5).toFixed(1)}" fill="url(#shG)" opacity="${Math.min(1, o * 1.4).toFixed(2)}"/><ellipse cx="${cx}" cy="${cy}" rx="${(rx * 0.9).toFixed(1)}" ry="${(ry * 0.72).toFixed(1)}" fill="url(#shG)" opacity="${Math.min(1, o * 2.3).toFixed(2)}"/>`;
   },
   txt(x, y, s, size = 20, fill = K, anchor = 'middle', w = 700, extra = '') { return `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}" text-anchor="${anchor}" font-weight="${w}" ${extra}>${s}</text>`; },
+  // 特寫裡的一行說明：手機直拿時場景會放大、一次只看得到大約一半寬，這行就從標點斷成兩行，不用左右拖才看得完（css 的 .cap1／.cap2）
+  cap(y, s, size, fill, w = 700, extra = '') {
+    let k = -1; for (let i = 1; i < s.length - 1; i++) if ('，。；、：'.includes(s[i]) && (k < 0 || Math.abs(i - s.length / 2) < Math.abs(k - s.length / 2))) k = i;
+    if (k < 0) k = Math.ceil(s.length / 2) - 1;
+    return this.txt(500, y, s, size, fill, 'middle', w, 'class="cap1" ' + extra) + `<g class="cap2">${this.txt(500, y - size * 0.6, s.slice(0, k + 1), size, fill, 'middle', w, extra)}${this.txt(500, y + size * 0.65, s.slice(k + 1), size, fill, 'middle', w, extra)}</g>`;
+  },
   gl(x, y, w, h, r = 6) { return `<rect x="${x + 4}" y="${y + 4}" width="${w * 0.5}" height="${h * 0.5}" rx="${r}" fill="url(#shine)" pointer-events="none"/>`; },
   star(cx, cy, r, fill, o = '') {
     let d = ''; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; d += (i ? 'L' : 'M') + (cx + Math.cos(a) * rr).toFixed(1) + ' ' + (cy + Math.sin(a) * rr).toFixed(1); }

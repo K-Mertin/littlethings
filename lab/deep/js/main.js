@@ -10,6 +10,8 @@ import { CODEX, TRASH_TOTAL, ABYSS_IDS, ORE_TOTAL } from './data.js';
 import { Sound } from './audio.js';
 import { buildSub } from './sub.js';
 
+import { Lesson, openGuide, guideOpen, tapHand, holdHand, dragHand } from '../../kit/guide.js';
+import { cell, ROWS } from './howto.js';
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -525,17 +527,36 @@ renderCodex();
 update(0.016);
 try { await renderer.compileAsync(scene, camera); } catch { }
 step(1, WEBGPU ? '完成（WebGPU）' : '完成（相容模式，效果比較簡單）');
+// 看圖就會玩：❓ 圖解面板；第一次用手指玩（存檔 taught＝看過了）示範搖桿、上浮下潛、看四周、聲納
+function teach() {
+  const mid = (id) => () => { const r = $(id).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  let yaw = 0; const spot = () => [innerWidth / 2, innerHeight * (innerHeight < 460 ? 0.66 : 0.52)];
+  document.body.classList.add('teaching');
+  Lesson.start({
+    when: () => !guideOpen() && $('codex').classList.contains('hidden') && !document.hidden,
+    end: () => { document.body.classList.remove('teaching'); save.taught = 1; persist(); welcome(); },
+    steps: [
+      { id: 'stick', label: '搖桿往上推，潛水艇往前走', pics: [cell.drive, cell.turn], marks: () => [$('stick')], hands: [{ size: 200, at: mid('stick'), cell: (g, H) => { const d = H.still ? 1 : H.k(0.15, 0.45) * (H.p < 0.85 ? 1 : 0); H.hand(40, 30 - 20 * d, { press: H.p > 0.12 && H.p < 0.88 ? 1 : 0, size: 0.8 }); } }], ok: () => !!touch.stick && Math.hypot(touch.sx, touch.sy) > 0.3, hold: 1, release: true, max: 14 },
+      { id: 'updown', label: '按住下潛、上浮', pics: [cell.updown], marks: () => [$('upBtn'), $('downBtn')], hands: [{ size: 150, at: () => mid((performance.now() / 2400 | 0) % 2 ? 'upBtn' : 'downBtn')(), cell: holdHand }], ok: () => touch.up || touch.down, hold: 0.7, release: true, max: 11 },
+      { id: 'look', label: '拖一拖畫面看四周', pics: [cell.look], begin: () => { yaw = S.camYaw; }, marks: () => [], hands: [{ size: 200, at: spot, cell: dragHand(28) }], ok: () => { if (!drag) yaw = S.camYaw; return !!drag && Math.abs(S.camYaw - yaw) > 0.25; }, max: 9 },
+      { id: 'sonar', label: '按聲納，箭頭會指出動物在哪裡', pics: [cell.sonar, cell.find], marks: () => [$('sonarBtn')], hands: [{ size: 150, at: mid('sonarBtn'), cell: tapHand }], ok: () => sonar.t > 0, max: 11 },
+    ],
+  });
+}
+$('howBtn').onclick = () => { Lesson.stop(); document.body.classList.remove('teaching'); openGuide({ title: '🌊 怎麼探險', rows: ROWS, replay: isTouch ? teach : null }); };
+function welcome() { if (!save.found.length) showToast({ emoji: '🚤', title: '出發囉！', fact: '靠近海底生物就會記進圖鑑。前面是珊瑚礁，越往前越深，深海很暗要開探照燈。順便把海底的垃圾撿起來！' }); }
 function begin() {
   $('loading').style.opacity = 0; setTimeout(() => $('loading').classList.add('hidden'), 600);
   sound.start(); last = performance.now();
   if (!params.has('paused')) renderer.setAnimationLoop(frame);
-  if (!save.found.length) setTimeout(() => showToast({ emoji: '🚤', title: '出發囉！', fact: '靠近海底生物就會記進圖鑑。前面是珊瑚礁，越往前越深，深海很暗要開探照燈。順便把海底的垃圾撿起來！' }), 800);
+  if (isTouch && !save.taught && !params.has('paused')) setTimeout(teach, 900); else setTimeout(welcome, 800);
 }
 if (params.has('paused')) begin();
 else { $('startBtn').classList.remove('hidden'); $('startBtn').onclick = begin; }
 
 // 自動測試用
 window.__deep = {
+  teach, Lesson, touch,
   S, W, A, PORTAL, fish, creatures, renderer, scene, camera, WEBGPU, HIGH, save, sub, bubMesh, cone,
   set(x, y, z, yaw = 0, pitch = 0.2) { S.pos.set(x, y, z); S.camYaw = S.yaw = yaw; S.camPitch = pitch; S.vel.set(0, 0, 0); },
   light: toggleLight,

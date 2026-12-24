@@ -13,6 +13,7 @@ three.js **0.187.0** WebGPURenderer（沒有 WebGPU 自動退回 WebGL2）。
 | `js/fx.js` | 爆炸火花（同樣是公式：64 次爆炸 × 192 顆）、背景（噪聲星雲＋三層捲動的星星）、`Sprites`（玩家雷射、道具，CPU 給位置的 InstancedMesh） |
 | `js/ships.js` | 三台戰機（`playerShip(SHIPS[i])`：機身色、裝飾色、噴火色；翼尖航行燈會閃）、敵人（小飛碟、戰鬥機、六角砲台、母艦、小行星、第 5 關的小水母、第 6 關的水雷）、六隻魔王的外形和小動畫（火鳥：翅膀會拍；巨無霸水母：傘一縮一放、八條觸手擺動；鋼鐵要塞：四座砲塔會轉、核心的護盾門開開關關）；魔王的 `userData.guns` 是砲口位置 |
 | `js/stages.js` | 敵人數值、六關的出場表和招式、魔王每一段的招式、難度、`SHIPS`（三台戰機） |
+| `js/howto.js` | 圖解：每一格小畫布畫什麼、`ROWS`＝❓ 面板的每一排（面板在 `../kit/guide.js`） |
 | `js/audio.js` | WebAudio 合成音效和簡單的背景節奏 |
 
 ## 子彈公式（`bullets.js`，shader 和 CPU 一模一樣）
@@ -30,11 +31,16 @@ three.js **0.187.0** WebGPURenderer（沒有 WebGPU 自動退回 WebGL2）。
 - WebGL 相容模式的頂點 uniform 上限大約 256 個 vec4，所以發射器只開 48 個。
 
 ## 存檔
-`localStorage['mwLabBullet.v1']` = `{ best: { <難度 0–2>: 最高分 }, cleared: 已過幾關（解鎖選關；3 以上第 4 關才顯示名字）, diff, ship: 戰機 0–2, soundOff }`
+`localStorage['mwLabBullet.v1']` = `{ best: { <難度 0–2>: 最高分 }, cleared: 已過幾關（解鎖選關；3 以上第 4 關才顯示名字）, diff, ship: 戰機 0–2, soundOff, taught: 看過手勢示範 }`
 
 ## 操作
 - 鍵盤：方向鍵／WASD 移動、Shift 慢速、X／空白鍵／K 炸彈、Esc／P 暫停。
 - 觸控：手指在任何地方拖曳，戰機照手指移動的距離走（不會被手指擋住）；兩根手指＝慢速；右下 💣。
+
+## 看圖就會玩（給還不認字的孩子）
+- 選單和暫停畫面的「❓ 怎麼玩」：會動的圖解。
+- 第一次用觸控玩（存檔沒有 `taught`）：關卡開始後先示範「手指拖＝戰機跟著走」和「按 💣」，這段時間敵人不出來、用掉的炸彈會補回來，做完（或按 ▶▶）才開始出敵人（`teach()`）。選單的圖解裡「👆 示範一次」可以再看。
+- 手機上命和炸彈加起來超過 6 個時，頂列改寫成 ❤️×5 💣×6，不會折行。
 
 ## 測試
 - `?q=low|high`、`?gl=1`、`?offscreen=1&paused=1`、`?god`（無敵）。
