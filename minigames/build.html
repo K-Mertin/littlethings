@@ -809,7 +809,18 @@ const BP = [
   { nm: '大街慶典', ic: '🎉', street: true, W: 33, ax: 11, roof: 'r', art: ['/rrrrrrrr\\', 'wwwwwwwwww', 'wwwwwwwwww', 'wwwwwwwwww', 'wwwwwwwwww'],
     front: [['door', 4, 0], ['win', 1, 1], ['win', 8, 1], ['win', 4, 3]],
     plots: [{ dc: 1, w: 8, who: 'piggy', need: [['mat', 'candy', 6], ['door'], ['roof'], ['deco', 'balloons']] }, { dc: 26, w: 2, tall: 10, budget: 8 }] },
+  // ---- 41+ (v3): 🪜 搭樓梯 — 朋友想去高高的地方拿東西；朋友一次只能往上跳一格、往下最多跳三格
+  //      rock: 固定的山（列由上到下；# 山、~ 雲朵、* 冰山；不能擦掉）· climb: { who 誰, from 從第幾欄出發, goal: [欄, 站的高度], prize 想要的東西, hint: 第一階蓋在哪 [欄, 列] } · budget: 最多幾塊積木
+  { nm: '小兔爬山坡', ic: '🥕', W: 10, rock: ['......####', '......####', '......####'], climb: { who: 'bunny', from: 1, goal: [8, 3], prize: '🥕', hint: [4, 0] } },
+  { nm: '小貓拿魚乾', ic: '🐟', W: 12, rock: ['........####', '........####', '.....#######', '.....#######', '.....#######'], climb: { who: 'cat', from: 1, goal: [10, 5], prize: '🐟', hint: [3, 0] } },
+  { nm: '小狗過山谷', ic: '🦴', W: 14, rock: ['####......####', '####......####', '####......####', '####......####'], climb: { who: 'dog', from: 1, goal: [12, 4], prize: '🦴', hint: [4, 3] } },
+  { nm: '雲朵上的玉米', ic: '🌽', W: 12, rock: ['.......~~~~.', '............', '............', '............', '............'], climb: { who: 'chick', from: 1, goal: [9, 5], prize: '🌽', hint: [3, 0] } },
+  { nm: '小熊拿蜂蜜', ic: '🍯', W: 10, budget: 3, rock: ['......####', '......####', '......####', '......####'], climb: { who: 'bear', from: 1, goal: [8, 4], prize: '🍯', hint: [3, 0] } },
+  { nm: '小豬走吊橋', ic: '🍎', W: 12, budget: 2, rock: ['###......###', '###......###', '###......###', '###......###', '###......###', '###......###'], climb: { who: 'piggy', from: 1, goal: [10, 6], prize: '🍎', hint: [3, 5] } },
+  { nm: '企鵝爬冰山', ic: '🧊', W: 12, rock: ['..........**', '..........**', '........****', '........****', '......******', '......******'], climb: { who: 'penguin', from: 1, goal: [11, 6], prize: '🐟', hint: [5, 0] } },
+  { nm: '噗噗大冒險', ic: '🎂', W: 16, budget: 5, rock: ['..........######', '..........######', '...###....######', '...###....######', '...###....######'], climb: { who: 'pink', from: 0, goal: [14, 5], prize: '🎂', hint: [1, 0] } },
 ];
+const BP_OLD = 40;   // 第 41 關以後是新的：沒玩過的有 🆕 紅點
 const BPC = [];
 const ROOFK = { r: 'red', b: 'blue', g: 'green', u: 'purple', o: 'orange', k: 'brown', p: 'pink', s: 'grey', y: 'orange', w: 'grey' };
 function bpDef(n) {
@@ -820,12 +831,24 @@ function bpDef(n) {
   const fronts = (b.front || []).map(([kind, dc, r]) => ({ kind, c: ac + dc, r }));
   const resw = (b.res || []).map(([kind, dc, r]) => ({ kind, c: ac + dc, r }));
   const plots = (b.plots || []).map((q, i) => ({ ...q, i, c: c0 + q.dc }));
-  const h = Math.max(ah, ...plots.map(q => q.tall ? q.tall + 1 : 5));
-  return (BPC[n] = { n, nm: b.nm, ic: b.ic, w: W, h, c0, ac, aw, ah, cells, fronts, resw, plots, color: !!b.color, sym: !!b.sym, parts: b.parts || null, roofC: ROOFK[b.roof || 'r'] || 'red' });
+  // 🪜 固定的山／雲朵／冰山（不是積木：存檔不會存、不能擦）
+  const rk = b.rock || [], rocks = [];
+  rk.forEach((row, i) => { const r = rk.length - 1 - i; for (let j = 0; j < row.length; j++) if ('#~*'.includes(row[j])) rocks.push({ c: c0 + j, r, kind: row[j] }); });
+  const rset = new Map(rocks.map(q => [idx(q.c, q.r), q.kind]));
+  let climb = null;
+  if (b.climb) {
+    const q = b.climb, sc = c0 + q.from; let sr = 0; while (rset.has(idx(sc, sr))) sr++;
+    climb = { who: q.who, prize: q.prize, sc, sr, gc: c0 + q.goal[0], gr: q.goal[1], budget: b.budget || 0, hint: q.hint ? [c0 + q.hint[0], q.hint[1]] : null };
+    // 還沒蓋任何積木時，朋友最近走得到哪裡（進度條從這裡開始算）
+    const s0 = climbSearch(climb, sc, sr, (c, r) => inGrid(c, r) && rset.has(idx(c, r)), () => false, 'init' + n);
+    climb.d0 = Math.max(1, climbDist(climb, s0.best[0], s0.best[1])); climb.open = s0.reach;
+  }
+  const h = Math.max(ah, ...plots.map(q => q.tall ? q.tall + 1 : 5), climb ? Math.max(rk.length, climb.gr) + 2 : 0);
+  return (BPC[n] = { n, nm: b.nm, ic: b.ic, w: W, h, c0, ac, aw, ah, cells, fronts, resw, plots, rocks, rset, climb, color: !!b.color, sym: !!b.sym, parts: b.parts || null, roofC: ROOFK[b.roof || 'r'] || 'red' });
 }
-const bpTypes = n => { const b = BP[n - 1], pl = b.plots || []; return { color: !!b.color, door: !!b.front, res: !!b.res, limit: !!b.parts, sym: !!b.sym, tall: pl.some(q => q.tall), pet: pl.some(q => q.who) && !b.street, street: !!b.street }; };
-const TYPE_IC = { street: '🏘️', limit: '🧮', sym: '🪞', tall: '📏', pet: '🏡', color: '🎨', door: '🚪', res: '🐾' };
-const TYPE_NM = { color: '照顏色', door: '裝門窗', res: '找位置', limit: '限量積木', sym: '對稱蓋', tall: '疊高高', pet: '動物的家', street: '大街' };
+const bpTypes = n => { const b = BP[n - 1], pl = b.plots || []; return { color: !!b.color, door: !!b.front, res: !!b.res, limit: !!b.parts, sym: !!b.sym, tall: pl.some(q => q.tall), pet: pl.some(q => q.who) && !b.street, street: !!b.street, climb: !!b.climb, cbud: !!b.climb && !!b.budget }; };
+const TYPE_IC = { climb: '🪜', cbud: '🔢', street: '🏘️', limit: '🧮', sym: '🪞', tall: '📏', pet: '🏡', color: '🎨', door: '🚪', res: '🐾' };
+const TYPE_NM = { color: '照顏色', door: '裝門窗', res: '找位置', limit: '限量積木', sym: '對稱蓋', tall: '疊高高', pet: '動物的家', street: '大街', climb: '搭樓梯', cbud: '積木有限' };
 const bpMarker = n => { const k = Object.keys(TYPE_IC).find(q => bpTypes(n)[q]); return k ? TYPE_IC[k] : ''; };
 // 🪞 the starting left half of a mirror level (unless the level spells out its own pieces)
 function symPre(n) {
@@ -877,10 +900,50 @@ function bpScore(n = level) {
   for (const q of d.fronts) if (frontOk(q)) got++;
   for (const q of d.resw) if (resOk(q)) got++;
   for (const q of d.plots) { if (q.tall) { total += q.tall; got += Math.min(q.tall, towerH(q)); } else { total += q.need.length; for (const nd of q.need) if (needOk(q, nd)) got++; } }
+  if (d.climb) { total += 10; got += climbGot(d); }
   const extras = symExtras(d).length; got = Math.max(0, got - extras);
   let pct = total ? got / total : 0; if (extras && pct >= 1) pct = 0.99;
   return { got, total, pct, extras, stars: pct >= 1 ? 3 : pct >= 0.7 ? 2 : pct >= 0.35 ? 1 : 0 };
 }
+
+// 🪜 搭樓梯：朋友怎麼走（跟 decide() 一樣：走過去、往上跳一格、往下最多跳三格）
+function climbNext(c, r, sol = solidAt, stair = isStair) {
+  const out = [];
+  for (const dir of [1, -1]) {
+    const nc = c + dir; if (nc < 0 || nc >= COLS) continue;
+    if (sol(nc, r)) { if (r + 1 < ROWS && !sol(nc, r + 1) && !sol(c, r + 1)) out.push([nc, r + 1, stair(nc, r) ? 'stair' : 'hop']); }
+    else if (r === 0 || sol(nc, r - 1)) out.push([nc, r, 'walk']);
+    else { let rr = r - 1; while (rr > 0 && !sol(nc, rr - 1)) rr--; if (r - rr <= 3) out.push([nc, rr, stair(nc, rr - 1) && r - rr === 1 ? 'stair' : 'hop']); }
+  }
+  return out;
+}
+const climbDist = (q, c, r) => Math.abs(q.gc - c) + Math.abs(q.gr - r) * 1.5;
+// 從 (c, r) 出發：走得到終點嗎？走不到就找最靠近終點的地方。回傳 { reach, path: [[c, r, how], …], best }
+let climbMemo = { key: '', v: null };
+function climbSearch(q, c, r, sol, stair, tag) {
+  const key = `${tag || pver}|${level}|${c},${r}`; if (!tag && climbMemo.key === key) return climbMemo.v;
+  const start = idx(c, r), prev = new Map([[start, null]]), how = new Map(), qu = [[c, r]];
+  let best = [c, r], bd = climbDist(q, c, r), reach = c === q.gc && r === q.gr;
+  for (let i = 0; i < qu.length && !reach; i++) {
+    const [cc, rr] = qu[i];
+    for (const [nc, nr, hw] of climbNext(cc, rr, sol, stair)) {
+      const k = idx(nc, nr); if (prev.has(k)) continue;
+      prev.set(k, idx(cc, rr)); how.set(k, hw); qu.push([nc, nr]);
+      const dd = climbDist(q, nc, nr); if (dd < bd) { bd = dd; best = [nc, nr]; }
+      if (nc === q.gc && nr === q.gr) { reach = true; best = [nc, nr]; break; }
+    }
+  }
+  const path = []; for (let k = idx(best[0], best[1]); k !== start && k != null; k = prev.get(k)) path.unshift([k % COLS, Math.floor(k / COLS), how.get(k)]);
+  const v = { reach, path, best }; if (!tag) climbMemo = { key, v }; return v;
+}
+const climberW = () => walkers.find(w => w.climber);
+// 分數：到了 10 分；走得到但還在路上 9 分；不然看朋友最遠能走到多近
+function climbGot(d) {
+  const q = d.climb, w = climberW(); if (w && w.arrived) return 10;
+  const c = w ? w.c : q.sc, r = w ? w.r : q.sr, s = climbSearch(q, c, r); if (s.reach) return 9;
+  return Math.floor(9 * clamp(1 - climbDist(q, s.best[0], s.best[1]) / q.d0, 0, 0.95));
+}
+const solidCount = () => { let n = 0; for (const p of pcs.values()) if (item(p.k).layer === 'solid') n++; return n; };
 
 // =====================================================================
 // state
@@ -904,6 +967,7 @@ const isTouch = (window.matchMedia && matchMedia('(pointer: coarse)').matches) |
 // Rules: blocks + roofs ("solid") never overlap each other. Doors, windows and decorations ("front") are stuck on the wall:
 // they MAY overlap blocks, but never another door/window/decoration. Residents overlap anything and stand on surfaces.
 const gridOf = layer => layer === 'solid' ? solidG : frontG;
+const ROCK = -1;   // 🪜 solidG 裡的山／雲朵／冰山（不在 pcs 裡）
 function canPlace(k, c, r, ignore = 0) {
   const it = item(k); if (!it) return false;
   if (!Number.isInteger(c) || !Number.isInteger(r)) return false;
@@ -911,6 +975,8 @@ function canPlace(k, c, r, ignore = 0) {
   if (it.layer === 'res') return true;
   const G = gridOf(it.layer);
   for (let dc = 0; dc < it.w; dc++) for (let dr = 0; dr < it.h; dr++) { const v = G[idx(c + dc, r + dr)]; if (v && v !== ignore) return false; }
+  // 🪜 朋友想要的東西放在那一格：積木不能蓋在上面
+  if (it.layer === 'solid' && mode === 'bp') { const q = bpDef(level).climb; if (q && q.gc >= c && q.gc < c + it.w && q.gr >= r && q.gr < r + it.h) return false; }
   return true;
 }
 function occupy(p, v) { const it = item(p.k); if (it.layer === 'res') return; const G = gridOf(it.layer); for (let dc = 0; dc < it.w; dc++) for (let dr = 0; dr < it.h; dr++) G[idx(p.c + dc, p.r + dr)] = v; }
@@ -935,6 +1001,7 @@ function ruleBlock(k, c, ignoreId = 0) {
   if (mode !== 'bp') return null;
   const it = item(k), d = bpDef(level); if (!it || it.layer !== 'solid') return null;
   if (d.parts && it.kind === 'b' && !ignoreId) { const left = partsLeft(); if (!((left[k.split('.')[1]] || 0) > 0)) return 'parts'; }
+  if (d.climb && d.climb.budget && !ignoreId && solidCount() >= d.climb.budget) return 'budget';
   for (const q of d.plots) if (q.tall) {
     const over = c < q.c + q.w && c + it.w > q.c; if (!over) continue;
     if (ignoreId) { const p = pcs.get(ignoreId); if (p && inPlot(q, p)) continue; }
@@ -980,7 +1047,7 @@ function tryMove(id, c, r, forgiving = true) {
   born.set(id, t); matSnd(it); return true;
 }
 function eraseIdLive(id, act) { const p = pcs.get(id); if (!p) return false; act.dels.push({ id: p.id, k: p.k, c: p.c, r: p.r }); const it = item(p.k), cx = (PADLC + p.c + it.w / 2) * cs, cy = rowY(p.r + it.h - 1) + it.h * cs / 2; delRaw(id); MG.fx.burst(cx, cy, { n: 10, colors: ['#fff', it.color || '#ddd', '#e8e0d0'], speed: 120, up: 40, size: Math.max(3, cs * 0.08), life: 0.5, shape: 'sq' }); snd('erase'); return true; }
-function topAtCell(c, r) { if (!inGrid(c, r)) return 0; return frontG[idx(c, r)] || solidG[idx(c, r)] || 0; }
+function topAtCell(c, r) { if (!inGrid(c, r)) return 0; const v = frontG[idx(c, r)] || solidG[idx(c, r)] || 0; return v > 0 ? v : 0; }   // 山（ROCK）不是積木
 function clearAll() { if (!pcs.size) return false; const a = newAct(); for (const p of [...pcs.values()]) a.dels.push({ ...p }); applyAct(a, 1); commit(a); return true; }
 function replaceAll(list) {
   housesLoadT = t;
@@ -992,6 +1059,7 @@ function replaceAll(list) {
 function loadList(list) {
   housesLoadT = t; houseSeen.clear();
   pcs = new Map(); solidG.fill(0); frontG.fill(0); walkers = walkers.filter(w => !w.pid); born.clear();
+  if (mode === 'bp') for (const q of bpDef(level).rocks) solidG[idx(q.c, q.r)] = ROCK;
   for (const e of (Array.isArray(list) ? list : [])) { if (!Array.isArray(e)) continue; const [k, c, r] = e; const it = item(k); if (!it || !canPlace(k, c, r)) continue; if (it.layer === 'res' && resCount() >= MAX_RES) continue; addRaw({ id: nextId++, k, c, r }); }
   dirty = true;
 }
@@ -1004,12 +1072,16 @@ function afterChange(quiet) {
   let tallest = 0; for (const p of pcs.values()) { const it = item(p.k); if (it.layer === 'solid') tallest = Math.max(tallest, p.r + it.h); }
   if (!quiet && tallest >= 9 && !wowShown) { wowShown = true; const c = topPieceCol(); floats.push({ x: (PADLC + c + 0.5) * cs, y: rowY(tallest - 1) - cs * 0.3, text: 'Wow! 🏰', life: 1.6, max: 1.6 }); snd('wow'); if (hostW) { hostW.mood = 'wow'; hostW.moodT = 2; } }
   if (tallest < 6) wowShown = false;
-  if (mode === 'bp' && state === 'play') {
-    const sc = bpScore(), bs = MG.store.get('build.stars', {});
-    if (sc.got > lastGot) lastGoodT = t; lastGot = sc.got;
-    if (sc.stars > (bs[level] || 0)) { bs[level] = sc.stars; MG.store.set('build.stars', bs); }
-    if (sc.pct >= 1 && !celebrated) celebrate();
-  }
+  checkBP();
+}
+// 照著蓋：記星星、全部完成就慶祝（蓋完一塊、或搭樓梯的朋友走到了都會檢查）
+function checkBP() {
+  if (mode !== 'bp' || state !== 'play') return;
+  const sc = bpScore(), bs = MG.store.get('build.stars', {});
+  if (sc.got > lastGot) lastGoodT = t; lastGot = sc.got;
+  if (sc.stars > (bs[level] || 0)) { bs[level] = sc.stars; MG.store.set('build.stars', bs); }
+  if (sc.pct >= 1 && !celebrated) celebrate();
+  hud(); goalDirty = true;
 }
 function topPieceCol() { let best = null; for (const p of pcs.values()) { const it = item(p.k); if (it.layer === 'solid' && (!best || p.r + it.h > best.r + item(best.k).h)) best = p; } return best ? best.c : COLS / 2; }
 function hud() {
@@ -1049,7 +1121,7 @@ function go(w, nc, nr, how) {
 }
 function resettleAll() {
   for (const w of walkers) {
-    if (w.gone || w.waiter != null) continue;
+    if (w.gone || w.waiter != null || w.climber) continue;
     if (!standable(w.c, w.r)) { const st = settle(w.c, w.r); const was = w.st === 'inside' || w.st === 'enter'; w.alpha = 1; go(w, st.c, st.r, st.r > w.r ? 'pop' : 'hop'); if (was) w.cool = 4; }
   }
 }
@@ -1071,6 +1143,33 @@ function stepWaiter(w, dt) {
   if (w.arrive === 'enter' && w.st === 'idle') { w.arrive = null; if (done) { w.st = 'enter'; w.t = 0; welcome(w); } }
   else if (w.st === 'idle' && !done) { const st = settle(w.homeC, 0); if (st.c !== w.c || st.r !== w.r) go(w, st.c, st.r, 'hop'); }
 }
+// 🪜 搭樓梯的朋友：有路就一格一格走過去，沒路就走到最靠近的地方等你蓋
+function stepClimber(w, dt) {
+  const q = bpDef(level).climb; if (!q || mode !== 'bp') { w.gone = true; return; }
+  if (w.st === 'move') { stepMove(w, dt); if (w.st === 'idle') w.wait = 0.06; return; }
+  if (!standable(w.c, w.r)) { const st = settle(w.c, w.r); w.arrived = false; go(w, st.c, st.r, st.r > w.r ? 'pop' : 'hop'); return; }
+  if (w.c === q.gc && w.r === q.gr) { if (!w.arrived) climbArrive(w); w.ph += dt * 3; return; }
+  if (w.arrived) { w.arrived = false; hud(); goalDirty = true; }
+  if (w.wait > 0) { w.wait -= dt; return; }
+  const s = climbSearch(q, w.c, w.r), nx = s.path[0];
+  if (nx) { w.dir = Math.sign(nx[0] - w.c) || w.dir; go(w, nx[0], nx[1], nx[2]); if (s.reach && !w.going) { w.going = true; w.mood = 'love'; w.moodT = 1.2; } }
+  else { w.going = false; w.dir = Math.sign(q.gc - w.c) || 1; w.wait = 0.3; }
+}
+// 🪜 朋友走到畫面邊邊時，畫面慢慢跟過去（正在拖、正在放大縮小時不動）
+function followClimber(dt) {
+  if (mode !== 'bp' || state !== 'play' || gest || pinch || zoomFocus) return;
+  const w = climberW(); if (!w || w.st !== 'move') return;
+  const X = (PADLC + w.fx + 0.5) * cs - camX, lo = W * 0.18, hi = W - SIDEW - W * 0.12;
+  const want = X < lo ? X - lo : X > hi ? X - hi : 0; if (!want) return;
+  const ox = camX; camX += want * Math.min(1, dt * 4); clampCam(); if (camX !== ox) dirty = true;
+}
+function climbArrive(w) {
+  w.arrived = true; w.going = false; w.mood = 'love'; w.moodT = 9; w.sq = -0.25; w.dir = 1;
+  const X = (PADLC + w.c + 0.5) * cs, Y = rowY(w.r) - cs * 0.4;
+  floats.push({ x: X, y: Y, text: 'Yum! 😋', life: 1.6, max: 1.6 });
+  MG.fx.burst(X, Y + cs * 0.3, { n: 18, colors: ['#ff8fbf', '#ffd23f', '#fff', '#8fe07a'], speed: 160, up: 90, size: Math.max(3, cs * 0.09), life: 0.9, shape: 'star' });
+  snd('welcome'); checkBP();
+}
 function stepMove(w, dt) {
   w.t += dt; const k = Math.min(1, w.t / w.dur), e = w.how === 'walk' ? k : k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
   w.fx = w.from.x + (w.to.x - w.from.x) * e; w.fy = w.from.y + (w.to.y - w.from.y) * e + Math.sin(k * Math.PI) * (w.arc || 0);
@@ -1080,6 +1179,7 @@ function stepMove(w, dt) {
 function stepWalker(w, dt) {
   if (w.moodT > 0) { w.moodT -= dt; if (w.moodT <= 0) w.mood = null; }
   if (w.waiter != null) { w.waveT = Math.max(0, w.waveT - dt); w.sq *= Math.pow(0.001, dt); stepWaiter(w, dt); return; }
+  if (w.climber) { w.waveT = Math.max(0, w.waveT - dt); w.sq *= Math.pow(0.001, dt); stepClimber(w, dt); return; }
   w.waveT = Math.max(0, w.waveT - dt); w.cool = Math.max(0, w.cool - dt); w.sq *= Math.pow(0.001, dt);
   if (w.st === 'move') { stepMove(w, dt); return; }
   if (w.st === 'enter') { w.t += dt; w.alpha = Math.max(0, 1 - w.t / 0.45); if (w.t >= 0.45) { if (w.visitor && !w.nb) { w.gone = true; return; } w.visitor = false; w.st = 'inside'; w.t = MG.rand(2.5, 5); } return; }
@@ -1118,8 +1218,15 @@ function welcome(w) {
 }
 function wave(w) { w.waveT = 1.1; w.sq = -0.2; snd('hi'); floats.push({ x: (PADLC + w.fx) * cs, y: groundY() - w.fy * cs - cs * 0.95, text: 'Hi! 👋', life: 1, max: 1, small: 1 }); }
 function spawnWaiters() {
-  walkers = walkers.filter(w => w.waiter == null);
+  walkers = walkers.filter(w => w.waiter == null && !w.climber);
   if (mode !== 'bp') return;
+  const cq = bpDef(level).climb;
+  if (cq) {
+    // 🪜 已經蓋好路的存檔：朋友直接站在終點
+    const s = climbSearch(cq, cq.sc, cq.sr), at = s.reach ? [cq.gc, cq.gr] : [cq.sc, cq.sr], w = mkWalker(cq.who, at[0], at[1], { climber: true, dir: 1, wait: 0.8 });
+    if (s.reach) { w.arrived = true; w.mood = 'love'; }
+    walkers.push(w);
+  }
   for (const q of bpDef(level).plots) if (q.who) {
     const hc = clamp(q.c - 1, 0, COLS - 1), st = settle(hc, 0), w = mkWalker(q.who, st.c, st.r, { waiter: q.i, homeC: hc, dir: 1, wait: 0 });
     if (plotDone(q)) { w.st = 'home'; w.alpha = 0; }
@@ -1128,8 +1235,9 @@ function spawnWaiters() {
 }
 function hostReset() {
   walkers = walkers.filter(w => w.kind !== 'host');
-  const c = clamp(Math.round((camX + W * 0.25) / cs - PADLC), 0, COLS - 1), st = settle(c, 0);
-  hostW = mkWalker('host', st.c, st.r, { dir: 1 }); walkers.push(hostW);
+  const cq = mode === 'bp' && bpDef(level).climb;   // 🪜 噗噗站在山的另一邊，不要擋到搭樓梯的朋友
+  const c = cq ? clamp(bpDef(level).c0 + bpDef(level).w + 1, 0, COLS - 1) : clamp(Math.round((camX + W * 0.25) / cs - PADLC), 0, COLS - 1), st = settle(c, 0);
+  hostW = mkWalker('host', st.c, st.r, { dir: cq ? -1 : 1 }); walkers.push(hostW);
 }
 
 // =====================================================================
@@ -1161,7 +1269,13 @@ function stepZoom(dt) {
 }
 function centerOn(c0, c1) { camX = (PADLC + (c0 + c1) / 2) * cs - (W - SIDEW * 0.6) / 2; camY = 1e9; clampCam(); }
 function centerBuild() {
-  if (mode === 'bp') { const d = bpDef(level); centerOn(d.c0, d.c0 + d.w); return; }
+  if (mode === 'bp') {
+    const d = bpDef(level), q = d.climb;
+    // 🪜 盡量讓朋友和牠想要的東西都在畫面裡；放不下就先看朋友（牠走的時候畫面會跟著）
+    if (q) { const a = Math.min(q.sc, q.gc), b = Math.max(q.sc, q.gc) + 1, fit = Math.floor((W - SIDEW * 0.6) / cs) - 1; if (b - a <= fit) centerOn(a, b); else centerOn(q.sc - 0.6, q.sc - 0.6 + fit); }
+    else centerOn(d.c0, d.c0 + d.w);
+    return;
+  }
   let a = 1e9, b = -1e9; for (const p of pcs.values()) { a = Math.min(a, p.c); b = Math.max(b, p.c + item(p.k).w); }
   if (a > b) { a = COLS / 2 - 3; b = COLS / 2 + 3; } centerOn(a, b);
 }
@@ -1455,7 +1569,7 @@ function drawWorld() {
     else x.drawImage(gc, 0, gy, gc.lw * k, gc.lh * k);
     if (camX < 0) { x.fillStyle = SEA[season].grass; x.fillRect(camX, gy, -camX, cs * 0.24); } }
   // plots & blueprint ghost
-  drawPlotsBack();
+  drawRocks(); drawPlotsBack();
   if (mode === 'bp') drawGhostBP();
   // pieces
   const sQ = Math.round(csT), night = sky === 'night', sc = cs / sQ, env = shakeT > 0 ? Math.min(1, shakeT / 0.6) * (shakeT > 1.2 ? (1.6 - shakeT) / 0.4 : 1) : 0;
@@ -1520,9 +1634,14 @@ function drawWorld() {
   drawPreview(sQ, sc);
   // empty-plot hint: 噗噗's hand points at the grass
   if (state === 'play' && !pcs.size && !gest && tool === 'place') {
-    const c = clamp(Math.round((camX + W / 2) / cs - PADLC), 1, COLS - 2), X = (PADLC + c + 0.5) * cs, Y = rowY(0) + cs / 2;
+    let c = clamp(Math.round((camX + W / 2) / cs - PADLC), 1, COLS - 2), hr = 0;
+    // 🪜 搭樓梯：指著朋友前面要蓋第一階的那一格
+    const cq = mode === 'bp' && bpDef(level).climb; if (cq) { if (cq.hint) [c, hr] = cq.hint; else c = -1; }
+    if (c >= 0) {
+    const X = (PADLC + c + 0.5) * cs, Y = rowY(hr) + cs / 2;
     x.globalAlpha = 0.35 + Math.sin(t * 5) * 0.2; x.setLineDash([5, 4]); fs(x, rrp(X - cs / 2 + 2, Y - cs / 2 + 2, cs - 4, cs - 4, 6), 'rgba(255,255,255,.35)', '#fff', 2.5); x.setLineDash([]); x.globalAlpha = 1;
     x.font = `${Math.round(cs * 0.7)}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('👆', X + cs * 0.12, Y + cs * 0.55 + Math.abs(Math.sin(t * 4)) * cs * 0.25);
+    }
   }
   MG.fx.draw(x);
   for (const f of floats) { const fz = clamp(cs * (f.small ? 0.36 : 0.48), 15, 32), a = clamp(f.life / f.max * 2.2, 0, 1); x.globalAlpha = a; x.font = `900 ${fz}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; const hw = x.measureText(f.text).width / 2 + 6, fxp = clamp(f.x, camX + hw, camX + W - hw - SIDEW * 0.8); x.lineWidth = 4; x.strokeStyle = 'rgba(90,60,0,.85)'; x.lineJoin = 'round'; x.strokeText(f.text, fxp, f.y); x.fillStyle = '#fff3a0'; x.fillText(f.text, fxp, f.y); }
@@ -1692,9 +1811,100 @@ function drawStar(g, cx, cy, R, lit) {
   circ(g, cx - R * 0.2, cy - R * 0.02, R * 0.07, '#5a3a10'); circ(g, cx + R * 0.2, cy - R * 0.02, R * 0.07, '#5a3a10');
   g.strokeStyle = '#5a3a10'; g.lineWidth = Math.max(1, R * 0.06); g.lineCap = 'round'; g.beginPath(); g.arc(cx, cy + R * 0.08, R * 0.12, 0.3, Math.PI - 0.3); g.stroke();
 }
+// 🪜 山／冰山／雲朵：每一格看旁邊有沒有山決定外框和草皮，畫成快取小圖
+const rockC = new Map();
+function rockSprite(kind, mask, v, sQ, night) {
+  const px = cv._mgScale || 1, key = `${kind}|${mask}|${v}|${sQ}|${night ? 1 : 0}|${season}|${px}`; let c = rockC.get(key); if (c) return c;
+  const pad = Math.ceil(sQ * 0.35); c = document.createElement('canvas'); c.width = c.height = Math.ceil((sQ + pad * 2) * px); c.pad = pad;
+  const g = c.getContext('2d'); g.scale(px, px); g.translate(pad, pad); drawRock(g, sQ, kind, mask, v);
+  if (night) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(40,46,130,.22)'; g.fillRect(-pad, -pad, sQ + pad * 2, sQ + pad * 2); }
+  if (rockC.size > 400) rockC.clear(); rockC.set(key, c); return c;
+}
+// mask：1 = 上面是空的、2 = 左邊空、4 = 右邊空、8 = 下面空；v = 0～2 換一下石頭花紋
+function drawRock(g, s, kind, mask, v) {
+  const T = mask & 1, L = mask & 2, R = mask & 4, B = mask & 8, lw = Math.max(1.2, s * 0.05), rad = s * (kind === '~' ? 0.42 : 0.22);
+  // 跟旁邊的山連著的那幾邊多畫一點點進去，格子中間才不會有細縫
+  const e = Math.max(1, s * 0.04), x0 = L ? 0 : -e, y0 = T ? 0 : -e, x1 = R ? s : s + e, y1 = B ? s : s + e;
+  const path = P2(); path.roundRect(x0, y0, x1 - x0, y1 - y0, [T && L ? rad : 0, T && R ? rad : 0, B && R ? rad : 0, B && L ? rad : 0]);
+  const C = kind === '*' ? { f: ['#f2fbff', '#c4e8fb', '#96d0f0'], e: '#4f94c4' } : kind === '~' ? { f: ['#ffffff', '#f2f8fd', '#dcebf8'], e: '#a9c8e4' } : { f: ['#dcae7c', '#c58f5c', '#a8764a'], e: '#6e4a2a' };
+  if (kind === '~' && T) { for (const [a, b, r] of [[0.28, 0.12, 0.3], [0.68, 0.06, 0.34]]) { const p = P2(); p.arc(s * a, s * b, s * r, 0, 7); path.addPath(p); } }
+  g.save();
+  // 只畫露在外面的邊（跟旁邊的山連在一起的那邊不畫線）：先畫粗邊、再蓋上顏色，裡面的線就被蓋掉了
+  { g.save(); const k = lw * 0.6, ex = s * 0.5; g.beginPath(); g.rect(L ? -ex : k, T ? -ex : k, s + (L ? ex : -k) + (R ? ex : -k), s + (T ? ex : -k) + (B ? ex : -k)); g.clip();
+    g.strokeStyle = C.e; g.lineWidth = lw * 2; g.lineJoin = 'round'; g.stroke(path); g.restore(); }
+  g.fillStyle = lgr(g, -s * 0.3, s, C.f); g.fill(path);
+  g.save(); g.clip(path);
+  if (kind === '#') {
+    for (let i = 0; i < 3; i++) { const hx = hash(v * 7 + i, 3), hy = hash(v * 5 + i, 9); g.fillStyle = i === 1 ? 'rgba(110,70,30,.22)' : 'rgba(255,236,200,.35)'; g.beginPath(); g.ellipse(s * (0.18 + hx * 0.64), s * (0.3 + hy * 0.55), s * (0.13 + hx * 0.06), s * 0.08, 0, 0, 7); g.fill(); }
+    g.strokeStyle = 'rgba(110,70,30,.28)'; g.lineWidth = lw * 0.8; g.lineCap = 'round'; line(g, s * (0.2 + v * 0.2), s * 0.62, s * (0.36 + v * 0.2), s * 0.78);
+  } else if (kind === '*') {
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = lw; g.lineCap = 'round'; line(g, s * 0.2, s * 0.75, s * 0.48, s * 0.4); line(g, s * 0.55, s * 0.82, s * 0.7, s * 0.62);
+    g.strokeStyle = 'rgba(80,150,200,.35)'; g.lineWidth = lw * 0.7; line(g, s * (0.62 - v * 0.1), s * 0.2, s * (0.82 - v * 0.1), s * 0.45);
+  } else { g.fillStyle = 'rgba(160,200,235,.28)'; g.beginPath(); g.ellipse(s * 0.5, s * 0.92, s * 0.5, s * 0.16, 0, 0, 7); g.fill(); }
+  g.restore();
+  // 山頂的草皮／冰山的雪
+  if (T && kind !== '~') {
+    const capH = s * 0.27, cap = P2(); cap.moveTo(x0, L ? rad : 0);
+    if (L) cap.arcTo(0, 0, rad, 0, rad); cap.lineTo(R ? s - rad : x1, 0); if (R) cap.arcTo(s, 0, s, rad, rad);
+    cap.lineTo(x1, capH); const n = 3; cap.lineTo(s, capH); for (let i = n; i > 0; i--) { const xa = s * (i - 1) / n, xm = s * (i - 0.5) / n; cap.quadraticCurveTo(xm, capH + s * 0.12, xa, capH); } cap.lineTo(x0, capH); cap.closePath();
+    const snow = kind === '*' || SEA[season].snow, gc = snow ? ['#ffffff', '#e6f1fb'] : [SEA[season].grass, SEA[season].grass2];
+    fs(g, cap, lgr(g, 0, capH + s * 0.1, gc));
+    const edge = P2(); edge.moveTo(x1, capH); edge.lineTo(s, capH); for (let i = n; i > 0; i--) { const xa = s * (i - 1) / n, xm = s * (i - 0.5) / n; edge.quadraticCurveTo(xm, capH + s * 0.12, xa, capH); } edge.lineTo(x0, capH);
+    g.strokeStyle = snow ? '#9fc4e2' : 'rgba(40,90,30,.55)'; g.lineWidth = lw * 0.8; g.stroke(edge);
+    if (!snow) { g.strokeStyle = SEA[season].grass2; g.lineWidth = lw * 0.8; g.lineCap = 'round'; for (const fx2 of [0.25 + v * 0.1, 0.7]) { line(g, s * fx2, 0, s * (fx2 - 0.05), -s * 0.1); line(g, s * fx2, 0, s * (fx2 + 0.05), -s * 0.12); } }
+  }
+  g.restore();
+}
+function drawRocks() {
+  if (mode !== 'bp') return;
+  const d = bpDef(level); if (!d.rocks.length) return;
+  const sQ = Math.round(csT), sc = cs / sQ, night = sky === 'night';
+  for (const q of d.rocks) {
+    const X = (PADLC + q.c) * cs, Y = rowY(q.r); if (X + cs < camX - cs || X > camX + W + cs) continue;
+    const has = (c, r) => c >= 0 && c < COLS && d.rset.get(idx(c, r)) === q.kind;
+    const mask = (has(q.c, q.r + 1) ? 0 : 1) | (has(q.c - 1, q.r) ? 0 : 2) | (has(q.c + 1, q.r) ? 0 : 4) | (q.r === 0 || has(q.c, q.r - 1) ? 0 : 8);
+    const sp = rockSprite(q.kind, mask, (q.c * 3 + q.r) % 3, sQ, night);
+    if (sc === 1) blit(sp, X - camX - sp.pad, Y - camY - sp.pad); else x.drawImage(sp, X - sp.pad * sc, Y - sp.pad * sc, (sQ + sp.pad * 2) * sc, (sQ + sp.pad * 2) * sc);
+  }
+}
+// 🪜 終點：朋友想要的東西（還沒拿到時一直跳一跳、發光）
+function drawClimbGoal(d) {
+  const q = d.climb, w = climberW(); if (w && w.arrived) return;
+  const X = (PADLC + q.gc + 0.5) * cs, Yf = groundY() - q.gr * cs, b = Math.abs(Math.sin(t * 3)) * cs * 0.12;
+  { const hc = haloAt(cs * 0.75); x.save(); x.globalCompositeOperation = 'lighter'; x.globalAlpha = 0.5 + Math.sin(t * 4) * 0.15; x.drawImage(hc.c, X - hc.R, Yf - cs * 0.5 - hc.R, hc.R * 2, hc.R * 2); x.restore(); }
+  x.save(); x.strokeStyle = '#8a5a2a'; x.lineWidth = Math.max(1.5, cs * 0.05); x.lineCap = 'round'; line(x, X + cs * 0.36, Yf, X + cs * 0.36, Yf - cs * 0.95);
+  const fl = P2(); fl.moveTo(X + cs * 0.36, Yf - cs * 0.95); fl.lineTo(X + cs * (0.72 + Math.sin(t * 5) * 0.04), Yf - cs * 0.82); fl.lineTo(X + cs * 0.36, Yf - cs * 0.68); fl.closePath(); fs(x, fl, '#ff5a6e', '#b8283c', 1.2);
+  x.fillStyle = 'rgba(70,45,10,.18)'; x.beginPath(); x.ellipse(X, Yf - cs * 0.02, cs * 0.28, cs * 0.07, 0, 0, 7); x.fill();
+  x.font = `${Math.round(cs * 0.62)}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText(q.prize, X, Yf - cs * 0.36 - b);
+  x.restore();
+}
+// 🪜 朋友頭上的泡泡（想要什麼）、拿到之後抱著它冒愛心、木牌（積木有限時還剩幾塊）
+function drawClimbFront(d) {
+  const q = d.climb, w = climberW(), gy = groundY();
+  if (q.budget) {
+    const n = solidCount(), full = n >= q.budget, X = clamp((PADLC + q.sc + 0.5) * cs, camX + cs, camX + W - SIDEW - cs), Y = gy + cs * 0.52, sw = cs * 1.7, sh = cs * 0.52;
+    fs(x, rrp(X - sw / 2, Y - sh / 2, sw, sh, sh / 2), full ? 'rgba(255,235,230,.96)' : 'rgba(255,255,255,.94)', full ? '#ff6a5a' : '#c9a058', 2);
+    fitSprite(x, 'b.11.brick', X - sw * 0.27, Y, sh * 0.6);
+    x.fillStyle = full ? '#d03a30' : '#6b4a22'; x.font = `900 ${Math.round(sh * 0.55)}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(`${n}/${q.budget}`, X + sw * 0.12, Y + 1);
+  }
+  if (!w) return;
+  const X = (PADLC + w.fx) * cs, Yf = gy - w.fy * cs;
+  x.save();
+  if (w.arrived) {
+    x.font = `${Math.round(cs * 0.5)}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText(q.prize, X + cs * 0.38, Yf - cs * 0.42 + Math.sin(t * 6) * cs * 0.04);
+    const k = (t * 0.6) % 1; x.globalAlpha = 1 - k; fs(x, heartPath(X + Math.sin(k * 7) * cs * 0.2, Yf - cs * (1.05 + k * 1.1), cs * 0.17), '#ff5a7a');
+  } else {
+    const ic = clamp(cs * 0.6, 18, 40), bw = ic * 1.4, bh = ic * 1.3, bx = clamp(X - bw * 0.3, camX + 6, camX + W - bw - SIDEW * 0.9), by = Yf - cs * 1.1 - bh + Math.sin(t * 2) * 2;
+    fs(x, rrp(bx + 1, by + 4, bw, bh, ic * 0.35), 'rgba(60,40,20,.16)'); fs(x, rrp(bx, by, bw, bh, ic * 0.35), 'rgba(255,255,255,.96)', '#ffb72b', 2.5);
+    circ(x, X + cs * 0.05, by + bh + ic * 0.18, ic * 0.12, '#fff', '#ffb72b', 2); circ(x, X - cs * 0.02, by + bh + ic * 0.42, ic * 0.07, '#fff', '#ffb72b', 1.5);
+    x.font = `${Math.round(ic * 0.86)}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText(q.prize, bx + bw / 2, by + bh / 2 + 1);
+  }
+  x.restore();
+}
 function drawPlotsBack() {
   if (mode !== 'bp') return;
   const d = bpDef(level), gy = groundY();
+  if (d.climb) drawClimbGoal(d);
   for (const q of d.plots) {
     const X0 = (PADLC + q.c) * cs, X1 = (PADLC + q.c + q.w) * cs, done = plotDone(q);
     x.fillStyle = 'rgba(255,236,190,.55)'; x.fillRect(X0, gy + cs * 0.02, X1 - X0, cs * 0.2);
@@ -1723,6 +1933,7 @@ function drawPlotsBack() {
 function drawPlotsFront() {
   if (mode !== 'bp') return;
   const d = bpDef(level), gy = groundY();
+  if (d.climb) drawClimbFront(d);
   for (const q of d.plots) if (q.tall) {
     const n = plotCount(q), full = n >= q.budget, X = (PADLC + q.c + q.w / 2) * cs, Y = gy + cs * 0.52, w = cs * 1.7, h = cs * 0.52;
     fs(x, rrp(X - w / 2, Y - h / 2, w, h, h / 2), full ? 'rgba(255,235,230,.96)' : 'rgba(255,255,255,.94)', full ? '#ff6a5a' : '#c9a058', 2);
@@ -1803,6 +2014,7 @@ function stepNeighbours(dt) {
 }
 function petReset() {
   walkers = walkers.filter(w => !w.pet && !w.nb);
+  if (mode === 'bp' && bpDef(level).climb) return;   // 🪜 不要跟搭樓梯的朋友搶路
   const c = clamp((hostW ? hostW.c : COLS / 2) + 2, 0, COLS - 1), st = settle(c, 0);
   walkers.push(mkWalker((level + (mode === 'free' ? 1 : 0)) % 2 ? 'dog' : 'cat', st.c, st.r, { pet: true }));
 }
@@ -1841,8 +2053,22 @@ function drawGoalCard() {
     if (d.sym) { g.setLineDash([3, 3]); g.strokeStyle = '#4c9cf0'; g.lineWidth = 1.5; const X = ox + (d.ac - d.c0 + d.aw / 2) * m; line(g, X, oy - d.ah * m - 4, X, oy); g.setLineDash([]); }
     for (const q of d.plots) { const X = ox + (q.c - d.c0) * m; if (q.tall) { const hh = towerH(q); fs(g, rrp(X, oy - Math.min(hh, q.tall) * m, q.w * m, Math.min(hh, q.tall) * m, 2), '#ff9a3c'); g.setLineDash([3, 3]); g.strokeStyle = '#c48f00'; g.lineWidth = 1.2; g.strokeRect(X, oy - q.tall * m, q.w * m, q.tall * m); g.setLineDash([]); drawStar(g, X + q.w * m / 2, oy - q.tall * m - m * 0.6, m * 0.6, plotDone(q)); }
       else { g.fillStyle = 'rgba(201,160,88,.35)'; g.fillRect(X, oy - 3, q.w * m, 3); if (!plotPieces(q).length) { g.save(); g.globalAlpha = 0.85; drawResident(g, q.who, X + q.w * m / 2, oy - 1, Math.min(q.w * m * 0.7, mh * 0.5), { mood: 'happy' }); g.restore(); } for (const p of plotPieces(q)) { const it = item(p.k); if (it.layer === 'solid') { g.fillStyle = it.color; g.fillRect(X + (p.c - q.c) * m, oy - (p.r + it.h) * m, it.w * m, it.h * m); } } } }
+    // 🪜 小地圖：山、蓋好的積木、朋友在哪、想要的東西在哪
+    if (d.climb) {
+      const q = d.climb, cw = climberW();
+      for (const rk of d.rocks) { g.fillStyle = rk.kind === '~' ? '#ffffff' : rk.kind === '*' ? '#b8e2f8' : '#c58f5c'; g.fillRect(ox + (rk.c - d.c0) * m, oy - (rk.r + 1) * m, m + 0.5, m + 0.5); }
+      for (const p of pcs.values()) { const it = item(p.k); if (it.layer !== 'solid' || p.c + it.w <= d.c0 || p.c >= d.c0 + d.w) continue; fs(g, rrp(ox + (p.c - d.c0) * m + 0.4, oy - (p.r + it.h) * m + 0.4, it.w * m - 0.8, it.h * m - 0.8, Math.min(3, m * 0.25)), it.color); }
+      g.font = `${Math.round(m * 1.3)}px ${EMOJI}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#000';
+      if (!(cw && cw.arrived)) g.fillText(q.prize, ox + (q.gc - d.c0 + 0.5) * m, oy - (q.gr + 0.6) * m);
+      if (cw) { g.save(); drawResident(g, q.who, ox + (cw.fx - d.c0) * m, oy - cw.fy * m, m * 1.6, { mood: cw.arrived ? 'love' : null }); g.restore(); }
+    }
     // right side: what is needed
     const rx = w * 0.5 + 2, rw = w - rx - 10; let ry = top;
+    if (d.climb && ry < bot - 18) { const q = d.climb, cw = climberW(); g.save(); drawResident(g, q.who, rx + 14, ry + 30, 30, { mood: cw && cw.arrived ? 'love' : null }); g.restore();
+      g.font = `26px ${EMOJI}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText('➜', rx + 44, ry + 18); g.fillText(q.prize, rx + 74, ry + 18);
+      if (cw && cw.arrived) { circ(g, rx + 86, ry + 28, 9, '#4cc96a', '#fff', 1.5); g.strokeStyle = '#fff'; g.lineWidth = 2.2; g.lineCap = 'round'; g.beginPath(); g.moveTo(rx + 82, ry + 28); g.lineTo(rx + 85, ry + 31); g.lineTo(rx + 90, ry + 24); g.stroke(); }
+      ry += 48;
+      if (q.budget) { const n = solidCount(); g.font = `900 17px ${FONT}`; g.textAlign = 'left'; g.fillStyle = n >= q.budget ? '#d03a30' : '#6b4a22'; g.fillText(`🧱 ${n} / ${q.budget}`, rx, ry + 10); ry += 26; } }
     if (d.parts) { const left = partsLeft(); g.font = `900 17px ${FONT}`; g.fillStyle = '#6b4a22'; g.textAlign = 'left'; g.fillText('積木盒', rx, ry + 8); ry += 20;
       let px2 = rx; for (const sh of Object.keys(d.parts)) { const n = Math.max(0, left[sh] || 0), it = item(`b.${sh}.${bMat}`); const bx = Math.min(30, rw / 4 - 4); if (px2 + bx > rx + rw) { px2 = rx; ry += bx + 16; } g.globalAlpha = n ? 1 : 0.35; fitSprite(g, `b.${sh}.${bMat}`, px2 + bx / 2, ry + bx / 2, bx * 0.9); g.globalAlpha = 1; g.font = `900 17px ${FONT}`; g.textAlign = 'center'; g.fillStyle = n ? '#d03a30' : '#a39a88'; g.fillText(`×${n}`, px2 + bx / 2, ry + bx + 9); px2 += bx + 8; void it; }
       ry += 52; }
@@ -1854,7 +2080,7 @@ function drawGoalCard() {
       ry += 28;
     }
     if (d.sym && ry < bot - 18) { g.font = `900 17px ${FONT}`; g.textAlign = 'left'; g.fillStyle = '#4a7aa8'; g.fillText('🪞 照著左邊', rx, ry + 10); ry += 24; }
-    if (!d.parts && !d.plots.length && !d.sym && ry < bot - 18) { g.font = `900 17px ${FONT}`; g.textAlign = 'left'; g.fillStyle = '#6b4a22'; const rows = [`🧱 ${d.cells.filter(cellOk).length} / ${d.cells.length}`]; if (d.fronts.length) rows.push(`🚪 ${d.fronts.filter(frontOk).length} / ${d.fronts.length}`); if (d.resw.length) rows.push(`🐾 ${d.resw.filter(resOk).length} / ${d.resw.length}`);
+    if (!d.parts && !d.plots.length && !d.sym && !d.climb && ry < bot - 18) { g.font = `900 17px ${FONT}`; g.textAlign = 'left'; g.fillStyle = '#6b4a22'; const rows = [`🧱 ${d.cells.filter(cellOk).length} / ${d.cells.length}`]; if (d.fronts.length) rows.push(`🚪 ${d.fronts.filter(frontOk).length} / ${d.fronts.length}`); if (d.resw.length) rows.push(`🐾 ${d.resw.filter(resOk).length} / ${d.resw.length}`);
       rows.forEach((r2, i) => { const Y = ry + i * 34; if (Y > bot - 20) return; fs(g, rrp(rx - 2, Y - 2, rw + 4, 28, 14), i ? '#eef7ff' : '#fff1cc'); g.fillStyle = '#6b4a22'; g.fillText(r2, rx + 8, Y + 13); }); }
     // progress bar
     const bx = 10, by = h - 26, bw = w - 20, bh = 20;
@@ -1966,7 +2192,7 @@ function celebrate() {
   celebrated = true;
   const d = bpDef(level), cx = (PADLC + d.c0 + d.w / 2) * cs, cy = rowY(d.h - 1) - cs * 0.4, at = level;
   const ty = bpTypes(level);
-  floats.push({ x: cx, y: cy, text: ty.street ? 'Hooray! 🎉' : ty.pet ? 'Welcome home! 🏡' : ty.tall ? 'So tall! 🌟' : ty.sym ? 'Mirror magic! 🪞' : ty.limit ? 'Perfect fit! 🧩' : MG.WORDS.perfect, life: 2.4, max: 2.4 });
+  floats.push({ x: cx, y: cy, text: ty.climb ? 'You did it! 🪜' : ty.street ? 'Hooray! 🎉' : ty.pet ? 'Welcome home! 🏡' : ty.tall ? 'So tall! 🌟' : ty.sym ? 'Mirror magic! 🪞' : ty.limit ? 'Perfect fit! 🧩' : MG.WORDS.perfect, life: 2.4, max: 2.4 });
   partyT = t;
   MG.sfx('win'); MG.sfx('sparkle'); setTimeout(() => MG.sfx('yay'), 350);
   for (let i = 0; i < 6; i++) setTimeout(() => { if (state === 'play') MG.fx.burst(cx + MG.rand(-d.w, d.w) * cs * 0.5, cy + MG.rand(0, d.h) * cs * 0.6, { n: 18, colors: ['#ff8fbf', '#ffd23f', '#4cc96a', '#4c9cf0', '#a07cf2', '#fff'], shape: MG.pick(['star', 'sq']), speed: 260, up: 160, size: Math.max(4, cs * 0.12), life: 1.2 }); }, i * 170);
@@ -1979,24 +2205,36 @@ function celebrate() {
   kinds.forEach((kd, i) => { const c0 = clamp(d.ac - 4 - i * 2, 0, COLS - 1), st = settle(c0, 0); const w = mkWalker(kd, st.c, st.r, { visitor: true, dir: 1, goal: d.ac + Math.floor(d.aw / 2), wait: 0.4 + i * 0.7 }); w.alpha = 1; walkers.push(w); });
   }
   if (hostW) { hostW.mood = 'love'; hostW.moodT = 3; }
-  setTimeout(() => {
-    if (state !== 'play' || mode !== 'bp' || level !== at || MG.panelOpen()) return;
+  // 過 3.6 秒再跳出「蓋好了」：用遊戲時間倒數（☰ 暫停時會停住），換關或重新開始就取消，有別的視窗開著就等它關掉
+  winAt = t + 3.6; winLv = at;
+}
+let winAt = 0, winLv = 0;
+function stepWin() {
+  if (!winAt || t < winAt || MG.panelOpen()) return;
+  winAt = 0;
+  if (state !== 'play' || mode !== 'bp' || level !== winLv) return;
+  showWin();
+}
+function showWin() {
+  const d = bpDef(level);
+  {
     const nx = level < BP.length, all = new Set(MG.store.get('build.done', [])).size;
     MG.sfx('clear');
     MG.panel({
-      title: `${d.ic} ${d.nm}蓋好了！`,
+      title: bpTypes(level).climb ? `${d.ic} ${d.nm}：走到了！` : `${d.ic} ${d.nm}蓋好了！`,
       html: `<div class="bd-stars">⭐⭐⭐</div><p>${winText(level)}</p><p>已經蓋好 <b>${all}</b> / ${BP.length} 個圖案</p>` + (nx ? `<p>下一個：${BP[level].ic} ${BP[level].nm}</p>` : `<p>${BP.length} 個圖案全部完成，你是蓋房子大師！</p>`),
       buttons: [
-        ...(nx ? [{ label: '下一個圖案', on: () => { MG.store.set('build.pickLevel', level + 1); start('bp', level + 1); } }] : []),
+        ...(nx ? [{ label: '下一個圖案', on: () => { const n = level + 1; MG.store.set('build.pickLevel', n); MG.stamp('build', ['L' + n, 'Mbp']); start('bp', n); } }] : []),
         { label: '繼續裝飾', alt: !!nx, on: () => MG.hide() },
         { label: '選別的', alt: true, on: menu },
       ],
     });
-  }, 3600);
+  }
 }
 
 function winText(n) {
   const ty = bpTypes(n);
+  if (ty.climb) return '朋友走上去，拿到牠最想要的東西了！謝謝你幫牠搭樓梯 ^_^';
   if (ty.street) return '整條大街都蓋好了！每個朋友都住進新家，大家一起開派對 ^_^';
   if (ty.pet) return '朋友想要的東西全部都有了！牠開開心心搬進新家 ^_^';
   if (ty.tall && !ty.sym) return '高塔碰到星星了！好高好高 ^_^';
@@ -2053,7 +2291,7 @@ function begin(p, id) {
   const it = item(sel);
   if (f.fx < 0 || f.fx >= COLS || f.fy >= ROWS + 0.3 || f.fy < -GROUNDR) { gest = { type: 'pan', id, last: p }; return; }
   const rr = clamp(r, 0, ROWS - 1);
-  if (it.layer !== 'res') { const under = gridOf(it.layer)[idx(clamp(c, 0, COLS - 1), rr)]; if (under) { gest = { type: 'cand', id, pid: under, p0: p, t0: t, lastP: p }; return; } }
+  if (it.layer !== 'res') { const under = gridOf(it.layer)[idx(clamp(c, 0, COLS - 1), rr)]; if (under) { gest = { type: 'cand', id, pid: Math.max(0, under), p0: p, t0: t, lastP: p }; return; } }
   if (it.layer !== 'res' && it.w === 1 && it.h === 1) { gest = { type: 'paint', id, act: newAct(), last: { c, r: rr }, t0: t, lastP: p }; paintCell(c, rr); return; }
   gest = { type: 'ghost', id, k: sel, t0: t, lastP: p }; updateGhost(p);
 }
@@ -2095,7 +2333,7 @@ function endGesture() {
   if (g.type === 'cand') {
     if (tool === 'place' && sel && repaint(g.pid, sel)) return;
     if (tool === 'place' && sel) { const f = cellF(g.p0), it = item(sel), q = anchorFor(it, f.fx, f.fy); if (q) tryPlace(sel, q.c, q.r); }
-    else { born.set(g.pid, t); const pc = pcs.get(g.pid); if (pc) matSnd(item(pc.k)); }
+    else { const pc = pcs.get(g.pid); if (pc) { born.set(g.pid, t); matSnd(item(pc.k)); } }
   }
 }
 // 🎨 colour levels: tapping a block with another material selected paints it in that material (same shape, same spot)
@@ -2331,18 +2569,235 @@ function snap() {
 }
 
 // =====================================================================
+// 圖解：開始畫面最上面那排小圖、每種新玩法第一次的說明圖（用遊戲自己的積木、屋頂、門窗、小動物來畫）
+// =====================================================================
+const HG = 84;   // 小格子（100×100）裡的地面
+function hScene(g, H, top = '#bfe6ff', bot = '#eef9ff') {
+  H.bg(top, bot);
+  g.fillStyle = SEA.spring.grass; g.fillRect(0, HG, 100, 4); g.fillStyle = '#c99a62'; g.fillRect(0, HG + 4, 100, 12);
+  g.fillStyle = 'rgba(255,255,255,.35)'; for (const [a, b] of [[12, 92], [38, 95], [66, 91], [88, 96]]) { g.beginPath(); g.ellipse(a, b, 3, 1.4, 0, 0, 7); g.fill(); }
+}
+// 在格子 (c, r) 畫一塊（ox = 第 0 欄的左邊、s = 一格多大）；o.a 透明度、o.k 彈一下
+function hAt(g, k, c, r, s, ox, o = {}) {
+  const it = item(k); if (!it) return; const X = ox + c * s, Y = HG - (r + it.h) * s;
+  g.save(); if (o.a != null) g.globalAlpha = o.a; g.translate(X, Y + (o.dy || 0));
+  if (o.k && o.k !== 1) { const ax = it.w * s / 2, ay = it.h * s; g.translate(ax, ay); g.scale(o.k, 2 - o.k); g.translate(-ax, -ay); }
+  it.draw(g, s, false); g.restore();
+}
+// 在 at 那一刻掉下來、彈一下；還沒到就不畫
+function hDrop(g, H, k, c, r, s, ox, at) {
+  const a = H.still ? 1 : (H.p - at) / 0.16; if (a <= 0) return false;
+  const q = Math.min(1, a); hAt(g, k, c, r, s, ox, { dy: -(1 - q) * (1 - q) * s * 0.9, k: q < 1 ? 1 + Math.sin(q * Math.PI) * 0.12 : 1 }); return true;
+}
+// 淡淡的虛線格子（要蓋的地方）
+function hGhost(g, c, r, s, ox, tint, slope) {
+  const X = ox + c * s, Y = HG - (r + 1) * s, m = s * 0.08, p = P2();
+  if (slope === 'R') { p.moveTo(X + m, Y + s - m); p.lineTo(X + s - m, Y + m); p.lineTo(X + s - m, Y + s - m); p.closePath(); }
+  else if (slope === 'L') { p.moveTo(X + m, Y + m); p.lineTo(X + m, Y + s - m); p.lineTo(X + s - m, Y + s - m); p.closePath(); }
+  else p.roundRect(X + m, Y + m, s - 2 * m, s - 2 * m, s * 0.14);
+  g.save(); g.globalAlpha = 0.4; g.fillStyle = tint; g.fill(p); g.globalAlpha = 0.95; g.setLineDash([2.2, 1.8]); g.strokeStyle = '#fff'; g.lineWidth = 1.4; g.stroke(p); g.restore();
+}
+function hRes(g, kind, X, Yf, s, o = {}) { g.save(); if (o.a != null) g.globalAlpha = o.a; drawResident(g, kind, X, Yf, s, o); g.restore(); }
+// 上面的積木盒：ks 幾樣東西，sel 選到第幾個（-1 = 沒選）
+function hBox(g, ks, sel, Y = 6) {
+  const n = ks.length, bw = Math.min(26, 84 / n), x0 = 50 - n * bw / 2;
+  fs(g, rrp(x0 - 3, Y - 2, n * bw + 6, bw + 4, 7), '#fff6e2', '#e0b46a', 1.4);
+  ks.forEach((k, i) => {
+    const X = x0 + i * bw, on = i === sel; fs(g, rrp(X + 1.5, Y + 0.5, bw - 3, bw - 1, 5), on ? '#ffe9a8' : '#fffdf6', on ? '#ffb72b' : '#ecd6aa', on ? 2.2 : 1);
+    const it = item(k), s = Math.min((bw - 8) / it.w, (bw - 8) / it.h); g.save(); g.translate(X + bw / 2 - it.w * s / 2, Y + bw / 2 - it.h * s / 2); if (it.layer === 'res') drawResident(g, it.res, it.w * s / 2, s * 0.98, s, {}); else it.draw(g, s, false); g.restore();
+  });
+  return { x: i => x0 + i * bw + bw / 2, y: Y + bw / 2, bw };
+}
+function hBadge(g, x, y, n) { circ(g, x, y, 5.5, n ? '#f0475c' : '#a49c90', '#fff', 1.4); g.fillStyle = '#fff'; g.font = `900 8px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), x, y + 0.5); }
+function hRing(g, x, y, k) { if (k <= 0 || k >= 1) return; g.save(); g.globalAlpha = 1 - k; g.strokeStyle = '#ff8a1c'; g.lineWidth = 3; g.beginPath(); g.arc(x, y, 4 + k * 14, 0, 7); g.stroke(); g.restore(); }
+// 一隻手依序點好幾個地方：pts = [[x, y, 按下去的時間], …]
+function hTaps(H, pts) {
+  const p = H.p;
+  if (H.still) { const [x0, y0] = pts[pts.length - 1]; H.tap(x0, y0); return; }
+  for (const [x0, y0, at] of pts) { hRing(H.g, x0, y0, (p - at) / 0.45); hRing(H.g, x0, y0, (p - at - 0.1) / 0.45); }
+  let i = pts.findIndex(q => p < q[2] + 0.08); if (i < 0) i = pts.length - 1;
+  const cur = pts[i], prev = i ? pts[i - 1] : [cur[0] + 16, cur[1] + 18, cur[2] - 0.3];
+  const a = prev[2] + 0.06, b = cur[2] - 0.05, m = b > a ? clamp((p - a) / (b - a), 0, 1) : 1, e = m * m * (3 - 2 * m);
+  const press = pts.some(q => Math.abs(p - q[2]) < 0.045), lift = press ? 0 : 1;
+  H.hand(prev[0] + (cur[0] - prev[0]) * e + lift * 3, prev[1] + (cur[1] - prev[1]) * e + lift * 4, { press: press ? 1 : 0, alpha: clamp(Math.min(p / 0.06, (1 - p) / 0.06), 0, 1) });
+}
+// 小動物沿著格子一格一格跳過去：path = [[c, r], …]，在 a～b 之間走完
+function hWalk(H, path, a, b) {
+  const k = H.still ? 1 : clamp((H.p - a) / (b - a), 0, 1), f = k * (path.length - 1), i = Math.min(path.length - 2, Math.floor(f)), u = f - i;
+  const [c0, r0] = path[i], [c1, r1] = path[i + 1];
+  return { c: c0 + (c1 - c0) * u, r: r0 + (r1 - r0) * u + (r1 !== r0 ? Math.sin(u * Math.PI) * 0.5 : Math.sin(u * Math.PI) * 0.12), done: k >= 1, dir: Math.sign(c1 - c0) || 1, moving: k > 0 && k < 1 };
+}
+function hRock(g, cells, s, ox, kind = '#') {
+  const set = new Set(cells.map(([c, r]) => c + ',' + r)), has = (c, r) => set.has(c + ',' + r);
+  for (const [c, r] of cells) { const mask = (has(c, r + 1) ? 0 : 1) | (has(c - 1, r) ? 0 : 2) | (has(c + 1, r) ? 0 : 4) | (r === 0 || has(c, r - 1) ? 0 : 8); g.save(); g.translate(ox + c * s, HG - (r + 1) * s); drawRock(g, s, kind, mask, (c * 3 + r) % 3); g.restore(); }
+}
+function hPrize(g, H, ch, X, Yf, s) { const b = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 4)) * s * 0.12; H.emoji(ch, X, Yf - s * 0.45 - b, s * 0.9); }
+function hHeart(g, H, X, Y, s, a0) { const k = H.still ? 0.4 : clamp((H.p - a0) / 0.25, 0, 1); if (k <= 0) return; g.save(); g.globalAlpha = 1 - k * 0.7; fs(g, heartPath(X, Y - k * s * 0.9, s * 0.3), '#ff5a7a'); g.restore(); }
+const HOWP = {
+  // 開始：點積木盒裡的積木 → 點草地 → 蓋上去了
+  tap: (g, H) => {
+    hScene(g, H); const sel = H.still || H.p > 0.24 ? 0 : -1, bx = hBox(g, ['b.11.brick', 'b.21.wood', 'b.11.glass'], sel);
+    hDrop(g, H, 'b.11.brick', 0, 0, 18, 41, 0.6);
+    hTaps(H, [[bx.x(0), bx.y, 0.22], [50, HG - 9, 0.58]]);
+  },
+  // 拖一拖：一次蓋一整排
+  drag: (g, H) => {
+    hScene(g, H); hBox(g, ['b.11.brick', 'b.21.wood', 'b.11.glass'], 0);
+    const k = H.k(0.12, 0.7), hx = 18 + 64 * k, s = 16, ox = 18;
+    for (let i = 0; i < 4; i++) { const cx = ox + i * s + s / 2; if (H.still || hx >= cx - 2) { const pop = H.still ? 1 : clamp((hx - cx + 2) / 10, 0, 1); hAt(g, 'b.11.brick', i, 0, s, ox, { k: pop < 1 ? 1 + Math.sin(pop * Math.PI) * 0.14 : 1 }); } }
+    H.drag([[20, HG - 8], [80, HG - 8]], { a: 0.12, b: 0.7 });
+  },
+  // 照著蓋：把淡淡的格子一格一格填滿
+  ghost: (g, H) => {
+    hScene(g, H); const s = 15, ox = 27.5, cells = [[0, 0, 'y'], [1, 0, 'y'], [2, 0, 'y'], [0, 1, 'y'], [1, 1, 'y'], [2, 1, 'y'], [0, 2, 'R'], [1, 2, 'r'], [2, 2, 'L']];
+    const pts = [];
+    cells.forEach(([c, r, ch], i) => {
+      const at = 0.1 + i * 0.07, slope = ch === 'R' || ch === 'L' ? ch : null, k = slope ? `r.${slope === 'R' ? 'sl' : 'sr'}.red` : ch === 'r' ? 'b.11.brick' : 'b.11.yellow';
+      if (!hDrop(g, H, k, c, r, s, ox, at)) hGhost(g, c, r, s, ox, slope ? TINT.r : TINT[ch], slope);
+      pts.push([ox + c * s + s / 2, HG - r * s - s / 2, at - 0.01]);
+    });
+    if (H.still || H.p > 0.74) for (const [x2, y2, d] of [[20, 30, 0], [80, 26, 0.3], [50, 14, 0.6]]) H.spark(x2, y2, 6, H.still ? 1 : 0.4 + 0.6 * Math.abs(Math.sin((H.p + d) * Math.PI * 3)));
+    hTaps(H, pts);
+  },
+  // 🎨 照顏色：選對的積木，點一下蓋錯顏色的那塊，它就變過來
+  color: (g, H) => {
+    hScene(g, H); const s = 16, ox = 26, fixed = H.still || H.p > 0.47;
+    hBox(g, ['b.11.brick', 'b.11.yellow', 'b.11.blue'], 0);
+    for (const [c, r] of [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1]]) hAt(g, 'b.11.brick', c, r, s, ox);
+    if (fixed) { const q = H.still ? 1 : clamp((H.p - 0.47) / 0.15, 0, 1); hAt(g, 'b.11.brick', 1, 1, s, ox, { k: q < 1 ? 1 + Math.sin(q * Math.PI) * 0.16 : 1 }); if (!H.still) H.spark(ox + 1.5 * s, HG - 1.5 * s, 7 * (1 - q), 1); }
+    else {
+      hAt(g, 'b.11.yellow', 1, 1, s, ox); const X = ox + s, Y = HG - 2 * s, pu = 0.5 + Math.sin(H.p * 40) * 0.5;
+      g.save(); g.setLineDash([3, 2]); g.strokeStyle = `rgb(255,${80 + pu * 120},90)`; g.lineWidth = 2.2; g.strokeRect(X + 1, Y + 1, s - 2, s - 2); g.restore();
+      fs(g, rrp(X + s * 0.5, Y - 2, s * 0.62, s * 0.62, 2), '#fff', '#ff6a5a', 1.2); g.save(); g.translate(X + s * 0.55, Y - 1.4); item('b.11.brick').draw(g, s * 0.52, false); g.restore();
+    }
+    hTaps(H, [[50, 18, 0.2], [ox + 1.5 * s, HG - 1.5 * s, 0.45]]);
+  },
+  // 🚪 裝門窗：把門拖到淡淡的門那裡
+  door: (g, H) => {
+    hScene(g, H); const s = 15, ox = 27.5, bx = hBox(g, ['f.door', 'f.win', 'f.flower'], H.still || H.p > 0.12 ? 0 : -1);
+    for (let c = 0; c < 3; c++) for (let r = 0; r < 2; r++) hAt(g, 'b.11.yellow', c, r, s, ox);
+    hAt(g, 'r.g3.red', 0, 2, s, ox);
+    const k = H.k(0.15, 0.55), placed = H.still || H.p > 0.56;
+    if (placed) hAt(g, 'f.door', 1, 0, s, ox); else { hAt(g, 'f.door', 1, 0, s, ox, { a: 0.3 + Math.sin(H.p * 30) * 0.1 }); g.save(); g.setLineDash([2.5, 2]); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.strokeRect(ox + s + 1, HG - 2 * s + 1, s - 2, 2 * s - 2); g.restore(); }
+    if (!placed && k > 0) { const x2 = bx.x(0) + (ox + 1.5 * s - bx.x(0)) * k, y2 = bx.y + (HG - s - bx.y) * k; g.save(); g.globalAlpha = 0.85; g.translate(x2 - s / 2, y2 - s); item('f.door').draw(g, s, false); g.restore(); }
+    H.drag([[bx.x(0), bx.y], [ox + 1.5 * s, HG - s]], { a: 0.15, b: 0.55 });
+  },
+  // 🐾 找位置：淡淡的小貓想站在那裡，點住戶裡的小貓放上去
+  res: (g, H) => {
+    hScene(g, H); const s = 14, ox = 16;
+    for (let c = 0; c < 3; c++) for (let r = 0; r < 2; r++) hAt(g, 'b.11.white', c, r, s, ox);
+    hAt(g, 'r.g3.blue', 0, 2, s, ox); hAt(g, 'f.door', 1, 0, s, ox);
+    const X = 74, on = H.still || H.p > 0.55;
+    hBox(g, ['p.cat', 'p.dog', 'p.bunny'], H.still || H.p > 0.24 ? 0 : -1);
+    if (on) { const q = H.still ? 1 : clamp((H.p - 0.55) / 0.15, 0, 1); hRes(g, 'cat', X, HG - (1 - q) * 6, 16, { wave: H.p > 0.7 || H.still, mood: 'happy' }); hHeart(g, H, X, HG - 22, 14, 0.7); }
+    else { g.save(); g.setLineDash([2.5, 2]); g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.beginPath(); g.ellipse(X, HG - 1, 9, 2.6, 0, 0, 7); g.stroke(); g.restore(); hRes(g, 'cat', X, HG, 16, { a: 0.4 + Math.sin(H.p * 26) * 0.12, wave: true }); }
+    hTaps(H, [[50, 18, 0.22], [X, HG - 8, 0.53]]);
+  },
+  // 🧮 限量積木：盒子裡只有兩塊長積木（紅色數字），剛好拼滿
+  limit: (g, H) => {
+    hScene(g, H); const s = 16, ox = 42, bx = { x: () => 25, y: 16 };
+    const n = H.still ? 0 : H.p < 0.4 ? 2 : H.p < 0.8 ? 1 : 0;
+    fs(g, rrp(6, 7, 38, 18, 6), n ? '#ffe9a8' : '#fffdf6', n ? '#ffb72b' : '#ecd6aa', 1.8); g.save(); g.globalAlpha = n ? 1 : 0.4; g.translate(10, 11); item('b.31.brick').draw(g, 10, false); g.restore();
+    hBadge(g, 43, 8, n);
+    for (let c = 0; c < 3; c++) for (let r = 0; r < 2; r++) hGhost(g, c, r, s, ox, TINT.r);
+    hDrop(g, H, 'b.31.brick', 0, 0, s, ox, 0.4); hDrop(g, H, 'b.31.brick', 0, 1, s, ox, 0.8);
+    for (const [a, b, r] of [[0.1, 0.38, 0], [0.5, 0.78, 1]]) { const k = H.k(a, b); if (!H.still && k > 0 && k < 1) { const x2 = bx.x(0) + (ox + 1.5 * s - bx.x(0)) * k, y2 = bx.y + (HG - (r + 0.5) * s - bx.y) * k; g.save(); g.globalAlpha = 0.85; g.translate(x2 - 1.5 * s, y2 - s / 2); item('b.31.brick').draw(g, s, false); g.restore(); } }
+    if (H.still) H.drag([[bx.x(0), bx.y], [ox + 1.5 * s, HG - 1.5 * s]]);
+    else if (H.p < 0.45) H.drag([[bx.x(0), bx.y], [ox + 1.5 * s, HG - 0.5 * s]], { a: 0.1, b: 0.38 });
+    else H.drag([[bx.x(0), bx.y], [ox + 1.5 * s, HG - 1.5 * s]], { a: 0.5, b: 0.78 });
+  },
+  // 🪞 對稱蓋：中間有一面鏡子，照著左邊在右邊蓋一樣的
+  sym: (g, H) => {
+    hScene(g, H); const s = 14, ox = 50, left = [[-1, 0], [-2, 0], [-3, 0], [-1, 1], [-2, 1], [-1, 2]], ks = ['b.11.blue', 'b.11.blue', 'b.11.purple', 'b.11.blue', 'b.11.purple', 'b.11.yellow'];
+    g.save(); const gr = g.createLinearGradient(46, 0, 54, 0); gr.addColorStop(0, 'rgba(160,220,255,0)'); gr.addColorStop(0.5, 'rgba(200,240,255,.7)'); gr.addColorStop(1, 'rgba(160,220,255,0)'); g.fillStyle = gr; g.fillRect(46, 30, 8, HG - 30);
+    g.setLineDash([3, 2]); g.strokeStyle = '#fff'; g.lineWidth = 1.6; line(g, 50, 30, 50, HG); g.setLineDash([]); g.restore();
+    const mp = P2(); mp.ellipse(50, 22, 6, 8, 0, 0, 7); fs(g, mp, lgr(g, 14, 30, ['#e6f6ff', '#9fd2f5']), '#c9a058', 1.8);
+    left.forEach(([c, r], i) => hAt(g, ks[i], c, r, s, ox));
+    const pts = [];
+    left.forEach(([c, r], i) => { const at = 0.12 + i * 0.1, mc = -c - 1; if (!hDrop(g, H, ks[i], mc, r, s, ox, at) && !H.still) { g.save(); g.globalAlpha = 0.15; hAt(g, ks[i], mc, r, s, ox); g.restore(); } pts.push([ox + mc * s + s / 2, HG - r * s - s / 2, at - 0.01]); });
+    hTaps(H, pts);
+  },
+  // 📏 疊高高：直直的積木往上疊，碰到星星
+  tall: (g, H) => {
+    hScene(g, H); const s = 10, ox = 40, n = H.still ? 3 : H.p < 0.2 ? 0 : H.p < 0.4 ? 1 : H.p < 0.6 ? 2 : 3, top = HG - 6 * s;
+    g.save(); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(ox, top, 2 * s, HG - top); g.setLineDash([2.5, 2]); g.strokeStyle = '#fff'; g.lineWidth = 1.4; g.strokeRect(ox, top, 2 * s, HG - top);
+    g.setLineDash([3, 2]); g.strokeStyle = '#ffd23f'; g.lineWidth = 2; line(g, ox - 6, top, ox + 2 * s + 6, top); g.restore();
+    for (let i = 0; i < 3; i++) { hDrop(g, H, 'b.12.brick', 0, i * 2, s, ox, 0.2 + i * 0.2); hDrop(g, H, 'b.12.wood', 1, i * 2, s, ox, 0.22 + i * 0.2); }
+    const lit = n >= 3; drawStar(g, ox + s, top - 9 + (H.still ? 0 : Math.sin(H.p * 12) * 1.2), 7 * (lit && !H.still ? 1.15 + Math.sin(H.p * 30) * 0.05 : 1), lit);
+    fs(g, rrp(ox - 6, HG + 3, 2 * s + 12, 10, 5), '#fff', '#c9a058', 1.2); g.fillStyle = '#6b4a22'; g.font = `900 8px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`${n * 2}/6`, ox + s, HG + 8.5);
+    hTaps(H, [[ox + s, HG - 1 * s, 0.18], [ox + s, HG - 3 * s, 0.38], [ox + s, HG - 5 * s, 0.58]]);
+  },
+  // 🏡 動物的家：看小狗頭上的泡泡，照牠要的蓋，牠就搬進去
+  pet: (g, H) => {
+    hScene(g, H); const s = 13, ox = 50, p = H.p, st = H.still;
+    const blocks = [[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]; blocks.forEach(([c, r], i) => hDrop(g, H, 'b.11.wood', c, r, s, ox, 0.08 + i * 0.05));
+    const door = hDrop(g, H, 'f.door', 1, 0, s, ox, 0.45), roof = hDrop(g, H, 'r.g3.red', 0, 2, s, ox, 0.58);
+    const wood = st || p > 0.36, inside = st ? false : p > 0.86, jump = st ? 0 : clamp((p - 0.7) / 0.16, 0, 1);
+    const dx = 22 + (ox + 1.5 * s - 22) * jump, dy = HG - Math.sin(jump * Math.PI) * 14;
+    if (!inside) hRes(g, 'dog', dx, dy, 18, { mood: jump > 0 || st ? 'love' : 'happy', a: 1 - clamp((p - 0.8) / 0.06, 0, 1) });
+    if (inside || st) hHeart(g, H, ox + 1.5 * s, HG - 4.2 * s, 12, 0.86);
+    if (jump <= 0 || st) {
+      const bxx = 4, byy = 30, bw = 40, bh = 16; fs(g, rrp(bxx, byy, bw, bh, 6), '#fff', '#ffb72b', 1.6); circ(g, 20, byy + bh + 4, 2.2, '#fff', '#ffb72b', 1); circ(g, 22, byy + bh + 9, 1.4, '#fff', '#ffb72b', 1);
+      [['b.11.wood', wood], ['f.door', door], ['r.g2.red', roof]].forEach(([k, ok], i) => { const cx = bxx + 7 + i * 13, cy = byy + 8; g.save(); g.globalAlpha = ok ? 0.55 : 1; fitSprite(g, k, cx, cy, 10); g.restore(); if (ok) circ(g, cx + 4, cy + 4, 3, '#4cc96a', '#fff', 1); });
+    }
+  },
+  // 🏘️ 動物大街：每塊空地前面的朋友都在等，一間一間蓋好
+  street: (g, H) => {
+    hScene(g, H); const s = 9, who = ['cat', 'chick', 'bear'], mats = ['brick', 'yellow', 'log'];
+    who.forEach((kd, i) => {
+      const ox = 4 + i * 32, at = 0.15 + i * 0.25, up = H.still || H.p > at;
+      g.save(); g.strokeStyle = '#c9a058'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(ox - 1, HG - 4); g.quadraticCurveTo(ox + 12, HG - 1, ox + 25, HG - 4); g.stroke(); g.restore();
+      if (up) { for (let c = 0; c < 3; c++) for (let r = 0; r < 2; r++) hDrop(g, H, `b.11.${mats[i]}`, c, r, s, ox + 2, at + c * 0.02); hDrop(g, H, 'f.door', 1, 0, s, ox + 2, at + 0.06); hDrop(g, H, 'r.g3.red', 0, 2, s, ox + 2, at + 0.08); hHeart(g, H, ox + 15.5, HG - 40, 10, at + 0.12); }
+      hRes(g, kd, ox + (up ? 2 + 1.5 * s : 14), HG, 14, { mood: up ? 'love' : 'happy' });
+    });
+  },
+  // 🪜 搭樓梯：在山前面蓋兩階，小兔子就跳上去拿紅蘿蔔
+  climb: (g, H) => {
+    hScene(g, H); const s = 14, ox = 1, rock = [];
+    for (let c = 4; c < 7; c++) for (let r = 0; r < 3; r++) rock.push([c, r]);
+    hRock(g, rock, s, ox);
+    hDrop(g, H, 'b.11.brick', 2, 0, s, ox, 0.2); hDrop(g, H, 'b.12.brick', 3, 0, s, ox, 0.38);
+    const w = hWalk(H, [[0, 0], [1, 0], [2, 1], [3, 2], [4, 3], [5, 3]], 0.46, 0.86), got = H.still || w.done;
+    if (!got) hPrize(g, H, '🥕', ox + 5.5 * s, HG - 3 * s, s * 1.1);
+    hRes(g, 'bunny', ox + (w.c + 0.5) * s, HG - w.r * s, 19, { dir: w.dir, moving: w.moving, ph: H.p * 40, mood: got ? 'love' : 'happy' });
+    if (got) { H.emoji('🥕', ox + 6.2 * s, HG - 3.7 * s, 12); hHeart(g, H, ox + 5.5 * s, HG - 5.2 * s, 12, 0.86); }
+    hTaps(H, [[ox + 2.5 * s, HG - 0.5 * s, 0.18], [ox + 3.5 * s, HG - 1 * s, 0.36]]);
+  },
+  // 🔢 積木有限：木牌上只有 3 塊，大積木一塊當好幾格
+  cbud: (g, H) => {
+    hScene(g, H); const s = 12, ox = 8, rock = [];
+    for (let c = 4; c < 7; c++) for (let r = 0; r < 4; r++) rock.push([c, r]);
+    hRock(g, rock, s, ox);
+    const n = H.still ? 3 : (H.p > 0.16) + (H.p > 0.32) + (H.p > 0.48);
+    hDrop(g, H, 'b.11.wood', 1, 0, s, ox, 0.16); hDrop(g, H, 'b.22.wood', 2, 0, s, ox, 0.32); hDrop(g, H, 'b.11.wood', 3, 2, s, ox, 0.48);
+    fs(g, rrp(8, 6, 40, 16, 8), '#fff', n >= 3 ? '#ff6a5a' : '#c9a058', 1.6); fitSprite(g, 'b.11.brick', 17, 14, 9); g.fillStyle = n >= 3 ? '#d03a30' : '#6b4a22'; g.font = `900 10px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`${n}/3`, 33, 14.5);
+    const w = hWalk(H, [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 4]], 0.56, 0.9), got = H.still || w.done;
+    if (!got) hPrize(g, H, '🍯', ox + 5.5 * s, HG - 4 * s, s * 1.1);
+    hRes(g, 'bear', ox + (w.c + 0.5) * s, HG - w.r * s, 16, { dir: w.dir, moving: w.moving, ph: H.p * 40, mood: got ? 'love' : 'happy' });
+    if (got) { H.emoji('🍯', ox + 6.2 * s, HG - 4.7 * s, 11); hHeart(g, H, ox + 5.5 * s, HG - 6.2 * s, 11, 0.9); }
+    hTaps(H, [[ox + 1.5 * s, HG - 0.5 * s, 0.14], [ox + 3 * s, HG - 1 * s, 0.3], [ox + 3.5 * s, HG - 2.5 * s, 0.46]]);
+  },
+};
+const HOW_START = { panels: [HOWP.tap, HOWP.drag, HOWP.ghost, '⭐'], label: '點積木盒裡的積木再點空地就蓋上去、拖一拖蓋一整排、把淡淡的格子填滿就拿到星星' };
+// 新玩法說明：一種新玩法就畫它自己的圖；好幾種一起來，每種一格；最後一格是 ⭐
+function newsHow(keys) {
+  const ks = keys.filter(k => HOWP[k]); if (!ks.length) return null;
+  return { panels: [...ks.slice(0, 3).map(k => HOWP[k]), '⭐'], label: ks.map(k => NEWS[k][0]).join('、') + '的玩法圖解' };
+}
+
+// =====================================================================
 // menu / start
 // =====================================================================
 function menu() {
   saveNow(); state = 'menu'; gest = null; pinch = null; ptrs.clear();
   MG.choose({
-    id: 'build', title: '噗噗蓋房子',
-    html: '<p>選一塊積木，在空地上<b>點一下</b>就蓋上去，<b>拖一拖</b>可以一次蓋一整排！屋頂、門窗、花花、家具和小動物住戶都可以放。蓋好有門有屋頂的房子，<b>鄰居</b>就會搬進來喔！</p><p>「📋 照著蓋」：把淡淡的格子填滿就拿到 ⭐，不限時間，蓋錯也沒關係。後面還有 🎨 照顏色、🚪 裝門窗、🐾 找位置、🧮 限量積木、🪞 對稱蓋、📏 疊高高、🏡 動物的家和 🏘️ 動物大街！</p>',
+    id: 'build', title: '噗噗蓋房子', how: HOW_START,
+    html: '<p>選一塊積木，在空地上<b>點一下</b>就蓋上去，<b>拖一拖</b>可以一次蓋一整排！屋頂、門窗、花花、家具和小動物住戶都可以放。蓋好有門有屋頂的房子，<b>鄰居</b>就會搬進來喔！</p><p>「📋 照著蓋」：把淡淡的格子填滿就拿到 ⭐，不限時間，蓋錯也沒關係。後面還有 🎨 照顏色、🚪 裝門窗、🐾 找位置、🧮 限量積木、🪞 對稱蓋、📏 疊高高、🏡 動物的家、🏘️ 動物大街和 🪜 搭樓梯（幫朋友爬上高高的地方拿東西）！</p>',
     picks: [{ key: 'sky', title: '天空', def: 'day', options: [{ id: 'day', label: '☀️ 白天' }, { id: 'sunset', label: '🌇 黃昏' }, { id: 'night', label: '🌙 晚上', sub: '窗戶會亮' }] },
       { key: 'season', title: '季節', def: 'spring', options: [{ id: 'spring', label: '🌸 春' }, { id: 'summer', label: '🌻 夏' }, { id: 'autumn', label: '🍁 秋' }, { id: 'winter', label: '⛄ 冬' }] }],
     modesTitle: '要怎麼蓋？',
     modes: [{ id: 'free', label: '🎨 自由蓋', sub: '空地隨便蓋', noLevels: true }, { id: 'bp', label: '📋 照著蓋', sub: `${BP.length} 個圖案` }],
-    levels: { count: BP.length, max: BP.length,
+    levels: { count: BP.length, max: BP.length, fresh: n => n > BP_OLD,
       label: n => { const st = MG.store.get('build.stars', {})[n] || 0, ty = bpTypes(n); return `${BP[n - 1].ic} ${BP[n - 1].nm}${Object.keys(TYPE_IC).filter(k => ty[k]).map(k => `・${TYPE_IC[k]} ${TYPE_NM[k]}`).join('')}${st ? ` ${'★'.repeat(st)}` : ''}`; },
       short: n => { const st = MG.store.get('build.stars', {})[n] || 0; return `${n}${bpMarker(n) || BP[n - 1].ic}${st >= 3 ? '<small>★</small>' : ''}`; } },
     levelsTitle: '照著蓋：選一個圖案',
@@ -2363,8 +2818,12 @@ function start(m, lv, skyId) {
   celebrated = mode === 'bp' && bpScore().pct >= 1; wowShown = false; streak = 0; partyT = null;
   zoom = csFor(0) < 34 ? 1 : 0;
   if (mode === 'bp' && !zoom) { const d = bpDef(level), z1 = csFor(1); if ((d.w + 3) * z1 <= W - SIDEW && (d.h + 1.2 + GROUNDR) * z1 + BARM <= H) zoom = 1; }
+  // 🪜 搭樓梯：手機上放大看不到朋友和牠想要的東西 → 先用小一點的格子，一眼看到整條路（🔍 可以再放大）
+  if (mode === 'bp' && zoom && bpDef(level).climb) { const q = bpDef(level).climb, span = Math.abs(q.gc - q.sc) + 2; if (span * csFor(1) > W - SIDEW * 0.6) zoom = 0; }
   csT = csFor(zoom); cs = csT; zoomFocus = null; document.getElementById('bZoom').setAttribute('aria-pressed', zoom === 1);
   centerBuild(); hostReset(); spawnWaiters(); petReset();
+  if (mode === 'bp' && bpDef(level).climb) celebrated = bpScore().pct >= 1;
+  winAt = 0;
   lastGot = mode === 'bp' ? bpScore().got : 0; lastGoodT = t; nbT = 6;
   state = 'play'; MG.hide(); updateUndoBtns(); hud(); dirty = true; goalDirty = true;
   renderItems(); syncPressed();
@@ -2381,19 +2840,22 @@ const NEWS = {
   tall: ['📏 疊高高', '用積木在木樁中間<b>一直往上疊</b>，碰到上面的星星就成功！<br>可是積木的<b>數量有限</b>（看木牌上的數字），挑長長的直積木會比較快喔。'],
   pet: ['🏡 動物的家', '小動物想要一間新家！看牠頭上的<b>泡泡</b>：要用什麼積木、要不要門、窗戶、屋頂、家具…<br>在木樁中間照牠的願望蓋，<b>怎麼蓋都可以</b>！全部打勾，牠就會搬進去。'],
   street: ['🏘️ 動物大街', '一整條街的朋友都在等新家！每塊空地前面的朋友都有自己的願望，一間一間幫牠們蓋好吧！'],
+  climb: ['🪜 搭樓梯', '朋友想去<b>高高的地方</b>拿牠最想要的東西（看牠頭上的泡泡）！<br>朋友一次只能往上跳<b>一格</b>，太高的地方也跳不下去。用積木幫牠搭<b>樓梯</b>或<b>橋</b>，有路了牠就會自己走過去！山和雲朵擦不掉喔。'],
+  cbud: ['🔢 積木有限', '這次能用的積木<b>數量有限</b>（看木牌上的數字）。一塊長長的、大大的積木可以當好幾格，想一想怎麼用最少的積木搭到上面！蓋錯了可以擦掉或按 ↶ 復原。'],
 };
 function introTypes(n) {
   const ty = bpTypes(n); if (ty.street) ty.pet = true;
   const fresh = Object.keys(NEWS).filter(k => ty[k] && !MG.store.get('build.seen.' + k, false));
   if (!fresh.length) return;
   fresh.forEach(k => MG.store.set('build.seen.' + k, true));
-  MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始蓋', on: () => MG.hide() }] });
+  MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: newsHow(fresh), buttons: [{ label: '開始蓋', on: () => MG.hide() }] });
 }
 
 // =====================================================================
 // main loop
 // =====================================================================
-MG.loop(dt => {
+MG.loop(dt => frame(dt));
+function frame(dt, noDraw) {
   t += dt; frames++;
   stepZoom(dt);
   if (shakeT > 0) shakeT = Math.max(0, shakeT - dt);
@@ -2404,13 +2866,15 @@ MG.loop(dt => {
     if (dx) { const ox = camX; camX += dx * cs * 7 * dt; clampCam(); if (camX !== ox) moveGesture(p); }
   }
   if (clearBtn.classList.contains('warn') && t - clearArm > 2.6) disarmClear();
+  followClimber(dt);
   for (const w of walkers) stepWalker(w, dt);
   if (walkers.some(w => w.gone)) walkers = walkers.filter(w => !w.gone);
   for (const f of floats) { f.life -= dt; f.y -= dt * 22; } floats = floats.filter(f => f.life > 0);
-  MG.fx.step(dt); stepNeighbours(dt); stepParty();
+  MG.fx.step(dt); stepNeighbours(dt); stepParty(); stepWin();
+  if (MG.panelOpen()) lastGoodT += dt;   // 說明或相簿開著的時候，「卡住了」的提示不要偷偷倒數
   if (saveT > 0) { saveT -= dt; if (saveT <= 0) saveNow(); }
-  draw(); drawGoalCard();
-});
+  if (!noDraw) { draw(); drawGoalCard(); }
+}
 
 // ---------- boot ----------
 cv.onfit();
@@ -2452,6 +2916,12 @@ window.BLD = {
   tile: (cells, parts) => tileSolve(cells, parts),
   autoSolve() { return autoSolve(); },
   goalCard: () => { goalDirty = true; drawGoalCard(); return gEl.offsetHeight; },
+  // v3 🪜
+  tick(sec, step = 1 / 30) { for (let k = 0; k < sec / step; k++) frame(step, true); },
+  climber: () => { const w = climberW(); return w && { c: w.c, r: w.r, st: w.st, arrived: !!w.arrived, kind: w.kind }; },
+  climb: n => { const q = bpDef(n || level).climb; return q && { ...q }; },
+  reach: () => { const q = bpDef(level).climb, w = climberW(); return q ? climbSearch(q, w ? w.c : q.sc, w ? w.r : q.sr).reach : null; },
+  rocks: n => bpDef(n || level).rocks.map(q => ({ ...q })), solidCount: () => solidCount(), winAt: () => winAt, idle: () => t - lastGoodT, get t() { return t; },
 };
 // ---------- test helpers: exact tiling of cells with a box of block shapes, and a scripted "build it for me" ----------
 function tileSolve(cells, parts) {

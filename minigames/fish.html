@@ -157,7 +157,17 @@ const LEVELS = [
   { name: '鯊魚大王', spot: 'abyss', type: 'boss', q: { id: 'sharkking', n: 1 }, time: 240, mk: '💪' },
   { name: '夕陽總決賽', spot: 'sunset', type: 'mix', steps: [{ junk: 2 }, { big: 2 }, { id: 'golden', n: 1 }], time: 320, mk: '🌟' },
   { name: '釣魚王大決戰', spot: 'abyss', type: 'mix', steps: [{ order: [['angler', 1], ['octo', 1]], who: 'tank' }, { id: 'golden', n: 1 }, { id: 'sharkking', n: 1 }], time: 400, mk: '🏆' },
+  // ---- 41+：🐣 魚寶寶回家（baby: 要送回家的寶寶數、fam: 哪幾種魚的家庭；寶寶平均分給每個家庭）----
+  { name: '魚寶寶回家', spot: 'sea', type: 'baby', q: { baby: 2, fam: ['fish'] }, time: 150, mk: '🐣' },
+  { name: '小鯉魚找媽媽', spot: 'lake', type: 'baby', q: { baby: 3, fam: ['koi'] }, time: 170, mk: '🐣' },
+  { name: '小丑魚寶寶', spot: 'reef', type: 'baby', q: { baby: 3, fam: ['clown'] }, time: 170, mk: '🐣' },
+  { name: '河裡的小鮭魚', spot: 'river', type: 'baby', q: { baby: 3, fam: ['salmon'] }, time: 190, mk: '🐣' },
+  { name: '發光的魚寶寶', spot: 'night', type: 'baby', q: { baby: 3, fam: ['glow'] }, time: 180, mk: '🐣' },
+  { name: '兩個魚家庭', spot: 'cherry', type: 'baby', q: { baby: 4, fam: ['goldfish', 'turtle'] }, time: 220, mk: '👪' },
+  { name: '深海的燈籠寶寶', spot: 'abyss', type: 'baby', q: { baby: 3, fam: ['lantern'] }, time: 200, mk: '🐣' },
+  { name: '乾淨的家', spot: 'lake', type: 'mix', steps: [{ junk: 3 }, { baby: 4, fam: ['koi', 'frog'] }], time: 330, mk: '🌟' },
 ];
+const NEW_FROM = 41;   // 第 41 關起的新關卡：沒玩過的有 🆕 小紅點
 const NEWS = {
   quest: ['📋 釣魚任務', '左上角的小卡片是這關的任務，例如「🐟 0/3」就是要釣 3 隻這種魚。完成任務就過關！'],
   lake: ['🏞️ 湖邊', '湖裡有小青蛙、紅鯉魚，湖底有小龍蝦，最深的地方住著大鯰魚！'],
@@ -175,6 +185,8 @@ const NEWS = {
   order: ['📋 訂單', '朋友想要幾種魚！看看左上角的<b>訂單</b>，每種魚都釣到就完成了。用對的魚餌、放到對的深度會比較快喔。'],
   boss: ['💪 魚大王', '水底住著超大的<b>魚大王</b>（戴著皇冠喔）！牠會用力拔河很久：牠亂扭時<b>放手</b>，休息時<b>按住</b>收線。看下面的距離條，把牠拉到碼頭就贏了！'],
   mix: ['🌟 總決賽', '這關有<b>好幾個任務</b>，完成一個就會出現下一個。小卡片下面的圓點告訴你還剩幾個！'],
+  baby: ['🐣 魚寶寶回家', '有幾隻<b>迷路的魚寶寶</b>（頭上的小泡泡在想媽媽）停在水裡不動。<b>點一下牠旁邊</b>，魚鉤就會放到一樣深的地方；釣起來，噗噗就會把牠送回<b>魚媽媽</b>身邊（媽媽頭上有愛心）！'],
+  fam: ['👪 兩個魚家庭', '這裡住著<b>兩位魚媽媽</b>！每隻魚寶寶都會自己游回<b>自己的媽媽</b>那裡。'],
 };
 let level = 1, LV = LEVELS[0], SP = 'sea', POOL = SPECIES.filter(s => s.at.includes('sea')), quest = null, questDone = false, wx = [];
 let Q = null;   // the active quest: the level's q, or the current step of a multi-step finale
@@ -279,7 +291,7 @@ function baitRects() { const s = btnS(), g = 8, x0 = W - 12 - (4 * s + 3 * g); r
 
 // ---------- state ----------
 let t = 0, playT = 0, left = ROUND, score = 0, quitting = false;
-let fishes = [], items = [], spots = [], rings = [], pops = [], caughtNow = [], respawnQ = [], weeds = [], caughtRound = [], newFound = [];
+let fishes = [], items = [], spots = [], rings = [], pops = [], caughtNow = [], respawnQ = [], weeds = [], caughtRound = [], newFound = [], homeRound = [];
 let hook = { st: 'ready' }, bob = { dip: 0, plunge: 0 }, interested = null, fight = null, aim = null;
 let quietFish = false, depthSel = 0, rodA = -1.0, rodBend = 0, castSwing = 0, idleT = 0, castsDone = 0, kbAim = 0.45, kbAimShow = 0, reelKey = false, spotT = 1, lastOutcome = '', evLog = [];
 const ptrs = new Map();
@@ -325,6 +337,57 @@ function addJunk(n) {
   }
 }
 let junk0 = 1;
+// 🐣 魚寶寶回家：每種魚一位魚媽媽（不吃餌、在家附近慢慢游），迷路的寶寶停在不同的深度等噗噗來接
+let fams = [], homing = [], luv = [];
+function spawnFamily(q, home = 0) {
+  const ids = q.fam || ['fish']; fams = [];
+  ids.forEach((id, i) => {
+    const sp = SPI[id], base = zoneY(clamp((sp.d[0] + sp.d[1]) / 2, 0.22, 0.6)), hx0 = lerp(L.castMin, L.castMax, ids.length > 1 ? (i ? 0.84 : 0.46) : 0.8);
+    const m = mkFish(sp, hx0, base, -1, L.dockX + 20); m.mama = true; m.sz = 1.4; m.cool = 1e9; m.hx = clamp(Math.max(hx0, xMinFor(base, sp.s * 0.7)), L.castMin, W - 50); m.x = m.hx; m.kids = 0;
+    fishes.push(m); fams.push(m);
+  });
+  for (let i = 0; i < q.baby; i++) { const sp = SPI[ids[i % ids.length]]; if (i < home) { const b = babyFish(sp, 0, 0); goHome(b, fams.find(m => m.sp === sp)); } else fishes.push(spawnBaby(sp, i - home)); }
+}
+function babyFish(sp, bx, by) { const f = mkFish(sp, bx, by, rnd() < 0.5 ? 1 : -1, L.dockX + 20); f.baby = true; f.sz = 0.62; return f; }
+function spawnBaby(sp, i) {
+  const D = SPOTS[SP].current ? [0.62, 0.86, 0.5, 0.74] : [0.16, 0.8, 0.5, 0.66, 0.32];   // 有水流的地方寶寶在深一點、水流不會把浮標沖走的地方
+  let d = D[i % D.length] + R(-0.04, 0.04), y = zoneY(d), lo = Math.max(L.castMin + 24, xMinFor(y, 28)), hi = L.castMax - 34;
+  if (lo > hi - 20) { d = 0.4; y = zoneY(d); lo = Math.max(L.castMin + 24, xMinFor(y, 28)); }
+  let bx = R(lo, hi);
+  for (let k = 0; k < 24; k++) {   // 不要跟魚媽媽或別的寶寶擠在一起
+    if (!fishes.some(f => (f.mama && Math.abs(f.hx - bx) < 80 && Math.abs(f.base - y) < 70) || (f.lost && Math.abs(f.hx - bx) < 64 && Math.abs(f.hy - y) < 70))) break;
+    bx = R(lo, hi);
+  }
+  y = Math.min(y, floorAt(bx) - 16);
+  const f = babyFish(sp, bx, y); f.lost = true; f.hx = bx; f.hy = y; f.cool = 0.5; return f;
+}
+// 回到媽媽身邊：跟在媽媽後面游，不再吃餌
+function goHome(f, m) {
+  if (!m) return;
+  f.lost = false; f.home = true; f.st = 'swim'; f.lead = m; f.ox = 20 + m.kids * 15 + R(0, 4); f.oy = (m.kids % 2 ? 1 : -1) * R(6, 13); f.cool = 1e9; f.fade = 1; m.kids++;
+  f.x = m.x - m.dir * f.ox; f.y = m.y + f.oy; f.base = m.base + f.oy; fishes.push(f);
+}
+function releaseBaby(f) {   // 噗噗把釣起來的寶寶輕輕丟回媽媽身邊
+  const m = fams.find(o => o.sp === f.sp) || fams[0]; if (!m) return;
+  homing.push({ f, m, k: 0, x0: L.puX + L.r * 2.2, y0: L.puY - L.r * 1.3, wet: false });
+  snd('cast'); sfx('whoosh');
+}
+function stepHoming(dt) {
+  for (const h of homing) {
+    h.k += dt / 1.05; const k = Math.min(1, h.k), m = h.m, tx = m.x - m.dir * (20 + m.kids * 15), ty = m.y;
+    h.x = lerp(h.x0, tx, k); h.y = lerp(h.y0, ty, k) - Math.sin(Math.PI * k) * (land ? 70 : 90);
+    if (!h.wet && h.y > L.WY && k > 0.3) { h.wet = true; rings.push({ x: h.x, r: 4, life: 0.9, max: 0.9, w: 3 }); snd('plop'); if (!silent) MG.fx.burst(h.x, surf(h.x), { n: 12, colors: ['#fff', '#cdeeff'], speed: 110, up: 120, size: 3.5, life: 0.5, angle: -Math.PI / 2, spread: 2 }); }
+    if (h.k >= 1) {
+      h.done = true; goHome(h.f, m);
+      for (let i = 0; i < 5; i++) luv.push({ x: m.x + R(-24, 24), y: m.y - R(4, 20), v: R(26, 44), life: R(1.1, 1.7), max: 1.7, r: R(4, 7) });
+      pop('Home! 💕', clamp(m.x, 90, W - 90), m.y - 46, '#ff4f8a', 1.4, 20); sfx('yay'); snd('sparkle'); log('home:' + h.f.sp.id);
+      questCatch(h.f.sp, { baby: true });
+    }
+  }
+  homing = homing.filter(h => !h.done);
+  if (!silent && luv.length < 24) for (const f of fishes) if (f.home && Math.random() < dt * 0.35) luv.push({ x: f.x, y: f.y - 8, v: 22, life: 1, max: 1, r: 3.2 });   // 回到家的寶寶偶爾冒個小愛心
+  for (const l of luv) { l.y -= l.v * dt; l.x += Math.sin(t * 3 + l.y * 0.05) * 10 * dt; l.life -= dt; } luv = luv.filter(l => l.life > 0);
+}
 const qOf = lv => lv.q || (lv.steps && lv.steps[0]) || null;
 function hangPt() { const [tx, ty] = rodTip(); return [tx + Math.sin(t * 2) * 2, ty + 30]; }
 function toReady() { hook = { st: 'ready', x: 0, y: 0, bx: 0, by: 0, lx: 0, tgtY: null, catch: null, snag: null, snagT: 0, wt: 0, it: 0.4, waitT: 0 }; interested = null; fight = null; aim = null; bob.dip = bob.plunge = 0; const [hx, hy] = hangPt(); hook.x = hx; hook.y = hy; }
@@ -332,9 +395,11 @@ function scene() {
   depthSel = zoneY(0.3);
   fishes = []; spots = []; rings = []; respawnQ = []; interested = null; fight = null; MG.fx.clear();
   while (fishes.length < popTarget()) spawnGroup(true);
-  placeItems(); toReady(); ropeReset(); ambReset(); goldT = Q && Q.id === 'golden' ? 3 : R(25, 45); bossT = 1;
+  placeItems(); homing = []; luv = []; fams = [];
+  if (Q && Q.baby) spawnFamily(Q, quest && !questDone ? quest.n : 0);
+  toReady(); ropeReset(); ambReset(); goldT = Q && Q.id === 'golden' ? 3 : R(25, 45); bossT = 1;
 }
-function reset() { score = 0; left = ROUND; playT = 0; quitting = false; pops = []; caughtNow = []; caughtRound = []; newFound = []; castsDone = 0; idleT = 0; scene(); hud(true); }
+function reset() { score = 0; left = ROUND; playT = 0; quitting = false; pops = []; caughtNow = []; caughtRound = []; newFound = []; homeRound = []; castsDone = 0; idleT = 0; scene(); hud(true); }
 let hudS = '', hudT = '';
 function hud(force) {
   const s = `${score} 分`, tm = mode === 'timed' ? `⏱ ${Math.ceil(left)}` : `🐢 ${mmss(playT)}`;
@@ -415,13 +480,13 @@ function landed() {
     pop('Perfect cast! ✨', lx, L.WY - 30, '#ffd23f', 1.3, 19); sfx('perfect'); snd('sparkle');
     if (!silent) MG.fx.burst(lx, surf(lx), { n: 18, colors: ['#ffe36b', '#fff', '#ffd23f'], speed: 150, up: 90, size: 5, shape: 'star', life: 0.8 });
     let best = null, bd = 150;
-    for (const f of fishes) if (f.st === 'swim' && !f.sp.floor && Math.abs(f.x - lx) < bd) { bd = Math.abs(f.x - lx); best = f; }
+    for (const f of fishes) if (f.st === 'swim' && !f.sp.floor && !f.mama && !f.home && Math.abs(f.x - lx) < bd) { bd = Math.abs(f.x - lx); best = f; }
     if (best && !quietFish) attract(best);
     log('perfect');
   } else {
     pop('Splash! 💦', lx, L.WY - 26, '#2a8fd8', 0.9, 16);
     // shy fish swimming close under the splash dart away
-    for (const f of fishes) if (f.st === 'swim' && f.sp.pers === 'shy' && Math.abs(f.x - lx) < 80 && f.y - L.WY < 230) { flee(f); log('shy:' + f.sp.id); }
+    for (const f of fishes) if (f.st === 'swim' && f.sp.pers === 'shy' && !f.mama && !f.home && Math.abs(f.x - lx) < 80 && f.y - L.WY < 230) { flee(f); log('shy:' + f.sp.id); }
   }
 }
 function retrieve() { hook.st = 'retrieve'; hook.rt = 0; hook.rx0 = hook.x; hook.ry0 = hook.y; hook.catch = null; hook.snag = null; interested = null; snd('reelIn'); }
@@ -448,6 +513,9 @@ function updateFish(dt, live) {
     if (sp.gold && !silent && Math.random() < dt * 9) MG.fx.burst(f.x + f.dir * -14, f.y + R(-6, 6), { n: 1, colors: ['#fff6a0', '#ffffff', '#ffd23f'], speed: 18, up: 12, grav: -10, size: 3.2, shape: 'star', life: 0.7 });
     switch (f.st) {
       case 'swim': {
+        if (f.mama) { f.cool = 1e9; const tx = f.hx + Math.sin(t * 0.3 + f.ph) * 48, vx = clamp((tx - f.x) * 1.4, -36, 36); f.x += vx * dt; if (Math.abs(vx) > 4) f.dir = vx > 0 ? 1 : -1; f.y += (f.base + Math.sin(t * 1.2 + f.ph) * 5 - f.y) * Math.min(1, dt * 2); break; }
+        if (f.lost) { const tx = f.hx + Math.sin(t * 0.6 + f.ph) * 12, vx = clamp((tx - f.x) * 2, -70, 70); f.x += vx * dt; if (Math.abs(vx) > 3) f.dir = vx > 0 ? 1 : -1; f.y += (f.hy + Math.sin(t * 1.5 + f.ph) * 3 - f.y) * Math.min(1, dt * 2); break; }
+        if (f.home) f.cool = 1e9;
         if (f.lead && (f.lead.gone || f.lead.st !== 'swim')) f.lead = null;
         if (f.lead) { const ld = f.lead; f.dir = ld.dir; const k = Math.min(1, dt * 2.5); f.x += (ld.x - ld.dir * f.ox - f.x) * k; f.y += (ld.y + f.oy - f.y) * k; break; }
         if (sp.floor) {
@@ -466,7 +534,8 @@ function updateFish(dt, live) {
         f.ft -= dt; f.x += f.dir * Math.max(130, sp.sp * 2) * dt;
         if (sp.floor) f.y = bottomY(f.x) - sp.s * 0.32; else f.y += (f.base - f.y) * Math.min(1, dt * 1.5);
         if (f.dir < 0 && f.x < (sp.floor ? L.dockX + 20 : f.xmin)) f.dir = 1;
-        if (f.x > W + 50) f.gone = true;
+        if (f.lost) { if (f.x > W - 30) f.dir = -1; if (f.x < L.dockX + 30) f.dir = 1; }
+        else if (f.x > W + 50) f.gone = true;
         if (f.ft <= 0) f.st = 'swim';
         break;
       }
@@ -474,7 +543,7 @@ function updateFish(dt, live) {
         const [tx, ty] = mouthPos(f), dx = tx - f.x, dy = ty - f.y, d = Math.hypot(dx, dy);
         const v = sp.boss ? 95 : sp.gold ? 110 : clamp(sp.sp * (sp.pers === 'curious' ? 0.45 : sp.pers === 'shy' ? 0.7 : 0.6), 40, 110);
         f.dir = -f.side;
-        if (d < 3 || d < v * dt) { f.x = tx; f.y = ty; f.st = 'nibble'; f.nk = nibCount(sp); f.nt = nibGap(sp); f.first = true; }
+        if (d < 3 || d < v * dt) { f.x = tx; f.y = ty; f.st = 'nibble'; f.nk = f.baby ? 1 : nibCount(sp); f.nt = nibGap(sp); f.first = true; }
         else { f.x += dx / d * v * dt; f.y += dy / d * v * dt; }
         break;
       }
@@ -489,7 +558,7 @@ function updateFish(dt, live) {
             snd('tick', 0, 40); if (f.first) { pop('Nibble… 👀', hook.bx, L.WY - 62, '#7a5cff', 0.9, 16); f.first = false; }
             log('nibble');
           } else {
-            f.st = 'bite'; f.bt = WIN(); f.poke = 1; bob.plunge = 1;
+            f.st = 'bite'; f.bt = WIN() + (f.baby ? 0.25 : 0); f.poke = 1; bob.plunge = 1;   // 寶寶咬得久一點，比較好釣
             pop('Bite! ❗', hook.bx, L.WY - 66, '#ff5a4e', 0.9, 20); snd('bite');
             if (!silent) MG.fx.burst(hook.bx, surf(hook.bx), { n: 16, colors: ['#fff', '#d6f1ff', '#9fdcff'], speed: 140, up: 140, size: 3.5, life: 0.6, angle: -Math.PI / 2, spread: 2 });
             rings.push({ x: hook.bx, r: 3, life: 0.8, max: 0.8, w: 3 });
@@ -510,7 +579,7 @@ function updateFish(dt, live) {
     }
   }
   fishes = fishes.filter(f => !f.gone);
-  if (live) { let n = 0; for (const f of fishes) if (f.st !== 'hooked') n++; if (n < popTarget()) spawnGroup(false); }
+  if (live) { let n = 0; for (const f of fishes) if (f.st !== 'hooked' && !f.mama && !f.home && !f.lost) n++; if (n < popTarget()) spawnGroup(false); }
 }
 // ✨ the golden fish swims by now and then (often in its own levels); 💪 a boss king patrols the deep in boss levels
 let goldT = 3, bossT = 1;
@@ -541,6 +610,7 @@ function spawnBoss(sp) {
 function tryInterest() {
   const c = fishes.filter(f => f.st === 'swim' && f.cool <= 0 && f.x > L.dockX && f.x < W - 4 && Math.abs(f.x - hook.x) < (baitMul(f.sp) > 1 ? 280 : 150) && (f.sp.floor ? hook.y > floorAt(hook.x) - 24 && Math.abs(f.y - hook.y) < 46 : Math.abs(f.y - hook.y) < (L.bottom - L.WY) * (baitMul(f.sp) > 1 ? 0.24 : 0.17)));   // favourite bait is smelled from farther away
   for (let i = c.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [c[i], c[j]] = [c[j], c[i]]; }
+  for (const f of fishes) if (f.lost && f.st === 'swim' && f.cool <= 0 && Math.abs(f.x - hook.x) < 150 && Math.abs(f.y - hook.y) < 64 && rnd() < 0.7) { attract(f); return f; }   // 🐣 魚鉤就在旁邊：迷路的寶寶先來
   for (const f of fishes) if ((f.sp.boss || f.sp.gold) && f.st === 'swim' && f.cool <= 0 && f.x < W - 4 && Math.abs(f.x - hook.x) < (f.sp.boss ? 340 : 230) && Math.abs(f.y - hook.y) < (f.sp.boss ? 170 : 120) && !f.sp.floor) { if (rnd() < (f.sp.boss ? 0.5 : 0.6)) { attract(f); return f; } }
   for (const f of c) { const p = 0.13 * baitMul(f.sp) * (f.sp.pers === 'curious' ? 1.25 : f.sp.pers === 'shy' ? 0.8 : 1); if (rnd() < p) { attract(f); return f; } }
   return null;
@@ -586,7 +656,7 @@ function hookTap() {
 function hookFish(f) {
   interested = null; f.st = 'hooked'; bob.plunge = 0; log('hooked:' + f.sp.id);
   for (const o of fishes) if (o.lead === f) o.lead = null;
-  if (f.sp.fight > 0) {
+  if (f.sp.fight > 0 && !f.baby) {
     fight = { f, lvl: f.sp.fight, p: 1, ten: 0.22, ph: 'rest', pt: R(0.9, 1.3), x0: hook.x, y0: hook.y, ck: 0, sp: 0, maxed: false, slips: 0, boss: !!f.sp.boss, marks: f.sp.boss ? [0.7, 0.4] : [], leap: 0 };
     hook.st = 'fight';
     pop(f.sp.boss ? 'BOSS fight! 💪' : f.sp.gold ? 'Golden! ✨' : 'Big one! 💪', hook.bx, L.WY - 30, f.sp.boss ? '#c0392b' : '#ff7a00', 1.4, f.sp.boss ? 24 : 21); sfx('boing'); snd('bite');
@@ -615,6 +685,12 @@ function fightStep(dt) {
     F.sp = reeling ? 1 : 0;
   }
   F.ten = clamp(F.ten, 0.05, 1); F.p = Math.min(F.p, 1.08);
+  // 一直都沒按住收線（例如小朋友走開了）：魚兒自己游走，不會一直卡在拔河裡；計時結束時很快就放牠走
+  F.idle = reeling ? 0 : (F.idle || 0) + dt;
+  if (F.idle > (mode === 'timed' && left <= 0 ? 2.5 : 14)) {
+    pop('Bye! 👋', clamp(hook.x, 90, W - 90), L.WY - 30, '#7d8792', 1.2, 19); snd('late'); log('free');
+    fight = null; f.st = 'swim'; f.base = clamp(f.y, L.WY + 20, L.bottom - 30); f.xmin = xMinFor(f.base, 10); flee(f); retrieve(); return;
+  }
   if (F.ten >= 1) {
     if (mode === 'timed') { // the line snaps: no harshness, the fish just swims off
       pop('Snap! 💥', hook.x, L.WY - 30, '#ff5a4e', 1.1, 20); snd('snap'); log('snap');
@@ -665,14 +741,15 @@ function beginShow() {
   } else {
     const sp = c.sp, bonus = (c.fightLvl || 0) * 15, big = c.sz >= BIG, cm = cmOf(sp, c.sz); hook.showE = sp.e; hook.showO = sp; hook.showS = Math.min(sp.s, sp.boss ? 60 : 44) * (c.sz || 1); hook.showSz = c.sz || 1;
     fishes.splice(fishes.indexOf(c), 1);
-    const sizeB = big ? 20 : 0;
-    score += sp.pts + bonus + sizeB; const isNew = record(sp); caughtRound.push(sp);
-    if (!silent && !sp.boss && !(sizes[sp.id] >= cm)) { sizes[sp.id] = cm; MG.store.set('fish.size', sizes); }
+    const sizeB = big && !c.baby ? 20 : 0; hook.showBaby = c.baby ? c : null;
+    score += sp.pts + bonus + sizeB; const isNew = record(sp); if (c.baby) homeRound.push(sp); else caughtRound.push(sp);   // 寶寶不進水桶：牠要回家
+    if (!silent && !sp.boss && !c.baby && !(sizes[sp.id] >= cm)) { sizes[sp.id] = cm; MG.store.set('fish.size', sizes); }
     pop(`${sp.e} +${sp.pts + bonus + sizeB}`, px, py, isNew ? '#ff4f8a' : '#2e9a4c', 1.4, 20);
-    if (isNew) pop('New fish! 📖', px, py + 26, '#ff4f8a', 1.6, 17);
+    if (c.baby) pop('Baby! 🐣', px, py + 26, '#ff4f8a', 1.6, 18);
+    else if (isNew) pop('New fish! 📖', px, py + 26, '#ff4f8a', 1.6, 17);
     else if (big) pop(`BIG! 📏 ${cm} cm`, px, py + 26, '#e07a00', 1.6, 18);
     else if (sizeLv()) pop(`📏 ${cm} cm`, px, py + 26, '#3a7bd5', 1.4, 16);
-    questCatch(sp, { big });
+    if (!c.baby) questCatch(sp, { big });   // 寶寶等游回媽媽身邊才算
     if (sp.boss || sp.gold) { sfx('win'); if (!silent) MG.fx.burst(hx, hy, { n: 40, colors: ['#ffd23f', '#fff3a0', '#ffb300', '#fff'], speed: 260, up: 160, size: 6, shape: 'star', life: 1.1 }); }
     sfx('coin'); snd('match', sp.pts >= 100 ? 6 : sp.pts >= 50 ? 4 : sp.pts >= 25 ? 2 : 1);
     if (isNew) sfx('yay'); else if (sp.pts >= 50) snd('sparkle');
@@ -690,6 +767,7 @@ function questCatch(o, meta = {}) {
   else if (q.kinds) { if (isSp) { quest.kinds.add(o.id); quest.n = quest.kinds.size; } }
   else if (q.big) { if (isSp && meta.big) quest.n++; else if (isSp) pop('Too small… 🐟', W / 2, L.WY - 70, '#7d8792', 1.3, 17); }
   else if (q.junk) { if (meta.junk) quest.n++; }
+  else if (q.baby) { if (meta.baby) quest.n++; }
   else if (q.order) { if (orderNeed(o.id) > 0) { quest.got[o.id] = (quest.got[o.id] || 0) + 1; quest.n++; } }
   if (quest.n > n0) quest.flash = 0.8;
   if (quest.n >= questGoal() || (q.pts && score >= q.pts)) stepDone();
@@ -699,16 +777,17 @@ function stepDone() {
   if (LV.steps && quest.step < LV.steps.length - 1) {   // 🌟 finale: on to the next task
     quest.step++; Q = LV.steps[quest.step]; quest.n = 0; quest.kinds = new Set(); quest.got = {}; quest.flash = 1.6;
     pop('Next! ➡️', W / 2, L.WY - 76, '#7a5cff', 1.8, 24); sfx('perfect'); snd('sparkle'); log('step:' + quest.step);
-    if (Q.big) for (const f of fishes) if (!f.sp.boss && !f.sp.gold) f.sz = randSz();
+    if (Q.big) for (const f of fishes) if (!f.sp.boss && !f.sp.gold && !f.baby && !f.mama) f.sz = randSz();
     if (Q.junk) { addJunk(Q.junk + 1); junk0 = Math.max(1, items.filter(i => !i.treasure).length); }
     if (TRE[Q.id]) placeTreasure(Q);
+    if (Q.baby) spawnFamily(Q);
     goldT = 1.5; bossT = 1;
     if (!silent) MG.fx.burst(W / 2, L.WY - 40, { n: 30, colors: ['#c9b6ff', '#fff', '#ffe36b'], shape: 'star', speed: 220, up: 140, size: 5, life: 0.9 });
     return;
   }
   questDone = true; log('quest');
 }
-const questGoal = () => !Q ? 0 : Q.n || Q.any || Q.kinds || Q.big || Q.junk || (Q.order ? Q.order.reduce((a, e) => a + e[1], 0) : 0) || Q.pts;
+const questGoal = () => !Q ? 0 : Q.n || Q.any || Q.kinds || Q.big || Q.junk || Q.baby || (Q.order ? Q.order.reduce((a, e) => a + e[1], 0) : 0) || Q.pts;
 const questNow = () => !quest || !Q ? 0 : Q.pts ? Math.min(score, Q.pts) : quest.n;
 function record(sp) { if (silent) return false; const isNew = !dex[sp.id]; dex[sp.id] = (dex[sp.id] || 0) + 1; MG.store.set('fish.dex', dex); if (isNew) newFound.push(sp); return isNew; }
 
@@ -716,14 +795,14 @@ function record(sp) { if (silent) return false; const isNew = !dex[sp.id]; dex[s
 function update(dt) {
   t += dt; playT += dt; idleT += dt;
   if (mode === 'timed') left = Math.max(0, left - dt);
-  updateFish(dt, true); specials(dt); ambStep(dt);
+  updateFish(dt, true); specials(dt); ambStep(dt); stepHoming(dt);
   if (quest && quest.flash > 0) quest.flash -= dt;
   // bubble hot spots: casting right onto them is a "Perfect cast"
   for (const s of spots) s.life -= dt; spots = spots.filter(s => s.life > 0);
   spotT -= dt;
   if (spotT <= 0 && spots.length < (land ? 2 : 1) && SP !== 'ice') {
     spotT = R(1.5, 3);
-    const c = fishes.filter(f => f.st === 'swim' && !f.sp.floor && f.x > L.castMin + 20 && f.x < L.castMax - 20 && f.y < L.WY + 260 && !spots.some(s => Math.abs(s.x - f.x) < 90));
+    const c = fishes.filter(f => f.st === 'swim' && !f.sp.floor && !f.mama && !f.home && f.x > L.castMin + 20 && f.x < L.castMax - 20 && f.y < L.WY + 260 && !spots.some(s => Math.abs(s.x - f.x) < 90));
     if (c.length) spots.push({ x: c[Math.floor(rnd() * c.length)].x, life: R(6, 9), max: 9, ph: rnd() * 6 });
   }
   castSwing = Math.max(0, castSwing - dt); kbAimShow = Math.max(0, kbAimShow - dt);
@@ -781,7 +860,7 @@ function update(dt) {
     }
     case 'show': {
       hook.showT -= dt; const [hx, hy] = hangPt(); hook.x = hx; hook.y = hy;
-      if (hook.showT <= 0) { caughtNow.push({ o: hook.showO || { e: hook.showE }, t: 0 }); toReady(); }
+      if (hook.showT <= 0) { if (hook.showBaby) releaseBaby(hook.showBaby); else caughtNow.push({ o: hook.showO || { e: hook.showE }, t: 0 }); toReady(); }
       break;
     }
   }
@@ -806,13 +885,13 @@ function update(dt) {
   MG.fx.step(dt);
   const calm = hook.st === 'ready' || hook.st === 'aim';
   stepWeather(dt);
-  if (questDone && calm) win();
-  else if (mode === 'timed' && left <= 0 && (calm || hook.st === 'fly' || hook.st === 'wait' || hook.st === 'retrieve')) { if (quest) fail(); else end(); }
+  if (questDone && calm && !homing.length) win();
+  else if (mode === 'timed' && left <= 0 && !homing.length && (calm || hook.st === 'fly' || hook.st === 'wait' || hook.st === 'retrieve')) { if (quest) fail(); else end(); }
   else if (quitting && calm) end();
   hud();
 }
 function idle(dt) { // behind the menu / result panels: the lake keeps living
-  t += dt; updateFish(dt, true); ambStep(dt); bob.dip *= Math.exp(-dt * 6);
+  t += dt; updateFish(dt, true); ambStep(dt); stepHoming(dt); bob.dip *= Math.exp(-dt * 6);
   if (hook.st !== 'ready') toReady();
   const [hx, hy] = hangPt(); hook.x = hx; hook.y = hy; rodA += (-1 - rodA) * Math.min(1, dt * 6); rodBend *= Math.exp(-dt * 8);
   const [bx, by, sl] = ropeEnd(); ropeStep(dt, bx, by, sl);
@@ -882,7 +961,7 @@ cv.addEventListener('pointerup', ptrUp); cv.addEventListener('pointercancel', pt
 const ACT = [' ', 'Enter'];
 addEventListener('keydown', e => {
   if (state === 'tank') { if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); closeTank(); } return; }
-  if (state !== 'play' || frozen) return;
+  if (state !== 'play' || frozen || MG.panelOpen()) return;   // 第一次的說明卡開著：按鍵是給卡片的按鈕用的，不要在後面拋竿
   if (ACT.includes(e.key)) {
     e.preventDefault(); if (e.repeat) return;
     if (hook.st === 'ready') { hook.st = 'aim'; aim = { src: 'kb', t0: t, pow: 0, charging: true }; }
@@ -898,7 +977,7 @@ addEventListener('keyup', e => {
   if (!ACT.includes(e.key)) return;
   if (state === 'play') e.preventDefault();
   reelKey = false;
-  if (state === 'play' && hook.st === 'aim' && aim && aim.src === 'kb') {
+  if (state === 'play' && hook.st === 'aim' && aim && aim.src === 'kb' && !MG.panelOpen()) {
     const held = t - aim.t0;
     if (held < 0.2) castTo(L.castMin + kbAim * (L.castMax - L.castMin));   // short press: cast to the ←→ marker
     else { kbAim = aim.pow; castTo(L.castMin + aim.pow * (L.castMax - L.castMin)); }
@@ -1506,9 +1585,10 @@ function drawQuest() {
     else if (Q.kinds) slots = [{ o: SPI.fish, o2: SPI.tropical, lab }];
     else if (Q.big) slots = [{ o: SPI.fish, big: true, lab }];
     else if (Q.junk) slots = [{ e: '🥫', e2: '🧹', lab }];
+    else if (Q.baby) slots = [{ fam: (Q.fam || ['fish']).map(id => SPI[id]), lab }];
     else slots = [{ e: '⭐', lab }];
   }
-  const iw = sl => (sl.o2 || sl.e2 || sl.big ? s * 1.45 : s * 0.95);
+  const iw = sl => (sl.fam ? s * 1.3 * sl.fam.length : sl.o2 || sl.e2 || sl.big ? s * 1.45 : s * 0.95);
   for (const sl of slots) sl.w = iw(sl) + 6 + x.measureText(sl.lab).width;
   const cust = !!Q.order, cw = cust ? s * 1.1 : 0, h = s + 14;
   const w = 14 + cw + slots.reduce((a, sl) => a + sl.w, 0) + (slots.length - 1) * 14 + 14;
@@ -1529,7 +1609,8 @@ function drawQuest() {
   }
   slots.forEach((sl, i) => {
     const iy = by + h / 2, w0 = iw(sl), ix = cx + w0 / 2;
-    if (sl.o2) { emoS(sl.o, s * 0.72, ix - s * 0.3, iy + 3); emoS(sl.o2, s * 0.72, ix + s * 0.3, iy - 2); }
+    if (sl.fam) sl.fam.forEach((o, j) => { const fx = cx + s * 1.3 * (j + 0.5); emoS(o, s * 0.9, fx - s * 0.2, iy - 1); emoS(o, s * 0.52, fx + s * 0.4, iy + s * 0.2); heartAt(fx + s * 0.12, iy - s * 0.42, s * 0.14, '#ff5a8a'); });
+    else if (sl.o2) { emoS(sl.o, s * 0.72, ix - s * 0.3, iy + 3); emoS(sl.o2, s * 0.72, ix + s * 0.3, iy - 2); }
     else if (sl.big) { emoS(sl.o, s * 1.05, ix - s * 0.12, iy + 1); emo('📏', s * 0.5, ix + s * 0.42, iy + s * 0.22, 1, -0.3); }
     else if (sl.e2) { emo(sl.e, s * 0.7, ix - s * 0.25, iy + 2); emo(sl.e2, s * 0.7, ix + s * 0.3, iy - 2); }
     else if (sl.o) emoS(sl.o, s * (sl.o.boss ? 1.05 : 0.9), ix, iy, 1, 0, sl.ok ? 0.55 : 1);
@@ -1544,7 +1625,7 @@ function drawQuest() {
   x.restore();
   };
   // the card only changes when the task does: paint it once into a sprite (not while it bounces)
-  const k = cv._mgScale || 1, key = slots.map(sl => sl.lab + (sl.ok ? '+' : '')).join(',') + done + s + w + (Q.id || '') + (Q.who || '') + MG.big + k + by;
+  const k = cv._mgScale || 1, key = slots.map(sl => sl.lab + (sl.ok ? '+' : '')).join(',') + done + s + w + (Q.id || '') + (Q.who || '') + (Q.fam || '') + MG.big + k + by;
   if (fl !== 1) paint();
   else {
     if (qCard.key !== key) {
@@ -1662,6 +1743,15 @@ function drawPuPu() {
   x.beginPath(); x.arc(px, py - L.r * 0.8, L.r * 0.62, Math.PI, 0); x.fill(); x.stroke(); }
   if (mood === 'ouch' && MG.hero !== 'niu') sweat(px + L.r * 0.95, py - L.r * 0.75);   // 牛牛 draws its own sweat drop and z
   if (mood === 'sleep' && MG.hero !== 'niu') { const zk = (t * 0.6) % 1; x.globalAlpha = 1 - zk; txt('z', px + L.r * 0.9 + zk * 10, py - L.r * 1.3 - zk * 22, 12 + zk * 8, '#5a7bd5', '#fff', 900, 3); x.globalAlpha = 1; }
+}
+function heartAt(hx, hy, r, col, a = 1) { if (a <= 0) return; x.globalAlpha = a; x.fillStyle = col; x.beginPath(); x.moveTo(hx, hy + r * 0.9); x.bezierCurveTo(hx - r * 1.6, hy - r * 0.2, hx - r * 0.6, hy - r * 1.3, hx, hy - r * 0.4); x.bezierCurveTo(hx + r * 0.6, hy - r * 1.3, hx + r * 1.6, hy - r * 0.2, hx, hy + r * 0.9); x.fill(); x.globalAlpha = 1; }
+// 迷路的寶寶頭上的小泡泡：裡面是牠的媽媽
+function thinkAt(f, s) {
+  const bx = f.x + s * 0.3, by = f.y - s * 0.62 - 14 + Math.sin(t * 2 + f.ph) * 2, r = 13;
+  x.fillStyle = 'rgba(255,255,255,.95)'; x.strokeStyle = 'rgba(122,92,255,.5)'; x.lineWidth = 1.5;
+  x.beginPath(); x.arc(bx, by, r, 0, 7); x.fill(); x.stroke();
+  x.beginPath(); x.arc(bx - r * 0.75, by + r * 1.05, 3, 0, 7); x.fill(); x.beginPath(); x.arc(bx - r * 1.05, by + r * 1.45, 1.8, 0, 7); x.fill();
+  emoS(f.sp, 17, bx - 1, by + 1, 1, 0, 1, f.ph, 5); heartAt(bx + r * 0.62, by - r * 0.55, 3.6, '#ff5a8a');
 }
 const showJunk = () => hook.st === 'show' && hook.catch && hook.catch.item && !hook.catch.item.treasure && !(Q && Q.junk);
 function sweat(dx, dy) { x.fillStyle = '#bfe8ff'; x.strokeStyle = '#3a7bd5'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(dx, dy - 9); x.quadraticCurveTo(dx + 6, dy, dx, dy + 4); x.quadraticCurveTo(dx - 6, dy, dx, dy - 9); x.fill(); x.stroke(); }
@@ -2007,9 +2097,12 @@ function draw() {
     if (f.st === 'hooked') continue;
     const s = f.sp.s * f.sz, wig = f.st === 'bite' ? Math.sin(t * 30) * 0.15 : 0;
     if (szl && f.sz >= BIG && !f.sp.floor) { x.strokeStyle = `rgba(255,236,140,${(0.55 + Math.sin(t * 4 + f.ph) * 0.25) * f.fade})`; x.lineWidth = 3; x.beginPath(); x.ellipse(f.x, f.y, s * 0.66, s * 0.44, 0, 0, 7); x.stroke(); }
+    if (f.mama) { x.strokeStyle = `rgba(255,150,190,${0.38 + Math.sin(t * 2.5 + f.ph) * 0.14})`; x.lineWidth = 3; x.beginPath(); x.ellipse(f.x, f.y, s * 0.78, s * 0.46, 0, 0, 7); x.stroke(); }
     if (f.sp.boss) { x.fillStyle = 'rgba(10,20,40,.18)'; x.beginPath(); x.ellipse(f.x, bottomY(f.x) - 2, s * 0.5, 6, 0, 0, 7); x.fill(); }
     const md = f.st === 'approach' || f.st === 'nibble' || f.st === 'bite' ? 1 : f.st === 'flee' ? 2 : ((t + f.ph * 1.7) % 4.3) < 0.14 ? 4 : 0;   // curious on the bait · startled · a blink now and then
     emoS(f.sp, s, f.x, f.y, -f.dir, wig, f.fade * (dark && !f.sp.glow ? 0.8 : 1), f.ph, f.st === 'bite' ? 20 : f.st === 'flee' ? 16 : f.st === 'approach' ? 10 : f.sp.boss ? 4 : 6, md);
+    if (f.mama) heartAt(f.x + s * 0.08, f.y - s * 0.62 - 6 - Math.abs(Math.sin(t * 2.2 + f.ph)) * 4, 7, '#ff5a8a', f.fade);
+    else if (f.lost && f.st === 'swim') thinkAt(f, s);
     if (f.q > 0) { const qa = Math.min(1, f.q * 3), qx = f.x, qy = f.y - s * 0.7 - 10; x.globalAlpha = qa; x.fillStyle = '#fff'; x.beginPath(); x.arc(qx, qy, 11, 0, 7); x.fill(); x.beginPath(); x.arc(qx - 6, qy + 11, 3, 0, 7); x.fill(); txt('?', qx, qy + 1, 15, '#7a5cff', null); x.globalAlpha = 1; }
   }
   // the line under water: bobber → hook
@@ -2025,6 +2118,8 @@ function draw() {
     if (th) { const s0 = f.sp.s * (f.sz || 1), dx = f.x + s0 * 0.42, dy = f.y - s0 * 0.42 - Math.abs(Math.sin(t * 6)) * 4; x.fillStyle = '#bfe8ff'; x.strokeStyle = '#3a7bd5'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(dx, dy - 7); x.quadraticCurveTo(dx + 5, dy, dx, dy + 3); x.quadraticCurveTo(dx - 5, dy, dx, dy - 7); x.fill(); x.stroke(); }   // a sweat drop while it struggles
     if (th) { x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 2; for (const sd of [-1, 1]) { x.beginPath(); x.arc(f.x, f.y, f.sp.s * 0.75, sd > 0 ? -0.5 : Math.PI - 0.5, sd > 0 ? 0.5 : Math.PI + 0.5); x.stroke(); } }
   }
+  for (const h of homing) { const f = h.f, s = f.sp.s * f.sz; for (let i = 1; i <= 3; i++) { const k = Math.max(0, h.k - i * 0.07), m = h.m, tx = m.x - m.dir * (20 + m.kids * 15); heartAt(lerp(h.x0, tx, k), lerp(h.y0, m.y, k) - Math.sin(Math.PI * k) * (land ? 70 : 90), 5 - i, '#ff7aa8', 0.8 - i * 0.2); } emoS(f.sp, s, h.x, h.y, h.x < h.m.x ? -1 : 1, (h.k - 0.5) * 1.6 * (h.x < h.m.x ? 1 : -1), 1, f.ph, 14); }   // 🐣 寶寶飛回媽媽身邊
+  for (const l of luv) heartAt(l.x, l.y, l.r, '#ff7aa8', clamp(l.life / l.max * 1.6, 0, 1));
   if ((hook.st === 'reel') && hook.catch) {
     const c = hook.catch, o = c.item ? c.item.k : c.sp, s = c.item ? 26 : Math.min(c.sp.s, c.sp.boss ? 60 : 46) * (c.sz || 1);
     emoS(o, s, hook.x, hook.y + s * 0.45, 1, Math.sin(t * 18) * 0.35 - Math.PI / 2, 1, 0, 20, 2);
@@ -2097,12 +2192,13 @@ function draw() {
 let party = null;
 const PARTY_C = { sea: ['#ffd23f', '#8fd0ff', '#fff'], lake: ['#8fe39a', '#ffd23f', '#fff'], river: ['#8fd0ff', '#ffe36b', '#fff'], ice: ['#ffffff', '#cfe8ff', '#9fd0ff'], reef: ['#ff8ac2', '#ffd23f', '#5fe0e8'], night: ['#fff6a0', '#7ffff0', '#c9a0ff'], sunset: ['#ffb347', '#ff7f8f', '#ffe08a'], cherry: ['#ffc4dc', '#ff8ac2', '#fff'], abyss: ['#a8fff8', '#c9a0ff', '#fff6a0'] };
 function startParty() {
-  const pool = caughtRound.filter(s => SPI[s.id] && !s.floor && s.a), src = pool.length ? pool : POOL.filter(s => !s.floor);
+  const pool = (homeRound.length ? homeRound : caughtRound).filter(s => SPI[s.id] && !s.floor && s.a), src = pool.length ? pool : POOL.filter(s => !s.floor);   // 寶寶關：回家的那一家跳起來慶祝
   party = { t: 0, leap: [], next: 0, src, n: 0 };
   state = 'party'; idleT = 0;
 }
 function partyStep(dt) {
-  t += dt; party.t += dt; updateFish(dt, false); ambStep(dt);
+  if (MG.panelOpen()) { party = null; state = 'over'; return; }   // 慶祝中按了 ☰：選單留著，過關畫面不要再跳出來蓋住它
+  t += dt; party.t += dt; updateFish(dt, false); ambStep(dt); stepHoming(dt);
   for (const p of pops) { p.y -= 30 * dt; p.life -= dt; } pops = pops.filter(p => p.life > 0);
   for (const r of rings) { r.r += dt * 34; r.life -= dt; } rings = rings.filter(r => r.life > 0);
   party.next -= dt;
@@ -2301,6 +2397,276 @@ function dexHtml() {   // 📖 the fish book: one page per fishing spot (each fi
 }
 const dexCount = () => ALL.filter(s => dex[s.id]).length;
 function showDex(back) { MG.panel({ title: `魚類圖鑑 ${dexCount()}/${ALL.length}`, html: dexHtml() + '<p>釣到過的魚，會告訴你牠最愛吃什麼魚餌、住在哪裡喔！</p>', buttons: [{ label: '回去', on: back }] }); }
+// ---------- 圖解：開始畫面和新玩法說明的小圖（100×100 的格子；用遊戲自己畫的魚、浮標和戴雨帽的噗噗） ----------
+const HW = {
+  // 天空＋水（水面在 wy），用那個釣魚地點自己的顏色
+  water(g, H, sp = 'sea', wy = 36) {
+    const P = PAL[sp] || PAL.sea;
+    let gr = g.createLinearGradient(0, 0, 0, wy); gr.addColorStop(0, P.s0); gr.addColorStop(1, P.s1); g.fillStyle = gr; g.fillRect(0, 0, 100, wy + 1);
+    gr = g.createLinearGradient(0, wy, 0, 100); gr.addColorStop(0, P.w0); gr.addColorStop(0.55, P.w1); gr.addColorStop(1, P.w2); g.fillStyle = gr; g.fillRect(0, wy, 100, 100 - wy);
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.6; g.beginPath(); for (let i = 0; i <= 100; i += 5) g.lineTo(i, wy + Math.sin(i * 0.25 + H.t * 3) * 0.8); g.stroke();
+  },
+  sand(g, sp = 'sea', y0 = 92) { const P = PAL[sp] || PAL.sea; g.fillStyle = P.sand; g.beginPath(); g.moveTo(0, 101); g.lineTo(0, y0 + 3); g.quadraticCurveTo(50, y0 - 5, 101, y0 + 1); g.lineTo(101, 101); g.fill(); },
+  dock(g, wy) {
+    g.fillStyle = '#8a5a34'; for (const px of [3, 17]) g.fillRect(px, wy - 3, 3, 18);
+    g.fillStyle = '#c08550'; g.strokeStyle = '#7a4a26'; g.lineWidth = 1; g.beginPath(); g.roundRect(-2, wy - 6, 28, 5, 1.5); g.fill(); g.stroke();
+  },
+  // 戴黃色雨帽的噗噗，回傳釣竿尖端
+  pupu(g, H, px, py, r, mood = 'happy', rodA = -1.0, o = {}) {
+    H.pupu(px, py, r, mood, { arms: o.arms || true, noLeaf: true, hideHorns: true, look: o.look == null ? 0.7 : o.look });
+    const hy = py + r * MG.hatDrop;
+    g.fillStyle = '#ffd23f'; g.strokeStyle = '#c99a00'; g.lineWidth = 1;
+    g.beginPath(); g.ellipse(px, hy - r * 0.8, r * 1.12, r * 0.26, 0, 0, 7); g.fill(); g.stroke();
+    g.beginPath(); g.arc(px, hy - r * 0.8, r * 0.62, Math.PI, 0); g.fill(); g.stroke();
+    if (rodA == null) return null;
+    const hx = px + r * 0.92, hh = py + r * 0.22, L = r * 2.6, tx = hx + Math.cos(rodA) * L, ty = hh + Math.sin(rodA) * L;
+    g.strokeStyle = '#7a4a26'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath(); g.moveTo(hx, hh); g.lineTo(tx, ty); g.stroke();
+    return [tx, ty];
+  },
+  // 魚（遊戲裡畫的那隻，尾巴會擺）：flip 1 = 面向左
+  fish(g, H, o, px, py, s, flip = 1, rot = 0, md = 0, alpha = 1) {
+    o = typeof o === 'string' ? (SPI[o] || TRE[o]) : o; if (!o) return;
+    const k = 3, fr = Math.floor(Math.abs(H.t * 7 + px * 0.13)) % WAG.length, sq = Math.max(8, Math.round(s));
+    const c = o.a ? artSpr(o, sq, fr, k, md) : spr(o.e, sq, o.tint, o.glow, k), n = c.width / k;
+    g.save(); g.translate(px, py); if (rot) g.rotate(rot); g.scale(flip, 1); g.globalAlpha = alpha; g.drawImage(c, -n / 2, -n / 2, n, n); g.restore();
+  },
+  bob(g, bx, by, sc = 0.55, rot = 0, alpha = 1) { const c = bobSpr(), k = cv._mgScale || 1; g.save(); g.translate(bx, by); g.rotate(rot); g.scale(sc, sc); g.globalAlpha = alpha; g.drawImage(c, -14, -28, c.width / k, c.height / k); g.restore(); },
+  hook(g, H, hx, hy, bait = true) {
+    g.strokeStyle = '#e8ecf4'; g.lineWidth = 1.6; g.lineCap = 'round'; g.beginPath(); g.moveTo(hx, hy - 4); g.lineTo(hx, hy + 1.5); g.arc(hx - 2.8, hy + 1.5, 2.8, 0, Math.PI * 0.95); g.stroke();
+    if (bait) H.emoji('🪱', hx - 1, hy + 3, 7);
+  },
+  line(g, x0, y0, x1, y1, sag = 4, col = 'rgba(255,255,255,.95)') { g.strokeStyle = col; g.lineWidth = 1; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + sag, x1, y1); g.stroke(); },
+  splash(g, sx, sy, k) { if (k <= 0 || k >= 1) return; g.save(); g.strokeStyle = '#fff'; g.globalAlpha = 1 - k; g.lineWidth = 2; g.beginPath(); g.ellipse(sx, sy, 3 + k * 14, (3 + k * 14) * 0.3, 0, 0, 7); g.stroke(); g.restore(); },
+  bang(g, H, bx, by, col = '#ff5a4e') { g.fillStyle = col; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(bx, by, 7, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = `900 11px ${SANS}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', bx, by + 0.5); },
+  heart(g, hx, hy, r, col = '#ff5a8a', a = 1) { g.save(); g.globalAlpha = a; g.fillStyle = col; g.beginPath(); g.moveTo(hx, hy + r * 0.9); g.bezierCurveTo(hx - r * 1.6, hy - r * 0.2, hx - r * 0.6, hy - r * 1.3, hx, hy - r * 0.4); g.bezierCurveTo(hx + r * 0.6, hy - r * 1.3, hx + r * 1.6, hy - r * 0.2, hx, hy + r * 0.9); g.fill(); g.restore(); },
+  // 小卡片（像左上角的任務卡）
+  card(g, cx, cy, w, h, done) { g.fillStyle = 'rgba(30,60,90,.2)'; g.beginPath(); g.roundRect(cx, cy + 2, w, h, h / 2); g.fill(); g.fillStyle = done ? '#e4fbe0' : '#fff7e2'; g.strokeStyle = done ? '#2e9a4c' : '#ffa21e'; g.lineWidth = 2; g.beginPath(); g.roundRect(cx, cy, w, h, h / 2); g.fill(); g.stroke(); },
+  label(g, s, lx, ly, size, col = '#7a4a10') { g.font = `900 ${size}px ${SANS}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = '#fff'; g.strokeText(s, lx, ly); g.fillStyle = col; g.fillText(s, lx, ly); },
+  // 想媽媽的小泡泡：裡面是一隻小小的魚媽媽
+  think(g, H, o, bx, by, a = 1) { g.save(); g.globalAlpha = a; g.fillStyle = '#fff'; g.strokeStyle = 'rgba(122,92,255,.55)'; g.lineWidth = 1; g.beginPath(); g.arc(bx, by, 7.5, 0, 7); g.fill(); g.stroke(); g.beginPath(); g.arc(bx - 6, by + 8, 1.8, 0, 7); g.fill(); g.beginPath(); g.arc(bx - 9, by + 11, 1.1, 0, 7); g.fill(); g.restore(); HW.fish(g, H, o, bx, by, 10, 1, 0, 0, a); HW.heart(g, bx + 5, by - 5, 2, '#ff5a8a', a); },
+  // 從 a 飛到 b 的小弧線（k 0→1）
+  arc(ax, ay, bx, by, k, h) { return [lerp(ax, bx, k), lerp(ay, by, k) - Math.sin(Math.PI * k) * h]; },
+};
+const HOWP = {
+  // 1. 從噗噗往後拉、放開：浮標飛出去
+  cast(g, H) {
+    const wy = 38; HW.water(g, H, 'sea', wy); HW.sand(g, 'sea'); HW.dock(g, wy);
+    const pull = H.still ? 1 : H.k(0.08, 0.42), fly = H.still ? 1 : H.k(0.48, 0.78), aiming = !H.still && pull > 0 && fly <= 0;
+    const tip = HW.pupu(g, H, 13, wy - 12, 8, aiming ? 'wink' : fly >= 1 ? 'yay' : 'happy', aiming ? -1.0 - pull * 1.0 : -1.0);
+    const tx = 74, k = Math.max(0.2, pull);
+    if (fly <= 0 || H.still) {   // 拉越長丟越遠：虛線弧
+      g.save(); g.setLineDash([2, 3]); g.strokeStyle = '#ffe36b'; g.lineWidth = 1.6; g.beginPath(); const ex = lerp(tip[0] + 8, tx, k); g.moveTo(tip[0], tip[1]); g.quadraticCurveTo((tip[0] + ex) / 2, tip[1] - 22 * k, ex, wy); g.stroke(); g.restore();
+      g.strokeStyle = '#ffe36b'; g.lineWidth = 1.6; g.beginPath(); g.ellipse(lerp(tip[0] + 8, tx, k), wy, 6, 2, 0, 0, 7); g.stroke();
+    }
+    if (!H.still && fly > 0 && fly < 1) { const [bx, by] = HW.arc(tip[0], tip[1], tx, wy, fly, 26); HW.line(g, tip[0], tip[1], bx, by - 3, 2); HW.bob(g, bx, by, 0.5, fly * 5); }
+    else if (fly >= 1) { HW.line(g, tip[0], tip[1], tx, wy - 6, 8); HW.bob(g, tx, wy + Math.sin(H.t * 3) * 0.6, 0.5); HW.splash(g, tx, wy + 2, (H.p - 0.78) * 3); }
+    else { HW.line(g, tip[0], tip[1], tip[0] + 1, tip[1] + 10, 0); HW.bob(g, tip[0] + 1, tip[1] + 12, 0.45); }
+    HW.fish(g, H, 'fish', 66 + Math.sin(H.t) * 4, 62, 16); HW.fish(g, H, 'puffer', 40, 80, 14, -1);
+    H.drag([[20, wy - 8], [5, wy + 12]], { a: 0.08, b: 0.42, lift: true, size: 0.8 });
+  },
+  // 2. 拖右邊的 🪝 深度桿：魚鉤沉到深的地方
+  depth(g, H) {
+    const wy = 30; HW.water(g, H, 'sea', wy); HW.sand(g, 'sea', 94);
+    const k = H.k(0.12, 0.55), hy = lerp(46, 80, k), bx = 46;
+    HW.fish(g, H, 'fish', 26 + Math.sin(H.t * 1.3) * 3, 44, 14, -1);
+    const near = H.still ? 1 : H.k(0.6, 0.95);
+    HW.fish(g, H, 'octo', lerp(20, bx - 9, near), 80, 18, -1, 0, near > 0.3 ? 1 : 0);
+    HW.bob(g, bx, wy + 1, 0.5); HW.line(g, bx, wy + 4, bx, hy - 4, 0, 'rgba(255,255,255,.75)'); HW.hook(g, H, bx, hy);
+    // 深度桿
+    const tx = 84; g.fillStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.roundRect(tx - 8, wy + 3, 16, 64, 7); g.fill();
+    const gr = g.createLinearGradient(0, wy, 0, 96); gr.addColorStop(0, 'rgba(220,245,255,.95)'); gr.addColorStop(1, 'rgba(60,120,200,.95)'); g.fillStyle = gr; g.beginPath(); g.roundRect(tx - 2.5, wy + 5, 5, 60, 2.5); g.fill();
+    g.setLineDash([2, 3]); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1; g.beginPath(); g.moveTo(bx + 4, hy); g.lineTo(tx - 9, hy); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#fff'; g.strokeStyle = '#3a7bd5'; g.lineWidth = 2; g.beginPath(); g.arc(tx, hy, 6.5, 0, 7); g.fill(); g.stroke(); H.emoji('🪝', tx, hy + 0.5, 8);
+    H.drag([[tx, 46], [tx, 80]], { a: 0.12, b: 0.55, size: 0.85 });
+  },
+  // 3. 浮標整個沉下去（❗）就點一下：魚釣起來
+  bite(g, H, o = {}) {
+    const wy = 38, sp = o.sp || 'sea', id = o.id || 'tropical', at = o.at || 0.36; HW.water(g, H, sp, wy); HW.sand(g, sp); HW.dock(g, wy);
+    if (o.rain) { g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1; g.beginPath(); for (let i = 0; i < 14; i++) { const rx = (i * 37 + H.t * 40) % 108 - 4, ry = (i * 23 + H.t * 120) % wy; g.moveTo(rx, ry); g.lineTo(rx - 2, ry + 6); } g.stroke(); }
+    const bx = 62, up = H.still ? 0.5 : H.k(at + 0.12, at + 0.45), caught = up > 0;
+    const tip = HW.pupu(g, H, 13, wy - 12, 8, caught ? 'love' : H.p > at - 0.1 ? 'wow' : 'happy', caught ? -1.6 : -1.0, { arms: caught ? 'up' : true });
+    if (!caught) {
+      const plunge = H.p > at - 0.08, nib = Math.sin(H.t * 9) > 0.7 ? 1 : 0;
+      HW.line(g, tip[0], tip[1], bx, wy - 4 + (plunge ? 5 : 0), 6);
+      HW.bob(g, bx, wy + (plunge ? 5 : nib), 0.5, plunge ? 0.3 : 0, plunge ? 0.7 : 1);
+      HW.line(g, bx, wy + 6, bx, 62, 0, 'rgba(255,255,255,.7)'); HW.hook(g, H, bx, 64, !plunge);
+      HW.fish(g, H, id, bx - 9 + (plunge ? 2 : nib * 2), 64, 18, -1, 0, 1);
+      if (plunge) { HW.bang(g, H, bx, wy - 12); HW.splash(g, bx, wy + 2, (H.p - at + 0.08) * 3); }
+    } else {
+      const [fx, fy] = HW.arc(bx, 62, 30, wy - 30, up, 18);
+      HW.line(g, tip[0], tip[1], fx, fy - 6, 2); HW.fish(g, H, id, fx, fy, 18, 1, -Math.PI / 2 * up + Math.sin(H.t * 18) * 0.25 * (1 - up), 2);
+      if (up >= 1) for (let i = 0; i < 3; i++) H.spark(18 + i * 14, 8 + (i % 2) * 6, 4, 0.5 + 0.5 * Math.abs(Math.sin(H.t * 4 + i)));
+    }
+    H.tap(bx, wy + 2, { at });
+  },
+  // 📋 任務卡：釣到一隻就加一，滿了打勾
+  quest(g, H) {
+    const wy = 40; HW.water(g, H, 'sea', wy); HW.sand(g, 'sea');
+    const n = H.still ? 3 : (H.p > 0.25) + (H.p > 0.5) + (H.p > 0.75), done = n >= 3;
+    HW.card(g, 6, 7, 58, 20, done); HW.fish(g, H, 'fish', 18, 17, 14); HW.label(g, `${n}/3`, 42, 17.5, 11, done ? '#2e9a4c' : '#7a4a10'); if (done) H.emoji('✅', 62, 8, 10);
+    for (let i = 0; i < 3; i++) { if (i < n && !H.still) { const k = clamp((H.p - 0.25 * (i + 1)) / 0.12, 0, 1); if (k < 1) { const [fx, fy] = HW.arc(30 + i * 22, 70, 18, 17, k, 12); HW.fish(g, H, 'fish', fx, fy, 14 - k * 4); } continue; } if (i < n) continue; HW.fish(g, H, 'fish', 30 + i * 22 + Math.sin(H.t * 1.4 + i) * 4, 62 + (i % 2) * 14, 15, i % 2 ? -1 : 1); }
+  },
+  // 🏞️ 🪸 🌅 🌸 🫧 🌙：這裡住著誰（各自的深度）
+  spot(g, H, sp, ids, extra) {
+    const wy = 30; HW.water(g, H, sp, wy); HW.sand(g, sp, 90);
+    if (extra) extra(g, H, wy);
+    ids.forEach((id, i) => { const o = SPI[id]; if (!o) return; const y = o.floor ? 90 : lerp(wy + 10, 86, (o.d[0] + o.d[1]) / 2), dir = i % 2 ? -1 : 1, px = 18 + ((i * 29 + H.t * 7 * dir) % 70 + 70) % 70; HW.fish(g, H, o, o.floor ? 20 + i * 22 : px, y, o.s > 40 ? 22 : 17, -dir); });
+  },
+  // 🌊 小河：浮標被水沖走，流太遠自己收回來
+  river(g, H) {
+    const wy = 36; HW.water(g, H, 'river', wy); HW.sand(g, 'river'); HW.dock(g, wy);
+    for (let i = 0; i < 3; i++) { const ax = ((i * 34 + H.t * 18) % 96) + 2, ay = 50 + i * 12; H.arrow(ax, ay, ax + 10, ay, { color: 'rgba(255,255,255,.75)', width: 2, head: 4 }); }
+    const k = H.k(0.05, 0.7), back = H.still ? 0 : H.k(0.72, 0.95), bx = lerp(40, 92, k);
+    const tip = HW.pupu(g, H, 13, wy - 12, 8, back > 0 ? 'wink' : 'happy', -1.0);
+    if (back <= 0) { HW.line(g, tip[0], tip[1], bx, wy - 4, 10); HW.bob(g, bx, wy + Math.sin(H.t * 3) * 0.6, 0.5, 0.15); }
+    else { const [rx, ry] = HW.arc(92, wy, tip[0] + 1, tip[1] + 12, back, 14); HW.line(g, tip[0], tip[1], rx, ry - 4, 2); HW.bob(g, rx, ry, 0.45); }
+    HW.fish(g, H, 'trout', 60 + Math.sin(H.t) * 5, 76, 16);
+  },
+  // ❄️ 冰上：點一下冰洞，魚鉤從洞口放下去
+  ice(g, H) {
+    const wy = 40; HW.water(g, H, 'ice', wy); HW.sand(g, 'ice');
+    g.fillStyle = '#eef6ff'; g.fillRect(0, wy - 6, 100, 9); g.fillStyle = '#cfe2f6'; g.fillRect(0, wy + 1, 100, 2);
+    for (const hx of [30, 70]) { g.fillStyle = '#2f6aa6'; g.beginPath(); g.ellipse(hx, wy - 1, 9, 3.2, 0, 0, 7); g.fill(); g.strokeStyle = '#ffffff'; g.lineWidth = 1.2; g.stroke(); }
+    const drop = H.k(0.45, 0.8), hy = lerp(wy + 4, 70, drop);
+    if (H.still || H.p > 0.42) { HW.bob(g, 70, wy - 2, 0.45); HW.line(g, 70, wy + 2, 70, hy - 4, 0, 'rgba(255,255,255,.75)'); HW.hook(g, H, 70, hy); }
+    HW.fish(g, H, 'icefish', 54 + Math.sin(H.t * 1.2) * 5, 72, 15, -1, 0, drop > 0.8 ? 1 : 0); HW.fish(g, H, 'seal', 28, 82, 22);
+    H.tap(70, wy - 1, { at: 0.3 });
+  },
+  // 📏 大魚：身邊有光圈的才算
+  size(g, H) {
+    const wy = 30; HW.water(g, H, 'lake', wy); HW.sand(g, 'lake');
+    HW.fish(g, H, 'koi', 30 + Math.sin(H.t) * 3, 48, 15, -1);
+    const bx = 50 + Math.sin(H.t * 0.9) * 3, by = 72;
+    g.strokeStyle = `rgba(255,236,140,${0.6 + Math.sin(H.t * 4) * 0.3})`; g.lineWidth = 2.2; g.beginPath(); g.ellipse(bx, by, 19, 12, 0, 0, 7); g.stroke();
+    HW.fish(g, H, 'koi', bx, by, 28, 1);
+    H.emoji('📏', 76, 52, 12);
+    H.tap(bx - 8, by - 3, { at: 0.4, size: 0.8 });
+  },
+  sizeUp(g, H) {
+    const wy = 50; HW.water(g, H, 'lake', wy); HW.dock(g, wy);
+    const hop = H.still ? 0 : Math.abs(Math.sin(H.t * 5)) * 3;
+    HW.pupu(g, H, 22, wy - 14 - hop, 10, 'love', null, { arms: 'up' });
+    HW.fish(g, H, 'koi', 60, wy - 24 - hop, 32, 1, -0.2, 2);
+    g.strokeStyle = '#e07a00'; g.lineWidth = 2; g.beginPath(); g.moveTo(42, 50); g.lineTo(80, 50); for (let i = 0; i <= 8; i++) { g.moveTo(42 + i * 4.75, 50); g.lineTo(42 + i * 4.75, i % 4 ? 47.5 : 46); } g.stroke();
+    HW.card(g, 56, 70, 40, 18, true); H.emoji('📏', 66, 79, 11); HW.label(g, '✓', 84, 79.5, 12, '#2e9a4c');
+  },
+  // ✨ 金色魚：把魚鉤丟到牠的前面
+  gold(g, H) {
+    const wy = 32; HW.water(g, H, 'sea', wy); HW.sand(g, 'sea');
+    const land = H.p > 0.42 || H.still, hx = 34, gx = H.still ? hx + 9 : Math.max(hx + 9, 96 - H.p * 75);
+    if (land) { HW.bob(g, hx, wy + 1, 0.5); HW.line(g, hx, wy + 4, hx, 58, 0, 'rgba(255,255,255,.75)'); HW.hook(g, H, hx, 60, gx > hx + 10); HW.splash(g, hx, wy + 2, (H.p - 0.42) * 3); }
+    g.save(); g.globalAlpha = 0.5 + Math.sin(H.t * 6) * 0.2; for (let i = 0; i < 3; i++) H.spark(gx + 10 + i * 6, 58 + Math.sin(H.t * 5 + i) * 4, 2.5); g.restore();
+    HW.fish(g, H, 'golden', gx, 60, 22, 1, 0, gx <= hx + 10 ? 1 : 0);
+    if (gx <= hx + 10) HW.bang(g, H, hx, wy - 10);
+    H.tap(hx, wy + 8, { at: 0.3 });
+  },
+  // 🧹 浮在水面的垃圾：直接丟過去就撈起來
+  cleanTop(g, H) {
+    const wy = 38; HW.water(g, H, 'lake', wy); HW.sand(g, 'lake'); HW.dock(g, wy);
+    g.fillStyle = `rgba(110,104,58,${0.3 * (1 - H.k(0.6, 0.9))})`; g.fillRect(0, wy, 100, 62);
+    const fly = H.k(0.15, 0.45), up = H.still ? 0 : H.k(0.55, 0.85), cx = 66;
+    const tip = HW.pupu(g, H, 13, wy - 12, 8, up > 0 ? 'yay' : 'happy', -1.0);
+    if (up <= 0) { H.emoji('🥫', cx, wy + Math.sin(H.t * 2) * 1.2, 13); if (fly > 0 && fly < 1) { const [bx, by] = HW.arc(tip[0], tip[1], cx, wy - 4, fly, 22); HW.line(g, tip[0], tip[1], bx, by, 2); HW.bob(g, bx, by, 0.45); } else if (fly >= 1) { HW.line(g, tip[0], tip[1], cx, wy - 6, 6); HW.bob(g, cx - 3, wy - 3, 0.45); HW.splash(g, cx, wy + 2, (H.p - 0.45) * 3); } }
+    else { const [ix, iy] = HW.arc(cx, wy, 30, wy - 26, up, 16); HW.line(g, tip[0], tip[1], ix, iy - 6, 2); H.emoji('🥫', ix, iy, 13); if (up >= 1) H.emoji('🧹', 44, 14, 13); }
+    HW.fish(g, H, 'koi', 46, 74, 16, -1);
+  },
+  // 🧹 沉在水底的垃圾：魚鉤放到旁邊等一下就勾到
+  cleanBottom(g, H) {
+    const wy = 26; HW.water(g, H, 'lake', wy); HW.sand(g, 'lake', 88);
+    const down = H.k(0.08, 0.4), up = H.still ? 0 : H.k(0.6, 0.92), bx = 56;
+    g.fillStyle = `rgba(110,104,58,${0.3 * (1 - up)})`; g.fillRect(0, wy, 100, 74);
+    const hy = up > 0 ? lerp(84, wy + 6, up) : lerp(wy + 8, 84, down);
+    HW.bob(g, bx, wy + 1, 0.5, 0, 1); HW.line(g, bx, wy + 4, bx, hy - 4, 0, 'rgba(255,255,255,.75)'); HW.hook(g, H, bx, hy, false);
+    H.emoji('👢', up > 0 ? bx + 1 : bx + 6, up > 0 ? hy + 6 : 86, 14);
+    if (!H.still && H.p > 0.42 && up <= 0) HW.bang(g, H, bx, wy - 9, '#ff9f1a');
+    if (up >= 1 || H.still) for (let i = 0; i < 3; i++) H.spark(22 + i * 24, 50 + (i % 2) * 14, 3.5, 0.6);
+    H.tap(bx, wy + 2, { at: 0.5 });
+  },
+  // 📋 訂單：每種魚都釣到就完成
+  order(g, H) {
+    const wy = 52; HW.water(g, H, 'reef', wy); HW.sand(g, 'reef');
+    const n = H.still ? 3 : (H.p > 0.25) + (H.p > 0.5) + (H.p > 0.75);
+    HW.card(g, 4, 10, 92, 26, n >= 3);
+    MG.puPu(g, 14, 25, 6.5, 'happy', 0, { jelly: true, pal: MG.JELLY.blue, noLeaf: true });
+    ['clown', 'angel', 'jelly'].forEach((id, i) => { const cx = 34 + i * 22; HW.fish(g, H, id, cx, 23, 14, 1, 0, 0, i < n ? 0.5 : 1); if (i < n) H.emoji('✅', cx + 6, 17, 8); if (i >= n) HW.fish(g, H, id, 20 + i * 28 + Math.sin(H.t + i) * 4, 66 + (i % 2) * 14, 15, i % 2 ? -1 : 1); });
+  },
+  // 💪 魚大王：牠亂扭時放手
+  bossThrash(g, H) { HOWP.bossFight(g, H, true); },
+  // 💪 牠休息時按住收線，距離條越來越短
+  bossRest(g, H) { HOWP.bossFight(g, H, false); },
+  bossFight(g, H, thrash) {
+    const wy = 32; HW.water(g, H, 'lake', wy); HW.sand(g, 'lake'); HW.dock(g, wy);
+    const pull = thrash ? 0 : H.k(0.1, 0.9), fx = thrash ? 58 + Math.sin(H.t * 20) * 2.5 : lerp(62, 40, pull), fy = 66;
+    const tip = HW.pupu(g, H, 13, wy - 12, 8, thrash ? 'ouch' : 'tongue', -1.3);
+    HW.line(g, tip[0], tip[1], fx - 12, fy - 2, 4, thrash ? '#ff4d4d' : '#fff');
+    HW.fish(g, H, 'king', fx, fy, 34, 1, thrash ? Math.sin(H.t * 26) * 0.35 : Math.sin(H.t * 3) * 0.06, thrash ? 2 : 1);
+    if (thrash) { g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.4; for (const sd of [-1, 1]) { g.beginPath(); g.arc(fx, fy, 20, sd > 0 ? -0.5 : Math.PI - 0.5, sd > 0 ? 0.5 : Math.PI + 0.5); g.stroke(); } }
+    // 距離條：噗噗 ← 魚大王
+    g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.roundRect(8, 90, 84, 7, 3.5); g.fill();
+    const pk = (fx - 26) / 40; g.fillStyle = '#ff9f1a'; g.beginPath(); g.roundRect(9, 91, Math.max(4, 82 * pk), 5, 2.5); g.fill(); H.emoji('🏁', 7, 89, 8);
+    if (thrash) { H.hand(84, 34, { alpha: 0.95, a: -0.3, size: 0.8 }); g.strokeStyle = '#ff5a4e'; g.lineWidth = 2.4; g.beginPath(); g.arc(84, 40, 8, 0, 7); g.moveTo(78.5, 45.5); g.lineTo(89.5, 34.5); g.stroke(); }
+    else { const pr = H.still ? 1 : (H.p > 0.08 && H.p < 0.92 ? 1 : 0); for (let i = 0; i < 2; i++) { const ph = (H.t * 1.2 + i * 0.5) % 1; g.save(); g.globalAlpha = pr * (1 - ph) * 0.8; g.strokeStyle = '#ff8a1c'; g.lineWidth = 2; g.beginPath(); g.arc(84, 40, 4 + ph * 10, 0, 7); g.stroke(); g.restore(); } H.hand(84, 40, { press: pr, size: 0.8 }); }
+  },
+  // 🌟 總決賽：好幾個任務，下面的圓點一個一個亮
+  mix(g, H) {
+    const wy = 56; HW.water(g, H, 'sunset', wy); HW.sand(g, 'sunset');
+    const n = H.still ? 3 : (H.p > 0.3) + (H.p > 0.6) + (H.p > 0.85), cur = Math.min(n, 2);
+    HW.card(g, 18, 12, 64, 24, n >= 3);
+    if (cur === 0) { H.emoji('🥫', 40, 24, 12); H.emoji('🧹', 52, 24, 12); } else if (cur === 1) { HW.fish(g, H, 'salmon', 46, 24, 20); H.emoji('📏', 58, 28, 8); } else HW.fish(g, H, 'golden', 50, 24, 18);
+    for (let i = 0; i < 3; i++) { const px = 34 + i * 16, dn = i < n, on = i === n; g.fillStyle = dn ? '#7a5cff' : '#fff'; g.strokeStyle = '#7a5cff'; g.lineWidth = 2; g.beginPath(); g.arc(px, 46, 5 * (on && !H.still ? 1 + Math.sin(H.t * 8) * 0.15 : 1), 0, 7); g.fill(); g.stroke(); if (dn) HW.label(g, '✓', px, 46.5, 7, '#fff'); }
+    HW.fish(g, H, 'trout', 30 + Math.sin(H.t) * 5, 74, 15); HW.fish(g, H, 'crayfish', 70, 90, 14);
+  },
+  // 🐣 迷路的魚寶寶：點一下牠旁邊，魚鉤放到一樣深的地方
+  babyFind(g, H) {
+    const wy = 30; HW.water(g, H, 'lake', wy); HW.sand(g, 'lake');
+    const bx = 46, by = 68, hx = 57, land = H.still || H.p > 0.42, bite = !H.still && H.p > 0.7;
+    if (land) { const hy = lerp(wy + 6, by, H.still ? 1 : H.k(0.42, 0.62)); HW.bob(g, hx, wy + (bite ? 4 : 1), 0.5, 0, bite ? 0.7 : 1); HW.line(g, hx, wy + 4, hx, hy - 4, 0, 'rgba(255,255,255,.75)'); HW.hook(g, H, hx, hy, !bite); if (bite) HW.bang(g, H, hx, wy - 10); }
+    HW.fish(g, H, 'koi', bx + (bite ? 4 : Math.sin(H.t * 0.8) * 2), by + Math.sin(H.t * 1.6) * 1.2, 13, -1, 0, land ? 1 : 0);
+    if (!bite) HW.think(g, H, 'koi', bx + 6, by - 16);
+    HW.fish(g, H, 'frog', 22, 44, 15, -1); HW.fish(g, H, 'crayfish', 80, 90, 13);
+    H.tap(hx, by - 2, { at: 0.3, size: 0.85 });
+  },
+  // 🐣 釣起來的魚寶寶會游回魚媽媽身邊
+  babyHome(g, H, ids = ['koi']) {
+    const wy = 34; HW.water(g, H, ids.length > 1 ? 'cherry' : 'lake', wy); HW.sand(g, ids.length > 1 ? 'cherry' : 'lake'); HW.dock(g, wy);
+    HW.pupu(g, H, 13, wy - 12, 8, 'love', null, { arms: 'up' });
+    const k = H.still ? 1 : H.k(0.1, 0.55), home = [[70, 64], [38, 78]];
+    ids.forEach((id, i) => {
+      const [mx, my] = home[i], sw = Math.sin(H.t * 0.9 + i) * 3;
+      g.strokeStyle = `rgba(255,150,190,${0.45 + Math.sin(H.t * 3 + i) * 0.2})`; g.lineWidth = 1.5; g.beginPath(); g.ellipse(mx + sw, my, 17, 10, 0, 0, 7); g.stroke();
+      HW.fish(g, H, id, mx + sw, my, 26, 1); HW.heart(g, mx + sw + 3, my - 15 - Math.sin(H.t * 3) * 1.2, 3);
+      const kk = ids.length > 1 ? clamp((k - i * 0.25) / 0.75, 0, 1) : k;
+      if (kk < 1) { const [fx, fy] = HW.arc(24, wy - 22, mx + sw + 14, my + 2, kk, 22); HW.fish(g, H, id, fx, fy, 12, 1, kk * 0.8 - 0.4); if (kk > 0.9) HW.splash(g, fx, wy + 2, 0.2); }
+      else { HW.fish(g, H, id, mx + sw + 15, my + 3, 12, 1); for (let j = 0; j < 2; j++) { const ph = (H.t * 0.6 + j * 0.5 + i * 0.3) % 1; HW.heart(g, mx + sw + 10 + j * 6, my - 6 - ph * 16, 2.2, '#ff7aa8', 1 - ph); } }
+    });
+  },
+  babyFam(g, H) { HOWP.babyHome(g, H, ['goldfish', 'turtle']); },
+};
+const SPOT_HOW = {
+  lake: ['frog', 'koi', 'catfish', 'crayfish'], reef: ['jelly', 'angel', 'clown', 'shell'], night: ['glow', 'lantern', 'crayfish'],
+  sunset: ['trout', 'salmon', 'catfish', 'crayfish'], cherry: ['goldfish', 'koi', 'turtle', 'crayfish'], abyss: ['jelly', 'lantern', 'angler', 'crab'],
+};
+const SPOT_FX = {
+  night: (g, H, wy) => { g.fillStyle = '#fff6c0'; g.beginPath(); g.arc(80, 12, 6, 0, 7); g.fill(); g.fillStyle = PAL.night.s0; g.beginPath(); g.arc(83, 10, 5.5, 0, 7); g.fill(); for (let i = 0; i < 6; i++) H.spark(8 + i * 13, 6 + (i % 3) * 7, 1.6, 0.5 + 0.5 * Math.sin(H.t * 3 + i)); },
+  cherry: (g, H, wy) => { g.fillStyle = '#ffc4dc'; for (let i = 0; i < 8; i++) { const px = (i * 29 + H.t * 6) % 100, py = (i * 17 + H.t * 9) % wy; g.beginPath(); g.ellipse(px, py, 2, 1.2, i, 0, 7); g.fill(); } },
+  sunset: (g, H, wy) => { g.fillStyle = '#ffd682'; g.beginPath(); g.arc(70, wy, 10, Math.PI, 0); g.fill(); },
+  abyss: (g, H, wy) => { g.fillStyle = 'rgba(200,240,255,.5)'; for (let i = 0; i < 10; i++) { g.beginPath(); g.arc((i * 31) % 100, wy + 8 + ((i * 23 + H.t * 4) % 56), 0.9, 0, 7); g.fill(); } },
+  reef: (g, H, wy) => { g.fillStyle = '#ff8ac2'; for (const [cx, h] of [[12, 16], [86, 12]]) { g.beginPath(); g.roundRect(cx - 2, 90 - h, 4, h, 2); g.fill(); g.beginPath(); g.roundRect(cx - 7, 90 - h * 0.7, 3, h * 0.5, 1.5); g.fill(); g.beginPath(); g.roundRect(cx + 4, 90 - h * 0.8, 3, h * 0.6, 1.5); g.fill(); } },
+};
+const HOW_START = [HOWP.cast, HOWP.depth, HOWP.bite, '⭐'];
+const HOW_NEWS = {
+  quest: [HOWP.quest], river: [HOWP.river], ice: [HOWP.ice], rain: [(g, H) => HOWP.bite(g, H, { sp: 'lake', id: 'frog', rain: true, at: 0.22 })],
+  size: [HOWP.size, HOWP.sizeUp], gold: [HOWP.gold], clean: [HOWP.cleanTop, HOWP.cleanBottom], order: [HOWP.order],
+  boss: [HOWP.bossThrash, HOWP.bossRest], mix: [HOWP.mix], baby: [HOWP.babyFind, HOWP.babyHome], fam: [HOWP.babyFam],
+};
+for (const k in SPOT_HOW) HOW_NEWS[k] = [(g, H) => HOWP.spot(g, H, k, SPOT_HOW[k], SPOT_FX[k])];
+// 第一次的說明卡：只有一種就畫它全部的格子；好幾種一起來，新的玩法排前面、每種一格；最後一格是 ⭐
+function newsHow(keys) {
+  const ks = keys.filter(k => HOW_NEWS[k]); if (!ks.length) return null;
+  if (ks.length === 1) return [...HOW_NEWS[ks[0]], '⭐'];
+  const pr = k => k === 'quest' ? 3 : SPOT_HOW[k] ? 2 : k === 'rain' || k === 'river' || k === 'ice' ? 1 : 0;
+  return ks.slice().sort((a, b) => pr(a) - pr(b)).slice(0, 3).map(k => HOW_NEWS[k][0]).concat('⭐');
+}
 let endRec = null;
 function end() {
   if (state !== 'play') return;
@@ -2310,9 +2676,11 @@ function end() {
   endRec = mode === 'timed' && LV.free ? MG.record('fish', score) : null; log('end'); endPanel();
 }
 function haulHtml() {
-  if (!caughtRound.length) return '<p>這次沒釣到東西，再試一次吧！</p>';
+  const hm = new Map(); for (const s of homeRound) hm.set(s, (hm.get(s) || 0) + 1);
+  const home = homeRound.length ? `<p>🐣 回到媽媽身邊 💕</p><div class="haul">${[...hm].map(([s, n]) => `<span>${spHtml(s)}<sub>×${n}</sub></span>`).join('')}</div>` : '';
+  if (!caughtRound.length) return home || '<p>這次沒釣到東西，再試一次吧！</p>';
   const m = new Map(); for (const s of caughtRound) m.set(s, (m.get(s) || 0) + 1);
-  return `<div class="haul">${[...m].map(([s, n]) => `<span>${spHtml(s)}<sub>×${n}</sub></span>`).join('')}</div>`;
+  return home + `<div class="haul">${[...m].map(([s, n]) => `<span>${spHtml(s)}<sub>×${n}</sub></span>`).join('')}</div>`;
 }
 function endPanel() {
   state = 'over';
@@ -2365,29 +2733,32 @@ function setLevel(n) {
 }
 function start(m, lv) {
   if (m) mode = m; if (lv) setLevel(lv); else setLevel(level);
-  tankBtn.show(false); reset(); state = 'play'; t = t || 0; quitting = false; MG.hide(); rest.show(mode === 'relax');
+  tankBtn.show(false); party = null; reset(); state = 'play'; t = t || 0; quitting = false; MG.hide(); rest.show(mode === 'relax');
+  if (!silent) MG.stamp('fish', ['L' + level, 'M' + mode]);   // 「下一關」「再試一次」「🐢 慢慢釣這關」也蓋章，🆕 小紅點才會消失
   Q = qOf(LV); if (Q) quest = { n: 0, kinds: new Set(), got: {}, step: 0, flash: 0 };
   left = LV.free ? ROUND : LV.time || ROUND; hud(true);
   ptrs.clear(); reelKey = false; if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); log('start:' + mode);
-  const fresh = [Q && 'quest', NEWS[SP] && SP, LV.weather === 'rain' && 'rain', LV.type && NEWS[LV.type] && LV.type].filter(k => k && !silent && !MG.store.get('fish.seen.' + k, false));
+  const qs = LV.steps || (LV.q ? [LV.q] : []);
+  const fresh = [Q && 'quest', NEWS[SP] && SP, LV.weather === 'rain' && 'rain', LV.type && NEWS[LV.type] && LV.type, LV.type !== 'baby' && qs.some(q => q.baby) && 'baby', qs.some(q => q.fam && q.fam.length > 1) && 'fam'].filter(k => k && !silent && !MG.store.get('fish.seen.' + k, false));
   if (fresh.length) {
     fresh.forEach(k => MG.store.set('fish.seen.' + k, true));
-    MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
+    MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: newsHow(fresh), buttons: [{ label: '開始', on: () => MG.hide() }] });
   }
 }
 const rest = MG.barButton('收竿', () => {
   if (state !== 'play') return;
+  if (MG.panelOpen()) MG.hide();   // ☰ 選單（或第一次的說明）開著時按收竿：先收起來，不然結果畫面會疊在暫停的遊戲上
   quitting = true;
   if (hook.st === 'ready' || hook.st === 'aim' || hook.st === 'fly' || hook.st === 'wait' || hook.st === 'retrieve') end();
 });
 function menu() {
-  state = 'ready'; tankBtn.show(false);
+  state = 'ready'; tankBtn.show(false); party = null;   // 慶祝中按 ☰：不要等一下又把過關畫面蓋在選單上
   const done = cleared();
   MG.choose({
-    id: 'fish', title: '噗噗去釣魚',
-    html: `<p>👆 從噗噗那裡<b>拖一拖、放開</b>就拋竿（拉越長丟越遠），或直接<b>點一下</b>水裡想釣的地方。</p><p>🪝 拖右邊的<b>深度桿</b>上下移動魚鉤：淺水有小魚，深水有大魚，海底有螃蟹。魚鉤往下沉時點一下可以停住。</p><p>浮標抖一抖是魚在偷咬，<b>整個沉下去</b>時快點一下！大魚會拔河：魚亂扭時放手，休息時按住。換魚餌會吸引不同的魚喔！</p><p>第 1 關自由釣魚；後面去 🏞️ 湖邊、🌊 小河、❄️ 冰上、🪸 珊瑚礁、🌙 夜晚池塘、🌅 夕陽小河、🌸 櫻花池塘、🫧 深海完成任務！還有 📏 釣大魚、✨ 金色魚、🧹 清理湖泊、📋 訂單、💪 魚大王拔河，最後是 🌟 總決賽。</p><p>圖鑑 ${dexCount()} / ${ALL.length}　水族箱 ${SPECIES.filter(s => dex[s.id]).length} 種魚</p>`,
+    id: 'fish', title: '噗噗去釣魚', how: { panels: HOW_START, label: '從噗噗往後拉再放開就拋竿、拖右邊的魚鉤桿調深淺、浮標沉下去時點一下把魚釣起來' },
+    html: `<p>👆 從噗噗那裡<b>拖一拖、放開</b>就拋竿（拉越長丟越遠），或直接<b>點一下</b>水裡想釣的地方。</p><p>🪝 拖右邊的<b>深度桿</b>上下移動魚鉤：淺水有小魚，深水有大魚，海底有螃蟹。魚鉤往下沉時點一下可以停住。</p><p>浮標抖一抖是魚在偷咬，<b>整個沉下去</b>時快點一下！大魚會拔河：魚亂扭時放手，休息時按住。換魚餌會吸引不同的魚喔！</p><p>第 1 關自由釣魚；後面去 🏞️ 湖邊、🌊 小河、❄️ 冰上、🪸 珊瑚礁、🌙 夜晚池塘、🌅 夕陽小河、🌸 櫻花池塘、🫧 深海完成任務！還有 📏 釣大魚、✨ 金色魚、🧹 清理湖泊、📋 訂單、💪 魚大王拔河，最後是 🌟 總決賽。第 41 關起 🐣 魚寶寶回家：把迷路的魚寶寶釣起來，送回魚媽媽身邊！</p><p>圖鑑 ${dexCount()} / ${ALL.length}　水族箱 ${SPECIES.filter(s => dex[s.id]).length} 種魚</p>`,
     modes: [{ id: 'relax', label: '🐢 慢慢釣', sub: '不限時間・線不會斷' }, { id: 'timed', label: '⏱ 計時挑戰', sub: '自由釣 60 秒・任務有時間' }],
-    levels: { count: LEVELS.length, max: LEVELS.length, label: n => `${n}（${SPOTS[LEVELS[n - 1].spot].e} ${LEVELS[n - 1].name}${done.includes(n) ? ' ✓' : ''}）`, short: n => `${n}${LEVELS[n - 1].mk || ''}` },
+    levels: { count: LEVELS.length, max: LEVELS.length, fresh: n => n >= NEW_FROM, label: n => `${n}（${SPOTS[LEVELS[n - 1].spot].e} ${LEVELS[n - 1].name}${done.includes(n) ? ' ✓' : ''}）`, short: n => `${n}${LEVELS[n - 1].mk || ''}` },
     keys: '（有鍵盤的話也可以：<kbd>空白鍵</kbd> 拋竿／釣起／收線，<kbd>←</kbd><kbd>→</kbd> 瞄準，<kbd>↑</kbd><kbd>↓</kbd> 深度，<kbd>1</kbd>–<kbd>4</kbd> 魚餌）',
     extra: [{ label: '魚類圖鑑', alt: true, on: () => showDex(menu) }, { label: '🐠 水族箱', alt: true, on: () => openTank(menu) }],
     playing: () => state === 'play',
@@ -2455,6 +2826,7 @@ window.FSH = {
   golden: () => fishes.filter(f => f.sp.gold).map(f => ({ x: f.x, y: f.y, st: f.st })), boss: () => fishes.filter(f => f.sp.boss).map(f => ({ id: f.sp.id, x: f.x, y: f.y, st: f.st })),
   spawnGolden: () => !!spawnGolden(), forceWin() { if (state !== 'play') return false; caughtRound.push(...POOL.filter(s => !s.floor).slice(0, 3)); if (!quest) quest = { n: 0, kinds: new Set(), got: {}, step: 0, flash: 0 }; questDone = true; if (hook.st !== 'ready') toReady(); return true; },
   setDex(o) { dex = { ...o }; }, setSizes(o) { sizes = { ...o }; }, sizes: () => ({ ...sizes }), dexHtml: () => dexHtml(),
+  babies: () => fishes.filter(f => f.baby).map(f => ({ id: f.sp.id, x: f.x, y: f.y, st: f.st, lost: !!f.lost, home: !!f.home })), mamas: () => fams.map(m => ({ id: m.sp.id, x: m.x, y: m.y, kids: m.kids, in: fishes.includes(m) })), homing: () => homing.length,
   pool: () => POOL.map(s => s.id), holes: () => L.holes.slice(), setBait: id => { const i = BAITS.findIndex(b => b.id === id); if (i >= 0) baitI = i; },
   // headless quest run: plays with the best bait at the right depth until the quest is done; returns the time it took (for solvability tests)
   questRun(lv, o = {}) {
@@ -2467,12 +2839,15 @@ window.FSH = {
       return Q.id ? SPI[Q.id] || TRE[Q.id] : null;
     };
     while (state === 'play' && steps++ < (o.max || 400) * 30) {
+      const lb = Q && Q.baby ? fishes.filter(f => f.lost).sort((a, b) => a.hx - b.hx)[0] : null;
+      if (Q && Q.baby && !lb && hook.st === 'ready') { update(dt); continue; }   // 寶寶都在路上了：等牠們游到家
       const tg = target(), live = tg && SPI[tg.id] && (tg.gold || tg.boss) ? fishes.find(f => f.sp === tg && f.st !== 'hooked') : null;
       if (hook.st === 'ready') {
         if (tg && tg.bait) baitI = Math.max(0, BAITS.findIndex(b => b.id === tg.bait[0]));
         let cx, cy;
         const jk = Q && Q.junk ? items.find(i => !i.treasure) : null;
-        if (jk) { cx = jk.x; cy = jk.float ? null : L.bottom; }
+        if (lb) { cx = lb.hx - (SPOTS[SP].current ? 30 : 0); cy = lb.hy; }
+        else if (jk) { cx = jk.x; cy = jk.float ? null : L.bottom; }
         else if (tg && TRE[tg.id]) { const it = items.find(i => i.treasure); cx = it ? it.x - (SPOTS[SP].current ? 45 : 0) : R(L.castMin, L.castMax); cy = floorAt(it ? it.x : cx); }
         else if (live) { cx = clamp(live.x + live.dir * 60, L.castMin, L.castMax); cy = clamp(live.y, L.WY + 30, floorAt(cx)); }
         else if (tg && (tg.gold || tg.boss)) { cx = lerp(L.castMin, L.castMax, 0.6); cy = zoneY(tg.boss ? 0.6 : 0.35); }
@@ -2485,6 +2860,7 @@ window.FSH = {
       else if (hook.st === 'wait') {
         const f = interested;
         if (hook.snag || (f && f.st === 'bite' && f.bt < WIN() - 0.15) || hook.wt > 30) hookTap();
+        else if (!f && !hook.snag && lb && hook.wt > 7) retrieve();
         else if (!f && !hook.snag && hook.wt > 2 && ((live && Math.abs(live.x - hook.x) > 220) || (Q && Q.junk && hook.wt > 12 && !hook.sinking))) retrieve();
       }
       else if (hook.st === 'fight') reelKey = fight.ph === 'rest' && fight.ten < 0.85;
