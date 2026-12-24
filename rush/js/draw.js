@@ -948,7 +948,7 @@ function drawHud(G) {
   drawSupportHud(G, bx + bw + 6 * u, top, u);
   // 第二列：進度或頭目血條
   const cx = R.W / 2;
-  const BW = Math.min(R.W - 24 * u, 330 * u);
+  const BW = Math.min(R.W - 24 * u, 330 * u, R.W - 124 * R.dpr);   // 右邊留給速度鍵，直拿手機才不會蓋到
   const by = top + bh + 10 * u;
   if (G.boss && !G.boss.dead && G.boss.intro <= 0) {
     const b = G.boss;

@@ -50,6 +50,13 @@
 
 射擊是自動的。手把只讀左右（`main.js` 的 `gamepadX()`）。
 
+## 圖解（給還不認字的孩子）
+- 「❓ 怎麼玩」每條規則一排 2～3 格會動的小圖＋一行短字（中間 ➜ 是先後、直線是 ✔／✖ 對照），寬度 760px 以上排成兩欄。
+- 引擎在 `js/how.js`（`HowStrip.make`、`HowStrip.wake`；和砰砰小隊、反彈神射手是一樣的一份，每款自成一體）：只在看得到時跑、約 30fps，「減少動態」時畫靜止圖。
+- 每一格畫什麼在 `js/howto.js`：`howScene` 先把鏡頭 `R`、遊戲狀態 `G` 換成圖解用的，用遊戲自己的 `drawGate`、`drawEnemy`、`drawCrowd`、`drawBoss`、`drawLava`… 畫一小塊跑道，畫完再換回來。所以改了造型圖解會跟著變，3D 模型烤好前後都畫得出來。加一排：在 `HOW_STRIPS` 加一筆，`index.html` 放 `<div data-how="名字">`。
+- 看「怎麼玩」時背景的展示部隊會停住（`main.js` 的 `frame`）。
+- 第一次玩第 1 關（`tips.move` 還沒記）：部隊下面有一隻手示範左右拖（`#dragHint`），玩家自己拖過或按過方向鍵就收起來；沒拖過就不算學會，下次還會示範。
+
 ## 檔案結構
 `index.html` 依序載入 `js/` 裡的程式：
 | 檔案 | 內容 |
@@ -67,6 +74,7 @@
 | `js/models3d.js`／`js/scene3d.js`／`js/boss3d.js`／`js/volcano3d.js`／`js/sky3d.js` | 3D 模型：士兵、敵人、路邊擺設、頭目、第五六世界 |
 | `js/bake3d.js` | 把 3D 模型烤成精靈圖，存進 IndexedDB |
 | `js/audio.js` | 音效和音樂 |
+| `js/how.js`／`js/howto.js` | 圖解引擎、圖解的每一格和第一次玩的手勢示範 |
 | `js/main.js` | 選單、輸入、主迴圈、結算 |
 | `tools/sim.js` | 無頭平衡模擬器 |
 

@@ -75,7 +75,7 @@ function clSegs(S) {
 function renderClash(G, t) {
   if (!CLA.red) buildClashArt();
   const g = R.g, th = G.L.theme;
-  R.camX = G.px * 0.15;
+  R.camX = G.camX == null ? G.px * 0.15 : G.camX;   // G.camX：圖解（howto.js）只看旁邊那條走廊時用
   if (R.bgKey !== th.id + R.W + 'x' + R.H) { R.bg = buildBg(th); R.bgKey = th.id + R.W + 'x' + R.H; R.sun = null; }
   if (!R.vig) R.vig = vignette();
   g.setTransform(1, 0, 0, 1, 0, 0);
