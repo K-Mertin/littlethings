@@ -24,14 +24,14 @@ const Daily = {
 
 const Store = {
   KEY: 'mw-escape-v1',
-  data: { prog: {}, cases: {}, cur: null, memo: [], mute: false, seenIntro: false, notes: {}, ach: {}, chal: {}, stat: {}, ver: 2 },
+  data: { prog: {}, cases: {}, cur: null, memo: [], mute: false, seenIntro: false, notes: {}, ach: {}, chal: {}, stat: {}, guide: {}, ver: 2 },
   load() {
     try {
       const d = JSON.parse(localStorage.getItem(this.KEY) || 'null');
       if (d && typeof d === 'object') Object.assign(this.data, d);
     } catch (e) { /* 無痕模式等情況：不存檔也能玩 */ }
     const D = this.data;
-    ['prog', 'cases', 'notes', 'ach', 'chal', 'stat'].forEach(k => { if (!D[k] || typeof D[k] !== 'object' || Array.isArray(D[k])) D[k] = {}; });
+    ['prog', 'cases', 'notes', 'ach', 'chal', 'stat', 'guide'].forEach(k => { if (!D[k] || typeof D[k] !== 'object' || Array.isArray(D[k])) D[k] = {}; });
     if (!Array.isArray(D.memo)) D.memo = [];
     D.ver = 2;
   },

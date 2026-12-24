@@ -33,7 +33,7 @@
     for (let i = 0; i < 9; i++) o += `<ellipse cx="${cx + Math.cos(i * 1.7) * r * 0.62}" cy="${cy + Math.sin(i * 2.3) * r * 0.55}" rx="${r * 0.2}" ry="${r * 0.08}" fill="#c9b89a" opacity=".2" transform="rotate(${i * 40} ${cx} ${cy})"/>`;
     o += `<path d="M${cx} ${cy + r * 0.1}V${cy - r * 0.5}" stroke="#2a1a10" stroke-width="${r * 0.07}" stroke-linecap="round" transform="rotate(${ha} ${cx} ${cy})"/><path d="M${cx} ${cy + r * 0.12}V${cy - r * 0.8}" stroke="#2a1a10" stroke-width="${r * 0.035}" stroke-linecap="round" transform="rotate(${ma} ${cx} ${cy})"/><circle cx="${cx}" cy="${cy}" r="${r * 0.06}" fill="url(#brass)" ${SW2}/>`;
     o += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#glassR)"/>`;
-    if (big) o += A.cap(34, '從塔的裡面看，鐘面是左右相反的', 18, '#fff3dc');
+    if (big) o += A.cap(24, '從塔的裡面看，鐘面是左右相反的', 18, '#fff3dc');
     return o;
   };
   const weights = () => { let o = ''; [140, 220].forEach((x, i) => { o += `<path d="M${x} 60V${250 + i * 60}" stroke="#4a4a52" stroke-width="4" stroke-dasharray="6 3"/>`; o += `<g filter="url(#ds)"><rect x="${x - 26}" y="${250 + i * 60}" width="52" height="${110 - i * 20}" rx="8" fill="#4a4a52" ${SW}/><rect x="${x - 26}" y="${250 + i * 60}" width="52" height="${110 - i * 20}" rx="8" fill="url(#cyl)"/>${A.txt(x, 310 + i * 50, i ? '50' : '80', 16, '#c9cfd6', 'middle', 900)}</g>`; }); return o; };

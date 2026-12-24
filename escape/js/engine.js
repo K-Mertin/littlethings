@@ -488,7 +488,7 @@ function bindEngine() {
     if (!ds || e.pointerId !== ds.id) return;
     const dx = e.clientX - ds.x;
     if (!ds.drag && Math.abs(dx) > 9 && Math.abs(dx) > Math.abs(e.clientY - ds.y)) { ds.drag = true; try { wrap.setPointerCapture(e.pointerId); } catch (er) { } }
-    if (ds.drag) { G.setPan(ds.p - dx, false); Store.data.stat.panned = 1; }
+    if (ds.drag) { G.setPan(ds.p - dx, false); Store.data.stat.panned = 1; if (Math.abs(dx) > 40) Guide.dragged(); }
   });
   const up = () => { if (ds && ds.drag) { G._dragged = true; setTimeout(() => G._dragged = false, 80); } ds = null; };
   wrap.addEventListener('pointerup', up); wrap.addEventListener('pointercancel', up);

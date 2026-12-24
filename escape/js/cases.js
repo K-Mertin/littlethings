@@ -246,9 +246,15 @@ function CaseCtrl(def, resume) {
       if (t) { sel = sel === t.dataset.t ? null : t.dataset.t; Snd.play('select'); upd(); say(''); }
       else if (g && !got[g.dataset.g]) { if (sel) put(sel, g.dataset.g); else say('先點下面的一張標籤。'); }
     };
+    // 還沒動手以前，一隻小手示範「把標籤帶到上面的禮物」（只比動作，不洩漏答案；一碰畫面就收起來）
+    if (!Object.keys(got).length) setTimeout(() => {
+      const a = wrap.isConnected && !sel && !busy && wrap.querySelector('.mtTags'), b = a && wrap.querySelector('.mtGifts'); if (!a) return;
+      const r = wrap.getBoundingClientRect(), ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(), h = document.createElement('div');
+      h.className = 'mtHand'; h.innerHTML = HAND; h.style.cssText = `--x:${r.width / 2}px;--y0:${ra.top - r.top + ra.height * 0.45}px;--y1:${rb.top - r.top + rb.height * 0.5}px`; wrap.appendChild(h);
+    }, 700);
     // 也可以直接把標籤拖到禮物上
     const end = () => { if (dg && dg.gh) dg.gh.remove(); dg = null; };
-    wrap.onpointerdown = e => { const t = e.target.closest('[data-t]'); if (busy || !t || used(t.dataset.t)) return; dg = { t: t.dataset.t, el: t, x: e.clientX, y: e.clientY, id: e.pointerId }; };
+    wrap.onpointerdown = e => { const hd = wrap.querySelector('.mtHand'); if (hd) hd.remove(); const t = e.target.closest('[data-t]'); if (busy || !t || used(t.dataset.t)) return; dg = { t: t.dataset.t, el: t, x: e.clientX, y: e.clientY, id: e.pointerId }; };
     wrap.onpointermove = e => {
       if (!dg || e.pointerId !== dg.id) return;
       if (!dg.gh) {
