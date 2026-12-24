@@ -30,6 +30,7 @@ function newGame(s, opts) {
     mode, leg: 0, hpMul: 1, seed: opts.seed || 1, legStart: 0,
     spec: { medic: up.medic, mortar: up.mortar, guard: 0 }, buff: { shield: 0, fury: 0 }, armK: 1 - up.armor * 0.02,
     wounded: 0, medT: 2, morT: 2, metT: 3, healed: 0, windT: 3.5, gust: null, windDX: 0, boltT: 2.5,
+    float: null, fh: 0, up: false, slow: 0, ink: null, bubT: 4,   // 海底：搭大氣泡、離地多高、有沒有浮起來、踩到墨汁
   };
   if (WEAPONS[opts.wpn]) G.wid = opts.wpn;
   if (mode === 'endless') { G.adE = 0.85; G.adMin = 0.12; G.hpMul = 0.8; }
@@ -108,6 +109,10 @@ function mkEnemy(k, x, z, hp, sHP) {
   if (k === 'eagle') { o.fly = 1; o.bx = x; o.amp = 1.6 + Math.random() * 1.0; o.f = 1.4 + Math.random() * 0.8; o.zph = Math.random() * 6; }
   // 氣球炸彈兵：飄在前面丟四顆炸彈才衝過來
   if (k === 'bomber') { o.fly = 1; o.hold = 17 + Math.random() * 6; o.throws = 0; o.throwT = 0.8 + Math.random() * 0.8; }
+  // 水母：上上下下飄；螃蟹：橫著走；河豚：靠近會鼓起來
+  if (k === 'jelly') { o.f = 1.5; o.zph = Math.random() * 6; o.hy = 1.3; }
+  if (k === 'crab') o.sx = (Math.random() < 0.5 ? -1 : 1) * (2.6 + Math.random() * 1.0);
+  if (k === 'puffer') o.puffT = 0.55;
   return o;
 }
 
@@ -119,6 +124,27 @@ function lob(sx, sz, sh, kind, T, dmgF, rad, tx) {
   emit('throw', o);
   return o;
 }
+
+// ---- 海底：大氣泡 ----
+// 碰到就把整隊包起來浮上去 FLOAT_T 秒：地上的東西（海溝、漩渦、陷阱、走路的怪物、頭目的觸手）都碰不到
+const FLOAT_T = 2.5, FLOAT_H = 2.3;
+function mkBubble(z, m) {
+  const o = Object.assign({ t: 'bubble', id: _uid++, x: 0, cx: 0, amp: 0, f: 1, ph: 0, vx: 0, r: 1.15, z }, m);
+  o.x = o.cx + o.amp * Math.sin(G.t * o.f + o.ph);
+  G.objs.push(o);
+  return o;
+}
+function stepFloat(dt) {
+  const fl = G.float;
+  if (fl) { fl.t -= dt; if (fl.t <= 0) { G.float = null; emit('pop'); if (fxOn()) FX.pop(G.px, 0, G.fh + 0.6, 1); } }
+  G.fh += ((G.float ? FLOAT_H : 0) - G.fh) * Math.min(1, dt * (G.float ? 6 : 8));
+  if (!G.float && G.fh < 0.02) G.fh = 0;
+  G.up = G.fh > 0.75;
+  if (G.slow > 0) G.slow -= dt;
+  if (G.ink) { G.ink.t -= dt; if (G.ink.t <= 0) G.ink = null; }
+}
+// 水母現在在高的地方還是低的地方（高的時候從下面走過去、子彈也打不到；自己浮起來時剛好相反）
+const jellyOff = o => o.k === 'jelly' && (o.hy > 1.35) !== G.up;
 
 // ---- 事件生成 ----
 function spawnEvents() {
@@ -172,6 +198,15 @@ function spawnEvents() {
       G.objs.push({ t: 'lava', id: _uid++, sky: e.sky ? 1 : 0, z: z0, len: e.len, bridges: e.bridges.map(b => Object.assign({ x: b.cx + b.amp * Math.sin(G.t * b.f + b.ph) }, b)), tick: 0 });
     } else if (e.type === 'geyser') {
       for (const m of e.list) G.objs.push({ t: 'geyser', id: _uid++, x: m.x, z: z0 + m.dz, per: m.per, ph: m.ph, r: 1.15, hitC: -1, killC: -1 });
+    } else if (e.type === 'bubble') {
+      for (const m of e.list) mkBubble(z0, m);
+    } else if (e.type === 'trench') {
+      G.objs.push({ t: 'trench', id: _uid++, x: 0, z: z0, len: e.len, tick: 0 });
+    } else if (e.type === 'whirl') {
+      for (const m of e.list) G.objs.push({ t: 'whirl', id: _uid++, x: m.x, z: z0 + m.dz, r: 1.25, tick: 0 });
+    } else if (e.type === 'jelly') {
+      const f = clamp(Math.pow(curDps() * upK() / e.exp, G.adE || 0.4), G.adMin || 0.65, 3) * G.hpMul;
+      for (const m of e.list) G.objs.push(Object.assign(mkEnemy('jelly', m.x, z0, e.hp * f, curDps() / Math.max(1, G.N)), { zph: m.ph, spd: 0 }));
     } else if (e.type === 'spike') {
       for (const m of e.list) G.objs.push({ t: 'spike', id: _uid++, x0: m.x0, x1: m.x1, x: (m.x0 + m.x1) / 2, z: z0 + m.dz, len: 2.6, per: m.per, ph: m.ph, hitC: -1 });
     } else if (e.type === 'wave') {
@@ -206,6 +241,7 @@ const BOSS_MOVES = {
   yeti:     { kind: 'ice',     every: 3.2, n: 2 },
   mech:     { kind: 'missile', every: 3.3, n: 2 },
   thunder:  { kind: 'orb',     every: 3.4, n: 2 },
+  kraken:   { kind: 'ink',     every: 3.6, n: 1 },
 };
 
 // ---- 射擊 ----
@@ -233,6 +269,7 @@ function fire(dt) {
       G.bullets.push({ x: bx, z: bz, vx: Math.sin(a) * BULLET_V, vz: Math.cos(a) * BULLET_V, dmg: per, pierce: w.pierce, splash: w.splash, wid: G.wid, d: 0, last: 0 });
     }
     so.fl = 0.06;
+    if (G.fh > 0) for (let k = 1; k <= w.n; k++) G.bullets[G.bullets.length - k].fh = G.fh;
     if (fxOn()) FX.shot(so, G.wid, G.bullets[G.bullets.length - 1]);
   }
   if (n) emit('shot', { wid: G.wid, n });
@@ -255,6 +292,7 @@ function hurt(o, dmg, b) {
     return true;
   }
   if (o.dead) return false;
+  if (o.weak > 0) dmg *= 1.6;   // 章魚大王的觸手趴在地上時，頭就是弱點
   o.hp -= dmg;
   o.hit = 0.08;
   if (o.hp <= 0) kill(o, b);
@@ -310,7 +348,7 @@ function updateBullets(dt) {
     for (let j = 0; j < O.length; j++) {
       const o = O[j];
       if (o.dead || o === b.last) continue;
-      if (o.t === 'saw' || o.t === 'spike' || o.t === 'lob' || o.t === 'divider' || o.t === 'lava' || o.t === 'geyser' || o.t === 'pool' || o.t === 'shell' || o.t === 'bolt') continue;
+      if (o.t === 'saw' || o.t === 'spike' || o.t === 'lob' || o.t === 'divider' || o.t === 'lava' || o.t === 'geyser' || o.t === 'pool' || o.t === 'shell' || o.t === 'bolt' || o.t === 'bubble' || o.t === 'trench' || o.t === 'whirl') continue;
       if (o.t === 'wall') {
         if (o.z < z0 - 0.2 || o.z > b.z + 0.2) continue;
         if (o.z < bz) { bz = o.z; best = o; }
@@ -325,7 +363,7 @@ function updateBullets(dt) {
         const rr = o.r * (o.t === 'boss' ? 0.9 : 1) + BULLET_R;
         if (o.z - rr * 0.6 > b.z || o.z + rr * 0.6 < z0) continue;
         if (Math.abs(b.x - o.x) > rr) continue;
-        if (o.intro > 0) continue;
+        if (o.intro > 0 || jellyOff(o)) continue;
         if (o.z < bz) { bz = o.z; best = o; }
       }
     }
@@ -408,7 +446,8 @@ function step(dt, input) {
     G.vx += (22 * (G.tx - G.px) - 3.2 * G.vx) * dt;
     G.vx = clamp(G.vx, -11, 11);
     G.px = clamp(G.px + G.vx * dt, -PX_MAX, PX_MAX);
-  } else G.px += clamp(G.tx - G.px, -14 * dt, 14 * dt);
+  } else { const mv = (G.slow > 0 ? 3.2 : 14) * dt; G.px += clamp(G.tx - G.px, -mv, mv); }
+  stepFloat(dt);
 
   if (G.st === 'lose' || (G.boss && G.boss.dead)) {
     G.endT -= dt;
@@ -477,7 +516,7 @@ function step(dt, input) {
       o.z -= v * dt;
       for (const b of o.bridges) b.x = b.cx + b.amp * Math.sin(G.t * b.f + b.ph);
       o.burn = false;
-      if (G.N > 0 && cr.rz > o.z && -cr.rz < o.z + o.len) {
+      if (G.N > 0 && !G.up && cr.rz > o.z && -cr.rz < o.z + o.len) {
         // 部隊有多少比例不在橋上
         const ex = Math.max(0.35, cr.rx * 0.5), a0 = G.px - ex, a1 = G.px + ex;
         let safe = 0;
@@ -505,7 +544,7 @@ function step(dt, input) {
         if (o.killC !== idx) { o.killC = idx; if (o.z < 45 && o.z > -3) emit('geyser', o); }
         // 噴出來的火柱也會燒怪物
         for (const e of O) if (e.t === 'en' && !e.dead && Math.abs(e.x - o.x) < o.r + e.r * 0.5 && Math.abs(e.z - o.z) < o.r + e.r * 0.5) hurt(e, e.max * 1.3 * dt);
-        if (idx !== o.hitC && G.N > 0 && Math.abs(o.z) < o.r + cr.rz * 0.7 && Math.abs(o.x - G.px) < o.r + cr.rx * 0.6) {
+        if (idx !== o.hitC && G.N > 0 && !G.up && Math.abs(o.z) < o.r + cr.rz * 0.7 && Math.abs(o.x - G.px) < o.r + cr.rx * 0.6) {
           o.hitC = idx;
           const loss = takeLoss(Math.max(1, Math.ceil(G.N * 0.12)) + 1, 'geyser');
           floatText(o.x, 0.6, 1.8, lossTxt(loss), '#ffb04a', 1.1);
@@ -537,9 +576,68 @@ function step(dt, input) {
         }
       } else { o.flash -= dt; if (o.flash <= 0) { O.splice(i, 1); continue; } }
       if (o.z < -6) O.splice(i, 1);
+    } else if (o.t === 'bubble') {
+      // 大氣泡：左右飄（頭目戰時從旁邊橫著飄過來）
+      o.z -= v * dt;
+      if (o.vx) o.cx += o.vx * dt;
+      o.x = o.cx + o.amp * Math.sin(G.t * o.f + o.ph);
+      if (G.N > 0 && !G.float && Math.abs(o.z) < cr.rz * 0.6 + 0.8 && Math.abs(o.x - G.px) < o.r + cr.rx * 0.3) {
+        G.float = { t: FLOAT_T };
+        O.splice(i, 1);
+        emit('bubble', o);
+        if (fxOn()) FX.pop(o.x, o.z, 1.2, 0.6);
+        continue;
+      }
+      if (o.z < -6 || Math.abs(o.x) > ROAD + 4) O.splice(i, 1);
+    } else if (o.t === 'trench') {
+      // 海溝：沒有浮起來就會掉下去
+      o.z -= v * dt;
+      o.burn = false;
+      if (G.N > 0 && !G.up && cr.rz * 0.8 > o.z && -cr.rz * 0.8 < o.z + o.len) {
+        o.burn = true;
+        o.tick -= dt;
+        if (o.tick <= 0) {
+          o.tick = 0.22;
+          const loss = takeLoss(Math.max(1, Math.ceil(G.N * 0.06)), 'trench');
+          floatText(G.px, 0.4, 1.5, lossTxt(loss), '#9ff0ff', 1);
+          setN(G.N - loss, 'trench');
+          emit('fall', { loss });
+          if (G.N <= 0) { lose(); return; }
+        }
+      }
+      if (o.z + o.len < -8) O.splice(i, 1);
+    } else if (o.t === 'whirl') {
+      // 漩渦：把部隊往中間拉；走過去的怪物會被捲進去
+      o.z -= v * dt;
+      for (const e of O) {
+        if (e.t !== 'en' || e.dead || e.fly) continue;
+        const ex = o.x - e.x, ez = o.z - e.z, dd = Math.hypot(ex, ez);
+        if (dd > 3.4) continue;
+        e.x += clamp(ex, -1, 1) * 2.4 * dt; if (e.sx && dd < 2) e.sx *= 1 - dt * 3;
+        if (dd < o.r + 0.2) { hurt(e, e.max * 1.8 * dt); if (e.dead) { emit('swallow', e); if (fxOn()) FX.swallow(e); } }
+      }
+      o.pull = 0;
+      if (G.N > 0 && !G.up && Math.abs(o.z) < 6) {
+        const ox = o.x - G.px, k = 1 - Math.abs(o.z) / 6;
+        const dx = clamp(ox * 1.6, -1, 1) * 3.4 * k * dt;
+        if (Math.abs(ox) < 4.5) { o.pull = 1; G.tx = clamp(G.tx + dx, -PX_MAX, PX_MAX); G.windDX += dx; }
+        if (Math.abs(o.z) < o.r + cr.rz * 0.5 && Math.abs(ox) < o.r + cr.rx * 0.35) {
+          o.tick -= dt;
+          if (o.tick <= 0) {
+            o.tick = 0.28;
+            const loss = takeLoss(Math.max(1, Math.ceil(G.N * 0.07)), 'whirl');
+            floatText(o.x, 0.4, 1.4, lossTxt(loss), '#9ff0ff', 1);
+            setN(G.N - loss, 'whirl');
+            emit('whirlhit', { loss });
+            if (G.N <= 0) { lose(); return; }
+          }
+        }
+      }
+      if (o.z < -6) O.splice(i, 1);
     } else if (o.t === 'pool') {
       o.z -= v * dt; o.life -= dt;
-      if (G.N > 0 && Math.abs(o.z) < o.r + cr.rz * 0.6 && Math.abs(o.x - G.px) < o.r + cr.rx * 0.5) {
+      if (o.ink) { if (G.N > 0 && !G.up && Math.abs(o.z) < o.r + cr.rz * 0.6 && Math.abs(o.x - G.px) < o.r + cr.rx * 0.4) { if (!(G.slow > 0)) emit('inked'); G.slow = 0.25; } }
+      else if (G.N > 0 && !G.up && Math.abs(o.z) < o.r + cr.rz * 0.6 && Math.abs(o.x - G.px) < o.r + cr.rx * 0.5) {
         o.tick -= dt;
         if (o.tick <= 0) {
           o.tick = 0.3;
@@ -575,7 +673,9 @@ function step(dt, input) {
     } else if (o.t === 'wall') {
       if (o.dead) { O.splice(i, 1); continue; }
       o.z -= v * dt;
+      if (G.up) { if (o.z < -6) O.splice(i, 1); continue; }   // 搭氣泡從牆上面飛過去
       if (o.z <= cr.rz + 0.2) {
+        if (o.z < -cr.rz - 0.5) { if (o.z < -6) O.splice(i, 1); continue; }
         const loss = takeLoss(Math.max(1, Math.ceil(o.hp / o.sHP * 0.7)), 'wall');
         O.splice(i, 1);
         G.shake = Math.max(G.shake, 0.6);
@@ -599,7 +699,7 @@ function step(dt, input) {
       o.z -= v * dt;
       o.x = o.cx + o.amp * Math.sin(G.t * o.f + o.ph);
       o.spin += dt * 14;
-      if (Math.abs(o.z) < cr.rz + 0.35 && Math.abs(o.x - G.px) < cr.rx + o.r * 0.75) {
+      if (!G.up && Math.abs(o.z) < cr.rz + 0.35 && Math.abs(o.x - G.px) < cr.rx + o.r * 0.75) {
         o.tick -= dt;
         if (o.tick <= 0) {
           o.tick = 0.3;
@@ -616,7 +716,7 @@ function step(dt, input) {
       const c = (G.t + o.ph) % o.per, idx = Math.floor((G.t + o.ph) / o.per);
       o.up = c < o.per * 0.42;
       o.warn = !o.up && c > o.per - 0.45;
-      if (o.up && idx !== o.hitC && cr.rz > o.z - 0.1 && -cr.rz < o.z + o.len && G.px + cr.rx > o.x0 && G.px - cr.rx < o.x1) {
+      if (o.up && !G.up && idx !== o.hitC && cr.rz > o.z - 0.1 && -cr.rz < o.z + o.len && G.px + cr.rx > o.x0 && G.px - cr.rx < o.x1) {
         o.hitC = idx;
         const loss = takeLoss(Math.max(1, Math.ceil(G.N * 0.12)) + 1, 'spike');
         floatText(G.px, 0.5, 1.6, lossTxt(loss), '#ff6b6b', 1.1);
@@ -637,7 +737,8 @@ function step(dt, input) {
         emit('land', o);
         // 只炸到落點附近的士兵：正中間全傷害，擦邊少一點
         const dd = Math.abs(G.px - o.tx);
-        const cov = Math.abs(o.tz) <= o.rad + cr.rz ? clamp((o.rad + cr.rx * 0.35 - dd) / o.rad, 0, 1) : 0;
+        if (o.kind === 'ink') O.push({ t: 'pool', id: _uid++, x: o.tx, z: o.tz, r: 1.15, life: 3.4, tick: 0, ink: 1 });
+        const cov = !G.up && Math.abs(o.tz) <= o.rad + cr.rz ? clamp((o.rad + cr.rx * 0.35 - dd) / o.rad, 0, 1) : 0;
         if (cov > 0) {
           const loss = takeLoss(Math.max(1, Math.ceil(G.N * o.dmgF * cov) + (cov > 0.6 ? 1 : 0)), 'lob');
           floatText(o.tx, 0.6, 1.8, lossTxt(loss), '#ff6b6b', 1.2);
@@ -659,6 +760,13 @@ function step(dt, input) {
         if (o.z < 32) o.bx += clamp(G.px - o.bx, -1, 1) * o.home * dt;
         const amp = o.k === 'eagle' && o.z < 12 ? o.amp * Math.max(0.15, o.z / 12) : o.amp;
         o.x = clamp(o.bx + amp * Math.sin(G.t * o.f + o.zph), -ROAD + 0.3, ROAD - 0.3);
+      } else if (o.k === 'jelly') {
+        o.z -= (v + o.spd) * dt; o.ph += dt * 4;
+        o.hy = 1.35 + 1.15 * Math.sin(G.t * o.f + o.zph);
+      } else if (o.k === 'crab') {
+        // 螃蟹：在路上橫著走來走去，慢慢靠近
+        o.z -= (v + o.spd) * dt; o.x += o.sx * dt; o.ph += dt * 13;
+        if (Math.abs(o.x) > ROAD - 0.6 && o.x * o.sx > 0) { o.sx = -o.sx; o.x = clamp(o.x, -ROAD + 0.6, ROAD - 0.6); }
       } else if (o.k === 'healer' && o.heals < 4 && o.z <= o.hold) {
         // 治療巫師：停在後面幫附近的怪補血，補四次才衝過來
         o.ph += dt * 3;
@@ -682,17 +790,24 @@ function step(dt, input) {
       } else {
         o.z -= (v + o.spd) * dt;
         o.ph += dt * (6 + o.spd * 1.5);
+        // 河豚：靠近時先抖一下，再鼓成一顆大刺球（比較好打中，可是撞到比較痛）
+        if (o.puffT > 0 && o.z < 15) {
+          o.puffT -= dt;
+          if (o.puffT <= 0) { const B = ENEMIES.puffbig; o.art = 'puffbig'; o.r = B.r; o.h = B.h; o.spd = B.spd; o.mass = B.mass; o.pop = 1; emit('puff', o); }
+        }
+        if (o.pop > 0) o.pop = Math.max(0, o.pop - dt * 4);
       }
       if (o.z < 32 && !o.cross && !o.fly) o.x += clamp(G.px - o.x, -1, 1) * o.home * dt;
       // 和隊伍碰撞
-      if (o.z - o.r * 0.5 <= cr.rz && o.z > -cr.rz - 1 && Math.abs(o.x - G.px) <= cr.rx + o.r * 0.6) {
+      if ((G.up ? o.fly || o.k === 'jelly' : 1) && !jellyOff(o) && o.z - o.r * 0.5 <= cr.rz && o.z > -cr.rz - 1 && Math.abs(o.x - G.px) <= cr.rx + o.r * 0.6) {
         const loss = takeLoss(Math.max(1, Math.ceil(o.hp / o.sHP * o.mass)), 'hit');
         o.dead = 1;
         O.splice(i, 1);
         G.shake = Math.max(G.shake, Math.min(0.6, 0.15 + loss * 0.02));
         floatText(o.x, 0.5, 1.6, lossTxt(loss), '#ff6b6b', 1);
         setN(G.N - loss, 'hit');
-        emit('hit', { loss });
+        emit(o.k === 'jelly' ? 'sting' : 'hit', { loss });
+        if (G.float && (o.k === 'jelly')) G.float.t = Math.min(G.float.t, 0.1);   // 水母把氣泡戳破了
         if (fxOn()) FX.crowdHit(o, loss);
         if (G.N <= 0) { lose(); return; }
         continue;
@@ -709,7 +824,8 @@ function step(dt, input) {
         // 攻擊
         o.atkT += dt;
         const per = o.phase > 1 ? 0.7 : 0.9;
-        if (o.atkT >= per) {
+        if (o.atkT >= per && (G.up || o.weak > 0)) o.atkT -= per;   // 浮在上面打不到；章魚大王趴著的時候也不會打人
+        else if (o.atkT >= per) {
           o.atkT -= per;
           o.atk = 0.35;
           const loss = takeLoss(Math.max(1, Math.ceil(o.eat * (o.phase > 1 ? 1.15 : 1))), 'boss');
@@ -789,8 +905,46 @@ function step(dt, input) {
           if (zp.burn <= 0) { o.zap = null; o.zapT = o.phase > 1 ? 3.6 : 5.0; }
         }
       }
+      // 章魚大王：先把兩隻觸手舉高（地上亮起來），再壓住三條路中的兩條；趴著的時候頭會低下來，是弱點
+      if (o.k === 'kraken') {
+        const tn = o.tent;
+        if (o.weak > 0) o.weak -= dt;
+        if (!tn) {
+          o.tentT = (o.tentT == null ? 2.8 : o.tentT) - dt;
+          if (o.tentT <= 0 && !(o.squirt > 0)) {
+            const safe = Math.floor(Math.random() * 3);
+            o.tent = { lanes: [-2.6, 0, 2.6].filter((_, k) => k !== safe), safe: (safe - 1) * 2.6, t: 1.5, T: 1.5, down: 0, tick: 0 };
+            emit('strikewarn', o);
+          }
+        } else if (tn.t > 0) {
+          tn.t -= dt;
+          if (tn.t <= 0) {
+            tn.down = 1.7; o.weak = 1.9; o.atk = 0.35;
+            emit('tent', o); G.shake = Math.max(G.shake, 0.8);
+            if (fxOn()) for (const lx of tn.lanes) FX.strike(lx, o.z);
+          }
+        } else tn.down -= dt;
+        if (tn && tn.t <= 0 && tn.down > 0) {
+          tn.tick -= dt;
+          if (tn.tick <= 0 && !G.up && tn.lanes.some(lx => Math.abs(G.px - lx) < 1.25 + cr.rx * 0.35)) {
+            const loss = takeLoss(Math.max(1, Math.ceil(G.N * (tn.hit ? 0.05 : 0.11))) + 1, 'tent');
+            tn.tick = 0.4; tn.hit = 1;
+            floatText(G.px, 0.8, 2, lossTxt(loss), '#ff9ad0', 1.2);
+            setN(G.N - loss, 'tent');
+            emit('hit', { loss });
+            if (G.N <= 0) { lose(); return; }
+          }
+        }
+        if (tn && tn.t <= 0 && tn.down < -0.35) { o.tent = null; o.tentT = o.phase > 1 ? 3.0 : 4.2; }
+        // 噴墨汁擋住畫面（只在畫面上，不扣兵）：先鼓起臉頰
+        if (o.squirt > 0) { o.squirt -= dt; if (o.squirt <= 0) { if (!G.sim) G.ink = { t: 3, T: 3, seed: _uid++ }; o.atk = 0.35; o.inkT = o.phase > 1 ? 8 : 11; emit('ink', o); } }
+        else if (!o.tent) { o.inkT = (o.inkT == null ? 6 : o.inkT) - dt; if (o.inkT <= 0) { o.squirt = 0.9; o.tentT = Math.max(o.tentT, 1.8); emit('squirt', o); } }
+        // 大氣泡從旁邊飄過來，搭上去就壓不到
+        G.bubT -= dt;
+        if (G.bubT <= 0) { const sd = Math.random() < 0.5 ? -1 : 1; G.bubT = 8.5; mkBubble(0.4, { cx: sd * (ROAD + 2), vx: -sd * 1.7, amp: 0.25, f: 2 }); emit('bubcome'); }
+      }
       // 重擊（第 5 關以後的狂暴階段）：地上出現紅色長條，站在裡面會被打到
-      if (o.phase > 1 && G.s >= 5 && o.k !== 'dragon' && o.k !== 'thunder') {
+      if (o.phase > 1 && G.s >= 5 && o.k !== 'dragon' && o.k !== 'thunder' && o.k !== 'kraken') {
         if (!o.strike) {
           o.strT = (o.strT == null ? 1.5 : o.strT) - dt;
           if (o.strT <= 0) { o.strike = { x: clamp(G.px, -PX_MAX + 0.6, PX_MAX - 0.6), t: 1.05 }; emit('strikewarn', o); }
@@ -817,7 +971,7 @@ function step(dt, input) {
         emit('rage', o);
         // 叫小怪
         for (let k = 0; k < 6; k++) {
-          const e = mkEnemy(o.k === 'dragon' ? 'bat' : o.k === 'thunder' ? 'eagle' : 'grunt', clamp(o.x + (k - 2.5) * 1.3, -PX_MAX, PX_MAX), Math.max(2.5, o.z - o.r * 0.6 - 0.8 - (k % 2) * 0.9), o.max * 0.012, o.sHP);
+          const e = mkEnemy(o.k === 'dragon' ? 'bat' : o.k === 'thunder' ? 'eagle' : o.k === 'kraken' ? (k % 2 ? 'crab' : 'puffer') : 'grunt', clamp(o.x + (k - 2.5) * 1.3, -PX_MAX, PX_MAX), Math.max(2.5, o.z - o.r * 0.6 - 0.8 - (k % 2) * 0.9), o.max * 0.012, o.sHP);
           e.ph = k; O.push(e);
         }
       }
