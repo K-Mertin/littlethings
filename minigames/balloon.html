@@ -21,7 +21,9 @@
 <script>
 'use strict';
 MG.init({ id: 'balloon', title: '氣球砰砰', stats: ['lv', 'time'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let x = cv.getContext('2d');   // 畫筆（圖解會暫時借去畫小格子）
+let sprK = 0;   // 圖解借用時，氣球圖片要畫得比較細
 let W = 360, H = 640, land = false;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -81,11 +83,24 @@ const LEVELS = [
   { name: '屋頂一排排', type: 'row', theme: 'city', goal: 4, rowN: [3], sp: 0.08, on: 4, time: 110, mk: '🎏' },
   { name: '海邊一排排', type: 'row', theme: 'beach', wind: 1, goal: 5, rowN: [3, 4], sp: 0.16, on: 5, time: 120, mk: '🏖️' },
   { name: '遊樂園大遊行', type: 'mix', theme: 'fair', stages: [{ type: 'row', goal: 2, rowN: [4] }, { type: 'shape', shapes: ['h', 's', 'bear'], goal: 4 }, { type: 'order', n: 7 }, { type: 'row', goal: 2, rowN: [5] }, { type: 'party', goal: 15 }], sp: 0.26, on: 6, time: 260, mk: '🎡' },
+  // ---- 🆕 45+: twin 👯 找一對（先戳一個，再戳長得一模一樣的另一個）· size 📏 大中小（照木牌的順序：大→中→小，或 小→中→大） ----
+  // twin：cols 幾種顏色、shapes 有哪些形狀（越後面越像，要看仔細）、deco 有點點/條紋的花樣也要一樣
+  // size：rounds 每一回的方向 down＝大→中→小、up＝小→中→大
+  { name: '雙胞胎氣球', type: 'twin', theme: 'day', cols: 4, goal: 4, sp: 0.04, on: 4, time: 120, mk: '👯' },
+  { name: '大中小', type: 'size', theme: 'fair', rounds: ['down', 'down', 'down'], sp: 0.05, on: 4, time: 120, mk: '📏' },
+  { name: '海邊找一對', type: 'twin', theme: 'beach', cols: 5, shapes: ['o', 'h', 's'], goal: 5, sp: 0.1, on: 6, time: 130, mk: '👯' },
+  { name: '雪地小中大', type: 'size', theme: 'snow', rounds: ['up', 'down', 'up'], sp: 0.1, on: 5, time: 120, mk: '⛄' },
+  { name: '月光雙胞胎', type: 'twin', theme: 'night', cols: 5, shapes: ['o', 'h', 's', 'bunny'], goal: 6, sp: 0.14, on: 6, time: 140, mk: '🌙' },
+  { name: '海底大中小', type: 'size', theme: 'sea', rounds: ['down', 'up', 'down', 'up'], sp: 0.14, on: 6, time: 140, mk: '🫧' },
+  { name: '屋頂大任務', type: 'mix', theme: 'city', wind: 1, stages: [{ type: 'size', rounds: ['down'] }, { type: 'twin', cols: 5, goal: 3 }, { type: 'order', n: 6 }, { type: 'size', rounds: ['up'] }], sp: 0.18, on: 5, time: 220, mk: '🧩' },
+  { name: '雙胞胎大遊行', type: 'mix', theme: 'party', stages: [{ type: 'twin', cols: 4, shapes: ['o', 'h'], goal: 3 }, { type: 'size', rounds: ['down', 'up'] }, { type: 'color', cols: 4, goal: 5 }, { type: 'twin', cols: 4, shapes: ['o', 's', 'bear'], deco: 1, goal: 3 }, { type: 'party', goal: 12 }], sp: 0.24, on: 6, time: 280, mk: '🎊' },
 ];
+// 📏 三種大小（× 氣球半徑）：0 大、1 中、2 小；down＝大→中→小，up＝小→中→大
+const SZK = [1.45, 1, 0.6], SZORD = { down: [0, 1, 2], up: [2, 1, 0] };
 // 🎵 song balloons: note → balloon colour (Do red, Re orange, Mi yellow, Fa green, Sol blue, La purple, Ti pink)
 const NCOL = [0, 5, 1, 3, 2, 4, 6], NFREQ = [262, 294, 330, 349, 392, 440, 494], NNAME = ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Ti'];
 const THEME_E = { day: '☀️', sunset: '🌇', night: '🌙', sea: '🫧', party: '🎉', snow: '❄️', rain: '☔', fire: '🎆', fair: '🎡', beach: '🏖️', city: '🏙️' };
-const STAGE_E = { row: '🎏', song: '🎵', all: '🎈', color: '🎨', order: '🔢', count: '✋', bunch: '👀', gift: '🎁', big: '💪', party: '🎉', rescue: '🐣', shape: '💖', pattern: '🔁' };
+const STAGE_E = { twin: '👯', size: '📏', row: '🎏', song: '🎵', all: '🎈', color: '🎨', order: '🔢', count: '✋', bunch: '👀', gift: '🎁', big: '💪', party: '🎉', rescue: '🐣', shape: '💖', pattern: '🔁' };
 // the first time something new shows up, a short panel explains it once
 const NEWS = {
   all: ['🎈 氣球砰砰', '氣球從下面飄上來了！用手指<b>點一下氣球</b>就會「砰」地破掉，彩色紙花飛出來。把木牌上的數量戳完就過關！'],
@@ -104,6 +119,8 @@ const NEWS = {
   shape: ['💖 找形狀', '看木牌上是<b>什麼形狀</b>：愛心、星星、圓圓的，還是小動物？只戳一樣形狀的氣球，<b>什麼顏色都可以</b>！'],
   pattern: ['🔁 排排看', '木牌上的氣球排成一個規律，像「紅、藍、紅、藍…」。<b>問號</b>那裡接下來是哪一個？找到它戳下去，把整排排完！'],
   row: ['🎏 一排氣球', '氣球綁在同一條<b>彩帶</b>上，排成一排飄上來！把<b>同一排的氣球全部戳破</b>，彩帶就會變成小旗子飄走，算一排。木牌上的小圓圈告訴你還要幾排。'],
+  twin: ['👯 找一對', '每個氣球都有一個<b>長得一模一樣</b>的雙胞胎！先戳一個，它會停下來發光；再找到<b>一樣的另一個</b>戳下去，兩個一起砰！顏色、形狀、花樣都要一樣喔。'],
+  size: ['📏 大中小', '氣球有<b>大的、中的、小的</b>。看木牌，照順序戳：先戳<b>最大的</b>，再戳<b>中的</b>，最後戳<b>最小的</b>！有時候木牌會反過來，從小的開始喔。'],
   surprise: ['🎁 氣球裡有驚喜', '有些氣球裡面藏著<b>小驚喜</b>：蝴蝶、愛心、糖果、小星星…戳破看看會跑出什麼！'],
   mix: ['🧩 好幾個任務', '這一關有<b>好幾個小任務</b>，做完一個就換下一個！木牌下面的小圓圈告訴你還有幾個。'],
 };
@@ -128,6 +145,7 @@ let rainOn = 0, rainbowA = 0, rainbowT = 0, ripples = [];
 // v3: surprises inside balloons, far-away sky balloons, rows on a ribbon, wave rhythm
 let surps = [], bgBal = [], grpN = 0, waveT = 3, waveN = 0;
 let shreds = [], flock = [], kite = null;   // 破掉的橡皮碎片、遠方的鳥群、風箏
+let pick = null;   // 👯 先戳起來、正在等雙胞胎的那個氣球
 let bgC = null, bgK = '', SPR = new Map();
 cv.onfit = () => { bgK = ''; SPR = new Map(); if (hero) { hero.x = clamp(hero.x, 30, W - 30); hero.tx = clamp(hero.tx, 30, W - 30); } };
 MG.fit(cv, (sw, sh) => {
@@ -144,7 +162,7 @@ const F = (px, w = 900) => `${w} ${Math.round(px * TS())}px ${FF}`;
 const mmss = v => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
 
 const wantNote = () => LV.song ? LV.song[Math.min(prog, LV.song.length - 1)] : -1;
-const goalOf = () => LV.type === 'song' ? LV.song.length : LV.type === 'order' ? LV.n : LV.type === 'count' || LV.type === 'pattern' ? (LV.rounds || LV.pats).length : LV.goal;
+const goalOf = () => LV.type === 'song' ? LV.song.length : LV.type === 'order' ? LV.n : LV.type === 'count' || LV.type === 'pattern' || LV.type === 'size' ? (LV.rounds || LV.pats).length : LV.goal;
 const sea = () => LV.theme === 'sea';
 const night = () => LV.theme === 'night' || LV.theme === 'fire';   // dark sky: glowing balloons
 const DEF = () => LEVELS[level - 1];
@@ -156,6 +174,7 @@ const ANIMALS = ['chick', 'kitten', 'bunny', 'puppy', 'piglet'];
 // per-goal state (a mix level runs this again for every stage)
 function initGoal() {
   prog = 0; next = 1; round = 0; cnt = 0; pauseT = 0; swapN = 0; hintT = 0; patT = 0; savedKinds = [];
+  if (pick) pick.picked = false; pick = null;
   actCols = MG.shuffle([0, 1, 2, 3, 4, 5, 6]).slice(0, LV.cols || 7);
   tcol = actCols[0]; tN = LV.maxK ? MG.randi(1, LV.maxK) : 1;
   tshape = LV.shapes ? MG.pick(LV.shapes) : 'o';
@@ -170,6 +189,11 @@ function newPattern() {
   pat = { cells, pos: 6 - fill, units: letters.map(L => units[L]), extra, done: 0 };
 }
 const patNeed = () => pat && pat.pos < 6 ? pat.cells[pat.pos] : null;
+// 📏 這一回現在要戳哪一種大小（0 大、1 中、2 小）
+const needSz = () => SZORD[LV.rounds[Math.min(round, LV.rounds.length - 1)]][Math.min(cnt, 2)];
+// 👯 長得一樣＝顏色、形狀、花樣都一樣
+const lookOf = b => b.col + ':' + (b.shape || 'o') + ':' + (b.deco || 0);
+const twinOf = b => balloons.find(o => o !== b && !o.dead && o.tw && lookOf(o) === lookOf(b));
 
 function reset() {
   MG.fx.clear(); balloons = []; gifts = []; pops = []; rings = []; strs = []; streaks = []; shreds = [];
@@ -193,7 +217,7 @@ function reset() {
   clouds = []; for (let i = 0; i < 4; i++) { const s0 = 0.6 + Math.random() * 0.7; clouds.push({ x: Math.random() * W, y: 64 + i * (H * 0.1) + Math.random() * 24, s: s0, v: 2 + s0 * 6 }); }   // 雲都在天空上半部，不會擋到房子
   fishes = []; for (let i = 0; i < 3; i++) fishes.push({ x: Math.random() * W, y: H * (0.3 + i * 0.18), v: (Math.random() < 0.5 ? -1 : 1) * (14 + Math.random() * 10), c: MG.pick(PAL)[2] });
   // fill the sky right away: balloons already on their way up at different heights
-  const n0 = ['bunch', 'big', 'row'].includes(LV.type) ? Math.min(2, LV.on - 1) : Math.min(cap() - 1, land ? 6 : 5);
+  const n0 = ['bunch', 'big', 'row'].includes(LV.type) ? Math.min(2, LV.on - 1) : LV.type === 'twin' ? (land ? 3 : 2) : Math.min(cap() - 1, land ? 6 : 5);   // 👯 一次就是一對
   for (let i = 0; i < n0; i++) {
     const before = balloons.length;
     if (!spawn(i === 0 && needValid())) continue;
@@ -282,7 +306,7 @@ function fishShape(g, cx, cy, s, pal, dir = 1) {
 // style: 'b' balloon · 'n' glowing night balloon · 's' sea bubble with a fish · 'q' sea bubble, empty (numbers)
 function sprite(ci, r, style, sh = 'o', deco = 0) {
   const bub = style === 's' || style === 'q'; if (bub) sh = 'o';
-  const k = cv._mgScale || 1, key = ci + ':' + r + ':' + style + ':' + sh + ':' + k + ':' + deco;
+  const k = sprK || cv._mgScale || 1, key = ci + ':' + r + ':' + style + ':' + sh + ':' + k + ':' + deco;
   let sp = SPR.get(key); if (sp) return sp;
   const pal = palOf(ci);
   const pad = style === 'n' ? r * 0.8 : sh === 'o' ? r * 0.14 : r * 0.22, top = bub ? r : r * topOf(sh), bot = bub ? r : r * 1.22;
@@ -378,7 +402,7 @@ function giftBox(cx, cy, s, ci, rot = 0) {
 // ---------- spawning ----------
 // how many balloons may float at once (the level's own number, plus a few more so the sky feels full)
 const cap = () => LV.on + (['bunch', 'big', 'row'].includes(LV.type) ? (land ? 1 : 0) : land ? 3 : 2);
-const WAVE_OK = ['all', 'color', 'shape', 'count', 'gift', 'party', 'rescue', 'song', 'pattern'];
+const WAVE_OK = ['all', 'color', 'shape', 'count', 'gift', 'party', 'rescue', 'song', 'pattern', 'size'];
 const speedK = () => (mode === 'relax' ? 0.8 : 1);
 function riseV(mul = 1) { const T = lerp(10, 5.2, LV.sp || 0) * mul / speedK(); return (H + 120) / T * MG.rand(0.88, 1.12); }
 function spotX(half) {
@@ -394,6 +418,8 @@ function isValid(b) {
   if (b.gold || (b.pass && LV.type !== 'rescue')) return false;   // bonus balloons: never wrong, never required
   switch (LV.type) {
     case 'rescue': return !!b.pass;
+    case 'twin': return !!b.tw && (pick ? b !== pick && lookOf(b) === lookOf(pick) : !!twinOf(b));
+    case 'size': return pauseT <= 0 && b.kind === 'b' && b.sz === needSz();
     case 'row': return !!b.grp;
     case 'shape': return b.kind === 'b' && (b.shape || 'o') === tshape;
     case 'pattern': { const n = patNeed(); return !!n && b.kind === 'b' && b.col === n.col && (b.shape || 'o') === n.shape; }
@@ -408,6 +434,7 @@ function isValid(b) {
 }
 function spawn(force) {
   const r = R(), T = LV.type;
+  if (T === 'twin') return spawnTwin(force);
   const b = { id: ++uid, kind: 'b', r, col: MG.pick(actCols), shape: 'o', y: H + r * 1.3, ph: Math.random() * 6, f: MG.rand(0.8, 1.4), amp: MG.rand(6, 14), t: 0, wob: 0, grow: 0, hint: 0, born: t };
   // fun shapes (hearts, stars, animal balloons) mixed into the levels where shape doesn't matter
   if (!sea() && ['all', 'count', 'gift', 'big', 'party', 'color', 'rescue'].includes(T) && Math.random() < (level <= 2 ? 0.3 : 0.42)) b.shape = MG.pick(DECO);
@@ -429,6 +456,9 @@ function spawn(force) {
   } else if (T === 'bunch') {
     b.kind = 'bunch'; b.k = force ? tN : MG.randi(1, LV.maxK); b.br = land ? 22 : 25; b.y = H + b.br * 2;
     b.cols = MG.shuffle([0, 1, 2, 3, 4, 5, 6]).slice(0, b.k); b.popped = 0; b.amp = MG.rand(4, 8);
+  } else if (T === 'size') {   // 📏 大、中、小三種（形狀都是圓的，比大小才清楚）
+    b.sz = force || Math.random() < 0.45 ? needSz() : MG.randi(0, 2);
+    b.r = Math.round(r * SZK[b.sz]); b.y = H + b.r * 1.3;
   } else if (T === 'gift') { b.gift = force || Math.random() < 0.55; }
   else if (T === 'big') {
     if (force || !balloons.some(o => o.kind === 'big')) { b.kind = 'big'; b.hp = 3; b.r = r * 1.7; b.y = H + b.r * 1.3; b.amp = 5; }
@@ -437,7 +467,7 @@ function spawn(force) {
     if (q < 0.12 && !balloons.some(o => o.kind === 'big')) { b.kind = 'big'; b.hp = 3; b.r = r * 1.7; b.y = H + b.r * 1.3; b.amp = 5; }
     else if (q < 0.34) b.gift = true;
   }
-  if (T === 'all' || T === 'count' || T === 'gift' || T === 'big' || T === 'party' || T === 'rescue') b.col = MG.randi(0, PAL.length - 1);
+  if (T === 'all' || T === 'count' || T === 'gift' || T === 'big' || T === 'party' || T === 'rescue' || T === 'size') b.col = MG.randi(0, PAL.length - 1);
   if (b.col === lastPick && !['color', 'order', 'pattern', 'song'].includes(T)) b.col = (b.col + MG.randi(1, 6)) % PAL.length;
   if (b.kind !== 'b') b.shape = 'o';
   lastPick = b.col;
@@ -445,9 +475,33 @@ function spawn(force) {
   dress(b);
   const half = b.kind === 'bunch' ? b.br * 2.3 : b.r + b.amp;
   b.x0 = b.x = spotX(half);
-  b.v = riseV(b.kind === 'big' ? 1.35 : b.kind === 'bunch' ? 1.25 : b.pass ? 1.4 : b.gift ? 1.1 : 1);
+  b.v = riseV(b.kind === 'big' ? 1.35 : b.kind === 'bunch' ? 1.25 : b.pass ? 1.4 : b.gift ? 1.1 : b.sz === 0 ? 1.15 : 1);
   if (sea()) b.v *= 0.92;
   balloons.push(b);
+  return true;
+}
+// 👯 一次放一對長得一模一樣的氣球（一前一後、一左一右）；選起來的那個如果雙胞胎飛走了，就先補一個給它
+function spawnTwin() {
+  const r = R();
+  const mk = src => {
+    const b = { id: ++uid, kind: 'b', r, col: src.col, shape: src.shape, deco: src.deco, face: src.face, bow: src.bow, charm: src.charm, tw: 1, y: H + r * 1.3, ph: Math.random() * 6, f: MG.rand(0.8, 1.3), amp: MG.rand(6, 11), t: 0, wob: 0, grow: 0, hint: 0, born: t };
+    b.x0 = b.x = spotX(r + b.amp); b.v = riseV(1.1) * (sea() ? 0.92 : 1); return b;
+  };
+  if (pick && !twinOf(pick)) { balloons.push(mk(pick)); return true; }
+  const used = new Set(balloons.filter(o => o.tw).map(lookOf)), shs = sea() ? ['o'] : LV.shapes || ['o'];
+  let look = null;
+  for (let i = 0; i < 40 && !look; i++) {
+    const c = { col: MG.pick(actCols), shape: MG.pick(shs), deco: 0 };
+    if (LV.deco && c.shape === 'o' && Math.random() < 0.6) c.deco = MG.randi(1, 3);
+    if (!used.has(lookOf(c))) look = c;
+  }
+  if (!look) return false;   // 每一種樣子都在天上了：等一下再放
+  look.face = !sea() && (look.shape === 'o' || look.shape === 'h') && Math.random() < 0.5 ? MG.randi(0, 2) : null;
+  look.bow = !sea() && Math.random() < 0.5; look.charm = null;
+  const a = mk(look), b = mk(look);
+  b.y += MG.rand(50, 120);
+  if (Math.abs(a.x0 - b.x0) < r * 3) b.x0 = b.x = clamp(a.x0 + (a.x0 < W / 2 ? 1 : -1) * MG.rand(r * 3, Math.max(r * 3.2, W * 0.5)), r + 14, W - r - 14);
+  balloons.push(a, b);
   return true;
 }
 // bonus balloons: a golden one, or a little friend riding in a basket (a hidden friend to rescue)
@@ -500,6 +554,7 @@ function needValid() {
   if (LV.type === 'row') return !balloons.some(b => b.grp && b.y > H * 0.42);
   if (LV.type === 'gift' && gifts.length) return false;
   if (LV.type === 'pattern' && !patNeed()) return false;
+  if (LV.type === 'size' && pauseT > 0) return false;
   if (LV.type === 'rescue' && paras.filter(p => p.st === 'fall' && !p.bonus).length >= goalOf() - prog) return false;
   return !balloons.some(b => isValid(b) && b.y > H * 0.25);
 }
@@ -650,6 +705,33 @@ function tapBalloon(b, px, py) {
     }
     return;
   }
+  if (T === 'twin') {   // 👯 第一下：選起來（停下來發光）；第二下：一樣的就兩個一起砰
+    if (!pick) {
+      pick = b; b.picked = true; b.vp = b.v; b.v *= 0.25; b.wob = 0.5; hintT = 0;
+      MG.sfx('good'); MG.sfx('match', 1); goodTap(px, py);
+      popup(b.x, b.y - b.r - 12, '👀', PAL[b.col][3], 24, 0.8); say('👀', 1.2); return;
+    }
+    if (b === pick) { b.wob = 0.6; MG.sfx('boing'); return; }
+    if (lookOf(b) !== lookOf(pick)) { pick.hint = 1.2; return wrongTap(b, px, py); }
+    const a = pick; pick = null;
+    const c1 = popBalloon(a), c2 = popBalloon(b); goodTap(px, py); MG.sfx('good'); MG.sfx('match', prog + 3);
+    for (const [hx, hy] of [[a.x, c1], [b.x, c2]]) MG.fx.burst(hx, hy, { n: 10, colors: ['#ff8ac2', '#ff5d8a', '#fff'], speed: 150, up: 60, size: 5, shape: 'star', life: 0.8, grav: 120 });
+    popup((a.x + b.x) / 2, Math.min(c1, c2) - 24, MG.pick(['Pair! 💞', 'Same! 👯', 'Twins! ✨']), '#ff5d8a', 24, 1.1);
+    say('💞', 1.2); addProg(1); return;
+  }
+  if (T === 'size') {   // 📏 照木牌的順序：大→中→小（或反過來）
+    if (pauseT > 0) { const cy = popBalloon(b); popup(b.x, cy - 20, 'Pop! 🎈', PAL[b.col][3], 18, 0.6); return; }
+    if (b.sz !== needSz()) { balloons.forEach(o => { if (isValid(o)) o.hint = 1.6; }); return wrongTap(b, px, py); }
+    const cy = popBalloon(b); goodTap(px, py); cnt++;
+    MG.sfx('match', [5, 3, 1][b.sz] + cnt); popup(b.x, cy - 10, String(cnt), PAL[b.col][3], [40, 32, 26][b.sz], 1);
+    if (cnt >= 3) {
+      round++; prog = round; pauseT = 1.1; MG.sfx('yay');
+      popup(W / 2, H * 0.42, MG.praise(Math.min(5, round + 2)), '#ff7a00', 30, 1.3);
+      MG.fx.burst(W / 2, SG().y + SG().h, { n: 30, colors: CONF, speed: 240, up: 60, size: 5, shape: 'star', life: 1 });
+      if (round >= LV.rounds.length) goalDone();
+    }
+    return;
+  }
   if (b.kind === 'big') {
     if (T === 'big' || T === 'party') {
       b.hp--; b.wob = 1; b.grow = 3 - b.hp;
@@ -746,7 +828,7 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => { if (dragId !== e.pointerId || state !== 'play') return; const p = cv.logical(e); hero.tx = clamp(p.x, 30, W - 30); idleT = 0; });
 for (const ev of ['pointerup', 'pointercancel']) cv.addEventListener(ev, e => { if (dragId === e.pointerId) dragId = null; });
 addEventListener('keydown', e => {
-  if (state !== 'play' || !giftMode()) return;
+  if (state !== 'play' || !giftMode() || MG.panelOpen()) return;   // 說明視窗開著時，方向鍵不要偷偷移動噗噗
   if (e.key === 'ArrowLeft') { hero.tx = clamp(hero.x - 70, 30, W - 30); idleT = 0; }
   if (e.key === 'ArrowRight') { hero.tx = clamp(hero.x + 70, 30, W - 30); idleT = 0; }
 });
@@ -907,6 +989,8 @@ function update(dt) {
   }
   // balloons
   for (const b of balloons.slice()) {
+    // 👯 選起來的氣球停在空中慢慢飄，不會躲到木牌後面
+    if (b.picked) b.v = b.y < SG().y + SG().h + b.r * 1.8 ? -40 : b.y > GL() - b.r * 3 ? b.vp * 0.5 : Math.sin(b.t * 1.3) * 6;
     b.t += dt; b.y -= b.v * dt * (winT ? 1.8 : 1);
     if (wind) { b.x0 += wind * dt * (b.kind === 'big' ? 0.55 : b.kind === 'bunch' ? 0.7 : 1); const half = b.kind === 'bunch' ? b.br * 2.3 : b.r; b.x0 = clamp(b.x0, half + 4, W - half - 4); }
     b.x = b.x0 + Math.sin(b.t * b.f + b.ph) * b.amp;
@@ -928,6 +1012,7 @@ function update(dt) {
     const ext = b.kind === 'bunch' ? b.br * 5 : b.r * 1.2 + (b.gift ? 60 : b.pass ? b.r * 2.2 : b.r * 1.6);
     if (b.y + ext < -4) removeB(b);
   }
+  if (pick && (pick.dead || !balloons.includes(pick))) pick = null;   // 選起來的那個飛走了
   // gifts
   const gl = GL(), hr = HR();
   for (const g of gifts) {
@@ -1362,6 +1447,7 @@ function drawBalloon(b) {
   const s = 1 + (b.grow || 0) * 0.12 + (b.wob ? Math.sin(b.wob * 26) * b.wob * 0.08 : 0);
   const sh = sea() ? 'o' : b.shape || 'o';
   if (b.hint > 0) glowRing(b.x, b.y, b.r * 1.35 * s, b.hint);
+  if (b.picked) pickedRing(b.x, b.y, b.r * 1.4);
   if (b.gold) aura(b.x, b.y, b.r, '255,226,110', 0.8);   // 金色氣球：慢慢轉的光芒
   else if (b.pass) aura(b.x, b.y, b.r * 0.95, '255,160,200', -0.5);   // 載著小動物的氣球：粉紅色的光
   if (!sea()) {
@@ -1485,7 +1571,7 @@ function drawSurps() {
   x.globalAlpha = 1;
 }
 function drawBgBalloons() {
-  if (!bgBal.length) return;
+  if (!bgBal.length || LV.type === 'size') return;   // 📏 比大小的時候，遠方的小氣球會被當成「小的」，先不畫
   x.globalAlpha = night() ? 0.5 : 0.55;
   for (const b of bgBal) {
     const sh = b.sh, sp = sprite(b.col, b.r, 'b', sh), sw = Math.sin(t * 1.2 + b.ph) * 2;
@@ -1503,6 +1589,7 @@ function heldGoal() {
     case 'song': return { ci: NCOL[wantNote()], sh: 'o', txt: NNAME[wantNote()] };
     case 'order': return next <= LV.n ? { ci: (next - 1) % 7, sh: 'o', txt: String(next) } : null;
     case 'pattern': { const n = patNeed(); return n ? { ci: n.col, sh: n.shape } : null; }
+    case 'twin': return pick ? { ci: pick.col, sh: pick.shape || 'o' } : null;
     default: return null;
   }
 }
@@ -1568,27 +1655,39 @@ function star(cx, cy, r, fill, stroke) {
   x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } x.closePath();
   x.fillStyle = fill; x.fill(); if (stroke) { x.strokeStyle = stroke; x.lineWidth = Math.max(1, r * 0.18); x.lineJoin = 'round'; x.stroke(); }
 }
+// 👯 選起來、在等雙胞胎的氣球：一圈轉呀轉的橘色虛線＋兩顆繞圈的小星星
+function pickedRing(cx, cy, r, k = 1) {
+  x.save(); x.lineCap = 'round';
+  x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 7 * k; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.stroke();
+  x.strokeStyle = '#ff8a00'; x.lineWidth = 4 * k; x.setLineDash([8 * k, 7 * k]); x.lineDashOffset = -t * 28 * k; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.stroke(); x.setLineDash([]);
+  for (let i = 0; i < 2; i++) { const a = t * 2.6 + i * Math.PI; star(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 5.5 * k, '#fff6b0', '#e0a000'); }
+  x.restore();
+}
 function glowRing(cx, cy, r, k) {
   const a = Math.min(1, k) * (0.55 + Math.sin(t * 10) * 0.25);
   x.strokeStyle = `rgba(255,236,120,${a})`; x.lineWidth = 6; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.stroke();
   x.strokeStyle = `rgba(255,255,255,${a})`; x.lineWidth = 2; x.beginPath(); x.arc(cx, cy, r + 4, 0, 7); x.stroke();
 }
-function basket(cy) { const r = HR(); const headTop = cy - r * (0.98 - MG.hatDrop); return { bw: r * 1.25, h: r * 0.62, top: headTop - r * 0.5 }; }
+function basket(cy, r = HR()) { const headTop = cy - r * (0.98 - MG.hatDrop); return { bw: r * 1.25, h: r * 0.62, top: headTop - r * 0.5 }; }
+// 戴在頭上接禮物的籃子（圖解也用這個）
+function basketHat(hx, cy, r) {
+  const { bw, top: by, h: bh } = basket(cy, r), k = r / 33;
+  const bg = x.createLinearGradient(0, by, 0, by + bh); bg.addColorStop(0, '#f2b766'); bg.addColorStop(1, '#c78338');
+  x.fillStyle = bg; x.strokeStyle = '#8a5a22'; x.lineWidth = 2 * k; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(hx - bw, by); x.lineTo(hx + bw, by); x.lineTo(hx + bw * 0.72, by + bh); x.quadraticCurveTo(hx, by + bh * 1.25, hx - bw * 0.72, by + bh); x.closePath(); x.fill(); x.stroke();
+  x.strokeStyle = 'rgba(138,90,34,.5)'; x.lineWidth = 1.2 * k; x.beginPath();
+  for (let i = 1; i < 5; i++) { const xx = hx - bw + bw * 2 * i / 5; x.moveTo(xx, by); x.lineTo(hx + (xx - hx) * 0.72, by + bh * 1.05); }
+  x.moveTo(hx - bw * 0.86, by + bh * 0.48); x.lineTo(hx + bw * 0.86, by + bh * 0.48); x.stroke();
+  x.fillStyle = '#f7c77d'; x.strokeStyle = '#8a5a22'; x.lineWidth = 2 * k; x.beginPath(); x.roundRect(hx - bw - 3 * k, by - 4 * k, bw * 2 + 6 * k, 8 * k, 4 * k); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.5)'; x.fillRect(hx - bw + 4 * k, by - 2 * k, bw * 0.8, 2 * k);
+}
 function drawHero() {
   const gl = GL(), r = HR();
   const hop = hero.arms > 0 ? Math.abs(Math.sin(t * 9)) * 5 : 0, walkB = Math.abs(hero.tx - hero.x) > 1 ? Math.abs(Math.sin(hero.walk)) * 3 : 0;
   const cy = gl - r - hop - walkB;
   if (giftMode()) {   // a basket worn on the head catches the gifts
     MG.puPu(x, hero.x, cy, r, hero.mood, hero.sq + Math.sin(t * 3) * 0.02, { look: hero.look, arms: 'up', noLeaf: true, hideHorns: true });
-    const { bw, top: by, h: bh } = basket(cy);
-    const bg = x.createLinearGradient(0, by, 0, by + bh); bg.addColorStop(0, '#f2b766'); bg.addColorStop(1, '#c78338');
-    x.fillStyle = bg; x.strokeStyle = '#8a5a22'; x.lineWidth = 2; x.lineJoin = 'round';
-    x.beginPath(); x.moveTo(hero.x - bw, by); x.lineTo(hero.x + bw, by); x.lineTo(hero.x + bw * 0.72, by + bh); x.quadraticCurveTo(hero.x, by + bh * 1.25, hero.x - bw * 0.72, by + bh); x.closePath(); x.fill(); x.stroke();
-    x.strokeStyle = 'rgba(138,90,34,.5)'; x.lineWidth = 1.2; x.beginPath();
-    for (let i = 1; i < 5; i++) { const xx = hero.x - bw + bw * 2 * i / 5; x.moveTo(xx, by); x.lineTo(hero.x + (xx - hero.x) * 0.72, by + bh * 1.05); }
-    x.moveTo(hero.x - bw * 0.86, by + bh * 0.48); x.lineTo(hero.x + bw * 0.86, by + bh * 0.48); x.stroke();
-    x.fillStyle = '#f7c77d'; x.strokeStyle = '#8a5a22'; x.lineWidth = 2; x.beginPath(); x.roundRect(hero.x - bw - 3, by - 4, bw * 2 + 6, 8, 4); x.fill(); x.stroke();
-    x.fillStyle = 'rgba(255,255,255,.5)'; x.fillRect(hero.x - bw + 4, by - 2, bw * 0.8, 2);
+    basketHat(hero.x, cy, r);
   } else {
     const hg = heldGoal();
     if (hg && !sea()) {   // holds a balloon that shows the goal, bobbing on its string
@@ -1732,6 +1831,37 @@ function drawSign() {
         x.fillStyle = isNext ? '#ff8a00' : '#d8c08a'; x.font = `900 ${Math.round(r * 1.25)}px system-ui,sans-serif`; x.fillText('?', cx, cy + 1); }
     }
     roundPips(ax + aw / 2, ay + ah * 0.92, LV.pats.length, round);
+  } else if (T === 'twin') {   // 👯 兩個一樣的氣球；選了以後右邊那個變成「？」等你找
+    const lk = pick || { col: CONF_I[Math.floor(t * 0.8) % 7], shape: (LV.shapes || ['o'])[Math.floor(t * 0.8 / 7) % (LV.shapes || ['o']).length], deco: 0 };
+    const sh = lk.shape || 'o', rr = sh === 'bunny' ? 10 : 12, oy = sh === 'bunny' ? 5 : sh === 'bear' || sh === 'cat' ? 3 : 1;
+    blit(sprite(lk.col, rr, 'b', sh, lk.deco || 0), ix - 13, iy + oy + bob);
+    if (pick) {
+      x.globalAlpha = 0.35 + Math.sin(t * 6) * 0.15; blit(sprite(lk.col, rr, 'b', sh, lk.deco || 0), ix + 13, iy + oy - bob); x.globalAlpha = 1;
+      x.font = '900 18px system-ui,sans-serif'; x.lineWidth = 4; x.strokeStyle = '#fff'; x.strokeText('?', ix + 13, iy + 1 - bob); x.fillStyle = '#ff7a00'; x.fillText('?', ix + 13, iy + 1 - bob);
+    } else blit(sprite(lk.col, rr, 'b', sh, lk.deco || 0), ix + 13, iy + oy - bob);
+    // 幾對：每一對是兩顆小氣球，找到就亮起來
+    const N = goalOf(), cw = Math.min(40, aw / N), r = Math.min(7, cw * 0.17), cy = ay + ah / 2;
+    for (let i = 0; i < N; i++) {
+      const cx = ax + cw * (i + 0.5) + (aw - cw * N) / 2, on = i < prog, isNext = i === prog, yy = cy + (isNext ? Math.sin(t * 6) * 1.5 : 0);
+      for (const sd of [-1, 1]) {
+        if (on) blit(sprite(CONF_I[i % 7], Math.round(r), 'b'), cx + sd * r * 1.15, yy);
+        else { x.fillStyle = '#fff'; x.strokeStyle = isNext ? '#ff8a00' : '#e2c890'; x.lineWidth = isNext ? 2.2 : 1.6; x.save(); x.translate(cx + sd * r * 1.15, yy); balloonPath(x, r * 0.95); x.fill(); x.stroke(); x.restore(); }
+      }
+    }
+  } else if (T === 'size') {   // 📏 三個框框：大→中→小（或反過來），現在要戳的那個在跳
+    const ord = SZORD[LV.rounds[Math.min(round, LV.rounds.length - 1)]], ci = CONF_I[round % 7];
+    if (pauseT <= 0) { const n = needSz(), rr = Math.round(16 * SZK[n]); blit(sprite(ci, rr, sea() ? 'q' : 'b'), ix, iy - 2 + bob * (n === 0 ? 0.5 : 1)); }
+    else star(ix, iy, 20, '#ffd23f', '#b88400');
+    const cw = aw / 3, cy = ay + ah * 0.4, base = Math.min(13, ah * 0.3);
+    for (let i = 0; i < 3; i++) {
+      const sz = ord[i], cx = ax + cw * (i + 0.5), r = base * SZK[sz], done = i < cnt, isNext = i === cnt && pauseT <= 0;
+      const yy = cy + r * 0.1 + (isNext ? Math.sin(t * 6) * 2 : pauseT > 0 ? Math.sin(t * 10 + i) * 1.5 : 0);
+      if (i) { const ax0 = cx - cw * 0.5; x.fillStyle = '#e2b866'; x.beginPath(); x.moveTo(ax0 - 3, cy - 4); x.lineTo(ax0 + 3, cy); x.lineTo(ax0 - 3, cy + 4); x.closePath(); x.fill(); }
+      if (done) { blit(sprite(CONF_I[(round * 3 + i + (pauseT > 0 ? 4 : 0)) % 7], Math.round(r), 'b'), cx, yy); continue; }
+      x.fillStyle = isNext ? '#fff7e0' : 'rgba(255,255,255,.8)'; x.strokeStyle = isNext ? '#ff8a00' : '#e2c890'; x.lineWidth = isNext ? 3 : 1.8; x.setLineDash(isNext ? [] : [4, 3]);
+      x.save(); x.translate(cx, yy); x.scale(isNext ? 1.06 : 1, isNext ? 1.06 : 1); balloonPath(x, r); x.fill(); x.stroke(); x.restore(); x.setLineDash([]);
+    }
+    roundPips(ax + aw / 2, ay + ah * 0.93, LV.rounds.length, round);
   } else if (T === 'row') {   // 🎏 a little row on a ribbon
     for (let i = 0; i < 3; i++) blit(sprite([0, 1, 2][i], 10, 'b'), ix + (i - 1) * 17, iy - 8 + bob + (i === 1 ? -3 : 0));
     x.strokeStyle = '#d0507a'; x.lineWidth = 2; x.beginPath(); x.moveTo(ix - 24, iy + 10 + bob); x.quadraticCurveTo(ix, iy + 20 + bob, ix + 24, iy + 10 + bob); x.stroke();
@@ -2088,6 +2218,250 @@ function draw() {
   x.globalAlpha = 1;
 }
 
+// ---------- 圖解（開始畫面最上面，和第一次出現新玩法時的說明）：用遊戲自己的氣球、木牌和噗噗來畫 ----------
+// 每一格都是 100×100；howDraw 把遊戲的畫筆 x 和時間 t 借給小格子，畫完馬上還回去
+function howDraw(g, H, fn) {
+  const kx = x, kt = t, kk = sprK; x = g; t = H.t; sprK = 3;
+  try { fn(); } finally { x = kx; t = kt; sprK = kk; }
+}
+const c01 = v => clamp(v, 0, 1), ez = v => { v = c01(v); return v * v * (3 - 2 * v); };
+const HSKY = { day: ['#86ccff', '#e6f6ff', '#8edb6a', '#5fb848'], sea: ['#6fd0f2', '#2a86c4', '#f3dca0', '#dcbc78'], night: ['#262c66', '#574c96', '#3c4f7a', '#2a3658'], sunset: ['#ffae7a', '#ffe4b6', '#9bcf6a', '#6aa848'], party: ['#ffc8e8', '#fff2fa', '#8edb6a', '#5fb848'], snow: ['#a8d4f5', '#eef7ff', '#ffffff', '#dcebf7'] };
+function howSky(th = 'day') {
+  const c = HSKY[th] || HSKY.day, sk = x.createLinearGradient(0, 0, 0, 100); sk.addColorStop(0, c[0]); sk.addColorStop(1, c[1]);
+  x.fillStyle = sk; x.fillRect(0, 0, 100, 100);
+  if (th === 'night') { x.fillStyle = '#fff6c4'; for (const [sx, sy, sr] of [[12, 40, 1.2], [88, 48, 1], [72, 34, 1.3], [22, 66, 0.9], [92, 72, 1.1]]) { x.beginPath(); x.arc(sx, sy, sr, 0, 7); x.fill(); } }
+  else if (th === 'sea') { x.fillStyle = 'rgba(255,255,255,.4)'; for (const [bx, by, br] of [[10, 58, 1.8], [90, 38, 1.4], [84, 74, 2.2], [16, 32, 1.2]]) { x.beginPath(); x.arc(bx, by, br, 0, 7); x.fill(); } }
+  else { x.fillStyle = 'rgba(255,255,255,.85)'; for (const [cx, cy, s] of [[14, 40, 1], [88, 66, 0.8]]) for (const [dx, dy, rx, ry] of [[0, 0, 9, 4], [5, -3, 6, 4.5]]) { x.beginPath(); x.ellipse(cx + dx * s, cy + dy * s, rx * s, ry * s, 0, 0, 7); x.fill(); } }
+  const gr = x.createLinearGradient(0, 86, 0, 100); gr.addColorStop(0, c[2]); gr.addColorStop(1, c[3]);
+  x.fillStyle = gr; x.beginPath(); x.moveTo(0, 91); x.quadraticCurveTo(50, 85, 100, 91); x.lineTo(100, 100); x.lineTo(0, 100); x.closePath(); x.fill();
+}
+// 小木牌（跟遊戲上面那塊一樣）：fn(cy) 在牌子裡畫要找什麼
+function howCard(fn) {
+  x.fillStyle = 'rgba(30,30,60,.16)'; x.beginPath(); x.roundRect(13, 5.5, 76, 22, 7); x.fill();
+  const cg = x.createLinearGradient(0, 4, 0, 26); cg.addColorStop(0, '#fffef8'); cg.addColorStop(1, '#fff1d2');
+  x.fillStyle = cg; x.strokeStyle = '#f0b44a'; x.lineWidth = 1.6; x.beginPath(); x.roundRect(12, 4, 76, 22, 7); x.fill(); x.stroke();
+  x.save(); x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; fn(15); x.restore();
+}
+const howTxt = (s, cx, cy, size, fill = '#ff7a00', out = '#fff') => { x.font = `900 ${size}px system-ui,sans-serif`; x.lineWidth = size * 0.22; x.strokeStyle = out; x.strokeText(s, cx, cy); x.fillStyle = fill; x.fillText(s, cx, cy); };
+// 木牌上的小圓圈：做完的會亮起來，下一個有橘色框
+function howDots(cx0, cy, n, done, gap = 9, r = 3.2) {
+  for (let i = 0; i < n; i++) { const cx = cx0 + (i - (n - 1) / 2) * gap; x.fillStyle = i < done ? CONF[i % 7] : '#fff'; x.strokeStyle = i === done ? '#ff8a00' : '#e2c890'; x.lineWidth = i === done ? 1.4 : 1; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); x.stroke(); }
+}
+// 一顆圖解氣球：o = { ci, x, y, r, sh, deco, face, txt, st（'b' 氣球、'n' 夜晚、's' 小魚泡泡）, wob, pick, gift, len }
+function howBal(o) {
+  const r = o.r || 12, sh = o.sh || 'o', st = o.st || 'b', bx = o.x + Math.sin(t * 1.7 + (o.ph || 0)) * 0.8, by = o.y;
+  const w = o.wob > 0 ? Math.sin(o.wob * 26) * o.wob * 0.3 : 0, len = o.len || r * 1.6;
+  if (st === 'b' || st === 'n') stringLine(bx, by + r * (knotY(sh) + 0.2), len, 0, st === 'n' ? 'rgba(255,255,255,.65)' : 'rgba(100,95,120,.75)', 0.9, o.ph || 0);
+  if (o.gift) giftBox(bx, by + r * (knotY(sh) + 0.2) + len + 4, 6, (o.ci + 3) % 7);
+  if (o.pick) pickedRing(bx, by, r * 1.42, 0.42);
+  x.save(); x.translate(bx, by); x.rotate(w);
+  blit(sprite(o.ci, Math.round(r), st, sh, o.deco || 0), 0, 0);
+  if (o.face != null) balloonFace({ r, col: o.ci, shape: sh, face: o.face, ph: o.ph || 0, wob: 0, near: 0, hint: 0 });
+  if (o.txt) { x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; howTxt(o.txt, 0, -r * 0.12, Math.round(r * (o.txt.length > 2 ? 0.62 : 0.95)), '#fff', PAL[o.ci][4]); }
+  x.restore();
+}
+// 砰！一圈光和彩色紙花（k 0→1）
+function howPop(px, py, k, ci) {
+  if (k <= 0 || k >= 1) return;
+  x.save(); x.globalAlpha = 1 - k;
+  x.strokeStyle = PAL[ci][1]; x.lineWidth = 2.4 * (1 - k) + 0.6; x.beginPath(); x.arc(px, py, 5 + k * 13, 0, 7); x.stroke();
+  for (let i = 0; i < 10; i++) { const a = i * 0.63 + 0.2, d = 3 + k * 19; x.save(); x.translate(px + Math.cos(a) * d, py + Math.sin(a) * d + k * k * 9); x.rotate(a + k * 7); x.fillStyle = CONF[i % 8]; x.fillRect(-1.8, -1.1, 3.6, 2.2); x.restore(); }
+  x.restore();
+}
+function howNo(cx, cy, k) {   // 紅色 ✗：不是這個
+  const s = Math.min(1, k * 6) * (1 - Math.max(0, k - 0.4) * 2);
+  if (s <= 0) return;
+  x.save(); x.translate(cx, cy); x.scale(s, s);
+  x.fillStyle = '#ff5a4e'; x.strokeStyle = '#fff'; x.lineWidth = 1.6; x.beginPath(); x.arc(0, 0, 6, 0, 7); x.fill(); x.stroke();
+  x.lineWidth = 1.8; x.lineCap = 'round'; x.beginPath(); x.moveTo(-2.4, -2.4); x.lineTo(2.4, 2.4); x.moveTo(2.4, -2.4); x.lineTo(-2.4, 2.4); x.stroke();
+  x.restore();
+}
+// 一隻手依序點好幾個地方：taps = [[x, y, at], …]（at＝按下去的時間點）
+function howTapSeq(H, taps, P) {
+  for (const [tx, ty, at] of taps) { const k = (P - at) / 0.4; if (k > 0 && k < 1) { x.save(); x.globalAlpha = 1 - k; x.strokeStyle = '#ff8a1c'; x.lineWidth = 2.6; x.beginPath(); x.arc(tx, ty, 4 + k * 13, 0, 7); x.stroke(); x.restore(); } }
+  const n = taps.length; let hx, hy, lift;
+  if (P < taps[0][2]) { [hx, hy] = taps[0]; lift = 1 - ez((P - taps[0][2] + 0.18) / 0.16); }
+  else {
+    let i = 0; while (i < n - 1 && P >= taps[i + 1][2]) i++;
+    const [ax, ay, aa] = taps[i];
+    if (i < n - 1) { const [bx, by, ba] = taps[i + 1], k = ez((P - aa - 0.06) / Math.max(0.05, ba - aa - 0.12)); hx = ax + (bx - ax) * k; hy = ay + (by - ay) * k; lift = Math.sin(k * Math.PI) * 0.8; }
+    else { hx = ax; hy = ay; lift = ez((P - aa - 0.08) / 0.2) * 0.8; }
+  }
+  const press = taps.some(q => Math.abs(P - q[2]) < 0.045) ? 1 : 0;
+  H.hand(hx + lift * 9, hy + lift * 11, { press, size: 0.8, alpha: H.still ? 1 : c01(Math.min(H.p / 0.08, (1 - H.p) / 0.08)) });
+}
+// 一格圖解：天空＋（木牌）＋氣球，手依序點下去
+// o = { th, sign(n, P, cy), bs: [氣球…（dx 會被風吹著走、rise 往上飄多少）], taps: [{ i, at, ok: false 戳錯（晃一下＋✗）, keep: true 只選起來、also: [一起破的] }], under(P, n), extra(P, n) }
+// n＝已經戳對幾下；靜止圖（減少動態）畫最後一下正要按下去的樣子
+function howScene(o) {
+  return (g, H) => howDraw(g, H, () => {
+    const taps = o.taps || [], P = H.still ? (taps.length ? taps[taps.length - 1].at - 0.01 : 0.6) : H.p;
+    const n = taps.filter(q => q.ok !== false && !q.keep && P >= q.at).length;
+    const pos = (b, p) => [b.x + (b.dx || 0) * p, b.y - (b.rise == null ? 3 : b.rise) * p];
+    howSky(o.th);
+    if (o.under) o.under(P, n);
+    o.bs.forEach((b, i) => {
+      const [bx, by] = pos(b, P), hit = taps.filter(q => q.i === i && P >= q.at), last = hit[hit.length - 1];
+      const popAt = taps.find(q => P >= q.at && q.ok !== false && !q.keep && (q.i === i || (q.also && q.also.includes(i))));
+      if (popAt) { howPop(bx, by, (P - popAt.at) / 0.38, b.ci); return; }
+      const wrong = last && last.ok === false ? P - last.at : -1;
+      howBal({ ...b, x: bx, y: by, wob: wrong >= 0 && wrong < 0.4 ? 1 - wrong / 0.4 : 0, pick: b.pick || taps.some(q => q.keep && q.i === i && P >= q.at) });
+      if (wrong >= 0) howNo(bx + (b.r || 12) * 0.95, by - (b.r || 12) * 1.05, wrong);
+    });
+    if (o.sign) howCard(cy => o.sign(n, P, cy));
+    if (o.extra) o.extra(P, n);
+    if (taps.length) howTapSeq(H, taps.map(q => { const b = o.bs[q.i] || q, [bx, by] = b === q ? [q.x, q.y] : pos(b, q.at); return [bx + 1, by + 2, q.at]; }), P);
+  });
+}
+// 遊戲裡的東西照遊戲的大小畫，再整個縮小放進格子
+function inScale(px, py, s, fn) { x.save(); x.translate(px, py); x.scale(s, s); fn(); x.restore(); }
+// 一串氣球：k 顆、已經破了 popped 顆
+function howBunch(cx, cy, k, popped, cols, r = 8) {
+  const off = BUNCH[k], ky = cy + r * 2.6;
+  for (let i = popped; i < k; i++) { const o = off[i]; x.strokeStyle = 'rgba(100,95,120,.75)'; x.lineWidth = 0.8; x.beginPath(); x.moveTo(cx + o[0] * r, cy + o[1] * r + r * 1.1); x.quadraticCurveTo(cx + o[0] * r * 0.4, ky - r * 0.5, cx, ky); x.stroke(); }
+  stringLine(cx, ky, r * 1.2, 0, 'rgba(100,95,120,.75)', 0.9, 0);
+  x.fillStyle = '#ff6f9a'; for (const sd of [-1, 1]) { x.beginPath(); x.ellipse(cx + sd * 2.4, ky, 2.4, 1.4, sd * 0.4, 0, 7); x.fill(); }
+  [...Array(k).keys()].filter(i => i >= popped).sort((a, b) => off[a][1] - off[b][1]).forEach(i => blit(sprite(cols[i], r, 'b'), cx + off[i][0] * r, cy + off[i][1] * r));
+}
+const howSignBal = (ci, cx, cy, r = 7, sh = 'o', st = 'b', deco = 0) => blit(sprite(ci, r, st, sh, deco), cx, cy + (sh === 'bunny' ? r * 0.4 : 0));
+// 開始畫面：點氣球就砰 → 看木牌，只戳一樣顏色的 → 禮物掉下來，拖噗噗用籃子接 → ⭐
+const HOW_POP = howScene({ th: 'day', bs: [{ ci: 0, x: 50, y: 58, r: 15, face: 1, rise: 5 }], taps: [{ i: 0, at: 0.42 }],
+  extra: (P, n) => { if (n) for (let i = 0; i < 3; i++) { const k = c01((P - 0.5) / 0.45); if (k > 0 && k < 1) H_STAR(30 + i * 20, 40 - k * 14 - (i === 1 ? 6 : 0), 3.6, 1 - k); } } });
+function H_STAR(cx, cy, r, a = 1) { x.save(); x.globalAlpha = a; star(cx, cy, r, '#ffd23f', '#b88400'); x.restore(); }
+const HOW_COLOR = howScene({ th: 'day',
+  sign: (n, P, cy) => { howSignBal(0, 34, cy, 7.5); howDots(62, cy, 3, n); },
+  bs: [{ ci: 2, x: 28, y: 62, r: 12, face: 0 }, { ci: 0, x: 72, y: 56, r: 12, face: 1 }, { ci: 1, x: 50, y: 80, r: 10 }], taps: [{ i: 1, at: 0.45 }] });
+const HOW_GIFT = (g, H) => howDraw(g, H, () => {   // 戳破綁禮物的氣球 → 禮物撐著小傘掉下來 → 拖噗噗過去用頭上的籃子接
+  howSky('day');
+  const P = H.still ? 0.9 : H.p, at = 0.18, fall = ez((P - at - 0.05) / 0.52), caught = P > 0.76, hx = 22 + 28 * ez((P - 0.3) / 0.32), gy = 50 + fall * 26;
+  if (P < at) howBal({ ci: 4, x: 50, y: 24, r: 10, gift: true, len: 10 }); else howPop(50, 24, (P - at) / 0.38, 4);
+  inScale(hx, 86, 0.3, () => { MG.puPu(x, 0, 0, 33, caught ? 'love' : 'happy', 0, { arms: 'up', noLeaf: true, hideHorns: true }); basketHat(0, 0, 33); });
+  if (P >= at && !caught) inScale(50, gy, 0.42, () => { parachute(0, 0, 4, c01(fall * 4), Math.sin(t * 5) * 0.2); giftBox(0, 0, 15, 0, Math.sin(t * 5) * 0.2); });
+  if (caught) { inScale(hx, 72, 0.42, () => giftBox(0, 0, 15, 0)); for (let i = 0; i < 3; i++) H_STAR(hx - 12 + i * 12, 56 - c01((P - 0.76) / 0.2) * 6 - (i === 1 ? 4 : 0), 3.4); }
+  if (P < 0.27 && !H.still) howTapSeq(H, [[51, 26, at]], P);
+  else H.drag([[27, 92], [53, 92]], { a: 0.3, b: 0.62, size: 0.8 });
+});
+const HOW = { label: '點氣球就會砰地破掉；看上面的木牌，只戳一樣的；禮物掉下來時拖噗噗去接', panels: [HOW_POP, HOW_COLOR, HOW_GIFT, '⭐'] };
+// 第一次出現新玩法時的說明圖
+const NEWS_HOW = {
+  all: HOW,
+  color: { label: '只戳木牌上那個顏色的氣球；戳到別的顏色只會彈一下', panels: [HOW_COLOR, howScene({ th: 'sunset',
+    sign: (n, P, cy) => { howSignBal(0, 34, cy, 7.5); howDots(62, cy, 3, n); },
+    bs: [{ ci: 2, x: 30, y: 56, r: 12, face: 0 }, { ci: 0, x: 72, y: 62, r: 12, face: 1 }], taps: [{ i: 0, at: 0.3, ok: false }, { i: 1, at: 0.7 }] }), '⭐'] },
+  swap: { label: '戳了幾個以後，木牌上的顏色會換', panels: [howScene({ th: 'night',
+    sign: (n, P, cy) => { const ci = n ? 2 : 0, f = n ? c01(1 - (P - 0.36) / 0.2) : 0; if (f > 0) { x.strokeStyle = `rgba(255,138,0,${f})`; x.lineWidth = 2.2; x.beginPath(); x.roundRect(13, 5, 74, 20, 6); x.stroke(); } howSignBal(ci, 34, cy, 7.5, 'o', 'n'); howTxt('🔄', 64, cy + 1, 11); },
+    bs: [{ ci: 0, x: 28, y: 58, r: 12, st: 'n' }, { ci: 2, x: 72, y: 54, r: 12, st: 'n' }, { ci: 0, x: 52, y: 80, r: 10, st: 'n' }], taps: [{ i: 0, at: 0.3 }, { i: 1, at: 0.72 }] }), '⭐'] },
+  order: { label: '照 1、2、3 的順序戳有數字的氣球', panels: [howScene({ th: 'day',
+    sign: (n, P, cy) => { for (let i = 0; i < 3; i++) { const cx = 34 + i * 16, done = i < n, nx = i === n; x.fillStyle = done ? PAL[i][2] : '#fff'; x.strokeStyle = nx ? '#ff8a00' : done ? PAL[i][4] : '#e2c890'; x.lineWidth = nx ? 1.8 : 1.1; x.beginPath(); x.arc(cx, cy, 6, 0, 7); x.fill(); x.stroke(); howTxt(String(i + 1), cx, cy + 0.5, 8, done ? '#fff' : nx ? '#d06a00' : '#b8a27a', done ? PAL[i][4] : '#fff'); } },
+    bs: [{ ci: 1, x: 24, y: 64, r: 12, txt: '2' }, { ci: 0, x: 72, y: 50, r: 12, txt: '1' }, { ci: 2, x: 52, y: 80, r: 11, txt: '3' }],
+    taps: [{ i: 1, at: 0.22 }, { i: 0, at: 0.5 }, { i: 2, at: 0.78 }] }), '⭐'] },
+  count: { label: '木牌上寫幾個，就戳幾個氣球，小圓圈一個一個亮起來', panels: [howScene({ th: 'day',
+    sign: (n, P, cy) => { howTxt('3', 24, cy, 15); howDots(58, cy, 3, n, 13, 4.6); },
+    bs: [{ ci: 4, x: 24, y: 60, r: 11 }, { ci: 3, x: 50, y: 46, r: 11 }, { ci: 5, x: 76, y: 62, r: 11 }, { ci: 6, x: 50, y: 80, r: 10 }],
+    taps: [{ i: 0, at: 0.24 }, { i: 1, at: 0.5 }, { i: 2, at: 0.76 }] }), '⭐'] },
+  bunch: { label: '數一數每一串有幾顆，點跟木牌一樣多顆的那一串', panels: [(g, H) => howDraw(g, H, () => {
+    howSky('sunset');
+    const P = H.still ? 0.4 : H.p, at = 0.34, pp = P < at ? 0 : P < at + 0.12 ? 0 : P < at + 0.26 ? 1 : 2;
+    howBunch(28, 56, 3, 0, [2, 4, 3]);
+    if (pp < 2) howBunch(72, 54, 2, pp, [0, 1]);
+    for (let i = 0; i < 2; i++) { const a = at + 0.12 + i * 0.14; if (P > a) howPop(72 + BUNCH[2][i][0] * 8, 54 + BUNCH[2][i][1] * 8, (P - a) / 0.38, i); }
+    howCard(cy => { howTxt('2', 26, cy, 15); blit(sprite(0, 6, 'b'), 54, cy); blit(sprite(1, 6, 'b'), 68, cy); });
+    howTapSeq(H, [[72, 56, at]], P);
+  }), '⭐'] },
+  gift: { label: '戳破綁著禮物的氣球，禮物掉下來時拖噗噗過去，用籃子接住', panels: [HOW_GIFT, '⭐'] },
+  big: { label: '大大氣球要戳三下，每戳一下就變大，最後砰地跑出小氣球', panels: [(g, H) => howDraw(g, H, () => {
+    howSky('sunset');
+    const P = H.still ? 0.58 : H.p, ats = [0.2, 0.42, 0.64], hits = ats.filter(a => P >= a).length, s = 1 + Math.min(2, hits) * 0.12;
+    if (hits < 3) {
+      const r = 17 * s, w = hits && P - ats[hits - 1] < 0.25 ? 1 - (P - ats[hits - 1]) / 0.25 : 0;
+      howBal({ ci: 0, x: 50, y: 56, r, wob: w, len: 12 });
+      for (let i = 0; i < 3; i++) star(50 - r * 0.32 + i * r * 0.32, 56 + r * 0.5, r * 0.12, i < hits ? '#ffd23f' : 'rgba(255,255,255,.6)', i < hits ? '#b88400' : 'rgba(0,0,0,.2)');
+    } else {
+      const k = c01((P - ats[2]) / 0.36); howPop(50, 56, k, 0);
+      for (let i = 0; i < 4; i++) { const kk = ez((P - ats[2]) / 0.3); howBal({ ci: [1, 2, 3, 6][i], x: 50 + (i - 1.5) * 15 * kk, y: 58 - kk * 14 - (i % 2) * 6, r: 7 }); }
+    }
+    howTapSeq(H, ats.map(a => [52, 54, a]), P);
+    for (let i = 0; i < 3; i++) { x.fillStyle = i < hits ? '#ff8a1c' : 'rgba(255,255,255,.8)'; x.strokeStyle = '#fff'; x.lineWidth = 1.2; x.beginPath(); x.arc(10 + i * 9, 10, 3.4, 0, 7); x.fill(); x.stroke(); }
+  }), '⭐'] },
+  rescue: { label: '戳破載著小動物的氣球，小動物撐著小傘飄下來，走回家', panels: [(g, H) => howDraw(g, H, () => {
+    howSky('day');
+    const P = H.still ? 0.19 : H.p, at = 0.2, fall = ez((P - at - 0.04) / 0.38), walk = ez((P - 0.66) / 0.26), fx = 40 + walk * 30, fy = 40 + fall * 38;
+    inScale(84, 90, 0.36, () => { x.fillStyle = '#fff6e2'; x.strokeStyle = '#c98a4a'; x.lineWidth = 2; x.beginPath(); x.roundRect(-27, -44, 54, 44, 4); x.fill(); x.stroke(); x.fillStyle = '#ff7a6a'; x.strokeStyle = '#b8423a'; x.beginPath(); x.moveTo(-35, -40); x.quadraticCurveTo(0, -84, 35, -40); x.closePath(); x.fill(); x.stroke(); x.fillStyle = '#b86a3a'; x.beginPath(); x.moveTo(-9, 0); x.lineTo(-9, -18); x.arc(0, -18, 9, Math.PI, 0); x.lineTo(9, 0); x.closePath(); x.fill(); });
+    if (P < at) { howBal({ ci: 1, x: 40, y: 24, r: 12, len: 7 }); inScale(40, 24 + 12 * 1.2 + 7 + 7, 0.55, () => basketWith(0, 0, 24, 'chick', t)); }
+    else {
+      howPop(40, 26, (P - at) / 0.38, 1);
+      inScale(fx, fy, 0.95, () => {
+        if (fall < 1) { const cr = 24; x.strokeStyle = '#7a5a3a'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(0, -34); x.lineTo(0, -10); x.stroke(); const cols = [PAL[0][2], '#ffffff', PAL[1][2], '#ffffff']; for (let i = 0; i < 4; i++) { x.fillStyle = cols[i]; x.beginPath(); x.moveTo(0, -34 - cr * 0.7); x.arc(0, -34, cr, Math.PI + i * Math.PI / 4, Math.PI + (i + 1) * Math.PI / 4); x.closePath(); x.fill(); } }
+        friendBody(0, 0, 10, 'chick', 'happy', walk > 0 && walk < 1 ? t * 11 : 0, fall >= 1 && walk <= 0 ? 1 : 0);
+      });
+      if (walk >= 1) for (let i = 0; i < 2; i++) H_STAR(70 + i * 12, 56 - (i * 4), 3.4);
+    }
+    if (P < 0.3 || H.still) howTapSeq(H, [[41, 28, at]], P);
+  }), '⭐'] },
+  shape: { label: '只戳木牌上那個形狀的氣球，什麼顏色都可以', panels: [howScene({ th: 'sunset',
+    sign: (n, P, cy) => { howSignBal(Math.floor(t * 1.5) % 7, 34, cy + 0.5, 7, 'h'); howDots(62, cy, 2, n, 11, 4); },
+    bs: [{ ci: 2, x: 26, y: 54, r: 11, sh: 's' }, { ci: 0, x: 72, y: 50, r: 11, sh: 'h', face: 1 }, { ci: 3, x: 48, y: 80, r: 10 }, { ci: 1, x: 28, y: 82, r: 10, sh: 'h' }],
+    taps: [{ i: 1, at: 0.32 }, { i: 3, at: 0.7 }] }), '⭐'] },
+  pattern: { label: '看木牌上的規律，問號那裡接下來是哪一個，就戳那一個', panels: [howScene({ th: 'day',
+    sign: (n, P, cy) => { [0, 2, 0].forEach((ci, i) => blit(sprite(ci, 6, 'b'), 24 + i * 14, cy)); if (n) blit(sprite(2, 6, 'b'), 66, cy); else { x.fillStyle = '#fff7e0'; x.strokeStyle = '#ff8a00'; x.lineWidth = 1.4; x.setLineDash([2, 1.6]); x.beginPath(); x.arc(66, cy, 6, 0, 7); x.fill(); x.stroke(); x.setLineDash([]); howTxt('?', 66, cy + 0.5, 9); } },
+    bs: [{ ci: 0, x: 28, y: 62, r: 12 }, { ci: 2, x: 72, y: 56, r: 12, face: 1 }], taps: [{ i: 0, at: 0.3, ok: false }, { i: 1, at: 0.66 }] }), '⭐'] },
+  row: { label: '綁在同一條彩帶上的一排氣球，全部戳破就算一排', panels: [howScene({ th: 'day',
+    under: (P, n) => { if (n < 3) { x.strokeStyle = '#d0507a'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(20, 66); x.quadraticCurveTo(50, 76 - P * 3, 80, 66); x.stroke(); } },
+    bs: [{ ci: 0, x: 26, y: 50, r: 10, len: 14 }, { ci: 1, x: 50, y: 52, r: 10, len: 14, sh: 'h' }, { ci: 2, x: 74, y: 50, r: 10, len: 14 }],
+    taps: [{ i: 0, at: 0.22 }, { i: 1, at: 0.44 }, { i: 2, at: 0.66 }],
+    extra: (P, n) => { if (n >= 3) { const k = c01((P - 0.66) / 0.34); x.save(); x.globalAlpha = 1 - k * 0.7; for (let i = 0; i < 6; i++) { const fx = 24 + i * 10, fy = 68 - k * 30 - Math.sin(i) * 4; x.fillStyle = CONF[i]; x.beginPath(); x.moveTo(fx - 3, fy); x.lineTo(fx + 3, fy); x.lineTo(fx + Math.sin(t * 6 + i), fy + 6); x.closePath(); x.fill(); } x.restore(); } } }), '⭐'] },
+  song: { label: '每個顏色是一個音，照木牌上的順序戳，就會彈出一首歌', panels: [howScene({ th: 'day',
+    sign: (n, P, cy) => { [0, 1].forEach((ci, i) => { const cx = 40 + i * 20, done = i < n, nx = i === n; x.fillStyle = done ? PAL[ci][2] : nx ? PAL[ci][1] : '#fff'; x.strokeStyle = nx ? '#ff8a00' : PAL[ci][3]; x.lineWidth = nx ? 1.8 : 1.1; x.beginPath(); x.arc(cx, cy, 6.5, 0, 7); x.fill(); x.stroke(); if (done) howTxt('♪', cx, cy + 0.5, 8, '#fff', PAL[ci][4]); }); },
+    bs: [{ ci: 0, x: 28, y: 60, r: 12, txt: 'Do' }, { ci: 1, x: 72, y: 56, r: 12, txt: 'Mi' }, { ci: 2, x: 50, y: 82, r: 10, txt: 'Sol' }],
+    taps: [{ i: 0, at: 0.3 }, { i: 1, at: 0.66 }],
+    extra: (P) => { for (const [nx, at] of [[28, 0.3], [72, 0.66]]) { const k = c01((P - at) / 0.4); if (k > 0 && k < 1) { x.save(); x.globalAlpha = 1 - k; x.textAlign = 'center'; x.textBaseline = 'middle'; howTxt('♪', nx + Math.sin(k * 9) * 3, 54 - k * 20, 12, '#c060ff'); x.restore(); } } } }), '⭐'] },
+  twin: { label: '先戳一個氣球，再戳長得一模一樣的另一個，兩個一起破；不一樣的只會晃一下', panels: [
+    howScene({ th: 'day',
+      sign: (n, P, cy) => { const pk = P >= 0.3 && !n; howSignBal(0, 26, cy + 0.5, 6.5, 'h'); x.globalAlpha = pk ? 0.4 : 1; howSignBal(0, 40, cy + 0.5, 6.5, 'h'); x.globalAlpha = 1; if (pk) howTxt('?', 40, cy + 0.5, 9); howDots(66, cy, 2, n, 11, 4); },
+      bs: [{ ci: 0, x: 24, y: 60, r: 11, sh: 'h', face: 1 }, { ci: 2, x: 52, y: 46, r: 11 }, { ci: 0, x: 76, y: 66, r: 11, sh: 'h', face: 1 }],
+      taps: [{ i: 0, at: 0.3, keep: true }, { i: 2, at: 0.68, also: [0] }] }),
+    howScene({ th: 'night',
+      sign: (n, P, cy) => { howSignBal(1, 26, cy + 0.5, 6.5, 's', 'n'); x.globalAlpha = n ? 1 : 0.4; howSignBal(1, 40, cy + 0.5, 6.5, 's', 'n'); x.globalAlpha = 1; if (!n) howTxt('?', 40, cy + 0.5, 9); },
+      bs: [{ ci: 1, x: 26, y: 56, r: 11, sh: 's', st: 'n', pick: true }, { ci: 1, x: 72, y: 50, r: 11, st: 'n' }, { ci: 1, x: 56, y: 78, r: 11, sh: 's', st: 'n' }],
+      taps: [{ i: 1, at: 0.32, ok: false }, { i: 2, at: 0.7, also: [0] }] }), '⭐'] },
+  size: { label: '照木牌的順序戳：先戳最大的，再戳中的，最後戳最小的；有時候從小的開始', panels: [
+    howScene({ th: 'day', sign: (n, P, cy) => howSizes([0, 1, 2], n, cy),
+      bs: [{ ci: 3, x: 22, y: 76, r: 7 }, { ci: 0, x: 68, y: 56, r: 16 }, { ci: 4, x: 32, y: 48, r: 11 }],
+      taps: [{ i: 1, at: 0.22 }, { i: 2, at: 0.48 }, { i: 0, at: 0.74 }] }),
+    howScene({ th: 'snow', sign: (n, P, cy) => howSizes([2, 1, 0], n, cy),
+      bs: [{ ci: 2, x: 70, y: 48, r: 7 }, { ci: 5, x: 30, y: 54, r: 16 }, { ci: 6, x: 66, y: 76, r: 11 }],
+      taps: [{ i: 0, at: 0.22 }, { i: 2, at: 0.48 }, { i: 1, at: 0.74 }] }), '⭐'] },
+  wind: { label: '起風了，氣球會被吹著左右飄，看清楚再戳', panels: [howScene({ th: 'day',
+    under: (P) => { x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 1.6; x.lineCap = 'round'; for (const [sx, sy] of [[10, 40], [30, 70], [4, 58]]) { const xx = ((sx + P * 60) % 110) - 10; x.beginPath(); x.moveTo(xx, sy); x.quadraticCurveTo(xx + 8, sy - 3, xx + 16, sy); x.stroke(); } },
+    bs: [{ ci: 4, x: 24, y: 56, r: 12, dx: 30, face: 1 }, { ci: 1, x: 48, y: 78, r: 10, dx: 24 }], taps: [{ i: 0, at: 0.55 }] }), '⭐'] },
+  sea: { label: '在海底戳破泡泡，裡面的小魚就會游出來', panels: [howScene({ th: 'sea',
+    bs: [{ ci: 4, x: 50, y: 58, r: 15, st: 's', rise: 6 }, { ci: 2, x: 22, y: 80, r: 9, st: 's' }], taps: [{ i: 0, at: 0.36 }],
+    extra: (P, n) => { if (n) { const k = c01((P - 0.36) / 0.6); fishShape(x, 50 + k * 36, 56 - k * 4 + Math.sin(k * 12) * 2, 6.5, PAL[4], 1); } } }), '⭐'] },
+  party: { label: '大派對：每一種氣球都戳破', panels: [howScene({ th: 'party',
+    bs: [{ ci: 0, x: 26, y: 58, r: 12, face: 1 }, { ci: 2, x: 72, y: 46, r: 11, gift: true, len: 8 }, { ci: 3, x: 54, y: 80, r: 10, sh: 'h' }],
+    taps: [{ i: 0, at: 0.24 }, { i: 1, at: 0.5 }, { i: 2, at: 0.76 }] }), '⭐'] },
+  surprise: { label: '有些氣球裡藏著小驚喜：戳破看看會跑出什麼', panels: [howScene({ th: 'day',
+    bs: [{ ci: 6, x: 50, y: 56, r: 15, face: 1, rise: 4 }], taps: [{ i: 0, at: 0.34 }],
+    extra: (P, n) => { if (!n) return; const k = c01((P - 0.36) / 0.6), bx = 50 + k * 22 + Math.sin(k * 10) * 4, by = 54 - k * 28, fl = Math.abs(Math.sin(t * 14)); x.save(); x.translate(bx, by); x.scale(1.7, 1.7); x.fillStyle = PAL[4][1]; x.strokeStyle = PAL[4][4]; x.lineWidth = 0.8; for (const sd of [-1, 1]) { x.beginPath(); x.ellipse(sd * 3.6 * (0.4 + fl * 0.6), -1.5, 3.6 * (0.4 + fl * 0.6), 4.2, sd * 0.4, 0, 7); x.fill(); x.stroke(); } x.fillStyle = '#4a3a5a'; x.fillRect(-0.7, -4, 1.4, 7); x.restore(); for (let i = 0; i < 2; i++) { const hk = c01((P - 0.4 - i * 0.1) / 0.5); if (hk > 0 && hk < 1) { x.save(); x.globalAlpha = 1 - hk; x.fillStyle = '#ff5d8a'; heartPath(36 + i * 24, 52 - hk * 22, 5); x.fill(); x.restore(); } } } }), '⭐'] },
+  mix: { label: '好幾個小任務，做完一個就換下一個', panels: [(g, H) => howDraw(g, H, () => {
+    howSky('party');
+    const P = H.still ? 0.9 : H.p, ats = [0.22, 0.5, 0.78], done = ats.filter(a => P >= a).length;
+    [[0, 26, 58, 'o'], [1, 52, 46, 'h'], [2, 76, 62, 's']].forEach(([ci, bx, by, sh], i) => { if (P < ats[i]) howBal({ ci, x: bx, y: by - P * 3, r: 11, sh }); else howPop(bx, by - ats[i] * 3, (P - ats[i]) / 0.38, ci); });
+    howCard(cy => ['🎨', '✋', '💖'].forEach((e, i) => { const cx = 32 + i * 18, d = i < done, cur = i === done; x.fillStyle = d ? '#6fdc83' : cur ? '#fff1c8' : '#fff'; x.strokeStyle = d ? '#2f9a4a' : cur ? '#ff8a00' : '#e2c890'; x.lineWidth = cur ? 1.8 : 1.2; x.beginPath(); x.arc(cx, cy, 7, 0, 7); x.fill(); x.stroke(); if (d) howTxt('✓', cx, cy + 0.5, 9, '#fff', '#2f9a4a'); else H.emoji(e, cx, cy + 0.5, 8); }));
+    howTapSeq(H, [[27, 58 - 0.22 * 3, 0.22], [53, 46 - 0.5 * 3, 0.5], [77, 62 - 0.78 * 3, 0.78]], P);
+  }), '⭐'] },
+};
+// 📏 木牌上的三個框框：order＝這一回的大小順序（0 大、1 中、2 小），做完的塗上顏色
+function howSizes(order, n, cy) {
+  order.forEach((sz, i) => {
+    const cx = 30 + i * 20, r = 5.6 * SZK[sz];
+    if (i) { x.fillStyle = '#e2b866'; x.beginPath(); x.moveTo(cx - 12, cy - 2.5); x.lineTo(cx - 8, cy); x.lineTo(cx - 12, cy + 2.5); x.closePath(); x.fill(); }
+    if (i < n) { blit(sprite(CONF_I[i + 2], Math.max(3, Math.round(r)), 'b'), cx, cy); return; }
+    x.fillStyle = i === n ? '#fff7e0' : 'rgba(255,255,255,.8)'; x.strokeStyle = i === n ? '#ff8a00' : '#e2c890'; x.lineWidth = i === n ? 1.6 : 1; x.setLineDash(i === n ? [] : [2, 1.6]);
+    x.save(); x.translate(cx, cy); balloonPath(x, r); x.fill(); x.stroke(); x.restore(); x.setLineDash([]);
+  });
+}
+
 // ---------- flow ----------
 function setLevel(n) { level = clamp(n | 0, 1, LEVELS.length); LV = LEVELS[level - 1]; bgK = ''; }
 const rest = MG.barButton('休息一下', () => menu());
@@ -2097,7 +2471,9 @@ function start(m, lv) {
   const fresh = newsOf(LV).filter(k => NEWS[k] && !MG.store.get('balloon.seen.' + k, false));
   if (fresh.length) {
     fresh.forEach(k => MG.store.set('balloon.seen.' + k, true));
-    MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
+    // 有說明圖的新玩法，圖畫在最上面（先挑這一關自己的玩法，再挑風、換顏色這些小變化）
+    const extras = ['mix', 'wind', 'swap', 'sea', 'surprise'], pic = [...fresh.filter(k => !extras.includes(k)), ...fresh].find(k => NEWS_HOW[k]);
+    MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: pic ? NEWS_HOW[pic] : null, buttons: [{ label: '開始', on: () => MG.hide() }] });
   }
 }
 function starsOf() { const s = MG.store.get('balloon.stars', {}); return s && typeof s === 'object' ? s : {}; }
@@ -2110,15 +2486,16 @@ function win() {
   const next = level < LEVELS.length ? LEVELS[level] : null;
   if (next) MG.store.set('balloon.pickLevel', level + 1);
   MG.fx.burst(W / 2, H * 0.45, { n: 60, colors: CONF, shape: 'star', speed: 340, up: 200, size: 7, life: 1.2 });
+  const lv0 = level;
   setTimeout(() => {
-    if (state !== 'over') return;
+    if (state !== 'over' || level !== lv0 || MG.panelOpen()) return;   // 已經打開 ☰ 選單或換了一關：不要蓋上去
     MG.panel({
       title: `第 ${level} 關過關！`,
       html: `<div class="big">${'⭐'.repeat(st)}${'<span style="opacity:.25">⭐</span>'.repeat(3 - st)}</div><p>${THEME_E[LV.theme]} ${LV.name} 完成 ^_^${mode === 'timed' ? `　還剩 ${Math.ceil(left)} 秒` : `　用了 ${mmss(t)}`}</p>` +
         (goldN || friendN ? `<p>${goldN ? `找到 🌟 金色氣球 ×${goldN}　` : ''}${friendN ? `救了 🐣 小朋友 ×${friendN}` : ''}</p>` : '') +
         (st < 3 ? '<p>只戳對的氣球，就能拿到三顆星喔！</p>' : '') +
         (next ? `<p>下一關：${THEME_E[next.theme]} ${next.name}</p>` : '<p>全部過關了！你是氣球大王 🎈👑</p>'),
-      buttons: [...(next ? [{ label: '下一關', on: () => start(null, level + 1) }] : []), { label: '再玩一次', alt: !!next, on: () => start() }, { label: '選關卡', alt: true, on: menu }],
+      buttons: [...(next ? [{ label: '下一關', on: () => { MG.stamp('balloon', 'L' + (level + 1)); start(null, level + 1); } }] : []), { label: '再玩一次', alt: !!next, on: () => start() }, { label: '選關卡', alt: true, on: menu }],
     });
   }, 650);
 }
@@ -2128,20 +2505,20 @@ function fail() {
   MG.panel({
     title: '時間到！',
     html: `<div class="big">${prog} / ${goalOf()}</div><p>差一點點！再試一次吧</p><p>🐢 慢慢玩沒有時間限制喔</p>`,
-    buttons: [{ label: '再試一次', on: () => start() }, { label: '🐢 慢慢玩這關', alt: true, on: () => { MG.store.set('balloon.pickMode', 'relax'); start('relax'); } }, { label: '選關卡', alt: true, on: menu }],
+    buttons: [{ label: '再試一次', on: () => start() }, { label: '🐢 慢慢玩這關', alt: true, on: () => { MG.store.set('balloon.pickMode', 'relax'); MG.stamp('balloon', 'Mrelax'); start('relax'); } }, { label: '選關卡', alt: true, on: menu }],
   });
 }
 function goalWords(L) {
   if (L.stages) return `${L.stages.length} 個任務 ${L.stages.map(s => STAGE_E[s.type]).join('→')}`;
   if (L.type === 'song') return `🎵 彈 ${L.song.map(n => NNAME[n]).join(' ')}`;
-  return { all: `戳破 ${L.goal} 個氣球`, color: '只戳木牌上的顏色', order: `照順序 1 → ${L.n}`, count: `數數看 ${L.rounds && L.rounds.join('、')}`, bunch: '找一樣多顆的那一串', gift: `接住 ${L.goal} 個禮物`, big: `戳破 ${L.goal} 個大氣球`, party: '全部戳破！', row: `把 ${L.goal} 排氣球整排戳破`, rescue: `救 ${L.goal} 隻小動物回家`, shape: '只戳木牌上的形狀', pattern: '照規律排排看' }[L.type];
+  return { twin: `找 ${L.goal} 對一樣的氣球`, size: `照大中小的順序 ×${L.rounds && L.rounds.length}`, all: `戳破 ${L.goal} 個氣球`, color: '只戳木牌上的顏色', order: `照順序 1 → ${L.n}`, count: `數數看 ${L.rounds && L.rounds.join('、')}`, bunch: '找一樣多顆的那一串', gift: `接住 ${L.goal} 個禮物`, big: `戳破 ${L.goal} 個大氣球`, party: '全部戳破！', row: `把 ${L.goal} 排氣球整排戳破`, rescue: `救 ${L.goal} 隻小動物回家`, shape: '只戳木牌上的形狀', pattern: '照規律排排看' }[L.type];
 }
 function menu() {
   state = 'ready'; rest.show(false);
   const st = starsOf();
   MG.choose({
-    id: 'balloon', title: '氣球砰砰',
-    html: `<p>彩色氣球飄上來了！點一下就「砰」地破掉。看上面木牌的提示：🎨 找顏色、🔢 照 1、2、3 的順序、✋ 數數看、👀 找一樣多顆的一串、🎁 接禮物、💪 戳三下的大氣球、🐣 救小動物、💖 找形狀、🔁 排排看，還有 🧩 好幾個任務的大關卡、🎵 照顏色彈一首兒歌，🆕 🎏 把綁在彩帶上的一整排氣球戳光！</p><p>🎡 遊樂園、🏖️ 海邊、🏙️ 屋頂…好多地方都有氣球；愛心、星星、小兔子氣球都來了，有些氣球裡還藏著蝴蝶和糖果；找找看 🌟 金色氣球，點點太陽、小鳥和雪人也會有驚喜喔！</p>`,
+    id: 'balloon', title: '氣球砰砰', how: HOW,
+    html: `<p>彩色氣球飄上來了！點一下就「砰」地破掉。看上面木牌的提示：🎨 找顏色、🔢 照 1、2、3 的順序、✋ 數數看、👀 找一樣多顆的一串、🎁 接禮物、💪 戳三下的大氣球、🐣 救小動物、💖 找形狀、🔁 排排看，還有 🧩 好幾個任務的大關卡、🎵 照顏色彈一首兒歌、🎏 把綁在彩帶上的一整排氣球戳光，🆕 👯 找長得一模一樣的雙胞胎、📏 照大中小的順序戳！</p><p>🎡 遊樂園、🏖️ 海邊、🏙️ 屋頂…好多地方都有氣球；愛心、星星、小兔子氣球都來了，有些氣球裡還藏著蝴蝶和糖果；找找看 🌟 金色氣球，點點太陽、小鳥和雪人也會有驚喜喔！</p>`,
     modes: [{ id: 'relax', label: '🐢 慢慢玩', sub: '不限時間・氣球飄比較慢' }, { id: 'timed', label: '⏱ 計時挑戰', sub: '每一關有時間限制' }],
     levels: { count: LEVELS.length, max: LEVELS.length, fresh: n => n >= 42, label: n => `${n}（${THEME_E[LEVELS[n - 1].theme]} ${LEVELS[n - 1].name}：${goalWords(LEVELS[n - 1])}${st[n] ? ' ' + '⭐'.repeat(st[n]) : ''}）`, short: n => `${n}${LEVELS[n - 1].mk || ''}` },
     keys: '用手指（或滑鼠）點氣球　接禮物時在下面左右拖，鍵盤也可以按 <kbd>←</kbd><kbd>→</kbd>',
