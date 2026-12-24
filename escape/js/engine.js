@@ -25,6 +25,7 @@ const ACH = [
   { id: 'arc2', n: '鐘塔又響了', d: '完成第二部「海港鐘塔之旅」。', ic: 'bell' },
   { id: 'train', n: '小小列車長', d: '在行李車用 20 步以內推開貨箱。', ic: 'train' },
   { id: 'c7', n: '燈塔守護者', d: '破解「港口燈塔的怪光」。', ic: 'tower' },
+  { id: 'c8', n: '禮物守護者', d: '破解「貼錯標籤的耶誕禮物」。', ic: 'xtree' },
   { id: 'ladder', n: '一口氣解到底', d: '完成一次「計時連關」。', ic: 'flag' },
   { id: 'ladderGold', n: '連關金牌', d: '在計時連關拿到金牌。', ic: 'medal', ia: 3 },
   { id: 'secret', n: '鐘樓的祕密', d: '在標題畫面發現爺爺藏的小機關。', ic: 'sparkle', hide: 1 },
@@ -339,6 +340,7 @@ function RoomCtrl(room, resume, opt = {}) {
     else if (R.views[v].back === from || (h && !isWall(v))) { const o = h ? (h.c ? `${h.c[0]}px ${h.c[1]}px` : `${h.r[0] + h.r[2] / 2}px ${h.r[1] + h.r[3] / 2}px`) : '500px 312px'; G.trans('in', o); }
     else G.trans('out', '500px 312px');
     C.view = v; G.pan = G.panMax / 2; G.setPan(G.pan, false);
+    if (R.views[v].back) $('#toast').hidden = true; // 拉近看線索時，上一句話不要擋住（紀錄裡還看得到）
     Snd.play(R.views[v].back ? 'step' : 'turn'); C.render();
   };
 
@@ -486,7 +488,7 @@ function bindEngine() {
     if (!ds || e.pointerId !== ds.id) return;
     const dx = e.clientX - ds.x;
     if (!ds.drag && Math.abs(dx) > 9 && Math.abs(dx) > Math.abs(e.clientY - ds.y)) { ds.drag = true; try { wrap.setPointerCapture(e.pointerId); } catch (er) { } }
-    if (ds.drag) { G.setPan(ds.p - dx, false); Store.data.stat.panned = 1; }
+    if (ds.drag) { G.setPan(ds.p - dx, false); Store.data.stat.panned = 1; if (Math.abs(dx) > 40) Guide.dragged(); }
   });
   const up = () => { if (ds && ds.drag) { G._dragged = true; setTimeout(() => G._dragged = false, 80); } ds = null; };
   wrap.addEventListener('pointerup', up); wrap.addEventListener('pointercancel', up);

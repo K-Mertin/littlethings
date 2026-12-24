@@ -184,7 +184,7 @@
       let refl = '';
       for (let p = 0; p < 9; p++) { const x = 80 + (p % 3) * 95, y = 76 + ((p / 3) | 0) * 62, on = s.lan.includes(p); o += `<g data-l="${p}" style="cursor:pointer"><rect x="${x - 44}" y="${y - 58}" width="88" height="60" fill="transparent"/>${lanternG(x, y, on, 0.95)}</g>`; refl += lanternG(x, y, on, 0.95); }
       o += `<g opacity=".5" transform="translate(0 420) scale(1 -1)">${refl}</g><path d="M0 214h640" stroke="#9fc4e8" stroke-opacity=".25" stroke-width="3" stroke-dasharray="20 14"/>`;
-      o += A.txt(160, 404, '水裡的倒影', 15, '#c9d4ee') + `<g transform="translate(400 60)"><rect x="-20" y="-30" width="210" height="190" rx="12" fill="#0f1638"/>${skyDots(V(s).sky, 30, 0, 60, 8)}</g>` + A.txt(505, 190, '天上的星座', 15, '#c9d4ee');
+      o += A.txt(330, 330, '← 水裡的倒影', 18, '#c9d4ee', 'start') + `<g transform="translate(400 60)"><rect x="-20" y="-30" width="210" height="190" rx="12" fill="#0f1638"/>${skyDots(V(s).sky, 30, 0, 60, 8)}</g>` + A.txt(485, 246, '天上的星座', 18, '#e8f0ff');
       return o + `</svg>`;
     };
     const body = G.modal(`<h3>倒影燈籠</h3><p class="sub">點燈籠可以點亮或熄滅。讓<b>水裡的倒影</b>和右邊天上的星座一模一樣。</p><div class="ln">${draw()}</div><p class="msg"></p>`, { w: 620 });

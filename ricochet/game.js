@@ -84,13 +84,19 @@
     dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     vw = innerWidth; vh = innerHeight;
     cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
-    const aw = vw - 16, ah = vh - TOP - BOTTOM;
+    // 橫拿的手機：操作列搬到右邊排成一欄，場地就能用滿下面的高度
+    const bar = isTouch && vh < 480 && vw > vh * 1.55, sar = bar ? (parseFloat(getComputedStyle($('hud')).paddingRight) || 10) - 10 : 0;
+    document.body.classList.toggle('sidebar', bar);
+    const RIGHT = bar ? 146 + sar : 0;
+    const aw = vw - 16 - RIGHT, ah = vh - TOP - (bar ? 10 : BOTTOM);
     portrait = ah > aw * 1.1;
     const MG = Art.MARGIN;                                  // 外框寬度也要放得下
     const ww = (portrait ? C.H : C.W) + MG * 2, wh = (portrait ? C.W : C.H) + MG * 2;
     s = Math.min(aw / ww, ah / wh);
+    if (bar && def && def.tip) s = Math.min(s, Math.max(aw - 166, 300) / ww);   // 有提示的關卡：左邊留位子放提示
     const free = ah - wh * s, tipped = portrait && def && def.tip && def.how;   // 直拿而且這關有圖解：場地往下靠，圖解放在上面空出來的地方，不會蓋住敵人
-    ox = (vw - ww * s) / 2 + MG * s; oy = TOP + (tipped ? free : free / 2) + MG * s;
+    ox = (bar ? vw - RIGHT - 8 - ww * s : (vw - ww * s) / 2) + MG * s; oy = TOP + (tipped ? free : free / 2) + MG * s;
+    if (bar && !(def && def.tip)) ox = (vw - RIGHT - ww * s) / 2 + MG * s;
     const side = Math.floor(ox - MG * s) - 16;                // 橫拿的手機：場地左邊夠寬，提示放在左邊，不要蓋住場地
     $('tip').classList.toggle('side', !portrait && vh < 560 && side >= 150);
     $('tip').classList.toggle('tight', !!tipped && free < 130);   // 螢幕比較短的手機：上面空間不夠，圖解縮小、早一點收起來

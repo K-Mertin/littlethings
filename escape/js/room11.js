@@ -80,7 +80,7 @@
           (s.cardA ? '' : `<path d="M300 344l18-4 4 22-18 4z" fill="#5a3a2a" ${SW2}/><rect x="305" y="349" width="6" height="6" fill="#fffaf0"/>`) + `<path d="M284 356h52l-4 84q-22 8-44 0z" fill="#8c5634" ${SW}/><path d="M284 356h52l-4 84q-22 8-44 0z" fill="url(#p-grainH)" opacity=".6"/><path d="M286 358h48l-3 22q-21 8-42 0z" fill="#a8703f" ${SW2}/><path d="M290 384q20 6 40 0M289 434q21 6 42 0" stroke="#e9d6a8" stroke-width="1.2" stroke-dasharray="3 3" fill="none"/><circle cx="310" cy="380" r="3.5" fill="url(#brass)" ${SW2}/>` + gpDraw(s) +
           lt(s),
         hot: s => [
-          { id: 'gp', r: [690, 230, 230, 230], on: C => onGp(C), use: { blanket: C => { C.take('blanket'); s.blanket = 1; Snd.play('page'); G.toast('你輕輕幫爺爺蓋上毛毯。爺爺在夢裡笑了笑，手鬆開了──掉下來半張卡片！'); C.give('cardB'); } } },
+          { id: 'gp', r: [690, 230, 230, 230], on: C => onGp(C), use: { blanket: C => { C.take('blanket'); s.blanket = 1; Snd.play('page'); G.toast('你輕輕幫爺爺蓋上毛毯。爺爺在夢裡笑了笑，手鬆開了──掉下來半張卡片！'); C.give('cardB', true); } } },
           { id: 'pocket', r: [280, 340, 60, 110], on: C => { if (!s.cardA) { s.cardA = 1; C.give('cardA'); G.toast('座椅背後的置物袋裡，有半張深色的卡片。'); } else G.toast('置物袋裡只剩一份鐵路地圖。'); } },
           { id: 'table', r: [400, 360, 200, 50], on: () => G.read('車上的小報', '藍色特快　今日停靠站\n小鎮站 10:45 → 燈塔站 11:10 → 海港市 11:40\n\n<b>列車長的小遊戲</b>\n「旅客須知」上藏著一句話，\n拿我的<b>鏤空卡</b>蓋上去，\n讓卡片上的「▲ 車頭」轉來轉去，\n照著洞旁邊的編號 1、2、3、4 讀，\n就讀得出來喔！\n\n（鏤空卡被我撕成兩半，藏在車廂裡了，哈哈。──唐列車長）') },
           { id: 'win1', r: [110, 120, 220, 190], t: '窗外的田野和小樹一直往後跑。' },

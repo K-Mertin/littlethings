@@ -15,7 +15,7 @@ const Game = {
     addEventListener('orientationchange', () => setTimeout(() => this.resize(), 200));
     this.resize();
     this.setupTouch();
-    this.setupTitle();
+    this.setupTitle(); Coach.init();
     cv.addEventListener('pointerdown', e => {
       Snd.init();
       if (e.pointerType === 'touch') Input.setTouch(true);
@@ -96,6 +96,7 @@ const Game = {
     const $ = id => document.getElementById(id);
     $('btnNew').onclick = () => { Snd.init(); Snd.play('ok'); this.openSlots('new'); };
     $('btnContinue').onclick = () => { Snd.init(); Snd.play('ok'); this.openSlots('load'); };
+    $('btnHow').onclick = () => { Snd.init(); Snd.play('ok'); HowPics.open(); $('howBack').onclick = () => { Snd.play('cancel'); this.showOv('title'); }; };
     $('slotsBack').onclick = () => { Snd.play('cancel'); this.showOv('title'); };
     $('diffBack').onclick = () => { Snd.play('cancel'); this.openSlots('new'); };
     $('diffGo').onclick = () => { Snd.play('ok'); this.newGame(this.newSlot, this.newDiff); };
@@ -110,10 +111,10 @@ const Game = {
     this.syncMute();
   },
   showOv(id) {
-    for (const s of ['title', 'slots', 'diffs']) document.getElementById(s).hidden = s !== id;
+    for (const s of ['title', 'slots', 'diffs', 'howto']) document.getElementById(s).hidden = s !== id;
     this.titleSel = 0; this.markSel();
   },
-  focusables() { const ov = ['title', 'slots', 'diffs'].map(i => document.getElementById(i)).find(o => !o.hidden); return ov ? [...ov.querySelectorAll('button:not(:disabled),a')].filter(b => !b.classList.contains('tog')) : []; },
+  focusables() { const ov = ['title', 'slots', 'diffs', 'howto'].map(i => document.getElementById(i)).find(o => !o.hidden); return ov ? [...ov.querySelectorAll('button:not(:disabled),a')].filter(b => !b.classList.contains('tog')) : []; },
   markSel() { const f = this.focusables(); f.forEach((b, i) => b.classList.toggle('sel', i === this.titleSel && !Input.touchMode)); },
   showTitle() {
     this.scene = 'title'; document.body.classList.remove('ingame');
@@ -151,10 +152,11 @@ const Game = {
     if (Input.dirPress === 'down' || Input.dirPress === 'right') { this.titleSel = (this.titleSel + 1) % f.length; Snd.play('cursor'); this.markSel(); }
     if (Input.dirPress === 'up' || Input.dirPress === 'left') { this.titleSel = (this.titleSel - 1 + f.length) % f.length; Snd.play('cursor'); this.markSel(); }
     if (Input.pressed.ok) { Snd.init(); const b = f[this.titleSel]; if (b) b.click(); }
-    if (Input.pressed.cancel) { if (!document.getElementById('slots').hidden) document.getElementById('slotsBack').click(); else if (!document.getElementById('diffs').hidden) document.getElementById('diffBack').click(); }
+    if (Input.pressed.cancel) { if (!document.getElementById('howto').hidden) document.getElementById('howBack').click(); else if (!document.getElementById('slots').hidden) document.getElementById('slotsBack').click(); else if (!document.getElementById('diffs').hidden) document.getElementById('diffBack').click(); }
   },
   async newGame(slot, diff) {
     G = Extra.migrate(newGameState(diff)); G.slot = slot;
+    Coach.begin();
     Store.data.lastSlot = slot; Store.save();
     this.enterGame();
     Field.load('maple', 4, 3, 'left', { quiet: true });
@@ -296,6 +298,7 @@ const Game = {
     if (this.scene === 'field') Field.update(dt);
     if (this.scene === 'battle') BScene.update(dt);
     if (G && this.scene !== 'title') G.time += dt;
+    Coach.tick(dt);
     if (this.dawn !== undefined) this.dawn = lerp(this.dawn, this.dawnTarget, Math.min(1, dt * 0.6));
     this.flashWhite = Math.max(0, this.flashWhite - dt * 1.5); this.flashRed = Math.max(0, this.flashRed - dt * 2);
     this.draw();

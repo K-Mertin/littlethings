@@ -31,14 +31,17 @@ await renderer.init();
 const WEBGPU = !!renderer.backend.isWebGPUBackend;
 const HIGH = (params.get('q') || (WEBGPU && !isTouch ? 'high' : 'low')) === 'high';
 const SCALE = +(params.get('scale') || (WEBGPU ? (HIGH ? 1 : 0.6) : 0.4));   // 人數倍率
-renderer.shadowMap.enabled = WEBGPU || HIGH;   // 有影子才像真的（WebGPU 低畫質也開，貼圖小一點） renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = WEBGPU || HIGH;   // 有影子才像真的（WebGPU 低畫質也開，貼圖小一點）
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xa9cde8);
 scene.fog = new THREE.Fog(0xa9cde8, 170, 460);
 const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.5, 1800);
-scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x4f5a38, 1.3));
-const sun = new THREE.DirectionalLight(0xffe6c0, 3.4);   // 偏暖的午後陽光，斜一點影子比較長 sun.position.set(60, 120, 40); scene.add(sun, sun.target);
+scene.add(new THREE.HemisphereLight(0xd6e8ff, 0x4f5a38, 0.6));
+// 偏暖的午後陽光，斜一點影子比較長。天空光和陽光的強度一起調過：太陽 3.4 時草地會發白，現在亮度和原本接近、影子看得清楚
+const sun = new THREE.DirectionalLight(0xffe6c0, 1.5);
+sun.position.set(60, 120, 40); scene.add(sun, sun.target);
 if (WEBGPU || HIGH) { sun.castShadow = true; sun.shadow.mapSize.set(HIGH ? 2048 : 1024, HIGH ? 2048 : 1024); const c = sun.shadow.camera; c.left = c.bottom = -90; c.right = c.top = 90; c.near = 10; c.far = 400; sun.shadow.bias = -0.0006; }
 
 step(0.3, '打造士兵…');
