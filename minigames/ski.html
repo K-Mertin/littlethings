@@ -27,7 +27,8 @@
 <script>
 'use strict';
 MG.init({ id: 'ski', title: '噗噗滑雪', stats: ['level', 'info'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let x = cv.getContext('2d');   // 畫筆（圖解會暫時借去畫小格子，畫完馬上還回來）
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const TAU = Math.PI * 2;
 const EMO = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
@@ -84,8 +85,17 @@ const LEVELS = [
   { nm: '夕陽載朋友', mk: '🌅', th: 'sunset', veh: 'sled', goal: 'buddy', n: 6, chase: 1, mogul: 1, obs: 0.75 },
   { nm: '森林大雪球', mk: '🏆', th: 'forest', goal: 'roll', n: 18, snowman: 1, ice: 1, lift: 1, obs: 0.85, final: 1 },
   { nm: '極光大決賽', mk: '👑', th: 'aurora', goal: 'color', n: 16, gw: 98, three: 1, ride: 1, ramp: 1, snowman: 1, obs: 0.85, final: 1 },
+  // ---- 41–48：新玩法 🎁 送禮物（小房子在雪道兩邊，滑到前面點一下畫面，禮物就飛進煙囪）----
+  { nm: '送禮物', mk: '🎁', th: 'day', goal: 'gift', n: 6, obs: 0.3 },
+  { nm: '森林送禮物', mk: '🎄', th: 'forest', goal: 'gift', n: 8, obs: 0.5 },
+  { nm: '雪橇送禮物', mk: '🛷', th: 'day', veh: 'sled', goal: 'gift', n: 8, mogul: 1, obs: 0.5 },
+  { nm: '平安夜送禮物', mk: '🌙', th: 'night', goal: 'gift', n: 8, snow: 1, obs: 0.5 },
+  { nm: '薑餅屋送禮物', mk: '🍪', th: 'candy', goal: 'gift', n: 10, ice: 1, obs: 0.6 },
+  { nm: '滑雪板送禮物', mk: '🏂', th: 'sunset', veh: 'board', goal: 'gift', n: 10, rail: 1, obs: 0.6 },
+  { nm: '大雪球送禮物', mk: '🌨️', th: 'day', goal: 'gift', n: 10, chase: 1, snow: 1, obs: 0.65 },
+  { nm: '極光聖誕夜', mk: '🎅', th: 'aurora', goal: 'gift', n: 12, ramp: 1, snowman: 1, lift: 1, obs: 0.75, final: 1 },
 ];
-const GOAL_IC = { stars: '⭐', gates: '⛳', tricks: '🤸', follow: '💗', lantern: '🏮', race: '🏁', color: '🎨', buddy: '🙋', balloon: '🎈', roll: '☃️' };
+const GOAL_IC = { stars: '⭐', gates: '⛳', tricks: '🤸', follow: '💗', lantern: '🏮', race: '🏁', color: '🎨', buddy: '🙋', balloon: '🎈', roll: '☃️', gift: '🎁' };
 const NIGHT = () => LV.th === 'night' || LV.th === 'aurora';
 // the first time a new way to play shows up, a small panel explains it once
 const NEWS = {
@@ -108,11 +118,13 @@ const NEWS = {
   roll: ['☃️', '雪球滾大大', '噗噗推著一顆雪球！滑過<b>白白的雪堆</b>雪球就會變大，大雪球比較胖，要小心繞過樹喔。'],
   candy: ['🍭', '糖果雪山', '這座山的樹是棒棒糖、石頭是軟糖，雪是草莓牛奶色的！'],
   aurora: ['🌌', '極光', '天空有彩色的極光在跳舞，晚上的山變得好漂亮！'],
+  gift: ['🎁', '送禮物', '雪道旁邊的小房子在等禮物！小房子快到的時候（煙囪會亮亮的），<b>點一下畫面</b>，禮物就會飛進煙囪，住在裡面的朋友會出來說謝謝。'],
 };
 const newsOf = L => [
   'ski', L.lift && 'lift', L.goal === 'gates' && 'gates', (L.goal === 'tricks' || L.ramp) && 'ramp', L.snowman && 'snowman', L.goal === 'follow' && 'penguin',
   L.ice && 'ice', L.veh === 'sled' && 'sled', L.goal === 'race' && 'race', L.chase && 'chase', L.goal === 'lantern' && 'night', L.veh === 'board' && 'board', L.path && 'path',
   L.goal === 'color' && 'color', L.goal === 'buddy' && 'buddy', L.ride && 'ride', L.goal === 'roll' && 'roll', L.th === 'candy' && 'candy', L.th === 'aurora' && 'aurora',
+  L.goal === 'gift' && 'gift',
 ].filter(Boolean);
 
 // colours per theme: snow (light, shade), side powder, shade rgba prefix, pine greens, fence
@@ -255,6 +267,13 @@ function genLevel(n) {
       const by = Y0 + i * sp + R(-30, 30), sd = i % 2 ? 1 : -1, u = clamp(180 + sd * R(70, 125), 42, 318);
       add({ k: 'buddy', u, y: by, kind: kinds[(i + n) % 4], ph: R(0, 6) }); protect(u, by - 190, by + 60, 62);
     }
+  } else if (L.goal === 'gift') {
+    // 🎁 小房子一左一右蓋在雪道邊；房子前面留空，滑過來的時候看得到煙囪
+    const C0 = L.lift ? LIFT_END + 220 : Y0 + 160, N = L.n + 2, sp = (Y1 - 120 - C0) / (N - 1), kinds = ['bunny', 'fox', 'bear', 'peng'];
+    for (let i = 0; i < N; i++) {
+      const hy = C0 + i * sp + R(-20, 20), sd = i % 2 ? 1 : -1, u = sd < 0 ? R(62, 72) : R(288, 298);
+      add({ k: 'house', u, y: hy, sd, r: 30, kind: kinds[(i + n) % 4], ph: R(0, 6) }); protect(u, hy - 300, hy + 70, 74);
+    }
   } else if (L.goal === 'roll') {
     // ☃️ 一堆一堆的雪，讓雪球越滾越大
     const m = Math.ceil(L.n * 1.3), groups = Math.ceil(m / 3), sp = (Y1 - Y0) / groups;
@@ -331,7 +350,7 @@ function reset() {
   const G = genLevel(level);
   S = { O: G.O, len: G.len, pc: G.pc, pp: G.pp, v: 0, t: 0, ph: 'ready', readyT: 0.85, liftT: 0, hopT: 0, camOff: 0, stars: 0, gates: 0, gcombo: 0, tricks: 0, hearts: 0, lit: 0, bumps: 0, chain: 0, chainT: 0,
     trk: [], finT: 0, cocoa: 0, winShown: false, place: 1, order: [], stopY: G.len + 235, stopU: 128, rampZ: 0, grindSnd: 0, peng: null, riv: [], ball: null, flyers: [],
-    liftEnd: G.liftEnd, rideY: 0, cgood: 0, cbad: 0, hatC: -1, riders: [], balloons: 0, size: 0, rb: 0 };
+    liftEnd: G.liftEnd, rideY: 0, cgood: 0, cbad: 0, hatC: -1, riders: [], balloons: 0, size: 0, rb: 0, given: 0, presents: [] };
   if (LV.lift) { S.ph = 'lift'; hero.u = LIFT_U; }
   if (LV.ride) { S.ph = 'ride'; S.rideY = G.liftEnd - 40; hero.u = LIFT_U; }
   if (LV.goal === 'color') { const r0 = G.O.find(o => o.k === 'crow'); S.hatC = r0 ? r0.tgt : 0; }
@@ -358,7 +377,7 @@ function showNews() {
   if (!fresh.length) return;
   fresh.forEach(k => MG.store.set('ski.seen.' + k, true));
   MG.sfx('sparkle'); drag = null;
-  MG.panel({ title: fresh.map(k => NEWS[k][1]).join('＋'), html: fresh.map(k => `<div class="sk-new"><b class="ic">${NEWS[k][0]}</b><p>${NEWS[k][2]}</p></div>`).join(''), buttons: [{ label: '出發！', on: () => MG.hide() }] });
+  MG.panel({ title: fresh.map(k => NEWS[k][1]).join('＋'), html: fresh.map(k => `<div class="sk-new"><b class="ic">${NEWS[k][0]}</b><p>${NEWS[k][2]}</p></div>`).join(''), how: newsHow(fresh), buttons: [{ label: '出發！', on: () => MG.hide() }] });
 }
 function hud() { MG.stat('level', `第 ${level} 關`); MG.stat('info', `⭐ ${S ? S.stars : 0}`); }
 
@@ -448,6 +467,7 @@ function update(dt) {
   // things on the slope
   forRange(py - 60, hero.y + 60, o => interact(o, py));
   if (LV.goal === 'roll') rollBall(py);
+  if (S.presents.length) stepGifts();
   if (hero.air <= 0) hero.z = S.rampZ;
   if (hero.grind) { S.grindSnd -= dt; if (S.grindSnd <= 0) { S.grindSnd = 0.11; MG.sfx('tick'); } if (Math.random() < 0.6) burst(sx(hero.u), hero.y, { n: 1, z: 10, colors: ['#ffe066', '#fff6b0', '#ffffff'], speed: 90, up: 60, size: 2.4, life: 0.35 }); if (hero.y >= hero.grind.y2) endGrind(); }
   // tracks and spray
@@ -486,7 +506,7 @@ function interact(o, py) {
     case 'buddy': if (!o.got && hero.tumble <= 0 && Math.abs(hero.y - o.y) < 36 && dxp < 52) pickBuddy(o); break;
     case 'balloon': if (!o.air && !o.got && Math.abs(hero.y - o.y) < 30 && dxp < 34) getBalloon(o); break;
     case 'star': case 'heart': if (!o.got && (o.k !== 'heart' || o.vis) && Math.abs(hero.y - o.y) < 28 && dxp < 30) collect(o); break;
-    case 'tree': case 'rock': case 'snowman':
+    case 'tree': case 'rock': case 'snowman': case 'house':
       if (hero.air <= 0 && hero.tumble <= 0 && hero.inv <= 0 && !hero.grind && Math.abs(hero.y - o.y) < o.r + 8 && dxp < o.r + 12) bump(o); break;
   }
 }
@@ -507,6 +527,7 @@ function tap(p) {
   if (state !== 'play' || MG.panelOpen() || !S) return;
   if (S.ph === 'lift') { S.liftT = Math.max(S.liftT, LIFT_DUR - 0.02); return; }
   if (S.ph === 'ride') { if (!tapBalloon(p)) snd('tick'); return; }
+  if (LV.goal === 'gift') { const o = giftTarget(); if (o) { throwGift(o); return; } }
   if (hero.air > 0.1 && hero.big && !hero.trick && hero.tricksJ < 3) {
     const tk = TRICKS[S.tricks % TRICKS.length];
     hero.trick = { k: tk[0], t: 0 }; hero.tricksJ++; S.tricks++;
@@ -575,7 +596,7 @@ function rollBall(py) {
   forRange(pby - rb - 40, by + rb + 20, o => {
     const dxp = Math.abs(hero.u - o.u) * KX;
     if (o.k === 'pile') { if (!o.got && Math.abs(o.y - by) < rb * 0.7 + 18 && dxp < rb + 20) growBall(o); }
-    else if ((o.k === 'tree' || o.k === 'rock' || o.k === 'snowman') && hero.air <= 0 && hero.tumble <= 0 && hero.inv <= 0 && Math.abs(o.y - by) < o.r + rb * 0.55 && dxp < o.r + rb * 0.85) {
+    else if ((o.k === 'tree' || o.k === 'rock' || o.k === 'snowman' || o.k === 'house') && hero.air <= 0 && hero.tumble <= 0 && hero.inv <= 0 && Math.abs(o.y - by) < o.r + rb * 0.55 && dxp < o.r + rb * 0.85) {
       bump(o);
       if (mode === 'fast' && S.size > 0) { S.size--; heroPop('Oops 💦', '#5a8ad0', 0.9); }
       burst(sx(hero.u), by, { n: 22, z: rb, speed: 200, up: 160, size: 5, life: 0.8 });
@@ -587,6 +608,35 @@ function growBall(o) {
   MG.sfx('place'); MG.sfx('match', Math.min(8, 1 + S.size % 8)); if (S.size % 5 === 0) { snd('sparkle'); heroPop(MG.praise(Math.min(5, S.size / 5 + 1)), '#2f86d0', 0.9); } else heroPop('Bigger! ☃️', '#2f86d0', 0.7);
   burst(sx(o.u), o.y, { n: 16, z: 10, speed: 140, up: 120, size: 4.5, life: 0.7 });
   hero.sq = 0.25;
+}
+// 🎁 送禮物：前面最近、丟得到的那間小房子（點一下就丟過去）
+const GIFT_T = 0.6;
+const giftReach = () => mode === 'slow' ? [330, 165] : [270, 140];   // 往前多遠（像素）、左右多遠（雪道寬 360）：從雪道中間兩邊都丟得到
+function giftTarget() {
+  if (LV.goal !== 'gift' || S.ph !== 'run' || hero.tumble > 0) return null;
+  const [ahead, side] = giftReach(); let tg = null;
+  forRange(hero.y - 50, hero.y + ahead, o => { if (!tg && o.k === 'house' && !o.got && !o.aim && Math.abs(o.u - hero.u) < side) tg = o; });
+  return tg;
+}
+const chimU = o => o.u - o.sd * 17 / KX;   // 煙囪在屋頂靠雪道中間那一邊（房子圖是固定像素大小）
+function throwGift(o) {
+  o.aim = 1;
+  S.presents.push({ o, u0: hero.u, y0: hero.y, z0: hero.z + 34, t0: t, c: (S.given + S.presents.length) % 4 });
+  MG.sfx('whoosh'); MG.sfx('jump'); hero.mood = 'wink'; hero.moodT = 0.5;
+  heroPop(['Catch! 🎁', 'Here! 🎁', 'Merry! 🎄'][(S.given + S.presents.length) % 3], '#e0405a', 0.8);
+}
+// 飛行中的禮物：拋物線落進煙囪（用世界座標，噗噗往前滑也不會歪）
+const giftPos = g => { const k = clamp((t - g.t0) / GIFT_T, 0, 1); return { k, u: g.u0 + (chimU(g.o) - g.u0) * k, y: g.y0 + (g.o.y - 6 - g.y0) * k, z: g.z0 + (96 - g.z0) * k + Math.sin(Math.PI * k) * 34 }; };
+function stepGifts() {
+  for (const g of S.presents) if (t - g.t0 >= GIFT_T && !g.done) { g.done = 1; deliver(g.o); }
+  S.presents = S.presents.filter(g => !g.done);
+}
+function deliver(o) {
+  o.got = 1; o.t = t; S.given++;
+  MG.sfx('coin'); MG.sfx('match', Math.min(8, S.given + 1)); setTimeout(() => MG.sfx('sparkle'), 160); setTimeout(() => MG.sfx('pop'), 420);
+  if (S.given % 3 === 0) heroPop(MG.praise(Math.min(5, S.given / 3 + 1)), '#e0405a', 0.9);
+  pop(sx(o.u), sy(o.y) - 118, ['Thank you! 💗', 'Yay! 🎁', 'Thanks! 💗'][S.given % 3], '#e0405a', 1.1);
+  burst(sx(chimU(o)), o.y - 6, { n: 16, z: 100, colors: ['#ff8ac2', '#ffd23f', '#ffffff', '#8fe39a'], shape: 'heart', speed: 110, up: 160, grav: 160, size: 4.4, life: 0.9 });
 }
 function gateMiss(o) { o.st = 2; o.t = t; S.gcombo = 0; MG.sfx('miss'); heroPop(MG.WORDS.miss, '#7b8095', 0.8); }
 function collect(o) {
@@ -660,7 +710,7 @@ function hopActor(a, dt, run) {
   forRange(a.y + 8, a.y + 46, o => {
     if (Math.abs(o.u - a.u) * KX > 32) return;
     if (o.k === 'ramp' && a.y + 20 >= o.y - 4) jump = 2;
-    else if ((o.k === 'tree' || o.k === 'rock' || o.k === 'snowman') && !jump) jump = 1;
+    else if ((o.k === 'tree' || o.k === 'rock' || o.k === 'snowman' || o.k === 'house') && !jump) jump = 1;
   });
   if (jump === 2) { a.air = a.airT = 0.9; a.zMax = 44; a.spin = 0.001; }
   else if (jump === 1) { a.air = a.airT = 0.5; a.zMax = 30; }
@@ -684,7 +734,7 @@ function goalPair() {
   switch (LV.goal) {
     case 'gates': return [S.gates, n]; case 'stars': return [S.stars, n]; case 'tricks': return [S.tricks, n];
     case 'follow': return [S.hearts, n]; case 'lantern': return [S.lit, n];
-    case 'color': return [S.cgood, n]; case 'buddy': return [S.riders.length, n]; case 'balloon': return [S.balloons, n]; case 'roll': return [S.size, n];
+    case 'color': return [S.cgood, n]; case 'buddy': return [S.riders.length, n]; case 'balloon': return [S.balloons, n]; case 'roll': return [S.size, n]; case 'gift': return [S.given, n];
     default: return [livePlace(), 0];
   }
 }
@@ -707,6 +757,7 @@ function goalText() {
     case 'buddy': return `載了 🙋 ${a} 個朋友一起滑`;
     case 'balloon': return `摘到 🎈 ${a} 個氣球`;
     case 'roll': return `雪球滾了 ☃️ ${a} 堆雪，堆成大雪人`;
+    case 'gift': return `送了 🎁 ${a} 份禮物給朋友`;
     default: return `比賽第 ${S.place} 名 ${MEDAL[S.place - 1]}`;
   }
 }
@@ -722,7 +773,7 @@ function showWin() {
     html: `<div class="sk-stars">${'★'.repeat(r)}<i>${'★'.repeat(3 - r)}</i></div><p>${LV.mk} ${LV.nm} 完成 ^_^</p><p>${goalText()}${LV.goal !== 'stars' && S.stars ? `，還撿到 ⭐ ${S.stars} 顆星星` : ''}${S.bumps ? '' : '，一次都沒跌倒！'}</p>` +
       (r > old && old ? '<p class="new">比上次更棒！</p>' : '') + '<p>☕ 在小木屋喝熱可可，好暖和～</p>' +
       (next ? `<p>下一關：${next.mk} ${next.nm}</p>` : '<p>你是滑雪小高手！⛷️🏆</p>'),
-    buttons: [...(next ? [{ label: '下一關', on: () => { MG.store.set('ski.pickLevel', level + 1); start(null, level + 1); } }] : []), { label: '再玩一次', alt: !!next, on: () => start() }, { label: '選關卡', alt: true, on: menu }],
+    buttons: [...(next ? [{ label: '下一關', on: () => { MG.store.set('ski.pickLevel', level + 1); MG.stamp('ski', 'L' + (level + 1)); start(null, level + 1); } }] : []), { label: '再玩一次', alt: !!next, on: () => start() }, { label: '選關卡', alt: true, on: menu }],
   });
 }
 
@@ -741,11 +792,17 @@ const endDrag = e => { if (drag === e.pointerId) drag = null; };
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
 addEventListener('keydown', e => {
   if (state !== 'play' || MG.panelOpen()) return;
-  if (e.key === 'ArrowLeft' || e.key === 'a') { keys.add('L'); e.preventDefault(); }
-  else if (e.key === 'ArrowRight' || e.key === 'd') { keys.add('R'); e.preventDefault(); }
-  else if ((e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w') && !e.repeat) { tap(); e.preventDefault(); }
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;   // 大寫鎖定時 A／D／W 也能用
+  if (k === 'ArrowLeft' || k === 'a') { keys.add('L'); e.preventDefault(); }
+  else if (k === 'ArrowRight' || k === 'd') { keys.add('R'); e.preventDefault(); }
+  else if ((k === ' ' || k === 'ArrowUp' || k === 'w') && !e.repeat) { tap(); e.preventDefault(); }
 });
-addEventListener('keyup', e => { if (e.key === 'ArrowLeft' || e.key === 'a') keys.delete('L'); if (e.key === 'ArrowRight' || e.key === 'd') keys.delete('R'); });
+addEventListener('keyup', e => {
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, had = keys.size;
+  if (k === 'ArrowLeft' || k === 'a') keys.delete('L'); if (k === 'ArrowRight' || k === 'd') keys.delete('R');
+  // 放開方向鍵就停在這裡（以前會再多滑 70 步才停）
+  if (had && !keys.size && hero && S && S.ph !== 'fin') hero.tx = clamp(hero.u + hero.vx * 0.06, 20, 340);
+});
 addEventListener('blur', () => keys.clear());
 
 // =====================================================================
@@ -1126,6 +1183,87 @@ function hutSprite() {
     g.strokeStyle = '#5a4a3a'; g.lineWidth = 2; g.beginPath(); g.moveTo(48, 16); g.lineTo(48, 0); g.stroke();
     g.fillStyle = '#3cc46a'; g.beginPath(); g.moveTo(48, 1); g.lineTo(62, 5); g.lineTo(48, 10); g.fill();
   });
+}
+// 🎁 雪道邊的小房子：木屋（糖果山是薑餅屋），煙囪靠雪道中間；lit＝禮物送到了，窗戶亮起來
+function houseSprite(th, sd, lit) {
+  return spr('house' + th + sd + (lit ? 'L' : ''), 104, 112, g => {
+    const candy = th === 'candy', cx = 52 - sd * 17;
+    g.fillStyle = 'rgba(70,100,160,.22)'; g.beginPath(); g.ellipse(56, 104, 46, 8, 0, 0, TAU); g.fill();
+    // 煙囪（在屋頂後面）
+    g.fillStyle = candy ? '#ff7ab8' : '#c0504a'; g.strokeStyle = candy ? '#c2307a' : '#7a2a24'; g.lineWidth = 2;
+    g.beginPath(); g.roundRect(cx - 8, 10, 16, 34, 2); g.fill(); g.stroke();
+    g.strokeStyle = candy ? 'rgba(255,255,255,.7)' : 'rgba(122,42,36,.45)'; g.lineWidth = 1; for (const yy of [18, 26, 34]) { g.beginPath(); g.moveTo(cx - 8, yy); g.lineTo(cx + 8, yy); g.stroke(); }
+    g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(cx, 10, 11, 4.5, 0, 0, TAU); g.fill();
+    // 牆
+    const wg = g.createLinearGradient(16, 0, 88, 0); wg.addColorStop(0, candy ? '#e3a35e' : '#e6ad6e'); wg.addColorStop(1, candy ? '#b8763a' : '#b97a42');
+    g.fillStyle = wg; g.strokeStyle = candy ? '#7a4a1e' : '#6e4626'; g.lineWidth = 2.2; g.beginPath(); g.roundRect(16, 56, 72, 46, 3); g.fill(); g.stroke();
+    if (candy) { g.strokeStyle = '#ffffff'; g.lineWidth = 2.4; g.beginPath(); for (let xx = 18; xx < 88; xx += 8) { g.moveTo(xx, 62); g.quadraticCurveTo(xx + 4, 67, xx + 8, 62); } g.stroke(); }
+    else { g.strokeStyle = 'rgba(110,70,38,.38)'; g.lineWidth = 1.2; for (let yy = 64; yy < 100; yy += 7) { g.beginPath(); g.moveTo(17, yy); g.lineTo(87, yy); g.stroke(); } }
+    // 窗戶
+    for (const wx of [25, 65]) {
+      if (lit) { const rg = g.createRadialGradient(wx + 7, 74, 1, wx + 7, 74, 15); rg.addColorStop(0, 'rgba(255,230,140,.8)'); rg.addColorStop(1, 'rgba(255,200,90,0)'); g.fillStyle = rg; g.beginPath(); g.arc(wx + 7, 74, 15, 0, TAU); g.fill(); }
+      g.fillStyle = lit ? '#ffd86a' : '#4a5a86'; g.strokeStyle = candy ? '#ffffff' : '#6e4626'; g.lineWidth = 2; g.beginPath(); g.roundRect(wx, 67, 14, 14, 2); g.fill(); g.stroke();
+      g.strokeStyle = candy ? '#ffffff' : '#6e4626'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(wx + 7, 67); g.lineTo(wx + 7, 81); g.moveTo(wx, 74); g.lineTo(wx + 14, 74); g.stroke();
+      if (!lit) { g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(wx + 2, 79); g.lineTo(wx + 6, 69); g.lineTo(wx + 8, 69); g.lineTo(wx + 4, 79); g.fill(); }
+      g.fillStyle = '#ffffff'; g.beginPath(); g.ellipse(wx + 7, 82, 9, 2.6, 0, 0, TAU); g.fill();
+    }
+    // 門＋聖誕花圈
+    g.fillStyle = candy ? '#8a4a20' : '#8a4f26'; g.strokeStyle = '#4e2c12'; g.lineWidth = 2; g.beginPath(); g.roundRect(43, 76, 18, 26, [9, 9, 1, 1]); g.fill(); g.stroke();
+    g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(57, 90, 1.8, 0, TAU); g.fill();
+    g.strokeStyle = '#2f9a5a'; g.lineWidth = 3.4; g.beginPath(); g.arc(52, 85, 5.2, 0, TAU); g.stroke();
+    g.fillStyle = '#ff4a5a'; for (const [bx, by] of [[49, 81], [55, 82], [54, 89]]) { g.beginPath(); g.arc(bx, by, 1.3, 0, TAU); g.fill(); }
+    g.beginPath(); g.moveTo(52, 90); g.lineTo(48, 94); g.lineTo(50, 89); g.lineTo(54, 89); g.lineTo(56, 94); g.closePath(); g.fill();
+    // 屋頂＋積雪
+    g.fillStyle = candy ? '#ff8ac2' : '#e0504a'; g.strokeStyle = candy ? '#c2307a' : '#8e2a24'; g.lineWidth = 2.2;
+    g.beginPath(); g.moveTo(6, 60); g.lineTo(52, 24); g.lineTo(98, 60); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(3, 59); g.lineTo(52, 20); g.lineTo(101, 59);
+    for (let i = 0; i < 6; i++) { const x1 = 101 - i * 16.3; g.quadraticCurveTo(x1 - 4, 66 - (i % 2) * 3, x1 - 8, 60); g.quadraticCurveTo(x1 - 12, 56, x1 - 16.3, 59); }
+    g.closePath(); g.fill(); g.strokeStyle = 'rgba(140,170,215,.7)'; g.lineWidth = 1; g.stroke();
+    if (candy) { const sp = ['#ff4f7e', '#4c9cf0', '#ffd23f', '#3cc46a', '#9a72f0']; for (let i = 0; i < 7; i++) { g.save(); g.translate(26 + i * 9, 50 - Math.abs(3 - i) * 5); g.rotate(i * 1.1); g.fillStyle = sp[i % 5]; g.beginPath(); g.roundRect(-3, -1.1, 6, 2.2, 1); g.fill(); g.restore(); } }
+    // 屋簷下的小燈泡
+    const LC = ['#ff5a6a', '#ffd23f', '#4c9cf0', '#3cc46a'];
+    g.strokeStyle = '#2a3348'; g.lineWidth = 1; g.beginPath(); g.moveTo(14, 64); g.quadraticCurveTo(52, 72, 90, 64); g.stroke();
+    for (let i = 0; i < 8; i++) { const k = i / 7, bx = 14 + k * 76, by = 64 + Math.sin(k * Math.PI) * 4.2 + 2; g.fillStyle = LC[i % 4]; g.beginPath(); g.ellipse(bx, by, 2.2, 2.8, 0, 0, TAU); g.fill(); }
+  });
+}
+// 一個綁著蝴蝶結的禮物盒（cx, cy 是盒子中心）
+const GIFTC = [['#ff5a6a', '#b8283a'], ['#4c9cf0', '#1d4f9e'], ['#3cc46a', '#1f7a3d'], ['#b07ae8', '#6a3aa8']];
+function present(cx, cy, s, c, rot = 0) {
+  const C = GIFTC[c % 4];
+  x.save(); x.translate(cx, cy); x.rotate(rot); x.scale(s, s);
+  x.fillStyle = C[0]; x.strokeStyle = C[1]; x.lineWidth = 1.8; x.beginPath(); x.roundRect(-10, -7, 20, 16, 2.5); x.fill(); x.stroke();
+  x.beginPath(); x.roundRect(-11.5, -11, 23, 6, 2); x.fill(); x.stroke();
+  x.fillStyle = '#ffd23f'; x.fillRect(-2, -11, 4, 20); x.fillRect(-11, -9.5, 22, 3);
+  x.strokeStyle = '#ffd23f'; x.lineWidth = 3; x.beginPath(); x.ellipse(-5, -14, 5, 3, -0.5, 0, TAU); x.ellipse(5, -14, 5, 3, 0.5, 0, TAU); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.45)'; x.fillRect(-8, -5, 3, 11);
+  x.restore();
+}
+// 小房子＋門口的朋友（送到之後跑出來揮手）＋煙囪冒出的愛心煙
+function drawHouse(o, Y) {
+  const X = sx(o.u), sh = o.hit && t - o.hit < 0.5 ? Math.sin((t - o.hit) * 40) * 2.5 * (1 - (t - o.hit) * 2) : 0;
+  const tg = S.gtg === o, CX = sx(chimU(o)), CY = Y - 96;
+  if (tg) {   // 丟得到了：煙囪後面亮一圈金光
+    const a = 0.45 + Math.sin(t * 9) * 0.25; const rg = x.createRadialGradient(CX, CY, 3, CX, CY, 34); rg.addColorStop(0, `rgba(255,236,140,${a + 0.2})`); rg.addColorStop(1, 'rgba(255,220,100,0)'); x.fillStyle = rg; x.beginPath(); x.arc(CX, CY, 34, 0, TAU); x.fill();
+  }
+  x.drawImage(houseSprite(LV.th, o.sd, o.got), X - 52 + sh, Y - 104, 104, 112);
+  if (tg) { x.strokeStyle = `rgba(255,190,40,${0.6 + Math.sin(t * 9) * 0.3})`; x.lineWidth = 3; x.beginPath(); x.arc(CX, CY - 4, 15 + Math.sin(t * 9) * 2, 0, TAU); x.stroke(); }
+  if (o.got) {
+    const k = t - o.t;
+    for (let i = 0; i < 3; i++) { const q = ((k * 0.55 + i / 3) % 1), px = CX + Math.sin(q * 6 + i) * 5, py = CY - 10 - q * 50; x.globalAlpha = 0.85 * (1 - q) * clamp(k * 2, 0, 1); x.fillStyle = i === 1 ? '#ff8ac2' : '#ffffff'; if (i === 1) { heartPath(x, px, py, 4 + q * 3); x.fill(); } else { x.beginPath(); x.arc(px, py, 4 + q * 6, 0, TAU); x.fill(); } }
+    x.globalAlpha = 1;
+    const out = clamp((k - 0.25) / 0.3, 0, 1);
+    if (out > 0) {
+      const j = Math.abs(Math.sin(t * 6 + o.ph)) * 5 * out, fx = X + o.sd * -2, fy = Y + 6 + (1 - out) * -6;
+      x.globalAlpha = out;
+      if (o.kind === 'peng') penguin(fx, fy, 12, t * 5 + o.ph, j); else critter(o.kind, fx, fy, 12.5, t * 5 + o.ph, j, 0, true);
+      x.globalAlpha = 1;
+    }
+  }
+}
+function drawPresents() {
+  for (const g of S.presents) { const q = giftPos(g), X = sx(q.u), Y = sy(q.y);
+    x.fillStyle = 'rgba(60,80,130,.16)'; x.beginPath(); x.ellipse(X + 3, Y + 2, 9, 3, 0, 0, TAU); x.fill();
+    present(X, Y - q.z, 1.35 - q.k * 0.4, g.c, q.k * 5); }
 }
 
 // =====================================================================
@@ -1722,6 +1860,9 @@ function draw() {
   }
   // standing things, sorted by depth
   const list = [];
+  S.gtg = LV.goal === 'gift' && state === 'play' ? giftTarget() : null;
+  for (const o of vis) if (o.k === 'house') { const Y = sy(o.y); if (Y > -40 && Y < H + 150) list.push({ y: o.y, f: () => drawHouse(o, Y) }); }
+  if (S.presents.length) list.push({ y: hero.y + 1, f: drawPresents });
   for (const o of vis) if (o.k === 'tree' || o.k === 'rock' || o.k === 'snowman' || o.k === 'gate' || o.k === 'lantern' || o.k === 'star' || o.k === 'heart' || o.k === 'ramp' || o.k === 'fan' || o.k === 'rack' || o.k === 'crow' || o.k === 'buddy' || o.k === 'pile' || o.k === 'balloon') { const Y = sy(o.y); if (Y > -40 && Y < H + 150) list.push({ y: o.y, f: () => drawUpright(o, Y) }); }
   sideDecor(list, y0, y1);
   if (y0 < 80) { list.push({ y: -50, f: () => x.drawImage(hutSprite(), sx(52) - 48, sy(-50) - 84, 96, 92) }); for (const [u, d] of [[128, 1], [232, -1]]) list.push({ y: 0, f: () => gatePole(sx(u), sy(0), 0, d, 0, u) }); }
@@ -1762,8 +1903,9 @@ function draw() {
   // night: darkness with pools of light
   if (NIGHT()) {
     const lights = [[sx(hero.u), sy(hero.y) - 20 - hero.z, 175, 1]];
-    for (const o of vis) { const Y = sy(o.y); if (Y < -120 || Y > H + 120) continue; if (o.k === 'lantern') lights.push([sx(o.u) + 16, Y - 30, o.lit ? 150 : 46, o.lit ? 1 : 0.7]); else if ((o.k === 'star' && !o.got) || (o.k === 'heart' && o.vis && !o.got)) lights.push([sx(o.u), Y - 22, 34, 0.9]); else if (o.k === 'ramp' || o.k === 'rail') lights.push([sx(o.u), Y - 30, 56, 0.6]); }
+    for (const o of vis) { const Y = sy(o.y); if (Y < -120 || Y > H + 120) continue; if (o.k === 'lantern') lights.push([sx(o.u) + 16, Y - 30, o.lit ? 150 : 46, o.lit ? 1 : 0.7]); else if (o.k === 'house') lights.push([sx(o.u), Y - 50, o.got ? 150 : S.gtg === o ? 95 : 70, 1]); else if ((o.k === 'star' && !o.got) || (o.k === 'heart' && o.vis && !o.got)) lights.push([sx(o.u), Y - 22, 34, 0.9]); else if (o.k === 'ramp' || o.k === 'rail') lights.push([sx(o.u), Y - 30, 56, 0.6]); }
     if (S.peng) lights.push([sx(S.peng.u), sy(S.peng.y) - 16, 80, 0.85]);
+    for (const g of S.presents) { const q = giftPos(g); lights.push([sx(q.u), sy(q.y) - q.z, 40, 0.9]); }
     for (const [lx, wy, r] of decoLights) lights.push([lx, sy(wy) - 54, r, 1]);
     if (y1 > S.len) lights.push([sx(262), sy(S.len + 270) - 70, 190, 1], [sx(180), sy(S.len) - 90, 130, 0.8]);
     drawNight(lights);
@@ -1837,7 +1979,246 @@ function drawHud() {
     let bo = null; forRange(S.rideY - 60, S.rideY + H, o => { if (!bo && o.k === 'balloon' && o.air && !o.got && sy(o.y) - o.z > 90 && sy(o.y) - o.z < H - 40) bo = o; });
     if (bo) { const X = sx(balloonU(bo)), Y = sy(bo.y) - bo.z - 26; x.font = `${Math.round(30 + Math.sin(t * 7) * 3)}px ${EMO}`; x.fillText('👆', X + 6, Y + 40 + Math.abs(Math.sin(t * 5)) * 8); }
   }
+  if (S.gtg && (mode === 'slow' || S.given < 2)) {   // 👆 提示：現在點一下，禮物就飛過去
+    const o = S.gtg, X = sx(chimU(o)) - o.sd * 34, Y = sy(o.y) - 66;
+    x.font = `${Math.round(30 + Math.sin(t * 7) * 3)}px ${EMO}`; x.fillText('👆', X, Y + Math.abs(Math.sin(t * 5)) * 8);
+  }
   if (S.ph === 'lift' && state === 'play') { x.font = `${Math.round(28 + Math.sin(t * 6) * 2)}px ${EMO}`; x.fillText('👆', sx(LIFT_U) - 46, HYc() + 40); }
+}
+
+// =====================================================================
+// 圖解（開始畫面和第一次的新玩法說明）：借用遊戲自己的畫筆，在 100×100 的小格子裡畫一小段雪道
+// 格子裡用 200×200 的遊戲座標（KX＝1、CX0＝0），雪往上捲＝噗噗往下滑；畫完馬上把畫筆和狀態還回去
+// =====================================================================
+function howDraw(g, Hh, fn, lv = {}) {
+  const keep = { x, LV, S, hero, t, CX0, KX };
+  x = g; LV = { th: 'day', goal: 'stars', ...lv }; t = 20 + Hh.t; CX0 = 0; KX = 1;
+  // ph 'hop'：鏡頭固定在 0，所以 sy(世界 y) 就是格子裡的 y
+  S = { ph: 'hop', riders: [], cocoa: 0, finT: 0, hatC: -1, camOff: 0, O: [], riv: [], trk: [], flyers: [], presents: [], rb: 0, size: 0, given: 0 };
+  hero = newHero();
+  try {
+    S.camOff = -heroY0();
+    const night = NIGHT(), P = PAL[LV.th], sg = g.createLinearGradient(0, 0, 0, 100);
+    sg.addColorStop(0, night ? '#46578c' : P.snow[0]); sg.addColorStop(1, night ? '#2c3a6a' : P.snow[1]); g.fillStyle = sg; g.fillRect(0, 0, 100, 100);
+    // 往上捲的小雪紋：看起來在往下滑
+    const off = (Hh.still ? 0.3 : Hh.p) * 60;
+    g.strokeStyle = night ? 'rgba(200,215,255,.22)' : P.shade + '.18)'; g.lineWidth = 1.4;
+    for (let i = 0; i < 6; i++) { const yy = ((i * 21 - off) % 120 + 120) % 120 - 10, xx = 12 + (i * 37) % 76; g.beginPath(); g.moveTo(xx - 9, yy); g.quadraticCurveTo(xx, yy + 3, xx + 9, yy); g.stroke(); }
+    g.save(); g.scale(0.5, 0.5); g.lineCap = 'round'; g.lineJoin = 'round'; fn(Hh); g.restore();
+  } finally { ({ x, LV, S, hero, t, CX0, KX } = keep); }
+}
+// 噗噗站在格子裡的 (px, gy)（腳底）；o 可以給 vx（身體傾斜）、z（飛多高）、trick、mood…
+function howHero(px, gy, o = {}) { Object.assign(hero, { u: (px - CX0) / KX, y: gy, vx: 0, z: 0, air: 0, mood: 'happy', moodT: 0 }, o); drawHero(); }
+// 噗噗後面留下的兩條雪痕：fx(p) = 那時候噗噗在哪裡
+function howTrack(Hh, fx, gy, v = 220) {
+  const p = Hh.still ? 0.62 : Hh.p, veh = LV.veh || 'ski', offs = veh === 'board' ? [0] : veh === 'sled' ? [-0.85, 0.85] : [-0.34, 0.34];
+  x.strokeStyle = PAL[LV.th].track; x.lineWidth = veh === 'board' ? 9 : 4.4;
+  for (const of2 of offs) { x.beginPath(); for (let q = 0; q <= 0.5; q += 0.04) { const X = fx(Math.max(0, p - q)) + of2 * HR, Y = gy - q * v; q ? x.lineTo(X, Y) : x.moveTo(X, Y); } x.stroke(); }
+}
+const howSpark = (Hh, px, py, k) => { if (k <= 0 || k >= 1) return; for (let i = 0; i < 6; i++) { const a = i * 1.05 + 0.3, r = 14 + k * 34; Hh.spark(px + Math.cos(a) * r, py + Math.sin(a) * r * 0.8, 9 * (1 - k * 0.6), 1 - k * k); } };
+// 雪道往上捲：p 的時候在 Y = at + (p0 - p) * v（p0 的時候剛好到 at）
+const howY = (p, p0, at, v = 300) => at + (p0 - p) * v;
+const howP = (Hh, st = 0.62) => Hh.still ? st : Hh.p;
+const HOW_P_ = 2.4;   // 和 mini.js 的 HOW_P 一樣：一輪幾秒（算「那一刻」的時間用）
+
+// ① 手指左右拖，噗噗跟著轉彎、撿到星星
+const howSteer = (g, Hh) => { const p = howP(Hh), kx = q => 150 - 90 * clamp((q - 0.12) / 0.38, 0, 1) ** 1.2;
+  howDraw(g, Hh, () => {
+    const gy = 78, hx = kx(p), got = p > 0.74;
+    drawUpright({ k: 'tree', u: 168, y: 0, sz: 0.9 }, howY(p, 0.62, 100, 260));
+    howTrack(Hh, kx, gy);
+    if (!got) drawUpright({ k: 'star', u: 60, y: 0 }, howY(p, 0.74, gy + 4, 260));
+    howHero(hx, gy, { vx: p > 0.12 && p < 0.5 ? -260 : 0, mood: got ? 'love' : 'happy', moodT: got ? 1 : 0 });
+    howSpark(Hh, 60, gy - 40, (p - 0.74) / 0.25);
+  });
+  Hh.drag([[78, 84], [32, 84]], { a: 0.12, b: 0.5, size: 0.9 });
+};
+// ② 衝上跳台飛起來，在空中點一下：轉圈圈特技
+const howTrick = (g, Hh) => { const p = howP(Hh);
+  howDraw(g, Hh, () => {
+    const gy = 122, fly = clamp((p - 0.3) / 0.52, 0, 1), air = fly > 0 && fly < 1, tk = p > 0.5 && p < 0.72 ? { k: 'spin', t: (p - 0.5) / 0.22 * TRICK_T } : null;
+    drawUpright({ k: 'ramp', u: 100, y: 0 }, howY(p, 0.3, gy + 4, 380));
+    howTrack(Hh, () => 100, gy);
+    howHero(100, gy, { z: Math.sin(Math.PI * fly) * 64, air: air ? 0.5 : 0, trick: tk, mood: air ? 'wow' : 'happy' });
+    if (p > 0.5) for (let i = 0; i < 5; i++) { const a = i * 1.26 + (p - 0.5) * 8, k = clamp((p - 0.5) / 0.4, 0, 1); Hh.star(100 + Math.cos(a) * (30 + k * 26), gy - 64 - Math.sin(Math.PI * fly) * 64 * 0.9 + Math.sin(a) * (20 + k * 14), 9 * (1 - k * 0.5)); }
+  });
+  Hh.tap(74, 82, { at: 0.5, size: 0.9 });
+};
+// ③ 滑到山下的小木屋：喝熱可可
+const howLodge = (g, Hh) => { const p = howP(Hh, 0.9);
+  howDraw(g, Hh, () => {
+    const k = clamp(p / 0.42, 0, 1), Y = 120 + (1 - k * (2 - k)) * 150;
+    x.drawImage(lodgeSprite(), 52, Y - 118, 147, 126);
+    drawUpright({ k: 'fan', u: 182, y: 0, col: 'pink', ph: 0 }, Y + 50); drawUpright({ k: 'fan', u: 132, y: 0, col: 'blue', ph: 1.3 }, Y + 64);
+    S.cocoa = p > 0.5 ? 1 : 0;   // 手上的熱可可（air 一點點＝雙手舉高）
+    howHero(56, Math.min(166, Y + 46), { mood: S.cocoa ? 'love' : 'happy', moodT: 1, air: S.cocoa ? 0.1 : 0 });
+  });
+};
+// 🚡 坐纜車上山，點一下就跳下來
+const howLift = (g, Hh) => { const p = howP(Hh);
+  howDraw(g, Hh, () => {
+    const cx = 140, cy = 200 - Math.min(p, 0.45) / 0.45 * 70 - Math.max(0, p - 0.45) * 60;
+    x.strokeStyle = '#4a5670'; x.lineWidth = 2.6; x.beginPath(); x.moveTo(cx, -10); x.lineTo(cx, 210); x.stroke();
+    chair(cx, cy - 70, p < 0.45);
+    if (p >= 0.45) { const k = clamp((p - 0.45) / 0.3, 0, 1); howHero(cx - 76 * k, 170, { z: (1 - k) * 70 + Math.sin(k * Math.PI) * 30, air: k < 1 ? 0.5 : 0, mood: k < 1 ? 'wow' : 'happy', sq: k >= 1 ? 0.2 : 0 }); }
+  });
+  Hh.tap(30, 30, { at: 0.45, size: 0.9 });
+};
+// ⛳ 從兩支旗子中間滑過去，旗子變金色
+const howGate = (g, Hh) => { const p = howP(Hh, 0.86);
+  howDraw(g, Hh, () => {
+    const gy = 76, Y = howY(p, 0.72, gy, 280), st = p > 0.72 ? 1 : 0, o = { k: 'gate', u: 100, y: 0, w: 116, col: 0, st };
+    drawFlat(o, Y); howTrack(Hh, () => 100, gy);
+    if (Y < gy) { drawUpright(o, Y); howHero(100, gy); } else { howHero(100, gy); drawUpright(o, Y); }
+    howSpark(Hh, 100, Y - 70, (p - 0.72) / 0.26);
+  });
+};
+// ⛄ 雪人站在路中間：繞過去
+const howSnowman = (g, Hh) => { const p = howP(Hh, 0.8), kx = q => 100 - 58 * clamp((q - 0.1) / 0.35, 0, 1);
+  howDraw(g, Hh, () => {
+    const gy = 76, Y = howY(p, 0.75, gy, 300), sm = () => drawUpright({ k: 'snowman', u: 104, y: 0, sz: 0.9 }, Y);
+    howTrack(Hh, kx, gy);
+    if (Y < gy) { sm(); howHero(kx(p), gy); } else { howHero(kx(p), gy, { vx: p > 0.1 && p < 0.45 ? -240 : 0 }); sm(); }
+  });
+  Hh.drag([[60, 86], [22, 86]], { a: 0.1, b: 0.45, size: 0.9 });
+};
+// 🐧 跟著企鵝，撿它掉下來的愛心
+const howPeng = (g, Hh) => { const p = howP(Hh), fx = y => 100 + 34 * Math.sin(y / 50 + p * 5);
+  howDraw(g, Hh, () => {
+    const gy = 64, py = 170;
+    for (let i = 0; i < 3; i++) { const q = (p * 1.5 + i / 3) % 1, y = py - 8 - q * (py - 8 - gy); if (q < 0.94) drawUpright({ k: 'heart', u: fx(y), y: 0, vis: 1 }, y + 2); }
+    howTrack(Hh, () => fx(gy), gy, 160);
+    howHero(fx(gy), gy, { mood: 'love', moodT: 1 });
+    penguin(fx(py), py, 21, t * 9, Math.abs(Math.sin(t * 6)) * 5);
+  });
+};
+// 🛷 坐雪橇壓到小雪包會彈起來
+const howSled = (g, Hh) => { const p = howP(Hh, 0.5);
+  howDraw(g, Hh, () => {
+    const gy = 80, k = clamp((p - 0.32) / 0.3, 0, 1);
+    drawFlat({ k: 'mogul', u: 100, y: 0 }, howY(p, 0.32, gy, 320)); drawFlat({ k: 'mogul', u: 70, y: 0 }, howY(p, 0.36, gy + 60, 320));
+    howTrack(Hh, () => 100, gy);
+    howHero(100, gy, { z: Math.sin(Math.PI * k) * 34, air: k > 0 && k < 1 ? 0.3 : 0, mood: k > 0 && k < 1 ? 'wow' : 'happy' });
+  }, { veh: 'sled' });
+};
+// 🏁 和小兔子比賽，踩到藍色箭頭加速超過去
+const howRace = (g, Hh) => { const p = howP(Hh, 0.72);
+  howDraw(g, Hh, () => {
+    const gy = 80, k = clamp((p - 0.3) / 0.45, 0, 1), by = 130 - k * 110;
+    drawFlat({ k: 'boost', u: 60, y: 0, used: p > 0.3 ? 20 + 0.3 * HOW_P_ : 0 }, howY(p, 0.3, gy + 22, 320));
+    const bun = () => critter('bunny', 150, by, 21, t * 8, 0, 0);
+    howTrack(Hh, () => 60, gy, p > 0.3 ? 300 : 200);
+    if (by < gy) { bun(); howHero(60, gy, { boost: p > 0.3 ? 1 : 0, mood: 'wink', moodT: p > 0.3 ? 1 : 0 }); } else { howHero(60, gy, { boost: p > 0.3 ? 1 : 0 }); bun(); }
+  }, { goal: 'race' });
+};
+// 🌨️ 後面的大雪球：一直往前滑就好
+const howChase = (g, Hh) => { const p = howP(Hh);
+  howDraw(g, Hh, () => {
+    howTrack(Hh, q => 100 + Math.sin(q * 6) * 24, 150, 200);
+    bigBall(100, 60 + Math.sin(p * Math.PI * 2) * 6, 40, p * 14);
+    for (let i = 0; i < 3; i++) Hh.spark(60 + i * 40, 66 + (i % 2) * 8, 6, 0.5);
+    howHero(100 + Math.sin(p * 6) * 24, 150, { vx: Math.cos(p * 6) * 140 });
+  }, { chase: 1 });
+};
+// 🏮 晚上滑過燈籠旁邊，燈籠就亮起來
+const howLantern = (g, Hh) => { const p = howP(Hh, 0.82);
+  howDraw(g, Hh, () => {
+    const gy = 76, Y = howY(p, 0.62, gy, 300), lit = p > 0.62, o = { k: 'lantern', u: 128, y: 0, lit };
+    if (lit) { const rg = x.createRadialGradient(144, Y - 36, 4, 144, Y - 36, 90); rg.addColorStop(0, 'rgba(255,214,120,.75)'); rg.addColorStop(1, 'rgba(255,214,120,0)'); x.fillStyle = rg; x.beginPath(); x.arc(144, Y - 36, 90, 0, TAU); x.fill(); }
+    const rg2 = x.createRadialGradient(80, gy - 24, 4, 80, gy - 24, 60); rg2.addColorStop(0, 'rgba(230,236,255,.5)'); rg2.addColorStop(1, 'rgba(230,236,255,0)'); x.fillStyle = rg2; x.beginPath(); x.arc(80, gy - 24, 60, 0, TAU); x.fill();
+    drawFlat(o, Y); howTrack(Hh, () => 80, gy);
+    if (Y < gy) { drawUpright(o, Y); howHero(80, gy); } else { howHero(80, gy); drawUpright(o, Y); }
+    howSpark(Hh, 144, Y - 40, (p - 0.62) / 0.3);
+  }, { th: 'night', goal: 'lantern' });
+};
+// 🏂 滑雪板滑上金屬欄杆，自己溜過去
+const howRail = (g, Hh) => { const p = howP(Hh, 0.5);
+  howDraw(g, Hh, () => {
+    const gy = 70, Y = howY(p, 0.22, gy, 300), o = { k: 'rail', u: 100, y: 0, y2: Y + 150 }, on = Y <= gy && Y + 150 >= gy;
+    o.on = on ? 1 : 0; o.done = Y + 150 < gy ? 1 : 0;
+    drawFlat(o, Y);
+    howHero(100, gy, { z: on ? 12 : 0, mood: on ? 'wow' : 'happy' });
+    if (on) for (let i = 0; i < 4; i++) Hh.spark(100 + (i - 1.5) * 18, gy + 6 + (i % 2) * 6, 7, 0.4 + 0.6 * Math.abs(Math.sin(t * 9 + i)));
+  }, { veh: 'board' });
+};
+// 🎨 滑過彩色油漆線，帽子換成那個顏色
+const howPaint = (g, Hh) => { const p = howP(Hh, 0.75);
+  howDraw(g, Hh, () => {
+    CX0 = -80; const gy = 80, Y = howY(p, 0.4, gy, 320), done = p > 0.4;
+    S.hatC = done ? 1 : 0;
+    drawFlat({ k: 'cline', u: 180, y: 0, c: 1, done }, Y);
+    howTrack(Hh, () => 100, gy);
+    howHero(100, gy, { mood: done ? 'wow' : 'happy', moodT: 1 });
+    howSpark(Hh, 100, gy - 66, (p - 0.4) / 0.3);
+  }, { goal: 'color' });
+};
+// 🎨 從和帽子同顏色的旗門滑過去
+const howColorGate = (g, Hh) => { const p = howP(Hh, 0.86), kx = q => 52 + 96 * clamp((q - 0.1) / 0.35, 0, 1);
+  howDraw(g, Hh, () => {
+    const gy = 76, Y = howY(p, 0.72, gy, 280), st = p > 0.72 ? 1 : 0;
+    S.hatC = 1;
+    const o = { k: 'crow', u: 100, y: st ? -1 : 9999, gates: [{ u: 52, c: 0, w: 68 }, { u: 148, c: 1, w: 68 }], tgt: 1, st, hit: 1 };
+    drawFlat(o, Y); howTrack(Hh, kx, gy);
+    if (Y < gy) { drawUpright(o, Y); howHero(kx(p), gy); } else { howHero(kx(p), gy, { vx: p > 0.1 && p < 0.45 ? 260 : 0 }); drawUpright(o, Y); }
+    howSpark(Hh, 150, Y - 66, (p - 0.72) / 0.26);
+  }, { goal: 'color' });
+  Hh.drag([[30, 88], [76, 88]], { a: 0.1, b: 0.45, size: 0.9 });
+};
+// 🙋 滑到揮手的朋友旁邊，朋友跳上雪橇
+const howBuddy = (g, Hh) => { const p = howP(Hh, 0.9), kx = q => 72 + 36 * clamp((q - 0.1) / 0.35, 0, 1);
+  howDraw(g, Hh, () => {
+    const gy = 120, Y = howY(p, 0.72, gy, 260), got = p > 0.72;
+    if (got) S.riders = [{ kind: 'bunny', t: 20 + 0.72 * HOW_P_, ph: 0 }];
+    const fr = () => drawUpright({ k: 'buddy', u: 140, y: 1e4, kind: 'bunny', ph: 0, got }, Y);
+    howTrack(Hh, kx, gy);
+    if (Y < gy) { fr(); howHero(kx(p), gy); } else { howHero(kx(p), gy, { vx: p > 0.1 && p < 0.45 ? 200 : 0 }); fr(); }
+  }, { veh: 'sled', goal: 'buddy' });
+  Hh.drag([[40, 90], [62, 90]], { a: 0.1, b: 0.45, size: 0.9 });
+};
+// 🎈 坐纜車時點一下旁邊的氣球
+const howBalloon = (g, Hh) => { const p = howP(Hh);
+  howDraw(g, Hh, () => {
+    const cx = 150, cy = 130 - p * 40;
+    x.strokeStyle = '#4a5670'; x.lineWidth = 2.6; x.beginPath(); x.moveTo(cx, -10); x.lineTo(cx, 210); x.stroke();
+    chair(cx, cy - 70, true);
+    const bx = 64 + Math.sin(t * 1.4) * 6, by = 80 + Math.sin(t * 2) * 4;
+    if (p < 0.45) balloon(bx, by, 'red', t * 2, by + 60, bx + 4);
+    else { const k = clamp((p - 0.45) / 0.3, 0, 1); x.strokeStyle = `rgba(255,255,255,${1 - k})`; x.lineWidth = 4; x.beginPath(); x.arc(bx, by, 14 + k * 30, 0, TAU); x.stroke(); howSpark(Hh, bx, by, k); }
+  }, { goal: 'balloon' });
+  Hh.tap(34, 42, { at: 0.45, size: 0.9 });
+};
+// ☃️ 推著雪球滑過雪堆，雪球變大
+const howRoll = (g, Hh) => { const p = howP(Hh, 0.9);
+  howDraw(g, Hh, () => {
+    const gy = 56, n = (p > 0.3) + (p > 0.62);
+    S.size = n * 6; S.rb = ballR(S.size); const bg = gy + ballOff(S.rb);
+    for (const [p0, i] of [[0.3, 0], [0.62, 1]]) if (p < p0) drawUpright({ k: 'pile', u: 100, y: 0 }, howY(p, p0, bg, 320));
+    howTrack(Hh, () => 100, gy);
+    howHero(100, gy); rollBallDraw();
+    for (const p0 of [0.3, 0.62]) howSpark(Hh, 100, bg - S.rb, (p - p0) / 0.25);
+  }, { goal: 'roll' });
+};
+// 🎁 小房子快到了（煙囪亮亮的）點一下，禮物飛進煙囪，朋友出來說謝謝
+const howGift = (g, Hh) => { const p = howP(Hh, 0.9);
+  howDraw(g, Hh, () => {
+    const gy = 62, Y = 236 - 140 * p, o = { k: 'house', u: 56, y: 0, sd: -1, kind: 'bunny', ph: 0, got: p > 0.7, t: 20 + 0.7 * HOW_P_ };
+    S.gtg = p < 0.35 ? o : null;
+    drawHouse(o, Y);
+    howTrack(Hh, () => 128, gy);
+    howHero(128, gy, { mood: p > 0.7 ? 'love' : p > 0.35 ? 'wink' : 'happy', moodT: 1 });
+    if (p > 0.35 && p < 0.7) { const k = (p - 0.35) / 0.35, X = 128 + (chimU(o) - 128) * k, Yc = Y - 96; present(X, gy - 40 + (Yc - gy + 40) * k - Math.sin(Math.PI * k) * 40, 1.4 - k * 0.4, 0, k * 5); }
+    if (p > 0.7) howSpark(Hh, chimU(o), Y - 110, (p - 0.7) / 0.28);
+  }, { goal: 'gift' });
+  Hh.tap(80, 84, { at: 0.35, size: 0.9 });
+};
+const HOW = { label: '手指按住左右拖，噗噗跟著轉彎；衝上跳台飛起來時點一下耍特技；滑到山下的小木屋喝熱可可', panels: [howSteer, howTrick, howLodge, '⭐'] };
+// 第一次的新玩法說明圖（每種 1～2 格；同時有好幾種新玩法時輪流各拿一格，最多 3 格＋⭐）
+const NEWS_HOW = { ski: [howSteer, howLodge], lift: [howLift], gates: [howGate], ramp: [howTrick], snowman: [howSnowman], penguin: [howPeng], sled: [howSled], race: [howRace], chase: [howChase],
+  night: [howLantern], board: [howRail], color: [howPaint, howColorGate], buddy: [howBuddy], ride: [howBalloon], roll: [howRoll], gift: [howGift] };
+function newsHow(keys) {
+  const sets = keys.map(k => NEWS_HOW[k]).filter(Boolean), pics = [];
+  for (let i = 0; pics.length < 3 && sets.some(a => a[i]); i++) for (const a of sets) if (a[i] && pics.length < 3) pics.push(a[i]);
+  return pics.length ? { label: keys.map(k => NEWS[k][1]).join('、') + '的圖解', panels: [...pics, '⭐'] } : null;
 }
 
 // =====================================================================
@@ -1850,11 +2231,12 @@ function menu() {
   if (!S) reset();
   MG.choose({
     id: 'ski', title: '噗噗滑雪', levelsTitle: '選一關',
-    html: '<p>噗噗去滑雪！<b>手指按住畫面左右拖</b>，噗噗就會跟著轉彎。</p><p>穿過 ⛳ 旗門、衝上 🤸 跳台在空中<b>點一下</b>耍特技、跟著 🐧 企鵝、點亮 🏮 燈籠、和 🐰🦊🐻 比賽，還有 🛷 雪橇、🏂 滑雪板和追在後面的 🌨️ 大雪球！撞到東西只會跌進雪裡哈哈笑，滑到山下小木屋就有 ☕ 熱可可喝！</p>',
+    how: HOW,
+    html: '<p>噗噗去滑雪！<b>手指按住畫面左右拖</b>，噗噗就會跟著轉彎。</p><p>穿過 ⛳ 旗門、衝上 🤸 跳台在空中<b>點一下</b>耍特技、跟著 🐧 企鵝、點亮 🏮 燈籠、和 🐰🦊🐻 比賽，還有 🛷 雪橇、🏂 滑雪板、追在後面的 🌨️ 大雪球，和 🎁 送禮物給雪道邊小房子裡的朋友！撞到東西只會跌進雪裡哈哈笑，滑到山下小木屋就有 ☕ 熱可可喝！</p>',
     modesTitle: '想怎麼滑？',
     modes: [{ id: 'slow', label: '🐢 慢慢滑', sub: '滑慢一點，撞到也沒關係' }, { id: 'fast', label: '⛷️ 快快滑', sub: '滑快一點，更刺激' }],
-    levels: { count: LEVELS.length, max: LEVELS.length, label: lvLabel, short: lvShort },
-    keys: '手指按住左右拖　飛起來時點一下耍特技　電腦：<kbd>←</kbd><kbd>→</kbd> 轉彎、<kbd>空白鍵</kbd> 特技',
+    levels: { count: LEVELS.length, max: LEVELS.length, label: lvLabel, short: lvShort, fresh: n => n > 40 && !best()[n - 1] },   // 🆕 第 41 關起的新關卡（還沒玩過）
+    keys: '手指按住左右拖　飛起來時點一下耍特技　🎁 小房子前面點一下送禮物　電腦：<kbd>←</kbd><kbd>→</kbd> 轉彎、<kbd>空白鍵</kbd> 特技',
     playing: () => state === 'play',
     onPause: () => { drag = null; keys.clear(); },
     restore: () => { drag = null; keys.clear(); },
@@ -1889,6 +2271,7 @@ function pilot() {
   if (S.ph === 'lift') return;
   if (S.ph === 'ride') { if (Math.random() < 0.25) tapBalloon(null); return; }
   if (hero.air > 0.2 && hero.big && !hero.trick && hero.tricksJ < 2) tap();
+  if (LV.goal === 'gift') { const o = giftTarget(); if (o && o.y - hero.y < 190 && Math.random() < 0.3) tap(); }
   let want = null, wy = 1e9;
   const ahead = LV.goal === 'roll' ? ballOff(S.rb) : 0;
   forRange(hero.y + 6 + ahead, hero.y + 380, o => {
@@ -1901,13 +2284,14 @@ function pilot() {
     else if (o.k === 'buddy' && !o.got) u = o.u + (o.u > 180 ? -26 : 26);
     else if (o.k === 'pile' && !o.got) u = o.u;
     else if (o.k === 'balloon' && !o.air && !o.got) u = o.u;
-    const goalK = { gates: 'gate', follow: 'heart', lantern: 'lantern', stars: 'star', color: 'crow', buddy: 'buddy', roll: 'pile', balloon: 'balloon' }[LV.goal], pri = o.k === goalK || (LV.goal === 'tricks' && (o.k === 'ramp' || o.k === 'rail')) ? 0 : 400;
+    else if (o.k === 'house' && !o.got && !o.aim) u = o.u - o.sd * 95;
+    const goalK = { gates: 'gate', follow: 'heart', lantern: 'lantern', stars: 'star', color: 'crow', buddy: 'buddy', roll: 'pile', balloon: 'balloon', gift: 'house' }[LV.goal], pri = o.k === goalK || (LV.goal === 'tricks' && (o.k === 'ramp' || o.k === 'rail')) ? 0 : 400;
     if (u != null && o.y + pri < wy) { wy = o.y + pri; want = u; }
   });
   if (want == null) want = S.pc ? S.pc(hero.y + 120) : S.pp ? S.pp(hero.y + 120) : hero.u;
   if (hero.grind) return;
   let bestU = hero.u, bc = 1e18;
-  const obs = []; forRange(hero.y - 14, hero.y + 250 + ahead * 2, o => { if (o.k === 'tree' || o.k === 'rock' || o.k === 'snowman') obs.push(o); });
+  const obs = []; forRange(hero.y - 14, hero.y + 250 + ahead * 2, o => { if (o.k === 'tree' || o.k === 'rock' || o.k === 'snowman' || o.k === 'house') obs.push(o); });
   for (let u = 22; u <= 338; u += 4) {
     let c = Math.abs(u - want) + Math.abs(u - hero.u) * 0.12;
     for (const o of obs) {
