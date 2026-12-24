@@ -50,6 +50,8 @@ body.game{background:linear-gradient(#ffeef6,#fff6e0)}
 .pt-stk{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:8px;justify-items:center}
 .pt-stk img{width:100%;max-width:64px;aspect-ratio:1;display:block}
 .pt-stk i{width:84%;max-width:54px;aspect-ratio:1;margin:8%;border-radius:50%;background:var(--c);opacity:.45;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:900;font-size:20px;color:#fff;border:3px dashed #fff;box-shadow:0 0 0 2px #e6d6dc}
+/* 大字模式：商店、相簿、選寵物的小字也放大 */
+html.mg-big .pt-item span,html.mg-big .pt-photo span{font-size:14px}html.mg-big .pt-item i{font-size:15px}html.mg-big .pt-card small{font-size:14px}html.mg-big .pt-tabs button{font-size:17px}html.mg-big .pt-tip{font-size:15px!important}
 </style>
 </head>
 <body>
@@ -58,7 +60,8 @@ body.game{background:linear-gradient(#ffeef6,#fff6e0)}
 <script>
 'use strict';
 MG.init({ id: 'pet', title: '噗噗的小寵物', stats: ['coins', 'love'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d'), stageEl = document.getElementById('stage');
+const cv = document.getElementById('cv'), stageEl = document.getElementById('stage');
+let x = cv.getContext('2d');   // 畫筆：圖解會暫時借去畫小格子（howWith），畫完馬上還回來
 const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif';
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -137,16 +140,19 @@ const TOYS = [{ id: 'tramp', nm: '彈跳床', price: 25, x: 0.5 }, { id: 'slide'
 const TOY_BY = Object.fromEntries(TOYS.map(q => [q.id, q]));
 const PLOTS = 5, MAX_PHOTOS = 24;
 // ⭐ 小活動：在哪個房間、要完成幾次
-const MINIS = { order: { room: 'kitchen', goal: 6 }, teeth: { room: 'bath', goal: 12 }, catch: { room: 'garden', goal: 12 }, pop: { room: 'garden', goal: 12 } };
+const MINIS = { order: { room: 'kitchen', goal: 6 }, teeth: { room: 'bath', goal: 12 }, catch: { room: 'garden', goal: 12 }, pop: { room: 'garden', goal: 12 },
+  stars: { room: 'bed', goal: 3 } };   // 只往後加；stars（2026/12 第二批）：臥室的 🌟 星星連連看，連完 3 個圖案
 const MINI_IDS = Object.keys(MINIS);
 // 貼紙：每個小活動 6 張＋禮物盒 6 張
-const STICKER_COL = { order: '#ffe3a8', teeth: '#c9ecff', catch: '#d6f5c8', pop: '#e6d9ff', gift: '#ffd0e2' };
+const STICKER_COL = { order: '#ffe3a8', teeth: '#c9ecff', catch: '#d6f5c8', pop: '#e6d9ff', gift: '#ffd0e2', stars: '#d4d8ff' };
 const STICKERS = [
   ['o1', '🍎', 'order'], ['o2', '🧁', 'order'], ['o3', '🍩', 'order'], ['o4', '🍭', 'order'], ['o5', '🥐', 'order'], ['o6', '🍒', 'order'],
   ['t1', '🦷', 'teeth'], ['t2', '😁', 'teeth'], ['t3', '✨', 'teeth'], ['t4', '🌈', 'teeth'], ['t5', '💎', 'teeth'], ['t6', '🐳', 'teeth'],
   ['c1', '⚽', 'catch'], ['c2', '🏀', 'catch'], ['c3', '🎾', 'catch'], ['c4', '🌟', 'catch'], ['c5', '🏆', 'catch'], ['c6', '🎈', 'catch'],
   ['p1', '🐠', 'pop'], ['p2', '🐙', 'pop'], ['p3', '🦋', 'pop'], ['p4', '🌸', 'pop'], ['p5', '🐚', 'pop'], ['p6', '🐬', 'pop'],
   ['g1', '🎁', 'gift'], ['g2', '👑', 'gift'], ['g3', '🦄', 'gift'], ['g4', '🚀', 'gift'], ['g5', '🌙', 'gift'], ['g6', '🎠', 'gift'],
+  // 只往後加（存檔記的是貼紙的 id）：🌟 星星連連看
+  ['n1', '🌟', 'stars'], ['n2', '🦉', 'stars'], ['n3', '🌠', 'stars'], ['n4', '🐑', 'stars'], ['n5', '🛸', 'stars'], ['n6', '☁️', 'stars'],
 ].map(([id, ic, set]) => ({ id, ic, set, col: STICKER_COL[set] }));
 const STICKER_BY = Object.fromEntries(STICKERS.map(q => [q.id, q]));
 // 今天的 3 個願望：每天從三組裡各挑一個（用日期當亂數種子，同一天不會變）；n = 要做幾次，room = 點願望會帶你去的房間
@@ -154,8 +160,9 @@ const WISHES = {
   feed: { ic: '🍎', n: 2, room: 'kitchen' }, bath: { ic: '🛁', n: 1, room: 'bath' }, teeth: { ic: '🦷', n: 1, room: 'bath' }, order: { ic: '🔔', n: 1, room: 'kitchen' }, sleep: { ic: '💤', n: 1, room: 'bed' },
   ball: { ic: '🎾', n: 3, room: 'play' }, bubble: { ic: '🔵', n: 10, room: 'play' }, hide: { ic: '🙈', n: 2, room: 'play' }, dance: { ic: '🎵', n: 1, room: 'play' },
   water: { ic: '🌷', n: 3, room: 'garden' }, catch: { ic: '🧺', n: 1, room: 'garden' }, photo: { ic: '📸', n: 1, room: null }, pat: { ic: '🤗', n: 5, room: null },
+  stars: { ic: '🌟', n: 1, room: 'bed' },
 };
-const WISH_GROUPS = [['feed', 'bath', 'teeth', 'order', 'sleep'], ['ball', 'bubble', 'hide', 'dance'], ['water', 'catch', 'photo', 'pat']];
+const WISH_GROUPS = [['feed', 'bath', 'teeth', 'order', 'sleep', 'stars'], ['ball', 'bubble', 'hide', 'dance'], ['water', 'catch', 'photo', 'pat']];
 const PHOTO_FACES = ['love', 'laugh', 'wink', 'sparkle', 'yum', 'happy'];
 
 // ======================================================================
@@ -1171,9 +1178,10 @@ const NEWS = {
   teeth: ['🦷 刷牙節奏', '黃色圈圈縮到牙齒上的時候，<b>點那顆發亮的牙齒</b>，把蛀牙蟲刷走。跟著「叮、叮」的節奏點會更厲害喔！'],
   catch: ['🧺 接接樂', '手指<b>左右滑</b>，小寵物會頂著籃子跟著跑，接住掉下來的球、蘋果和星星。沒接到也沒關係。'],
   pop: ['🫧 戳泡泡', '看小寵物泡泡裡想的是哪個圖案，<b>只戳一樣圖案的泡泡</b>。圖案會換喔，彩虹泡泡可以一次戳破好多個！'],
+  stars: ['🌟 星星連連看', '夜空裡有一顆<b>一閃一閃的星星</b>，點它就會連出一條亮亮的線，還會唱「小星星」。連完就變出一個圖案！連完三個圖案，小寵物就要蓋被子睡覺囉。點到別的星星也沒關係。'],
   duck: ['🦆 洗澡小鴨', '浴室多了一隻<b>小鴨子</b>！把牠拖到小寵物身上搓一搓，嘎嘎叫會讓牠笑個不停。'],
 };
-function introOnce(k) { if (MG.store.get('pet.seen.' + k, false)) return; MG.store.set('pet.seen.' + k, true); drag = null; MG.panel({ title: NEWS[k][0], html: `<p>${NEWS[k][1]}</p>`, buttons: [{ label: '好！', on: () => MG.hide() }] }); }
+function introOnce(k) { if (MG.store.get('pet.seen.' + k, false)) return; MG.store.set('pet.seen.' + k, true); drag = null; MG.panel({ title: NEWS[k][0], html: `<p>${NEWS[k][1]}</p>`, how: NEWS_HOW[k] && { panels: NEWS_HOW[k], label: '圖解：' + NEWS[k][0] + '怎麼玩' }, buttons: [{ label: '好！', on: () => MG.hide() }] }); }
 function setPlayMode(id) {
   if (!MODES.some(m => m.id === id) || id === playMode) return;
   playMode = id; MG.sfx('click'); hop(300); bubbles = []; P.x = 0; P.tx = 0;
@@ -1542,9 +1550,9 @@ function albumGrid() {
       : '<p>還沒有照片。按 📸 幫小寵物拍一張吧！</p>';
     box.querySelectorAll('.pt-photo').forEach(b => b.onclick = () => { MG.sfx('flip'); const on = b.classList.contains('big'); box.querySelectorAll('.pt-photo.big').forEach(q => q.classList.remove('big')); if (!on) { b.classList.add('big'); b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } });
   } else {
-    const have = new Set(SV.stickers), SETS = [['order', '🔔'], ['teeth', '🦷'], ['catch', '🧺'], ['pop', '🔵'], ['gift', '🎁']];
+    const have = new Set(SV.stickers), SETS = [['order', '🔔'], ['teeth', '🦷'], ['catch', '🧺'], ['pop', '🔵'], ['stars', '🌟'], ['gift', '🎁']];
     box.innerHTML = SETS.map(([set]) => `<div class="pt-stk">${STICKERS.filter(q => q.set === set).map(q => have.has(q.id) ? `<img alt="" src="${stickerURL(q.id)}">` : `<i style="--c:${q.col}">?</i>`).join('')}</div>`).join('') +
-      `<p class="pt-tip">收集了 ${have.size} / ${STICKERS.length} 張。玩 ⭐ 小活動（點餐、刷牙、接球、戳泡泡）、打開 🎁 願望禮物，就會拿到新貼紙</p>`;
+      `<p class="pt-tip">收集了 ${have.size} / ${STICKERS.length} 張。玩 ⭐ 小活動（點餐、刷牙、接球、戳泡泡、星星連連看）、打開 🎁 願望禮物，就會拿到新貼紙</p>`;
   }
 }
 
@@ -1792,6 +1800,9 @@ function patPet(dist) {
 // 2026/12 新增（三）：⭐ 小活動 — 點餐、刷牙節奏、接接樂、戳泡泡（都不會輸，完成就有金幣和貼紙）
 // ======================================================================
 let mini = null;
+// 🆕 還沒玩過的小活動，圓按鈕左上角有小紅點（跟其他遊戲的新關卡一樣；玩過一次 MG.stamp 蓋了章就不見）
+let triedSet = null;
+const triedHas = k => (triedSet || (triedSet = new Set(MG.store.get('tried.pet', [])))).has(k);
 const POP_PICS = ['⭐', '❤️', '🌸', '🐟', '🍎'];
 const TEETH_SEQ = [0, 1, 2, 5, 4, 3, 2, 1, 0, 3, 4, 5], TEETH_TUNE = [523, 587, 659, 784, 659, 587, 523, 659, 784, 1047, 784, 659], BEAT = 0.8;
 function gameBtnsBox() { const s = LY.scene; return { left: s.x + s.w - 12 - 64 * 2 - 10 - 4, bottom: s.y + 12 + 64 + 12 }; }   // 花園兩顆圓按鈕佔的地方（含右下角的星星徽章、按鈕的上下浮動）
@@ -1801,17 +1812,23 @@ function startMini(id) {
   const D = MINIS[id]; if (!D || state !== 'play' || !pet()) return false;
   if (mini) endMini();
   if (room !== D.room) goRoom(D.room);
-  drag = null; flyBack = []; ptrs.clear(); P.act = 'idle'; P.x = 0; P.tx = 0; P.lift = 0; P.food = null; bubbles = []; ball.st = 'rest';
+  if (id === 'stars' && !lights) wake(true);     // 睡著的時候也可以點：先輕輕叫醒，連完星星再一起睡
+  drag = null; flyBack = []; ptrs.clear(); visitor = null; P.act = 'idle'; P.x = 0; P.tx = 0; P.lift = 0; P.food = null; bubbles = []; ball.st = 'rest';
   mini = { id, goal: D.goal, score: 0, t: 0, phase: 'play', idle: 0 };
   if (id === 'order') orderRound();
   else if (id === 'teeth') Object.assign(mini, { grime: [2, 2, 2, 2, 2, 2], beat: 0, brush: null });
   else if (id === 'catch') Object.assign(mini, { items: [], spawn: 0.5, px: LY.home, tx: LY.home, got: [] });
   else if (id === 'pop') Object.assign(mini, { bubs: [], spawn: 0.2, want: MG.pick(POP_PICS), sub: 0, flip: 1 });
-  roomLayout(); layerKey = ''; MG.sfx('whoosh'); MG.stamp('pet', 'M' + id); cue = null;
+  else if (id === 'stars') starsRound();
+  roomLayout(); layerKey = ''; MG.sfx('whoosh'); MG.stamp('pet', 'M' + id); triedSet = null; cue = null;
   introOnce(id);
   return true;
 }
-function endMini() { if (!mini) return; mini = null; roomLayout(); layerKey = ''; P.x = 0; P.tx = 0; P.act = 'idle'; if (room === 'garden') placeBallHome(); fade = 0.6; lastPtr.t = t; }
+function endMini() {
+  if (!mini) return; const night = mini.id === 'stars' && mini.phase === 'win' && room === 'bed';
+  mini = null; roomLayout(); layerKey = ''; P.x = 0; P.tx = 0; P.act = 'idle'; if (room === 'garden') placeBallHome(); fade = 0.6; lastPtr.t = t;
+  if (night) sleepNow();      // 連完星星：關燈、蓋被子、唱搖籃曲
+}
 function finishMini() {
   const M = mini; if (!M || M.phase === 'win') return;
   M.phase = 'win'; M.t = 0; SV.wins[M.id] = (SV.wins[M.id] || 0) + 1;
@@ -1830,6 +1847,7 @@ function updMini(dt) {
   if (M.id === 'order') updOrder(M, dt);
   else if (M.id === 'teeth') { const b0 = Math.floor(M.beat / BEAT); M.beat += dt; if (Math.floor(M.beat / BEAT) > b0) osc('triangle', 880, 860, 0.05, 0.035); if (M.brush) { M.brush.t += dt; if (M.brush.t > 0.4) M.brush = null; } }
   else if (M.id === 'catch') updCatch(M, dt);
+  else if (M.id === 'stars') updStars(M, dt);
   else updPop(M, dt);
 }
 // ---------- 🔔 點餐：小寵物想吃泡泡裡的東西，點對的那一盤 ----------
@@ -2023,11 +2041,108 @@ function drawPopScene(p) {
     if (M.idle > 3) { const b = M.bubs.find(o => o.pic === M.want && o.y < LY.floorY - 40); if (b) emo('👆', b.x + b.r * 0.6, b.y + b.r * 0.9 + Math.sin(t * 6) * 5, 36); }
   }
 }
+// ---------- 🌟 星星連連看（臥室）：點一閃一閃的那顆星星，連出一條線、唱一個音；連完變出圖案，三個圖案以後小寵物就去睡覺 ----------
+// 每個圖案 5～8 顆星（在 0～1 的方格裡），照順序連、最後一顆會自動接回第一顆；不會點錯：點到別顆只會閃一下
+const SKY = [
+  { ic: '🐟', pts: [[0.1, 0.26], [0.32, 0.5], [0.1, 0.74], [0.5, 0.8], [0.8, 0.68], [0.93, 0.5], [0.62, 0.22]] },
+  { ic: '❤️', pts: [[0.5, 0.9], [0.12, 0.5], [0.2, 0.2], [0.4, 0.14], [0.5, 0.32], [0.6, 0.14], [0.8, 0.2], [0.88, 0.5]] },
+  { ic: '⭐', pts: [[0.5, 0.06], [0.8, 0.92], [0.06, 0.38], [0.94, 0.38], [0.2, 0.92]] },
+  { ic: '🐱', pts: [[0.2, 0.1], [0.38, 0.34], [0.62, 0.34], [0.8, 0.1], [0.88, 0.62], [0.5, 0.9], [0.12, 0.62]] },
+  { ic: '🌙', pts: [[0.66, 0.08], [0.32, 0.2], [0.16, 0.5], [0.32, 0.8], [0.66, 0.92], [0.46, 0.66], [0.42, 0.4]] },
+  { ic: '🍦', pts: [[0.5, 0.94], [0.27, 0.5], [0.24, 0.3], [0.38, 0.12], [0.62, 0.12], [0.76, 0.3], [0.73, 0.5]] },
+  { ic: '🐰', pts: [[0.32, 0.04], [0.4, 0.42], [0.6, 0.42], [0.68, 0.04], [0.84, 0.66], [0.5, 0.94], [0.16, 0.66]] },
+  { ic: '🚀', pts: [[0.5, 0.04], [0.66, 0.36], [0.82, 0.86], [0.62, 0.72], [0.38, 0.72], [0.18, 0.86], [0.34, 0.36]] },
+  { ic: '🦋', pts: [[0.5, 0.34], [0.18, 0.1], [0.08, 0.48], [0.3, 0.86], [0.5, 0.6], [0.7, 0.86], [0.92, 0.48], [0.82, 0.1]] },
+];
+// 小星星（一閃一閃亮晶晶），每連一顆唱下一個音，唱完從頭再來
+const TWINKLE = [0, 0, 4, 4, 5, 5, 4, 3, 3, 2, 2, 1, 1, 0, 4, 4, 3, 3, 2, 2, 1, 4, 4, 3, 3, 2, 2, 1, 0, 0, 4, 4, 5, 5, 4, 3, 3, 2, 2, 1, 1, 0].map(i => [523, 587, 659, 698, 784, 880][i]);
+let skyLast = [];
+function starsGeom() {
+  const s = LY.scene, r = Math.max(30, LY.baseR * 0.42), top = s.y + 74, size = Math.max(120, Math.min(s.w - 48, LY.floorY - r * 2.3 - top));
+  return { r, petX: s.x + r * 1.35, petY: LY.floorY - 6, size, x0: s.x + s.w / 2 - size / 2, y0: top };
+}
+function starPts() { const M = mini, G = starsGeom(), sh = SKY[M.shapes[M.si]]; return sh.pts.map(([a, b]) => ({ x: G.x0 + a * G.size, y: G.y0 + b * G.size })); }
+function starsRound() {
+  const M = mini, pool = MG.shuffle(SKY.map((_, i) => i).filter(i => !skyLast.includes(i)));
+  M.shapes = pool.slice(0, M.goal); skyLast = M.shapes.slice();
+  Object.assign(M, { si: 0, n: 0, note: 0, show: 0, fade: 0, wob: {}, pop: 0 });
+}
+function starsTap(pt) {
+  const M = mini; if (M.phase !== 'play' || M.show > 0) return;
+  const pts = starPts(), nx = pts[M.n], G = starsGeom(); M.idle = 0;
+  if (Math.hypot(pt.x - nx.x, pt.y - nx.y) < Math.max(42, G.size * 0.13)) { lightStar(); return; }
+  let best = -1, bd = 34; pts.forEach((q, j) => { const d = Math.hypot(pt.x - q.x, pt.y - q.y); if (d < bd) { bd = d; best = j; } });
+  if (best >= 0) { M.wob[best] = 0.4; osc('sine', 1568, 1480, 0.12, 0.03); }   // 點到別顆：只閃一下，不扣分
+}
+function lightStar() {
+  const M = mini, pts = starPts(), q = pts[M.n];
+  bellN(TWINKLE[M.note % TWINKLE.length], 0.7, 0.085); M.note++; M.n++; M.pop = 1;
+  MG.fx.burst(q.x, q.y, { n: 8, colors: ['#fff6b0', '#ffe066', '#fff'], shape: 'star', speed: 110, up: 30, size: 4, life: 0.6 });
+  setFace(M.n % 2 ? 'wow' : 'happy', 0.5);
+  if (M.n < pts.length) return;
+  // 連完了：最後一條線接回第一顆，圖案亮起來
+  M.show = 2.0; M.score++;
+  const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+  for (const [f, d] of [[523, 0], [659, 0.08], [784, 0.16], [1047, 0.3]]) bellN(f, 1.1, 0.06, d);
+  MG.fx.burst(cx, cy, { n: 26, colors: ['#fff6b0', '#ffd23f', '#bfe6ff', '#ffd0f0', '#fff'], shape: 'star', speed: 230, up: 40, size: 6, life: 1.2 });
+  addFloat(MG.praise(1 + M.score), cx, Math.max(LY.scene.y + 70, cy - starsGeom().size * 0.42), { size: 28 });
+  setFace('love', 2); hop(480); snd('giggle', 0);
+}
+function updStars(M, dt) {
+  M.pop = Math.max(0, M.pop - dt * 3); M.fade = Math.min(1, M.fade + dt * 2.5);
+  for (const k in M.wob) M.wob[k] = Math.max(0, M.wob[k] - dt);
+  if (M.show > 0) {
+    M.show -= dt;
+    if (M.show <= 0) { M.show = 0; if (M.score >= M.goal) finishMini(); else { M.si++; M.n = 0; M.fade = 0; M.idle = 0; } }
+  }
+}
+function drawStarsScene(p) {
+  const M = mini, s = LY.scene, G = starsGeom(), win = M.phase === 'win';
+  // 夜空、遠遠的小星星、山丘
+  const gr = x.createLinearGradient(0, s.y, 0, LY.floorY); gr.addColorStop(0, '#16154a'); gr.addColorStop(0.65, '#2e2c7a'); gr.addColorStop(1, '#4d3f98'); x.fillStyle = gr; x.fillRect(s.x, s.y, s.w, s.h);
+  for (let i = 0; i < 34; i++) { const sx = s.x + ((i * 137.5) % s.w), sy = s.y + 8 + ((i * 71.3) % (LY.floorY - s.y - 40)); x.globalAlpha = 0.25 + 0.45 * Math.abs(Math.sin(t * (0.8 + (i % 5) * 0.3) + i)); x.fillStyle = '#fff6d8'; star4(x, sx, sy, 1.6 + (i % 3)); }
+  x.globalAlpha = 1;
+  { // 彎彎的月亮（右下角，一半躲在山丘後面）：先畫光暈，再用「挖掉一個圓」的剪裁畫出月牙
+    const mx = s.x + s.w - Math.min(70, s.w * 0.14), my = LY.floorY - 44, mr = Math.min(34, s.w * 0.07), hg = x.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 2.4);
+    hg.addColorStop(0, 'rgba(255,246,190,.28)'); hg.addColorStop(1, 'rgba(255,246,190,0)'); x.fillStyle = hg; dot(x, mx, my, mr * 2.4);
+    x.save(); x.beginPath(); x.rect(s.x, s.y, s.w, s.h); x.arc(mx + mr * 0.45, my - mr * 0.3, mr * 0.86, 0, Math.PI * 2, true); x.clip(); x.fillStyle = '#fff3b0'; dot(x, mx, my, mr); x.restore();
+  }
+  x.fillStyle = '#3a2f78'; ell(x, s.x + s.w * 0.2, LY.floorY + 30, s.w * 0.45, 70); x.fill(); x.fillStyle = '#2a2266'; ell(x, s.x + s.w * 0.85, LY.floorY + 40, s.w * 0.5, 64); x.fill();
+  x.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 9; i++) dot(x, s.x + 30 + i * (s.w - 60) / 8, LY.floorY + 4 + (i % 2) * 6, 2.5);
+  // 托盤（夜空把房間蓋住了，托盤要再畫一次）
+  const tr = LY.tray; x.fillStyle = 'rgba(0,0,0,.18)'; rr(x, tr.x, tr.y + 4, tr.w, tr.h, 18); x.fill(); x.fillStyle = 'rgba(255,253,246,.96)'; rr(x, tr.x, tr.y, tr.w, tr.h, 18); x.fill(); x.strokeStyle = '#c3bcf0'; x.lineWidth = 3; x.stroke();
+  // 小寵物坐在山丘上，抬頭看星星
+  const pts = starPts(), nx = pts[Math.min(M.n, pts.length - 1)];
+  drawPet(x, p, G.petX, G.petY, G.r, { face: win ? 'sleepy' : M.show > 0 ? 'love' : P.faceT > 0 ? P.face : 'happy', lookX: win ? 0 : clamp((nx.x - G.petX) / 200, -1, 1), lookY: win ? 0.3 : -0.9, blink: P.blinkT < 0, outfit: p.outfit, squash: P.sq + Math.sin(t * 2.2) * 0.012, time: t });
+  if (win) return;
+  // 星星和線
+  x.save(); x.globalAlpha = M.fade;
+  const full = M.n >= pts.length, segs = [];
+  for (let i = 1; i < Math.min(M.n, pts.length); i++) segs.push([pts[i - 1], pts[i]]);
+  if (full) segs.push([pts[pts.length - 1], pts[0]]);
+  const glow = M.show > 0 ? 0.5 + 0.5 * Math.sin(t * 8) : 0;
+  x.lineCap = 'round';
+  for (const [a, b] of segs) { x.strokeStyle = `rgba(255,226,110,${0.22 + glow * 0.25})`; x.lineWidth = 14; x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke(); x.strokeStyle = '#ffe680'; x.lineWidth = 4.5; x.stroke(); }
+  if (!full && M.n > 0) { const a = pts[M.n - 1], b = pts[M.n]; x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 3; x.setLineDash([3, 9]); x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke(); x.setLineDash([]); }
+  const halo = (px, py, R, a) => { const hg = x.createRadialGradient(px, py, R * 0.3, px, py, R); hg.addColorStop(0, `rgba(255,240,160,${a})`); hg.addColorStop(1, 'rgba(255,240,160,0)'); x.fillStyle = hg; dot(x, px, py, R); };
+  pts.forEach((q, j) => {
+    const wob = M.wob[j] > 0 ? Math.sin(M.wob[j] * 40) * 4 : 0;
+    if (j < M.n) { const R = 11 + (j === M.n - 1 ? M.pop * 7 : 0) + glow * 2; halo(q.x, q.y, R * 2.2, 0.45); x.fillStyle = '#ffd23f'; x.strokeStyle = '#fff6c0'; x.lineWidth = 2; star5(x, q.x, q.y, R, R * 0.46); x.fill(); x.stroke(); }
+    else if (j === M.n) { const k = 1 + Math.sin(t * 6) * 0.12, R = 16 * k, ph = (t % 1.1) / 1.1; x.strokeStyle = `rgba(255,220,90,${1 - ph})`; x.lineWidth = 4; x.beginPath(); x.arc(q.x, q.y, 20 + ph * 26, 0, 7); x.stroke(); halo(q.x, q.y, R * 2.2, 0.6); x.fillStyle = '#fffbe0'; x.strokeStyle = '#ffc93a'; x.lineWidth = 3; star5(x, q.x, q.y, R, R * 0.46, Math.sin(t * 2) * 0.2); x.fill(); x.stroke(); }
+    else { x.fillStyle = 'rgba(200,196,255,.85)'; star5(x, q.x + wob, q.y, 7.5, 3.4); x.fill(); }
+  });
+  if (M.show > 0) {   // 連好了：圖案從中間冒出來
+    const cx = pts.reduce((a, p0) => a + p0.x, 0) / pts.length, cy = pts.reduce((a, p0) => a + p0.y, 0) / pts.length, k = clamp((2 - M.show) / 0.5, 0, 1), e = 1 - (1 - k) * (1 - k);
+    x.globalAlpha = M.fade * Math.min(1, M.show * 2.5); halo(cx, cy, G.size * 0.34 * e + 1, 0.4); emo(SKY[M.shapes[M.si]].ic, cx, cy, Math.max(4, G.size * 0.3 * e));
+  } else if (M.idle > 2.5) { const q = pts[M.n]; x.globalAlpha = 1; emo('👆', q.x + 14, q.y + 30 + Math.sin(t * 6) * 5, 36); }
+  x.restore();
+}
 // ---------- 小活動共用的畫面：進度、離開按鈕、過關 ----------
 function drawMiniIcon(g, id, cx, cy, s) {
   if (id === 'order') emo('🔔', cx, cy, s * 1.25, g);
   else if (id === 'teeth') drawBrush(g, cx + s * 0.08, cy + s * 0.12, s * 0.62, -0.5);
   else if (id === 'catch') emo('🧺', cx, cy, s * 1.25, g);
+  else if (id === 'stars') { g.fillStyle = '#3a3488'; dot(g, cx, cy, s * 0.95); emo('🌙', cx - s * 0.18, cy + s * 0.08, s * 0.9, g); g.fillStyle = '#ffd23f'; g.strokeStyle = '#fff6c0'; g.lineWidth = 1.5; star5(g, cx + s * 0.42, cy - s * 0.38, s * 0.34, s * 0.15); g.fill(); g.stroke(); g.fillStyle = '#fff6d0'; star4(g, cx + s * 0.5, cy + s * 0.4, s * 0.13); }
   else { g.fillStyle = 'rgba(205,238,255,.7)'; dot(g, cx, cy, s * 0.62); g.strokeStyle = 'rgba(90,160,255,.9)'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, s * 0.62, 0, 7); g.stroke(); g.fillStyle = '#ffd23f'; star5(g, cx, cy, s * 0.36, s * 0.17); g.fill(); g.fillStyle = 'rgba(255,255,255,.9)'; ell(g, cx - s * 0.26, cy - s * 0.3, s * 0.14, s * 0.07, -0.7); g.fill(); }
 }
 function drawGameBtns() {
@@ -2041,6 +2156,7 @@ function drawGameBtns() {
     const done = STICKERS.every(q => q.set !== b.id || SV.stickers.includes(q.id)), bx = b.x + b.w - 8, by = b.y + b.h - 8 + bob;
     x.fillStyle = done ? '#3fbf5f' : '#ff6b8a'; dot(x, bx, by, 13); x.strokeStyle = '#fff'; x.lineWidth = 2.5; x.beginPath(); x.arc(bx, by, 13, 0, 7); x.stroke();
     if (done) txt('✓', bx, by + 1, 15, '#fff'); else { x.fillStyle = '#fff6a8'; star5(x, bx, by, 8.5, 4, Math.sin(t * 3) * 0.3); x.fill(); }
+    if (!triedHas('M' + b.id)) { const nx = b.x + 7, ny = b.y + 7 + bob, k = 1 + Math.sin(t * 5) * 0.1; x.fillStyle = '#ff3b5c'; dot(x, nx, ny, 9 * k); x.strokeStyle = '#fff'; x.lineWidth = 2.5; x.beginPath(); x.arc(nx, ny, 9 * k, 0, 7); x.stroke(); }
   }
 }
 function drawMiniOver() {
@@ -2083,6 +2199,12 @@ function drawMiniTray() {
   // 其他活動：用圖告訴你怎麼玩
   if (M.id === 'teeth') { const ph = (M.beat % BEAT) / BEAT, k = 1 + (1 - ph) * 0.25; emo('🦷', cx - 70, cy, 50); x.strokeStyle = '#ffb400'; x.lineWidth = 5; x.beginPath(); x.arc(cx - 70, cy, 32 * k, 0, 7); x.stroke(); emo('👆', cx - 4, cy + 4 + Math.sin(t * 2 * Math.PI / BEAT) * 5, 40); drawBrush(x, cx + 86, cy + 6, 34, -0.3 + Math.sin(t * 8) * 0.1); }
   else if (M.id === 'catch') { const k = Math.sin(t * 4) * 8; emo('👈', cx - 84 - k, cy, 40); emo('🧺', cx, cy + 2, 54); emo('👉', cx + 84 + k, cy, 40); }
+  else if (M.id === 'stars') {      // 亮的星星 ⋯ 一閃一閃的星星 ← 點它
+    x.fillStyle = '#ffd23f'; star5(x, cx - 80, cy, 14, 6.5); x.fill(); x.strokeStyle = '#d6c060'; x.lineWidth = 3; x.setLineDash([3, 8]); x.beginPath(); x.moveTo(cx - 62, cy); x.lineTo(cx - 14, cy); x.stroke(); x.setLineDash([]);
+    const k = 1 + Math.sin(t * 6) * 0.12, ph = (t % 1.1) / 1.1; x.strokeStyle = `rgba(255,180,0,${1 - ph})`; x.lineWidth = 3; x.beginPath(); x.arc(cx + 6, cy, 16 + ph * 18, 0, 7); x.stroke();
+    x.fillStyle = '#fffbe0'; x.strokeStyle = '#ffb400'; x.lineWidth = 3; star5(x, cx + 6, cy, 17 * k, 8 * k); x.fill(); x.stroke(); emo('👆', cx + 22, cy + 22 + Math.sin(t * 6) * 4, 34);
+    emo('🎵', cx + 84, cy - 4 + Math.sin(t * 3) * 4, 32);
+  }
   else { emo('👆', cx - 66, cy + 4 + Math.sin(t * 5) * 4, 40); x.fillStyle = 'rgba(205,238,255,.6)'; dot(x, cx + 22, cy, 38); x.strokeStyle = 'rgba(110,175,255,.9)'; x.lineWidth = 3; x.beginPath(); x.arc(cx + 22, cy, 38, 0, 7); x.stroke(); emo(M.want, cx + 22, cy + 1, 44 * (0.5 + 0.5 * M.flip)); x.fillStyle = 'rgba(255,255,255,.9)'; ell(x, cx + 6, cy - 16, 9, 4, -0.7); x.fill(); }
 }
 function drawMiniTop() {   // 飛向嘴巴的食物（要畫在托盤上面）
@@ -2096,6 +2218,7 @@ function miniDown(pt, e) {
   if (M.id === 'order') { for (const sl of orderSlots()) if (inR(pt, sl, 5)) { orderPick(sl.id); return; } }
   else if (M.id === 'teeth') { for (const T of teethGeom().teeth) if (inR(pt, T, 9)) { teethTap(T.i); return; } }
   else if (M.id === 'catch') { M.tx = pt.x; M.idle = 0; capture(e); }
+  else if (M.id === 'stars') starsTap(pt);
   else popTap(pt);
 }
 function miniKey(k) {       // 鍵盤也能玩
@@ -2106,6 +2229,7 @@ function miniKey(k) {       // 鍵盤也能玩
   if (M.id === 'order') { const f = M.want.find(q => !M.fed.includes(q)); if (f) orderPick(f); }
   else if (M.id === 'teeth') teethTap(TEETH_SEQ[M.score % TEETH_SEQ.length]);
   else if (M.id === 'catch') { const it = M.items.filter(q => q.st === 'fall').sort((a, b) => b.y - a.y)[0]; if (it) M.tx = it.x; }
+  else if (M.id === 'stars') { if (M.show <= 0) starsTap(starPts()[M.n]); }
   else { const b = M.bubs.find(q => !q.gone && q.pic === M.want); if (b) popTap({ x: b.x, y: b.y }); }
   return true;
 }
@@ -2563,7 +2687,7 @@ function drawScene() {
   const p = pet(), g = geom(), s = LY.scene;
   x.save(); rr(x, s.x, s.y, s.w, s.h, 18); x.clip();
   if (room === 'garden') drawGardenBack(); else drawAmbient();
-  if (mini && mini.id !== 'order') { if (mini.id === 'teeth') drawTeethScene(p); else if (mini.id === 'catch') drawCatchScene(p); else drawPopScene(p); drawMiniOver(); x.restore(); return; }
+  if (mini && mini.id !== 'order') { if (mini.id === 'teeth') drawTeethScene(p); else if (mini.id === 'catch') drawCatchScene(p); else if (mini.id === 'stars') drawStarsScene(p); else drawPopScene(p); drawMiniOver(); x.restore(); return; }
   if (room === 'bed') drawLamp();
   // visitor behind
   if (visitor) { const v = visitorPos(); MG.puPu(x, v.x, v.y - v.r * 0.98, v.r, visitor.t > 1.3 && visitor.t < 7 ? (visitor.poke > t ? 'love' : 'happy') : 'happy', Math.sin(t * 8) * 0.03, { arms: visitor.t > 1.3 && visitor.t < 7 && Math.sin(t * 6) > 0 ? 'up' : false, look: g.cx < v.x ? -0.9 : 0.9 }); }
@@ -2673,7 +2797,7 @@ stageEl.addEventListener('pointerdown', e => {
   if (inR(pt, LY.cam, 3)) { pressed = 'cam'; pressT = 0.15; if (!mini) takePhoto(); return; }
   if (inR(pt, LY.album, 3)) { pressed = 'album'; pressT = 0.15; MG.sfx('click'); openAlbum(); return; }
   if (mini) { miniDown(pt, e); return; }
-  for (const b of gameBtns()) if (inR(pt, b, 4)) { pressed = 'g' + b.id; pressT = 0.15; if (P.act === 'sleep') return; startMini(b.id); return; }
+  for (const b of gameBtns()) if (inR(pt, b, 4)) { pressed = 'g' + b.id; pressT = 0.15; if (P.act === 'sleep' && b.id !== 'stars') return; startMini(b.id); return; }
   if (giftHit(pt)) { openGift(); return; }
   const lift = isTouchEv(e) ? 34 : 0;
   // tray
@@ -2759,7 +2883,7 @@ addEventListener('keydown', e => {
   if (k === '6' || k === 's' || k === 'S') { e.preventDefault(); openShop(); return; }
   if (k === 'a' || k === 'A') { e.preventDefault(); openAlbum(); return; }
   if ((k === 'p' || k === 'P') && !mini) { e.preventDefault(); takePhoto(); return; }
-  if ((k === 'g' || k === 'G') && !mini) { e.preventDefault(); const b = gameBtns()[0]; if (b && P.act !== 'sleep') startMini(b.id); return; }
+  if ((k === 'g' || k === 'G') && !mini) { e.preventDefault(); const b = gameBtns()[0]; if (b && (P.act !== 'sleep' || b.id === 'stars')) startMini(b.id); return; }
   if (mini) return;
   if (k === 'ArrowRight' || k === 'ArrowLeft') { e.preventDefault(); const i = ROOMS.findIndex(r => r.id === room); goRoom(ROOMS[(i + (k === 'ArrowRight' ? 1 : -1) + ROOMS.length) % ROOMS.length].id); return; }
   if (k === 'ArrowUp' || k === 'ArrowDown') {
@@ -2776,6 +2900,201 @@ addEventListener('keydown', e => {
   }
 });
 let keyFood = 0;
+
+// ======================================================================
+// 圖解（給還不認字的孩子）：開始畫面一排、每種新玩法第一次的說明也有；都用遊戲自己的畫（小寵物、食物、肥皂、星星…）
+// 每格是 100×100 的小畫布；H = mini.js 的小幫手（H.tap / H.drag / H.k / H.still…）
+// ======================================================================
+function howWith(g, fn) { const keep = x; x = g; try { fn(); } finally { x = keep; } }   // 借遊戲的畫筆畫進小格子
+const hpPet = () => ({ kind: pet() ? pet().kind : hatch ? hatch.kind : 0, love: 30 });
+function hPet(g, H, cx, by, r, o = {}) { drawPet(g, o.p || hpPet(), cx, by, r, { face: 'happy', outfit: {}, time: H.t, ...o }); }
+function hAlong(pts, k) {      // 沿著折線走到 k（0～1）的位置
+  const seg = []; let tot = 0; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(l); tot += l; }
+  let d = k * tot, i = 0; while (i < seg.length - 1 && d > seg[i]) { d -= seg[i]; i++; }
+  const f = seg[i] ? Math.min(1, d / seg[i]) : 0; return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f];
+}
+function hRoom(g, wall, floor, fy = 70) { g.fillStyle = wall; g.fillRect(0, 0, 100, fy); g.fillStyle = floor; g.fillRect(0, fy, 100, 100 - fy); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(0, fy - 2, 100, 2); }
+function hHearts(g, H, cx, cy, n = 3) { if (H.still) { g.fillStyle = '#ff6f9e'; for (let i = 0; i < n; i++) { heartP(g, cx + (i - (n - 1) / 2) * 12, cy - (i % 2) * 5, 3.6); g.fill(); } return; } for (let i = 0; i < n; i++) { const k = (H.p * 1.6 + i / n) % 1; g.globalAlpha = Math.sin(k * Math.PI); g.fillStyle = '#ff6f9e'; heartP(g, cx + (i - (n - 1) / 2) * 12 + Math.sin(k * 6 + i) * 2, cy - k * 16, 3.6); g.fill(); } g.globalAlpha = 1; }
+function hNight(g) { const gr = g.createLinearGradient(0, 0, 0, 100); gr.addColorStop(0, '#16154a'); gr.addColorStop(1, '#4d3f98'); g.fillStyle = gr; g.fillRect(0, 0, 100, 100); g.fillStyle = 'rgba(255,246,216,.6)'; for (const [a, b] of [[8, 12], [30, 6], [90, 14], [74, 32], [12, 46], [92, 56]]) star4(g, a, b, 1.6); }
+function hStar(g, px, py, R, on) { g.fillStyle = on ? '#ffd23f' : '#fffbe0'; g.strokeStyle = on ? '#fff6c0' : '#ffc93a'; g.lineWidth = 1.2; star5(g, px, py, R, R * 0.46); g.fill(); g.stroke(); }
+const HOWP = {
+  // 🥚 點蛋 → 孵出來
+  egg: (g, H) => {
+    H.bg('#fff6fb', '#ffe3ef'); const k = hpPet().kind, out = !H.still && H.p > 0.62;
+    g.fillStyle = '#b07a44'; ell(g, 50, 84, 26, 7); g.fill(); g.fillStyle = '#8a5a2b'; ell(g, 50, 84, 21, 4.5); g.fill();
+    if (out) { const j = Math.abs(Math.sin((H.p - 0.62) * 9)) * 6; hPet(g, H, 50, 85 - j, 17, { p: { kind: k, love: 0 }, stage: 0, face: 'love' }); for (const [a, b] of [[22, 30], [78, 26]]) H.spark(a, b, 5); }
+    else { const tap = H.still ? 2 : (H.p > 0.36 ? 2 : 0) + (H.p > 0.5 ? 1 : 0), wob = H.still ? 0.1 : Math.sin(H.p * 40) * 0.12 * (H.p > 0.34 ? 1 : 0); drawEgg(g, k, 50, 56, 50, tap, wob); H.tap(56, 52, { at: 0.36 }); }
+  },
+  // 🍎 把食物拖到嘴巴
+  feed: (g, H) => {
+    hRoom(g, '#fff4e2', '#ffd9b0'); const k = H.k(0.12, 0.58), eat = !H.still && k >= 1;
+    g.fillStyle = '#fff'; g.strokeStyle = '#f3d2df'; g.lineWidth = 1.5; ell(g, 18, 86, 13, 5); g.fill(); g.stroke();
+    hPet(g, H, 66, 88, 19, { face: eat ? 'yum' : k > 0.55 ? 'open' : 'happy', lookX: -0.7, chew: eat ? (H.p * 6) % 1 : 0 });
+    if (!eat) { const [fx, fy] = H.still ? [54, 66] : [lerp(18, 60, k), lerp(80, 68, k)]; H.emoji('🍎', fx, fy, 17); } else hHearts(g, H, 66, 38);
+    H.drag([[18, 80], [60, 68]], { a: 0.12, b: 0.58 });
+  },
+  // 🧼 拿肥皂在身上搓一搓
+  soap: (g, H) => {
+    H.bg('#e4f4ff', '#cfe9ff'); const pts = [[30, 54], [58, 62], [46, 74], [70, 74]], k = H.k(0.12, 0.7);
+    g.fillStyle = '#fff'; g.strokeStyle = '#8fb8d8'; g.lineWidth = 2; rr(g, 16, 80, 68, 16, 7); g.fill(); g.stroke();
+    hPet(g, H, 52, 86, 20, { face: k > 0.3 ? 'laugh' : 'happy', foam: null });
+    g.fillStyle = '#fff'; g.strokeStyle = 'rgba(120,180,255,.9)'; g.lineWidth = 1; for (let i = 0; i < 9; i++) { const kk = (i + 1) / 10; if (kk > k) break; const [fx, fy] = hAlong(pts, kk); dot(g, fx + (i % 2) * 3, fy - 2, 3.6 + (i % 3)); g.beginPath(); g.arc(fx + (i % 2) * 3, fy - 2, 3.6 + (i % 3), 0, 7); g.stroke(); }
+    const [sx, sy] = H.still ? pts[pts.length - 1] : hAlong(pts, k); drawTool(g, 'soap', sx - 2, sy - 9, 6);
+    H.drag(pts, { a: 0.12, b: 0.7 });
+  },
+  // 🎾 點地板丟球，小寵物跑去撿
+  ball: (g, H) => {
+    hRoom(g, '#fff0f6', '#e9c39a'); const kb = H.k(0.4, 0.72), run = H.k(0.6, 0.95);
+    const bx = H.still ? 72 : lerp(40, 72, kb), by = H.still ? 82 : lerp(80, 82, kb) - Math.sin(kb * Math.PI) * 30;
+    hPet(g, H, lerp(24, 52, run), 90, 16, { face: run > 0.9 ? 'love' : kb > 0 ? 'wow' : 'happy', lookX: 0.8 });
+    drawBall(g, bx, by, 6, H.p * 6);
+    H.tap(72, 66, { at: 0.32 });
+  },
+  // 長大了、好開心（最後一格）
+  love: (g, H) => {
+    H.bg('#fff0f6', '#ffe0ec'); const j = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 2)) * 8;
+    hPet(g, H, 50, 88 - j, 24, { face: 'love', p: { kind: hpPet().kind, love: 160 } });
+    hHearts(g, H, 50, 26); for (const [a, b] of [[14, 20], [86, 22]]) H.star(a, b, 8);
+  },
+  // 🙈 躲貓貓：躲進去 → 點躲起來的地方 → 找到了
+  hide1: (g, H) => {
+    hRoom(g, '#fff0f6', '#e9c39a', 74); const k = H.k(0.15, 0.62), spots = [18, 50, 82].map((cx, i) => ({ i, cx, by: 88, w: 26, h: 21 }));
+    if (k < 1) hPet(g, H, 50, lerp(70, 86, k) - Math.sin(k * Math.PI) * 26, lerp(15, 9, k), { face: 'wink' });
+    howWith(g, () => spots.forEach(sp => drawSpot(sp, 0)));
+    H.arrow(24, 22, 40, 52, { bend: 8 });
+  },
+  hide2: (g, H) => {
+    hRoom(g, '#fff0f6', '#e9c39a', 74); const spots = [18, 50, 82].map((cx, i) => ({ i, cx, by: 88, w: 26, h: 21 })), out = H.still ? 1 : H.k(0.44, 0.7);
+    if (out <= 0) hPet(g, H, 50, 74, 9, { face: 'wow' }); else hPet(g, H, 50, 74 - Math.sin(out * Math.PI * 0.5) * 22, lerp(9, 14, out), { face: 'laugh' });
+    howWith(g, () => spots.forEach(sp => drawSpot(sp, 0)));
+    if (out > 0.5) for (const [a, b] of [[28, 30], [72, 28]]) H.spark(a, b, 5);
+    H.tap(50, 70, { at: 0.36 });
+  },
+  // 🎵 點音符，跟著跳舞
+  dance1: (g, H) => {
+    hRoom(g, '#fff0f6', '#e9c39a', 76); const hit = H.still || H.p > 0.38, n = 3 + (hit ? 1 : 0);
+    for (let i = 0; i < 8; i++) { g.fillStyle = i < n ? NOTE_COL[i % NOTE_COL.length] : '#fff'; g.strokeStyle = 'rgba(150,90,120,.5)'; g.lineWidth = 1; dot(g, 22 + i * 8, 9, 3); g.beginPath(); g.arc(22 + i * 8, 9, 3, 0, 7); g.stroke(); }
+    const j = hit && !H.still ? Math.abs(Math.sin((H.p - 0.38) * 10)) * 8 : 0;
+    hPet(g, H, 62, 92 - j, 18, { face: hit ? 'laugh' : 'happy', lookX: -0.6, lookY: -0.5, tilt: hit ? Math.sin(H.p * 14) * 0.12 : 0 });
+    if (!hit || H.still) { g.fillStyle = 'rgba(255,255,255,.6)'; dot(g, 26, 38, 13); g.fillStyle = NOTE_COL[3]; dot(g, 26, 38, 10); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(26, 38, 10, 0, 7); g.stroke(); H.emoji('🎵', 26, 39, 11); }
+    else for (let i = 0; i < 6; i++) { const a = i * 1.05, q = (H.p - 0.38) * 60; H.spark(26 + Math.cos(a) * q, 38 + Math.sin(a) * q, 3.5, Math.max(0, 1 - (H.p - 0.38) * 3)); }
+    H.tap(26, 38, { at: 0.34 });
+  },
+  dance2: (g, H) => {
+    hRoom(g, '#fff0f6', '#e9c39a', 76);
+    for (let i = 0; i < 8; i++) { g.fillStyle = NOTE_COL[i % NOTE_COL.length]; dot(g, 22 + i * 8, 9, 3); }
+    const j = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 3)) * 9; hPet(g, H, 50, 92 - j, 20, { face: 'love', tilt: H.still ? 0 : Math.sin(H.p * Math.PI * 4) * 0.15 });
+    for (const [a, b, d] of [[18, 40, 0], [82, 34, 0.3], [70, 58, 0.6]]) H.emoji('🎵', a, b - (H.still ? 0 : ((H.p + d) % 1) * 8), 11);
+    H.emoji('🪙', 24, 66, 13);
+  },
+  // 🌷 拖澆水壺澆花 → 開花了點一下送給小寵物
+  garden1: (g, H) => {
+    H.bg('#9fdcff', '#e4f7ff'); g.fillStyle = '#93da7c'; g.fillRect(0, 62, 100, 38);
+    const k = H.k(0.08, 0.42), st = H.still ? 3 : H.p < 0.5 ? 0 : H.p < 0.64 ? 1 : H.p < 0.78 ? 2 : 3;
+    const q = plotPos(0); g.save(); g.translate(50, 86); g.scale(11 / q.s, 11 / q.s); g.translate(-q.x, -q.y); drawFlower(g, 0, st, 1, 0); g.restore();
+    const [cx, cy] = H.still ? [66, 40] : [lerp(18, 66, k), lerp(86, 40, k)], pour = !H.still && H.p > 0.42 && H.p < 0.82;
+    if (pour) { g.fillStyle = 'rgba(70,160,255,.85)'; for (let i = 0; i < 4; i++) { const yy = 44 + ((H.p * 5 + i * 0.25) % 1) * 34; ell(g, 52 + i * 2.5 - 4, yy, 1.4, 3); g.fill(); } }
+    g.save(); g.translate(cx, cy); g.rotate(pour ? -0.45 : 0); drawTool(g, 'can', 0, 0, 9); g.restore();
+    H.drag([[18, 86], [66, 40]], { a: 0.08, b: 0.42 });
+  },
+  garden2: (g, H) => {
+    H.bg('#9fdcff', '#e4f7ff'); g.fillStyle = '#93da7c'; g.fillRect(0, 62, 100, 38);
+    const fly = H.still ? 1 : H.k(0.42, 0.7), q = plotPos(0);
+    g.save(); g.translate(26, 88); g.scale(10 / q.s, 10 / q.s); g.translate(-q.x, -q.y); drawFlower(g, 0, fly > 0 ? 0 : 3, 1, 0); g.restore();
+    hPet(g, H, 74, 92, 16, { face: fly >= 1 ? 'love' : 'happy', lookX: -0.8 });
+    if (fly > 0 && fly < 1) H.emoji('💐', lerp(26, 70, fly), lerp(58, 66, fly) - Math.sin(fly * Math.PI) * 20, 14);
+    if (fly >= 1) { H.emoji('💐', 62, 74, 13); hHearts(g, H, 74, 44); }
+    if (fly <= 0 || H.still) H.tap(26, 60, { at: 0.36 });
+  },
+  // 🔔 點牠想吃的那一盤
+  order: (g, H) => {
+    hRoom(g, '#fff4e2', '#ffd9b0', 56); const fly = H.still ? 0 : H.k(0.44, 0.66), eat = !H.still && H.p > 0.66;
+    hPet(g, H, 26, 52, 14, { face: eat ? 'yum' : fly > 0 ? 'open' : 'happy', lookX: 0.5, chew: eat ? (H.p * 6) % 1 : 0 });
+    if (!eat) { g.fillStyle = '#fff'; g.strokeStyle = '#f0b0c8'; g.lineWidth = 1.5; rr(g, 46, 6, 34, 26, 13); g.fill(); g.stroke(); dot(g, 43, 35, 2.5); dot(g, 39, 39, 1.6); H.emoji('🍎', 63, 19, 15); } else hHearts(g, H, 26, 16);
+    [['🍌', 20], ['🍎', 50], ['🍪', 80]].forEach(([ic, px]) => { g.fillStyle = '#fff'; g.strokeStyle = '#f3d2df'; g.lineWidth = 1.5; ell(g, px, 72, 12, 5); g.fill(); g.stroke(); if (ic !== '🍎' || fly <= 0) H.emoji(ic, px, 67, 14); });
+    if (fly > 0 && fly < 1) H.emoji('🍎', lerp(50, 28, fly), lerp(67, 44, fly) - Math.sin(fly * Math.PI) * 12, 14);
+    H.tap(50, 66, { at: 0.36 });
+  },
+  // 🦷 圈圈縮到牙齒上的時候點那顆亮的牙
+  teeth: (g, H) => {
+    H.bg('#e4f4ff', '#cfe9ff'); const hit = H.still || H.p > 0.46, ph = clamp(H.p / 0.46, 0, 1);
+    g.fillStyle = '#ff8fa6'; g.strokeStyle = '#c9506e'; g.lineWidth = 2.5; rr(g, 12, 28, 76, 50, 16); g.fill(); g.stroke(); g.fillStyle = '#7a2238'; rr(g, 16, 32, 68, 42, 13); g.fill();
+    for (let i = 0; i < 6; i++) { const up = i < 3, tx = 21 + (i % 3) * 21, ty = up ? 33 : 57; g.fillStyle = '#fff'; g.strokeStyle = '#b9c9dd'; g.lineWidth = 1.2; g.beginPath(); g.roundRect(tx, ty, 16, 16, up ? [3, 3, 6, 6] : [6, 6, 3, 3]); g.fill(); g.stroke(); }
+    if (!hit) { g.fillStyle = '#8fc45a'; dot(g, 50, 42, 4); g.fillStyle = '#fff'; dot(g, 48.6, 41, 1.2); dot(g, 51.4, 41, 1.2); g.strokeStyle = '#ffb400'; g.lineWidth = 2.5; g.beginPath(); g.arc(50, 41, 11 * (1 + (1 - ph) * 0.9), 0, 7); g.stroke(); }
+    else { drawBrush(g, 58 + (H.still ? 0 : Math.sin(H.p * 50) * 3), 44, 9, -0.25); g.fillStyle = 'rgba(255,240,150,.95)'; star4(g, 44, 37, 4); star4(g, 54, 46, 3); }
+    if (!hit || H.still) H.tap(50, 42, { at: 0.42 });
+  },
+  // 🧺 左右滑，用頭上的籃子接
+  catch: (g, H) => {
+    H.bg('#bfe9ff', '#eafaff'); g.fillStyle = '#93da7c'; g.fillRect(0, 86, 100, 14);
+    const k = H.k(0.1, 0.5), px = H.still ? 30 : lerp(70, 30, k), fall = H.still ? 1 : H.k(0.05, 0.62), got = !H.still && H.p > 0.62;
+    hPet(g, H, px, 92, 13, { face: got ? 'love' : 'wow', lookY: -0.8, lookX: -0.4 });
+    g.fillStyle = '#d9a466'; g.strokeStyle = '#8a5a2b'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(px - 13, 64); g.lineTo(px + 13, 64); g.lineTo(px + 9, 72); g.lineTo(px - 9, 72); g.closePath(); g.fill(); g.stroke();
+    if (!got) drawBall(g, 30, lerp(6, 58, fall), 5.5, H.p * 5); else { drawBall(g, px, 62, 5, 0.3); H.spark(px - 12, 54, 4); H.spark(px + 12, 52, 4); }
+    H.drag([[72, 44], [34, 44]], { a: 0.1, b: 0.5 });
+  },
+  // 🫧 只戳一樣圖案的泡泡；🌈 彩虹泡泡一次戳破好多個
+  pop1: (g, H) => {
+    H.bg('#9fdcff', '#e4f7ff'); g.fillStyle = '#93da7c'; g.fillRect(0, 88, 100, 12);
+    hPet(g, H, 16, 94, 11, { face: 'happy', lookX: 0.6, lookY: -0.6 }); g.fillStyle = '#fff'; g.strokeStyle = '#f0b0c8'; g.lineWidth = 1.2; rr(g, 6, 50, 24, 20, 10); g.fill(); g.stroke(); H.emoji('⭐', 18, 60, 12);
+    const popped = !H.still && H.p > 0.4, rise = H.still ? 0 : H.p * 6;
+    const bub = (bx, by, ic) => { g.fillStyle = 'rgba(205,238,255,.5)'; dot(g, bx, by, 10); g.strokeStyle = 'rgba(110,175,255,.85)'; g.lineWidth = 1.5; g.beginPath(); g.arc(bx, by, 10, 0, 7); g.stroke(); H.emoji(ic, bx, by + 0.5, 11); };
+    bub(84, 70 - rise, '❤️'); bub(50, 80 - rise, '🍎');
+    if (!popped) bub(64, 42 - rise, '⭐'); else for (let i = 0; i < 6; i++) { const a = i * 1.05, q = (H.p - 0.4) * 50; H.spark(64 + Math.cos(a) * q, 40 + Math.sin(a) * q, 3, Math.max(0, 1 - (H.p - 0.4) * 3)); }
+    if (!popped || H.still) H.tap(64, 40, { at: 0.36 });
+  },
+  pop2: (g, H) => {
+    H.bg('#9fdcff', '#e4f7ff'); g.fillStyle = '#93da7c'; g.fillRect(0, 88, 100, 12);
+    const popped = !H.still && H.p > 0.4;
+    const bub = (bx, by, ic) => { g.fillStyle = 'rgba(205,238,255,.5)'; dot(g, bx, by, 9); g.strokeStyle = 'rgba(110,175,255,.85)'; g.lineWidth = 1.5; g.beginPath(); g.arc(bx, by, 9, 0, 7); g.stroke(); H.emoji(ic, bx, by + 0.5, 10); };
+    const stars = [[20, 30], [80, 26], [76, 74], [24, 72]];
+    if (!popped) { stars.forEach(([a, b]) => bub(a, b, '⭐')); const cols = ['#ff7f7f', '#ffb03a', '#ffe36b', '#7fd67a', '#6cb8ff', '#b08cff']; g.lineWidth = 1.6; cols.forEach((c, i) => { g.strokeStyle = c; g.beginPath(); g.arc(50, 50, 11 - i * 1.1, H.p * 4 + i * 0.5, H.p * 4 + i * 0.5 + 4.6); g.stroke(); }); H.tap(50, 50, { at: 0.36 }); }
+    else stars.forEach(([a, b]) => { for (let i = 0; i < 5; i++) { const an = i * 1.26, q = (H.p - 0.4) * 30; H.spark(a + Math.cos(an) * q, b + Math.sin(an) * q, 3, Math.max(0, 1 - (H.p - 0.4) * 2.5)); } });
+    if (H.still) { stars.forEach(([a, b]) => H.spark(a, b, 4)); }
+  },
+  // 🦆 把小鴨子拖到身上
+  duck: (g, H) => {
+    H.bg('#e4f4ff', '#cfe9ff'); const pts = [[18, 84], [44, 60], [60, 66], [48, 72]], k = H.k(0.1, 0.72);
+    g.fillStyle = '#fff'; g.strokeStyle = '#8fb8d8'; g.lineWidth = 2; rr(g, 16, 80, 68, 16, 7); g.fill(); g.stroke();
+    hPet(g, H, 54, 86, 20, { face: k > 0.4 ? 'laugh' : 'happy', tilt: k > 0.4 && !H.still ? Math.sin(H.p * 30) * 0.08 : 0 });
+    const [dx, dy] = H.still ? pts[pts.length - 1] : hAlong(pts, k); drawTool(g, 'duck', dx, dy - 8, 6);
+    if (k > 0.4) { H.emoji('🎵', 82, 34, 10); H.emoji('😆', 20, 36, 11); }
+    H.drag(pts, { a: 0.1, b: 0.72 });
+  },
+  // 🌟 星星連連看：點一閃一閃的星星 → 連完變出圖案
+  stars1: (g, H) => {
+    hNight(g); const sh = SKY[3].pts.map(([a, b]) => [12 + a * 70, 14 + b * 70]), hit = H.still || H.p > 0.4, n = 3 + (hit ? 1 : 0);
+    g.lineCap = 'round';
+    for (let i = 1; i < n; i++) { g.strokeStyle = 'rgba(255,226,110,.3)'; g.lineWidth = 5; g.beginPath(); g.moveTo(...sh[i - 1]); g.lineTo(...sh[i]); g.stroke(); g.strokeStyle = '#ffe680'; g.lineWidth = 1.8; g.stroke(); }
+    sh.forEach(([a, b], j) => { if (j < n) hStar(g, a, b, 5, true); else if (j === n) { const ph = (H.p * 2) % 1; g.strokeStyle = `rgba(255,220,90,${1 - ph})`; g.lineWidth = 1.5; g.beginPath(); g.arc(a, b, 7 + ph * 8, 0, 7); g.stroke(); hStar(g, a, b, 6.5, false); } else { g.fillStyle = 'rgba(200,196,255,.85)'; star5(g, a, b, 3.4, 1.5); g.fill(); } });
+    if (!hit || H.still) H.tap(...sh[3], { at: 0.36 });
+  },
+  stars2: (g, H) => {
+    hNight(g); const sh = SKY[1].pts.map(([a, b]) => [16 + a * 70, 8 + b * 70]), k = H.still ? 1 : H.k(0.1, 0.5);
+    g.lineCap = 'round';
+    for (let i = 0; i < sh.length; i++) { const a = sh[i], b = sh[(i + 1) % sh.length]; g.strokeStyle = 'rgba(255,226,110,.35)'; g.lineWidth = 5; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); g.strokeStyle = '#ffe680'; g.lineWidth = 1.8; g.stroke(); }
+    sh.forEach(([a, b]) => hStar(g, a, b, 4.5, true));
+    g.globalAlpha = k; g.fillStyle = 'rgba(255,246,200,.25)'; dot(g, 51, 44, 18 * k); g.fillStyle = '#ff6f9e'; g.strokeStyle = '#fff'; g.lineWidth = 1.5; heartP(g, 51, 44, 3 + 9 * k); g.fill(); g.stroke(); g.globalAlpha = 1;
+    hPet(g, H, 16, 98, 10, { face: 'love', lookY: -0.8, lookX: 0.6 });
+  },
+  // 🌟 連完三個圖案就去睡覺（最後一格）
+  sleep: (g, H) => {
+    hNight(g); g.fillStyle = '#fff3b0'; dot(g, 78, 22, 11); g.fillStyle = '#1c1a55'; dot(g, 84, 18, 10);
+    g.fillStyle = '#c98a52'; rr(g, 14, 70, 72, 18, 5); g.fill(); g.fillStyle = '#fff'; rr(g, 16, 66, 68, 8, 4); g.fill();
+    hPet(g, H, 46, 76, 15, { face: 'sleep', tilt: -0.12 });
+    g.fillStyle = '#9fd0ff'; g.strokeStyle = '#4a7ab8'; g.lineWidth = 1.5; rr(g, 26, 72, 58, 14, 5); g.fill(); g.stroke(); g.fillStyle = '#fff'; for (let i = 0; i < 4; i++) star4(g, 34 + i * 13, 79, 2.2);
+    for (let i = 0; i < 3; i++) { const k = H.still ? i / 3 : (H.p + i / 3) % 1; g.globalAlpha = H.still ? 1 : Math.sin(k * Math.PI); g.font = `900 ${7 + k * 5}px ${FONT}`; g.fillStyle = '#fff6b0'; g.textAlign = 'center'; g.fillText('Z', 60 + k * 14, 52 - k * 26); }
+    g.globalAlpha = 1; H.star(18, 20, 7);
+  },
+};
+// 開始畫面：還沒有寵物（孵蛋）、已經有寵物（照顧）
+const HOW_START = { label: '圖解：點蛋孵出小寵物，把食物拖到嘴巴、用肥皂洗澎澎，牠會好開心', panels: [HOWP.egg, HOWP.feed, HOWP.soap, HOWP.love] };
+const HOW_CARE = { label: '圖解：把食物拖到嘴巴、用肥皂洗澎澎、點地板丟球，牠會好開心', panels: [HOWP.feed, HOWP.soap, HOWP.ball, HOWP.love] };
+// 每種新玩法第一次的說明
+const NEWS_HOW = {
+  hide: [HOWP.hide1, HOWP.hide2, '⭐'], dance: [HOWP.dance1, HOWP.dance2, '⭐'], garden: [HOWP.garden1, HOWP.garden2, '⭐'], order: [HOWP.order, '⭐'],
+  teeth: [HOWP.teeth, '⭐'], catch: [HOWP.catch, '⭐'], pop: [HOWP.pop1, HOWP.pop2, '⭐'], duck: [HOWP.duck, HOWP.love], stars: [HOWP.stars1, HOWP.stars2, HOWP.sleep],
+};
 
 // ======================================================================
 // panels: start / menu / naming / shop / reset
@@ -2819,7 +3138,7 @@ function menu(isPause) {
       title: '噗噗的小寵物',
       html: `<canvas class="pt-prev" id="ptIntro" width="240" height="240"></canvas><p>選一顆蛋，點點點把牠孵出來，再幫牠取名字！</p><p>餵牠吃東西 🍎、洗澎澎 🛁、一起玩 🎾、哄牠睡覺 💤、到花園澆花 🌷，牠會慢慢長大喔。每天有 3 個小願望，還可以拍照、收集貼紙。不會生病、不會不見，放心照顧 ^_^</p>`,
       buttons: [{ label: '🥚 選一顆蛋', on: () => { MG.hide(); toEggs(); } }],
-      keys: keysHelp(),
+      keys: keysHelp(), how: HOW_START,
     });
     const c = document.getElementById('ptIntro'); if (c) { const g = c.getContext('2d'); g.scale(2, 2); for (let i = 0; i < KINDS.length; i++) drawEgg(g, i, 11 + i * 14, 76 - (i % 2) * 14, 32, 0, (i - 3.5) * 0.06); }
     return;
@@ -2832,7 +3151,7 @@ function menu(isPause) {
     title: '噗噗的小寵物',
     html: `<p>${ps.length > 1 ? '點一隻寵物就可以換牠來照顧' : '你的小寵物在等你喔！'}</p><div class="pt-pets">${cards}</div>` +
       (ps.length < MAX_PETS ? `<p class="pt-tip">${canAdopt() ? '🥚 可以再領養一顆蛋了！' : '🥚 寵物長大到「小朋友」，就能再領養一顆蛋（最多 3 隻）'}</p>` : ''),
-    buttons: btns, keys: keysHelp(),
+    buttons: btns, keys: keysHelp(), how: HOW_CARE,
   });
   document.querySelectorAll('.pt-card').forEach(b => b.onclick = () => { MG.sfx('click'); startCare(+b.dataset.pet); });
 }
@@ -2991,7 +3310,8 @@ window.PET = {
 };
 
 let loopErr = 0;
-MG.loop(dt => { try { update(Math.max(0, dt || 0)); draw(); } catch (err) { if (loopErr++ < 3) console.error(err); } });
+// 說明、商店、相簿、開始畫面開著的時候整個停住（需求不會掉、躲貓貓／跳舞／丟球／來玩的噗噗都不會在後面偷偷跑），跟 ☰ 暫停一樣
+MG.loop(dt => { try { if (!MG.panelOpen()) update(Math.max(0, dt || 0)); draw(); } catch (err) { if (loopErr++ < 3) console.error(err); } });
 </script>
 </body>
 </html>
