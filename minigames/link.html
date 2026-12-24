@@ -16,7 +16,8 @@
 <script>
 'use strict';
 MG.init({ id: 'link', title: '動物連連看', stats: ['level', 'score'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let x = cv.getContext('2d');   // let：開始畫面的圖解會暫時借用遊戲的畫法，把 x 換成圖解的小畫布
 let W = 360, H = 580, land = false;
 // the canvas takes the whole stage (1 logical px ≈ 1 CSS px), so the board can be as big as the screen allows
 MG.fit(cv, (sw, sh) => {
@@ -76,10 +77,24 @@ const LEVELS = [
   { a: 8, b: 8, types: 15, time: 230, g: 'midH', th: 'space', rel: 1, sw: 4 },
   { a: 6, b: 8, types: 12, time: 230, g: 'down', th: 'fruit', hide: 1, m: ['........', '.R....R.', '........', '........', '.R....R.', '........'] },
   { a: 6, b: 6, types: 9, time: 220, g: 'outV', th: 'farm', rel: 1, hide: 1 },
+  // ---- 🆕 47+：shad = 👤 找影子（每隻動物要配自己黑黑的影子），再和以前的玩法混在一起 ----
+  { a: 6, b: 6, types: 9, time: 180, g: 'down', th: 'zoo', shad: 1 },
+  { a: 6, b: 8, types: 11, time: 200, g: 'left', th: 'ocean', shad: 1, m: ['........', '..R..R..', '........', '........', '..R..R..', '........'] },
+  { a: 8, b: 8, types: 14, time: 230, g: 'up', th: 'bug', shad: 1, m: ['........', '.I....I.', '........', '...II...', '...II...', '........', '.I....I.', '........'] },
+  { a: 6, b: 6, types: 9, time: 240, g: 'right', th: 'farm', shad: 1, hide: 1 },
+  { a: 8, b: 8, types: 14, time: 240, g: 'midH', th: 'space', shad: 1, grav: 1, m: ['...  ...', '........', '........', ' ...... ', ' ...... ', '........', '........', '...  ...'] },
+  { a: 8, b: 10, types: 16, time: 260, g: 'outV', th: 'fruit', shad: 1, sw: 4, m: ['..........', '.L......L.', '...L..L...', '..........', '..........', '...L..L...', '.L......L.', '..........'] },
+  { a: 8, b: 10, types: 18, time: 300, g: 'down', th: 'car', shad: 1, fin: 1, m: ['R........R', '..K....K..', '...I..I...', '.k..RR..k.', '.k..RR..k.', '...I..I...', '..K....K..', 'R........R'] },
 ];
+// 👤 影子配對用的圖案：只挑剪影一眼就認得出來的（圓圓的頭、圓球不放；長得像的也不放在一起：牛↔長頸鹿、風箏↔魟魚、花椰菜↔香菇…）
+const SHAD = ['giraffe', 'elephant', 'rabbit', 'mouse', 'snail', 'crab', 'octo', 'shark', 'whale', 'turtle', 'star', 'seahorse', 'ray', 'banana', 'cherry', 'pine', 'pear', 'carrot', 'mushroom', 'grape', 'melon', 'cater', 'bfly', 'tulip', 'plane', 'heli', 'boat', 'train', 'rocket', 'saturn', 'moon', 'duckie', 'tractor'];
 // 💞 friend pairs: the tile shows ch, or its friend (alt)
 const REL = { rabbit: 'carrot', monkey: 'banana', bee: 'sunflower', hen: 'chick', cater: 'bfly', cat: 'clown', frog: 'dfly', dog: 'ball', bear: 'berry', astro: 'rocket', mouse: 'corn', pig: 'apple', penguin: 'shrimp', owl: 'moon' };
-const shown = v => v.alt ? REL[v.ch] : v.ch;
+// alt 1 = 💞 好朋友那一張，alt 2 = 👤 影子那一張（'sh:' 開頭的圖案就是剪影）
+const shown = v => v.alt === 2 ? 'sh:' + v.ch : v.alt ? REL[v.ch] : v.ch;
+// 💞／👤 關卡：要一張本人＋一張朋友（或影子）才算一對；🔑 鑰匙還是兩把一樣的配
+const pairLv = () => !!(level && (LV(level).rel || LV(level).shad));
+const canPair = (a, b) => a.ch === b.ch && (!pairLv() || a.ch.startsWith('key') || !a.alt !== !b.alt);
 let peekT = 0;   // 🙈 seconds left of the opening look
 const hidLv = () => !!(level && LV(level).hide);
 // picture sets: every picture is drawn in code (see ICON below); felt = tray cloth, line = the colour of the link, conf = celebration colours
@@ -115,6 +130,7 @@ function mechOf(L) {
   if (L.chain) out.push('chain');
   if (L.rel) out.push('rel');
   if (L.hide) out.push('hide');
+  if (L.shad) out.push('shad');
   return out;
 }
 const MECH = {
@@ -127,6 +143,7 @@ const MECH = {
   cage: ['🔑', '鑰匙籠子', '🔑 鑰匙和籠子', '有些動物被關在<b>籠子</b>裡，還不能點。找到<b>兩把一樣顏色的鑰匙</b>連起來，同顏色的籠子就全部打開！'],
   rel: ['💞', '好朋友配對', '💞 好朋友配對', '這次不是找一模一樣的！要找<b>好朋友</b>：🐰 小兔子和 🥕 紅蘿蔔、🐵 小猴子和 🍌 香蕉、🐛 毛毛蟲和 🦋 蝴蝶、🐔 母雞和 🐥 小雞…一樣用最多轉兩個彎的線連起來。'],
   hide: ['🙈', '翻牌連連看', '🙈 翻牌連連看', '開始的時候先<b>偷看幾秒</b>，然後動物們就會翻過去躲起來！點一下翻開，再點另一張：一樣而且線連得到就會跳走；不一樣的話會再翻回去，記住牠們在哪裡吧。按 💡 會亮出一對。'],
+  shad: ['👤', '找影子', '👤 找影子', '這次要幫動物找到<b>自己的影子</b>！點一隻動物，再點牠黑黑的影子，線連得到，影子就會變回動物跳走喔。'],
   chain: ['🔗', '連鎖配對', '🔗 連鎖配對', '看板上會告訴你<b>下一對要找誰</b>。一直找對，連鎖就會變長；每連鎖 3 次會飛來 🌈 彩虹，自動幫你消掉一對！<br>先找別的也可以喔。'],
 };
 const lvShort = n => { const L = LV(n), me = mechOf(L); return `${n}${L.fin ? '👑' : me.length ? MECH[me[me.length - 1]][0] : L.th ? THEMES[L.th].em : ''}`; };
@@ -159,8 +176,8 @@ function setupLevel(n) {
   if (keyCh.length) { const plain = MG.shuffle(spots.filter(([r, c]) => mch(r, c) === '.')); keyCh.forEach((k, i) => { keySpots.set(plain[i * 2].join(), k); keySpots.set(plain[i * 2 + 1].join(), k); }); }
   const rest = spots.filter(p => !keySpots.has(p.join()));
   // the same level gives a new layout every time: pictures and places are shuffled
-  types = MG.shuffle(L.rel ? Object.keys(REL) : SETS[thKey].slice()).slice(0, L.types); const pool = [];
-  for (let i = 0; pool.length < rest.length; i++) pool.push({ ch: types[Math.floor(i / 2) % types.length], alt: 0 }, { ch: types[Math.floor(i / 2) % types.length], alt: L.rel ? 1 : 0 });
+  types = MG.shuffle(L.rel ? Object.keys(REL) : L.shad ? SHAD.slice() : SETS[thKey].slice()).slice(0, L.types); const pool = [];
+  for (let i = 0; pool.length < rest.length; i++) pool.push({ ch: types[Math.floor(i / 2) % types.length], alt: 0 }, { ch: types[Math.floor(i / 2) % types.length], alt: L.rel ? 1 : L.shad ? 2 : 0 });
   pool.length = rest.length; MG.shuffle(pool);
   // grid with an empty one-cell border so links can go around the outside
   grid = Array.from({ length: R_ + 2 }, () => Array(C_ + 2).fill(null));
@@ -179,7 +196,9 @@ function introNew() {
   const fresh = mechOf(LV(level)).filter(k => !MG.store.get('link.seen.' + k, false));
   if (!fresh.length) return false;
   fresh.forEach(k => MG.store.set('link.seen.' + k, true));
-  MG.panel({ title: fresh.map(k => MECH[k][2]).join('＋'), html: fresh.map(k => `<p>${MECH[k][3]}</p>`).join(''), buttons: [{ label: '開始', on: () => { MG.hide(); levelToast(); } }] });
+  // 說明圖：只有一種新玩法就放牠的整套圖；好幾種一起出現時，每種放第一格（最多三種）再加 ⭐
+  const hs = fresh.filter(k => MECH_HOW[k]), how = hs.length === 1 ? MECH_HOW[hs[0]] : hs.length ? { label: hs.map(k => MECH_HOW[k].label).join('；'), panels: [...hs.slice(-3).map(k => MECH_HOW[k].panels[0]), '⭐'] } : null;
+  MG.panel({ title: fresh.map(k => MECH[k][2]).join('＋'), html: fresh.map(k => `<p>${MECH[k][3]}</p>`).join(''), how, buttons: [{ label: '開始', on: () => { MG.hide(); levelToast(); } }] });
   return true;
 }
 // HUD (time bar + 💡 / 🔀 + 🔍 zoom buttons): rows above the board in portrait, a column on the right in landscape.
@@ -321,11 +340,15 @@ function freeByType() {
 function movesByType(first) {
   const out = new Map();
   for (const [ch, cells] of freeByType()) {
-    const rel = level && LV(level).rel;
-    find: for (let i = 0; i < cells.length; i++) for (let j = i + 1; j < cells.length; j++) { if (rel && !grid[cells[i][0]][cells[i][1]].alt === !grid[cells[j][0]][cells[j][1]].alt) continue; if (findPath(cells[i], cells[j])) { out.set(ch, [cells[i], cells[j]]); break find; } }
+    find: for (let i = 0; i < cells.length; i++) for (let j = i + 1; j < cells.length; j++) { if (!canPair(grid[cells[i][0]][cells[i][1]], grid[cells[j][0]][cells[j][1]])) continue; if (findPath(cells[i], cells[j])) { out.set(ch, [cells[i], cells[j]]); break find; } }
     if (first && out.size) break;
   }
   return out;
+}
+function partnerOf(a) {
+  const sv = grid[a[0]][a[1]]; if (!isFree(sv)) return null;
+  for (let r = 1; r <= R_; r++) for (let c = 1; c <= C_; c++) { const v = grid[r][c]; if ((r !== a[0] || c !== a[1]) && isFree(v) && canPair(sv, v) && findPath(a, [r, c])) return [r, c]; }
+  return null;
 }
 function anyMove() { const m = movesByType(true); return m.size ? m.values().next().value : null; }
 // 🔗 chain levels: the panel asks for one picture that can be linked right now
@@ -340,6 +363,8 @@ const iceCell = () => { for (let r = 1; r <= R_; r++) for (let c = 1; c <= C_; c
 function reshuffle() {
   const cells = [], vals = []; for (let r = 1; r <= R_; r++) for (let c = 1; c <= C_; c++) if (isTile(grid[r][c])) { cells.push([r, c]); vals.push(grid[r][c]); }
   MG.shuffle(vals); cells.forEach(([r, c], i) => grid[r][c] = vals[i]); sel = null; hintPair = null;
+  // 🙈 翻牌關：洗牌後位置都變了，記住的也沒用了，所以再偷看一下
+  if (hidLv() && peekT <= 0 && state === 'play') peekT = relax() ? 3 : 2;
 }
 // make sure there is always something to do: a pair to link, or ice to tap; as a last resort a lock opens by itself
 function ensureMoves() {
@@ -436,7 +461,7 @@ function tapBoard(p) {
   if (!sel) { sel = [r, c]; MG.sfx('flip'); return; }
   if (sel[0] === r && sel[1] === c) { sel = null; return; }
   const sv = grid[sel[0]][sel[1]], hid = hidLv() && peekT <= 0;
-  if (sv.ch !== v.ch || (LV(level).rel && !sv.alt === !v.alt)) {
+  if (!canPair(sv, v)) {
     if (hid) { sv.open = 0.9; v.open = 0.9; sel = null; MG.sfx('flip'); setTimeout(() => MG.sfx('miss'), 250); heroSay('🙈', 'ouch'); return; }   // 🙈 not a pair: both turn back over
     sel = [r, c]; MG.sfx('flip'); return;
   }
@@ -468,6 +493,7 @@ function swapTiles() {
   for (let k = 0; k < 2; k++) {
     const [p, q] = [cells[k * 2], cells[k * 2 + 1]]; if (!q) break;
     const t1 = grid[p[0]][p[1]]; grid[p[0]][p[1]] = grid[q[0]][q[1]]; grid[q[0]][q[1]] = t1;
+    if (hidLv()) for (const v of [grid[p[0]][p[1]], grid[q[0]][q[1]]]) v.open = Math.max(v.open || 0, 1.3);   // 🙈 換位置的牌翻開一下
     slides.set(p[0] + ',' + p[1], { fr: q[0], fc: q[1], t: -0.1, dur: 0.55 }); slides.set(q[0] + ',' + q[1], { fr: p[0], fc: p[1], t: -0.1, dur: 0.55 });
   }
   sel = null; hintPair = null; snd('whoosh'); MG.sfx('flip'); MG.toast('🔄 Swap!', 1100); heroSay('🔄', 'wow');
@@ -479,7 +505,7 @@ function match(a, b, path, auto) {
   links.push({ pts: pts0, len, life: 0.6, max: 0.6, rainbow: !!auto });
   // sparkles all along the path
   for (let i = 1; i < pts0.length; i++) { const [x0, y0] = pts0[i - 1], [x1, y1] = pts0[i], n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / tile)); for (let k = 0; k < n; k++) { const q = (k + 0.5) / n; MG.fx.burst(x0 + (x1 - x0) * q, y0 + (y1 - y0) * q, { n: 2, colors: auto ? ['#ff6b6b', '#ffd23f', '#7fd05a', '#5ab8ff', '#b98cff'] : [theme.line, '#fff', '#ffd23f'], speed: 50, size: 3.5, shape: 'star', life: 0.5, grav: 60, up: 10 }); } }
-  for (const [r, c] of [a, b]) { const [px, py] = cellXY(r, c); gone.push({ x: px, y: py, ch: shown(grid[r][c]), life: 0.85, dir: c * 2 > C_ + 1 ? 1 : -1, hop: 0.9 + Math.random() * 0.3 }); MG.fx.burst(px, py, { n: 8, colors: theme.conf, speed: 120, size: 4, shape: 'star', life: 0.5 }); grid[r][c] = null; }
+  for (const [r, c] of [a, b]) { const [px, py] = cellXY(r, c); gone.push({ x: px, y: py, ch: grid[r][c].alt === 2 ? grid[r][c].ch : shown(grid[r][c]), life: 0.85, dir: c * 2 > C_ + 1 ? 1 : -1, hop: 0.9 + Math.random() * 0.3 }); MG.fx.burst(px, py, { n: 8, colors: theme.conf, speed: 120, size: 4, shape: 'star', life: 0.5 }); grid[r][c] = null; }
   combo = t - lastMatch < 3 ? combo + 1 : 1; lastMatch = t; lastAct = t; idle0 = t; nudge = null; cheer = { id: ch, t };
   let pts = 10 + (combo > 1 ? Math.min(combo, 8) * 5 : 0);
   snd('match', combo); snd('whoosh'); if (combo >= 2) snd('combo', combo);
@@ -527,6 +553,7 @@ function slideLine(cells, toStart) {        // cells: list of [r,c] in order; pa
   cells.forEach(([r, c]) => grid[r][c] = null);
   vs.forEach((v, i) => {
     const [r, c] = order[i], [fr, fc] = src[i]; grid[r][c] = v;
+    if ((fr !== r || fc !== c) && hidLv()) v.open = Math.max(v.open || 0, 1.1);   // 🙈 滑動的牌翻開一下，看得到牠滑去哪
     if (fr !== r || fc !== c) { const old = slides.get(fr + ',' + fc); slides.set(r + ',' + c, { fr: old ? old.fr + (fr - old.fr) * 0 : fr, fc: old ? old.fc : fc, t: 0 }); }
   });
 }
@@ -786,9 +813,15 @@ def('swirl', '#a07aff', (P, m) => { P.C(50, 52, 36, '#3a2e72', { lw: 2.4 }); P.c
 def('nept', '#4ac8d0', (P, m) => { P.C(50, 52, 32, '#52ccd4'); P.clip(() => P.g.arc(50, 52, 32, 0, TAU), () => { P.f('M10 30 L90 26 L90 32 L10 36 Z M10 70 L90 66 L90 74 L10 78 Z', '#8ae8ee'); P.f('M10 80 L90 76 L90 90 L10 90 Z', '#38aeb8'); }); P.g.strokeStyle = dark('#52ccd4', 0.55); P.g.lineWidth = 3; P.g.beginPath(); P.g.arc(50, 52, 32, 0, TAU); P.g.stroke(); P.shine(38, 34, 7, 3); P.face(50, 52, 0.95, m, {}); });
 // one picture, cached as a sprite S px wide (zq = extra resolution while zoomed in)
 function iconSprite(id, m, S, zq = 1) {
+  // 👤 'sh:兔子' = 兔子的影子：同一張圖整個塗成深紫色（表情不變，影子沒有臉）
+  if (id.startsWith('sh:')) return cached(`ic:${id}:${zq}`, S * zq, S * zq, g => {
+    g.scale(S * zq / 100, S * zq / 100); (ICON[id.slice(3)] || ICON.lion).fn(mkPen(g), 'n');
+    g.globalCompositeOperation = 'source-in'; const q = g.createLinearGradient(0, 0, 0, 100); q.addColorStop(0, '#5c5784'); q.addColorStop(1, '#2f2b4a'); g.fillStyle = q; g.fillRect(-10, -10, 120, 120);
+    g.globalCompositeOperation = 'source-over';
+  });
   return cached(`ic:${id}:${m}:${zq}`, S * zq, S * zq, g => { g.scale(S * zq / 100, S * zq / 100); (ICON[id] || ICON.lion).fn(mkPen(g), m); });
 }
-const icCol = id => (ICON[id] || ICON.lion).col;
+const icCol = id => id.startsWith('sh:') ? '#c4bde6' : (ICON[id] || ICON.lion).col;   // 影子牌用淡淡的灰紫色底板
 function cloudAt(g, cx, cy, s) {
   const blob = () => { g.beginPath(); g.ellipse(cx - 40 * s, cy, 26 * s, 18 * s, 0, 0, 7); g.ellipse(cx - 8 * s, cy - 14 * s, 30 * s, 26 * s, 0, 0, 7); g.ellipse(cx + 28 * s, cy - 4 * s, 26 * s, 20 * s, 0, 0, 7); g.ellipse(cx, cy + 6 * s, 50 * s, 14 * s, 0, 0, 7); };
   g.save(); g.translate(3 * s, 5 * s); g.fillStyle = 'rgba(160,190,230,.5)'; blob(); g.fill(); g.restore();
@@ -1456,6 +1489,9 @@ function album(px, py, w, h, cnt) {
     const k = isW ? 1 + Math.sin(t * 6) * 0.05 : yay ? 1.08 : 1, d = ps * k;
     if (!left && !yay) x.globalAlpha = 0.4;
     x.drawImage(portrait(id, yay ? 'yay' : isW ? 'sel' : left ? 'n' : 'bl', ps), cx - d / 2, cy - d / 2, d, d);
+    // 💞／👤 關：角落再放一張小小的好朋友（或影子），一看就知道要配誰
+    const mate = id.startsWith('key') ? null : LV(level).shad ? 'sh:' + id : LV(level).rel ? REL[id] : null;
+    if (mate && s > 26) { const ms = Math.round(d * 0.5); x.drawImage(portrait(mate, 'n', ms), cx - d / 2 - ms * 0.12, cy + d / 2 - ms * 0.88, ms, ms); }
     x.globalAlpha = 1;
     if (!left) { x.save(); x.translate(cx + s * 0.24, cy + s * 0.22); x.rotate(-0.2); x.fillStyle = '#ffcc30'; x.strokeStyle = '#c88a00'; x.lineWidth = 1.5; x.beginPath(); x.fill(path2(starD(0, 0, s * 0.24, s * 0.11))); x.stroke(path2(starD(0, 0, s * 0.24, s * 0.11))); x.restore(); }
     else if (left > 2 && s > 30) { const bx0 = cx + s * 0.3, by0 = cy + s * 0.3, br = s * 0.17; x.fillStyle = '#fff'; x.strokeStyle = lite(theme.line, 0.1); x.lineWidth = 2; x.beginPath(); x.arc(bx0, by0, br, 0, 7); x.fill(); x.stroke(); txt(String(left / 2), bx0, by0 + 1, Math.round(br * 1.45), '#5a3a14', 900, 'center'); }
@@ -1560,6 +1596,145 @@ function gravityArrows(g) {
   for (const [ax, ay, ang] of at) arrow(ax + Math.cos(ang) * bob, ay + Math.sin(ang) * bob, ang);
 }
 
+// ---------- 圖解（開始畫面最上面，和每種新玩法第一次出現的說明）：全部用遊戲自己的牌、石頭、鎖頭、冰塊、籠子來畫 ----------
+// 圖解的格子是 100×100；這裡在裡面放大 3 倍畫（300×300、牌寬 84），牌的小圖才會清楚
+const HT = 84;
+function howDraw(g, th, fn) {   // 借用遊戲的畫筆 x 和牌的大小，畫完馬上還回去
+  const k = { x, tile, zoom, thKey, theme };
+  x = g; tile = HT; zoom = 1; thKey = th; theme = THEMES[th];
+  g.save(); g.scale(1 / 3, 1 / 3);
+  try {
+    const [f0, f1] = FELT[th], fl = g.createLinearGradient(0, 0, 0, 300); fl.addColorStop(0, f0); fl.addColorStop(1, f1); g.fillStyle = fl; g.fillRect(0, 0, 300, 300);
+    g.fillStyle = th === 'space' ? 'rgba(255,255,255,.18)' : 'rgba(255,255,255,.45)'; for (let yy = 20, row = 0; yy < 300; yy += 40, row++) for (let xx = row % 2 ? 40 : 20; xx < 300; xx += 40) dot(g, xx, yy, 2.2);
+    fn();
+  } finally { g.restore(); ({ x, tile, zoom, thKey, theme } = k); }
+}
+const hCl = v => v < 0 ? 0 : v > 1 ? 1 : v;
+// 一張牌；o.sel 選到（放大發亮）、o.shake 搖一搖、o.a 透明度、o.sx 左右翻牌（1 → 0）
+function hT(cx, cy, id, o = {}) {
+  const a = o.a == null ? 1 : o.a; if (a <= 0) return;
+  x.save(); x.globalAlpha = a; cx += o.shake ? Math.sin(o.shake * 50) * 7 * (1 - o.shake) : 0;
+  if (o.sel || o.hint) { const gs = HT * 1.7; x.globalAlpha = a * 0.8; x.drawImage(glowSprite(o.sel ? 'sel' : 'hint'), cx - gs / 2, cy - gs / 2, gs, gs); x.globalAlpha = a; }
+  if (o.sx != null) { x.translate(cx, cy); x.scale(Math.max(0.02, o.sx), 1); x.translate(-cx, -cy); }
+  if (o.back) drawBack(cx, cy); else drawTile(cx, cy - (o.sel ? HT * 0.08 : 0), id, o.sel ? 1.1 : 1, o.sel ? 'sel' : o.hint ? 'hint' : '', o.sel ? 'sel' : o.mood || 'n');
+  x.restore();
+}
+// 一對牌跳走：牌縮小消失，圖案往上一跳、閃星星（k 0 → 1）
+function hPop(cx, cy, id, k, dir = 1) {
+  if (k <= 0 || k >= 1) return;
+  if (k < 0.3) hT(cx, cy, id, { a: 1 - k / 0.3, sel: true });
+  const es = HT * 0.9, ix = cx + dir * k * 40, iy = cy - Math.sin(k * PI) * 70 - k * 20;
+  x.save(); x.globalAlpha = k < 0.6 ? 1 : (1 - k) / 0.4; x.drawImage(iconSprite(id.startsWith('sh:') ? id.slice(3) : id, 'yay', 120), ix - es / 2, iy - es / 2, es, es); x.restore();
+  for (let i = 0; i < 5; i++) { const an = i * 1.26 + k * 2, rr2 = 30 + k * 60; x.globalAlpha = 1 - k; sparkle(cx + Math.cos(an) * rr2, cy + Math.sin(an) * rr2, 10 * (1 - k * 0.5), i % 2 ? '#ffe066' : '#fff'); }
+  x.globalAlpha = 1;
+}
+// 一條連線（pts 是轉角），k = 畫出多少（0 → 1），a = 透明度；rb = 🌈 彩虹線
+function hLine(pts, k, a = 1, rb) {
+  if (k <= 0 || a <= 0) return;
+  let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  const poly = () => { let d = Math.min(1, k) * len; x.beginPath(); x.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], sg = Math.hypot(x1 - x0, y1 - y0); if (d >= sg) { x.lineTo(x1, y1); d -= sg; } else { x.lineTo(x0 + (x1 - x0) * d / sg, y0 + (y1 - y0) * d / sg); break; } } };
+  x.save(); x.globalAlpha = a; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = 22; poly(); x.stroke();
+  if (rb) { const g2 = x.createLinearGradient(pts[0][0], pts[0][1], pts[pts.length - 1][0] + 1, pts[pts.length - 1][1] + 1); ['#ff5a5a', '#ffa53a', '#ffd23f', '#5cc85a', '#4a9cff', '#b06aff'].forEach((c, i) => g2.addColorStop(i / 5, c)); x.strokeStyle = g2; } else x.strokeStyle = theme.line;
+  x.lineWidth = 11; poly(); x.stroke(); x.restore();
+}
+function hNo(cx, cy, r, H) {   // 紅色 ✗：不可以
+  const b = H.still ? 1 : 1 + Math.sin(H.p * PI * 6) * 0.07;
+  x.save(); x.translate(cx, cy); x.scale(b, b); x.fillStyle = '#ff5a4e'; x.strokeStyle = '#fff'; x.lineWidth = 7; x.beginPath(); x.arc(0, 0, r, 0, 7); x.fill(); x.stroke();
+  x.lineWidth = r * 0.3; x.lineCap = 'round'; x.beginPath(); x.moveTo(-r * 0.4, -r * 0.4); x.lineTo(r * 0.4, r * 0.4); x.moveTo(r * 0.4, -r * 0.4); x.lineTo(-r * 0.4, r * 0.4); x.stroke(); x.restore();
+}
+function hHeart(cx, cy, s) { x.save(); x.translate(cx, cy); x.scale(s, s); x.fillStyle = '#ff5a8a'; x.strokeStyle = '#fff'; x.lineWidth = 3; x.beginPath(); x.moveTo(0, 12); x.bezierCurveTo(-22, -2, -12, -20, 0, -8); x.bezierCurveTo(12, -20, 22, -2, 0, 12); x.fill(); x.stroke(); x.restore(); }
+// 一隻手依序點好幾個地方（taps = [[x, y, 點下去的時間], …]，用 100×100 的座標，畫在圖解格子上）
+function hTaps(H, taps) {
+  taps = taps.map(([tx, ty, at]) => [tx + 6, ty + 8, at]);   // 指尖點在牌的右下角，手才不會蓋住牌上的圖
+  const g = H.g, rng = (tx, ty, k) => { if (k <= 0 || k >= 1) return; g.save(); g.globalAlpha = 1 - k; g.strokeStyle = '#ff8a1c'; g.lineWidth = 3; g.beginPath(); g.arc(tx, ty, 4 + k * 14, 0, 7); g.stroke(); g.restore(); };
+  if (H.still) { g.save(); g.strokeStyle = '#ff8a1c'; g.lineWidth = 3; for (const [tx, ty] of taps) for (const r of [7, 13]) { g.globalAlpha = r === 7 ? 0.9 : 0.5; g.beginPath(); g.arc(tx, ty, r, 0, 7); g.stroke(); } g.restore(); const [lx, ly] = taps[taps.length - 1]; H.hand(lx, ly, { press: 1, size: 0.8 }); return; }
+  const p = H.p; for (const [tx, ty, at] of taps) { rng(tx, ty, (p - at) / 0.4); rng(tx, ty, (p - at - 0.1) / 0.4); }
+  let hx = taps[0][0], hy = taps[0][1], lift = 1, press = 0;
+  for (let i = 0; i < taps.length; i++) {
+    const [tx, ty, at] = taps[i], nx = taps[i + 1];
+    if (p >= at) { hx = tx; hy = ty; if (nx) { const m = ease01(hCl((p - at - 0.06) / Math.max(0.05, nx[2] - at - 0.16))); hx = tx + (nx[0] - tx) * m; hy = ty + (nx[1] - ty) * m; } }
+    const d = p - at; lift = Math.min(lift, Math.abs(d) / 0.11); if (d >= -0.02 && d < 0.06) press = 1;
+  }
+  lift = Math.min(1, lift);
+  H.hand(hx + lift * 8, hy + lift * 10, { press, size: 0.8, alpha: hCl(Math.min(p / 0.08, (1 - p) / 0.08)) });
+}
+const ease01 = v => v * v * (3 - 2 * v);
+// 一般的「點、點、連起來、跳走」：a、b 兩張牌，pts 是線（300 座標），tA、tB 點的時間
+function hMatch(H, A, B, idA, idB, pts, o = {}) {
+  const p = o.p != null ? o.p : H.still ? 0.58 : H.p, tA = o.tA || 0.18, tB = o.tB || 0.42, lk = hCl((p - tB - 0.02) / 0.1), pk = hCl((p - tB - 0.17) / 0.4);
+  hLine(pts, lk, p < tB + 0.17 ? 1 : 1 - hCl((p - tB - 0.17) / 0.15), o.rb);
+  for (const [P0, id, dir] of [[A, idA, -1], [B, idB, 1]]) { if (p < tB + 0.17) hT(P0[0], P0[1], id, { sel: (P0 === A && p >= tA) || (P0 === B && p >= tB) }); else hPop(P0[0], P0[1], id, pk, dir); }
+  return p;
+}
+const HOW = { label: '點兩隻一樣的動物，線最多轉兩個彎就連得起來，牠們就會跳走；不一樣的動物不能配', panels: [
+  (g, H) => { howDraw(g, 'zoo', () => { hT(150, 62, 'panda'); hT(150, 238, 'fox'); hMatch(H, [64, 150], [236, 150], 'lion', 'lion', [[64, 150], [236, 150]]); }); hTaps(H, [[21, 50, 0.18], [79, 50, 0.42]]); },
+  (g, H) => { howDraw(g, 'zoo', () => { hT(150, 222, 'panda'); hT(150, 132, 'fox'); hMatch(H, [64, 222], [236, 222], 'rabbit', 'rabbit', [[64, 222], [64, 52], [236, 52], [236, 222]]); }); hTaps(H, [[21, 74, 0.18], [79, 74, 0.42]]); },
+  (g, H) => { howDraw(g, 'zoo', () => { const p = H.still ? 0.7 : H.p, sh = p > 0.42 ? hCl((p - 0.42) / 0.35) : 0; hT(80, 180, 'lion', { sel: p > 0.18 && p < 0.8, shake: sh > 0 && sh < 1 ? sh : 0 }); hT(220, 180, 'panda', { shake: sh > 0 && sh < 1 ? sh : 0 }); if (p > 0.45) hNo(150, 70, 42, H); }); hTaps(H, [[27, 60, 0.18], [73, 60, 0.42]]); },
+  '⭐'] };
+// 每種新玩法第一次出現時的說明圖
+const MECH_HOW = {
+  shape: { label: '盤子是特別的形狀，線可以從空格穿過去', panels: [
+    (g, H) => { howDraw(g, 'fruit', () => { for (const [hx, hy] of [[150, 150]]) { x.fillStyle = 'rgba(255,255,255,.75)'; for (let k = 0; k < 5; k++) dot(x, hx + Math.cos(k * 1.257) * 8, hy + Math.sin(k * 1.257) * 8, 6); x.fillStyle = '#ffd65a'; dot(x, hx, hy, 5); } hT(150, 60, 'pear'); hT(150, 240, 'kiwi'); hMatch(H, [64, 150], [236, 150], 'apple', 'apple', [[64, 150], [236, 150]]); }); hTaps(H, [[21, 50, 0.18], [79, 50, 0.42]]); },
+    '⭐'] },
+  rock: { label: '線不能穿過石頭，要繞過去', panels: [
+    (g, H) => { howDraw(g, 'ocean', () => { const p = H.still ? 0.7 : H.p; drawRock(150, 190); hT(64, 190, 'crab', { sel: p > 0.18 }); hT(236, 190, 'crab', { sel: p > 0.42 }); if (p > 0.44) { hLine([[64, 190], [110, 190]], hCl((p - 0.44) / 0.06)); if (p > 0.52) hNo(150, 74, 42, H); } }); hTaps(H, [[21, 63, 0.18], [79, 63, 0.42]]); },
+    (g, H) => { howDraw(g, 'ocean', () => { drawRock(150, 190); hMatch(H, [64, 190], [236, 190], 'crab', 'crab', [[64, 190], [64, 62], [236, 62], [236, 190]]); }); hTaps(H, [[21, 63, 0.18], [79, 63, 0.42]]); },
+    '⭐'] },
+  lock: { label: '上鎖的動物還不能點；把牠旁邊的一對消掉，鎖就開了', panels: [
+    (g, H) => { howDraw(g, 'zoo', () => { const p = H.still ? 0.6 : H.p, sh = hCl((p - 0.35) / 0.35); hT(150, 170, 'tiger', { mood: 'zz', shake: sh > 0 && sh < 1 ? sh : 0 }); drawLock(150 + (sh > 0 && sh < 1 ? Math.sin(sh * 50) * 7 * (1 - sh) : 0), 170); if (p > 0.38) hNo(150, 60, 40, H); }); hTaps(H, [[52, 55, 0.35]]); },
+    (g, H) => { howDraw(g, 'zoo', () => { const p = H.still ? 0.99 : H.p, open = p > 0.62; hT(150, 200, 'tiger', { mood: open ? 'n' : 'zz' }); if (!open) drawLock(150, 200); else if (p < 0.9) { x.globalAlpha = 1 - hCl((p - 0.62) / 0.25); drawLock(150, 200 - (p - 0.62) * 120); x.globalAlpha = 1; for (let i = 0; i < 6; i++) sparkle(150 + Math.cos(i * 1.05) * 60 * (p - 0.5), 200 + Math.sin(i * 1.05) * 60 * (p - 0.5), 9, '#ffe066'); } hMatch(H, [150, 80], [236, 80], 'panda', 'panda', [[150, 80], [236, 80]], { tA: 0.15, tB: 0.35 }); }); hTaps(H, [[50, 27, 0.15], [79, 27, 0.35]]); },
+    '⭐'] },
+  ice: { label: '冰凍的動物點兩下把冰敲破，就可以配對了', panels: [
+    (g, H) => { howDraw(g, 'bug', () => { const p = H.still ? 0.5 : H.p, n = p < 0.3 ? 2 : p < 0.6 ? 1 : 0, sh = p >= 0.3 ? hCl((p - (n ? 0.3 : 0.6)) / 0.25) : 0; const ox = sh > 0 && sh < 1 ? Math.sin(sh * 50) * 6 * (1 - sh) : 0; hT(150 + ox, 165, 'ladybug', { mood: n ? 'zz' : 'n' }); if (n) drawIce(150 + ox, 165, n); else if (p < 0.85) for (let i = 0; i < 7; i++) { x.globalAlpha = 1 - hCl((p - 0.6) / 0.25); sparkle(150 + Math.cos(i * 0.9) * (40 + (p - 0.6) * 200), 165 + Math.sin(i * 0.9) * (40 + (p - 0.6) * 200), 10, '#bfe6ff'); x.globalAlpha = 1; } }); hTaps(H, [[52, 57, 0.3], [52, 57, 0.6]]); },
+    (g, H) => { howDraw(g, 'bug', () => hMatch(H, [64, 150], [236, 150], 'ladybug', 'ladybug', [[64, 150], [236, 150]])); hTaps(H, [[21, 50, 0.18], [79, 50, 0.42]]); },
+    '⭐'] },
+  swap: { label: '每消掉幾對，就有兩對動物偷偷換位置', panels: [
+    (g, H) => { howDraw(g, 'car', () => { hT(64, 230, 'bus'); hT(236, 230, 'boat'); hMatch(H, [64, 120], [236, 120], 'car', 'car', [[64, 120], [236, 120]]); }); hTaps(H, [[21, 40, 0.18], [79, 40, 0.42]]); },
+    (g, H) => { howDraw(g, 'car', () => { const p = H.still ? 0.5 : H.p, k = ease01(hCl((p - 0.2) / 0.5)); const A = [70, 110], B = [230, 210];
+      const arc = (P0, P1, q, up) => [P0[0] + (P1[0] - P0[0]) * q, P0[1] + (P1[1] - P0[1]) * q - Math.sin(q * PI) * 60 * up];
+      x.save(); x.strokeStyle = 'rgba(255,138,28,.7)'; x.lineWidth = 7; x.setLineDash([4, 14]); x.lineCap = 'round'; for (const up of [1, -1]) { x.beginPath(); for (let i = 0; i <= 20; i++) { const [qx, qy] = up > 0 ? arc(A, B, i / 20, 1) : arc(B, A, i / 20, -1); i ? x.lineTo(qx, qy) : x.moveTo(qx, qy); } x.stroke(); } x.restore();
+      const [ax, ay] = arc(A, B, k, 1), [bx2, by2] = arc(B, A, k, -1); hT(ax, ay, 'bus', { sel: k > 0 && k < 1 }); hT(bx2, by2, 'boat', { sel: k > 0 && k < 1 });
+      x.font = `70px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText('🔄', 236, 70); }); },
+    '⭐'] },
+  grav: { label: '每消掉一對，其他動物就往箭頭的方向滑過去', panels: [
+    (g, H) => { howDraw(g, 'farm', () => { const p = H.still ? 0.99 : H.p, sk = ease01(hCl((p - 0.62) / 0.25));
+      for (const ax of [100, 200]) { x.save(); x.translate(ax, 290 + Math.sin(H.p * PI * 8) * 3); x.rotate(PI / 2); x.scale(1.6, 1.6); x.fillStyle = 'rgba(255,122,0,.85)'; x.beginPath(); x.moveTo(9, 0); x.lineTo(-5, -8); x.lineTo(-2, 0); x.lineTo(-5, 8); x.closePath(); x.fill(); x.restore(); }
+      hT(100, 228, 'cow'); hT(200, 228, 'sheep'); hT(100, 52 + 88 * sk, 'chick'); hT(200, 52 + 88 * sk, 'duck');
+      hMatch(H, [100, 140], [200, 140], 'pig', 'pig', [[100, 140], [200, 140]], { tA: 0.15, tB: 0.33, p }); }); hTaps(H, [[33, 47, 0.15], [67, 47, 0.33]]); },
+    '⭐'] },
+  cage: { label: '籠子裡的動物還不能點；把兩把一樣顏色的鑰匙連起來，籠子就打開了', panels: [
+    (g, H) => { howDraw(g, 'space', () => { const p = H.still ? 0.6 : H.p, sh = hCl((p - 0.35) / 0.35), ox = sh > 0 && sh < 1 ? Math.sin(sh * 50) * 7 * (1 - sh) : 0; hT(150 + ox, 170, 'rocket', { mood: 'zz' }); drawCage(150 + ox, 170, 1); if (p > 0.38) hNo(150, 60, 40, H); }); hTaps(H, [[52, 55, 0.35]]); },
+    (g, H) => { howDraw(g, 'space', () => { const p = H.still ? 0.99 : H.p, open = p > 0.62; hT(150, 210, 'rocket', { mood: open ? 'n' : 'zz' }); if (!open) drawCage(150, 210, 1); else if (p < 0.9) { x.globalAlpha = 1 - hCl((p - 0.62) / 0.25); drawCage(150, 210, 1); x.globalAlpha = 1; for (let i = 0; i < 6; i++) sparkle(150 + Math.cos(i * 1.05) * 70 * (p - 0.5), 210 + Math.sin(i * 1.05) * 70 * (p - 0.5), 9, '#ffe066'); } hMatch(H, [64, 80], [236, 80], 'key1', 'key1', [[64, 80], [236, 80]], { tA: 0.15, tB: 0.35 }); }); hTaps(H, [[21, 27, 0.15], [79, 27, 0.35]]); },
+    '⭐'] },
+  rel: { label: '要找好朋友配對：小兔子和紅蘿蔔、小猴子和香蕉…；一樣的反而不能配', panels: [
+    (g, H) => { howDraw(g, 'farm', () => { const p = hMatch(H, [64, 170], [236, 170], 'rabbit', 'carrot', [[64, 170], [236, 170]]); if (p > 0.5) hHeart(150, 80 - (p - 0.5) * 60, 2.2 + Math.sin(p * 30) * 0.15); }); hTaps(H, [[21, 57, 0.18], [79, 57, 0.42]]); },
+    (g, H) => { howDraw(g, 'farm', () => { const p = H.still ? 0.7 : H.p, sh = p > 0.42 ? hCl((p - 0.42) / 0.35) : 0, s2 = sh > 0 && sh < 1 ? sh : 0; hT(80, 180, 'rabbit', { sel: p > 0.18 && p < 0.8, shake: s2 }); hT(220, 180, 'rabbit', { shake: s2 }); if (p > 0.45) hNo(150, 70, 42, H); }); hTaps(H, [[27, 60, 0.18], [73, 60, 0.42]]); },
+    '⭐'] },
+  hide: { label: '先偷看動物在哪裡，牠們就會翻過去；點兩張，一樣的才會跳走，不一樣的會再翻回去', panels: [
+    (g, H) => { howDraw(g, 'zoo', () => { const p = H.still ? 0.3 : H.p, f = hCl((p - 0.55) / 0.2), sx = f < 0.5 ? 1 - f * 2 : f * 2 - 1;
+      [[60, 'lion'], [150, 'panda'], [240, 'lion']].forEach(([px, id]) => hT(px, 170, id, { sx: f > 0 && f < 1 ? sx : null, back: f >= 0.5 }));
+      if (f < 0.5) { x.font = `76px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText('👀', 150, 62); } }); },
+    (g, H) => { howDraw(g, 'zoo', () => { const p = H.still ? 0.6 : H.p, flip = at => ({ back: !(p >= at && p < 0.82), sel: p >= at && p < 0.82 });   // 不一樣：兩張都翻回去
+      hT(60, 170, 'lion', flip(0.18)); hT(150, 170, 'panda', flip(0.42)); hT(240, 170, 'lion', { back: true }); if (p > 0.5 && p < 0.84) hNo(105, 62, 40, H); }); hTaps(H, [[20, 57, 0.18], [50, 57, 0.42]]); },
+    (g, H) => { howDraw(g, 'zoo', () => { const p = H.still ? 0.58 : H.p; hT(150, 170, 'panda', { back: true }); if (p < 0.18) { hT(60, 170, 'lion', { back: true }); hT(240, 170, 'lion', { back: true }); } else if (p < 0.42) { hT(60, 170, 'lion', { sel: true }); hT(240, 170, 'lion', { back: true }); } else hMatch(H, [60, 170], [240, 170], 'lion', 'lion', [[60, 170], [60, 60], [240, 60], [240, 170]]); }); hTaps(H, [[20, 57, 0.18], [80, 57, 0.42]]); },
+    '⭐'] },
+  chain: { label: '上面的卡片說要找誰，就去找那一對；連續找對三次，彩虹會自動幫你消一對', panels: [
+    (g, H) => { howDraw(g, 'ocean', () => { const p = H.still ? 0.58 : H.p, done = p > 0.6 ? 1 : 0;
+      x.fillStyle = '#fff8dc'; x.strokeStyle = '#ffc23a'; x.lineWidth = 6; x.beginPath(); x.roundRect(80, 14, 140, 96, 22); x.fill(); x.stroke(); x.drawImage(iconSprite('whale', 'sel', 120), 96, 22, 70, 70);
+      for (let i = 0; i < 3; i++) { x.lineWidth = 6; x.strokeStyle = i < done ? '#ff8a00' : 'rgba(160,120,60,.35)'; x.beginPath(); x.ellipse(190, 30 + i * 28, 13, 9, 0, 0, 7); x.stroke(); }
+      hT(150, 260, 'crab'); hMatch(H, [64, 180], [236, 180], 'whale', 'whale', [[64, 180], [236, 180]]); }); hTaps(H, [[21, 60, 0.18], [79, 60, 0.42]]); },
+    (g, H) => { howDraw(g, 'ocean', () => { const p = H.still ? 0.58 : H.p;
+      for (let i = 0; i < 3; i++) { x.lineWidth = 8; x.strokeStyle = '#ff8a00'; x.beginPath(); x.ellipse(110 + i * 40, 50, 17, 12, 0, 0, 7); x.stroke(); }
+      x.font = `60px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText('🌈', 240, 50 - Math.abs(Math.sin(H.p * PI * 4)) * 8);
+      hMatch(H, [64, 200], [236, 200], 'star', 'star', [[64, 200], [236, 200]], { rb: true, tA: 0.15, tB: 0.3 }); }); },
+    '⭐'] },
+  shad: { label: '幫動物找到自己的影子：點動物，再點牠的影子，就會連起來跳走', panels: [
+    (g, H) => { howDraw(g, 'zoo', () => { hT(150, 260, 'sh:snail'); hMatch(H, [64, 160], [236, 160], 'giraffe', 'sh:giraffe', [[64, 160], [236, 160]]); }); hTaps(H, [[21, 53, 0.18], [79, 53, 0.42]]); },
+    (g, H) => { howDraw(g, 'zoo', () => { const p = H.still ? 0.7 : H.p, sh = p > 0.42 ? hCl((p - 0.42) / 0.35) : 0, s2 = sh > 0 && sh < 1 ? sh : 0; hT(80, 180, 'giraffe', { sel: p > 0.18 && p < 0.8, shake: s2 }); hT(220, 180, 'sh:rabbit', { shake: s2 }); if (p > 0.45) hNo(150, 70, 42, H); }); hTaps(H, [[27, 60, 0.18], [73, 60, 0.42]]); },
+    '⭐'] },
+};
+
 // ---------- flow ----------
 function tick(dt) {
   for (const l of links) l.life -= dt; links = links.filter(l => l.life > 0);
@@ -1576,6 +1751,8 @@ function update(dt) {
   if (hidLv()) for (let r = 1; r <= R_; r++) for (let c = 1; c <= C_; c++) { const v = grid[r][c]; if (v && v.open > 0) v.open -= dt; }
   tick(dt);
   // 慢慢玩：發呆一陣子，小手會指一張可以連的牌（不扣提示）
+  // 已經選了一張卻發呆：小手指向牠的另一半（連得到的話）
+  if (relax() && sel && !hintPair && !nudge && peekT <= 0 && t - idle0 > 10) { nudge = partnerOf(sel); if (nudge) MG.sfx('pop'); else idle0 = t; }
   if (relax() && !sel && !hintPair && !nudge && peekT <= 0 && t - idle0 > 10) { const mv = movesByType(false), m = (want && mv.get(want)) || (mv.size ? mv.values().next().value : null); nudge = m ? m[0] : iceCell(); if (nudge) MG.sfx('pop'); else idle0 = t; }
   if (nudge && !isTile(grid[nudge[0]][nudge[1]])) nudge = null;
   if (rainbowT > 0 && (rainbowT -= dt) <= 0) rainbowPair();
@@ -1600,16 +1777,18 @@ function levelClear() {
   MG.store.set('link.level', Math.max(MG.store.get('link.level', 1), level + 1));
   const done = MG.store.get('link.done', []); if (Array.isArray(done) && !done.includes(level)) { done.push(level); MG.store.set('link.done', done); }
 }
+// 結果畫面上的「下一關／再試這關」也要蓋 🎟️ 章、記住選到的關卡（不然選關畫面的 🆕 小紅點會一直留著）
+function goLevel(n) { MG.stamp('link', ['L' + n, 'M' + mode]); MG.store.set('link.pickLevel', n); MG.store.set('link.pickMode', mode); setupLevel(n); state = 'play'; MG.hide(); levelToast(); }
 function clearPanel() {
   if (state !== 'party') return;
   state = 'between'; const bonus = party.bonus || 0, L = LV(level);
-  MG.panel({ title: L.fin ? `👑 第 ${level} 關大結局完成！` : `第 ${level} 關完成！`, html: `<p style="font-size:2.2em;margin:0">${theme.em} 🎉</p>` + (relax() ? `<p>花了 ${mmss(left)}，慢慢來最棒 ^_^</p>` : `<p>剩下 ${Math.ceil(left)} 秒，時間獎勵 +${bonus}</p>`) + `<div class="big">${score} 分</div>` + (level === LEVELS.length ? '<p>全部 39 關都玩完了，你是連連看大師！^_^</p>' : ''),
-    buttons: [...(level < LEVELS.length ? [{ label: '下一關', on: () => { setupLevel(level + 1); state = 'play'; MG.hide(); levelToast(); } }] : [{ label: '再玩一次', on: () => { setupLevel(level); state = 'play'; MG.hide(); levelToast(); } }]), { label: '選關卡', alt: true, on: menu }] });
+  MG.panel({ title: L.fin ? `👑 第 ${level} 關大結局完成！` : `第 ${level} 關完成！`, html: `<p style="font-size:2.2em;margin:0">${theme.em} 🎉</p>` + (relax() ? `<p>花了 ${mmss(left)}，慢慢來最棒 ^_^</p>` : `<p>剩下 ${Math.ceil(left)} 秒，時間獎勵 +${bonus}</p>`) + `<div class="big">${score} 分</div>` + (level === LEVELS.length ? `<p>全部 ${LEVELS.length} 關都玩完了，你是連連看大師！^_^</p>` : ''),
+    buttons: [...(level < LEVELS.length ? [{ label: '下一關', on: () => goLevel(level + 1) }] : [{ label: '再玩一次', on: () => goLevel(level) }]), { label: '選關卡', alt: true, on: menu }] });
 }
 function timeUp() {
   state = 'over'; MG.sfx('over'); const rec = MG.record('link', score);
   MG.panel({ title: '時間到了！', html: `<p>到了第 ${level} 關</p><div class="big">${score} 分</div>` + (rec.isNew && score > 0 ? '<p class="new">新紀錄！^_^</p>' : `<p>最高紀錄：${rec.best} 分</p>`) + '<p>覺得太趕的話，可以玩不限時的「慢慢玩」</p>',
-    buttons: [{ label: '再試這關', on: () => { setupLevel(level); state = 'play'; MG.hide(); levelToast(); } }, { label: '🐢 改成慢慢玩', alt: true, on: () => { mode = 'relax'; MG.store.set('link.pickMode', 'relax'); setupLevel(level); state = 'play'; MG.hide(); } }, { label: '選關卡', alt: true, on: menu }] });
+    buttons: [{ label: '再試這關', on: () => goLevel(level) }, { label: '🐢 改成慢慢玩', alt: true, on: () => { mode = 'relax'; goLevel(level); } }, { label: '選關卡', alt: true, on: menu }] });
 }
 function start(m, lv, pk) { mode = m; if (pk && pk.style) style = pk.style; score = 0; setupLevel(lv || 1); state = 'play'; MG.hide(); levelToast(); }
 function levelToast() { if (introNew()) return; if (falling()) MG.toast(`🌀 ${GNAME[LV(level).g].split(' ')[0]}`, 2200); }
@@ -1617,7 +1796,8 @@ function menu() {
   state = 'ready';
   MG.choose({
     id: 'link', title: '動物連連看',
-    html: '<p>點兩隻一樣的動物，如果可以用一條<b>最多轉兩個彎</b>的線連起來，牠們就會跳走！線不能穿過別的動物。</p><p>46 關：動物園、海洋、水果、花園、玩具、農場、太空，還有 🌀 滑動、🔑 鑰匙籠子、🔗 連鎖配對、👑 大結局，🆕 💞 找好朋友配對和 🙈 翻牌連連看！</p>',
+    how: HOW,
+    html: `<p>點兩隻一樣的動物，如果可以用一條<b>最多轉兩個彎</b>的線連起來，牠們就會跳走！線不能穿過別的動物。</p><p>${LEVELS.length} 關：動物園、海洋、水果、花園、玩具、農場、太空，還有 🌀 滑動、🔑 鑰匙籠子、🔗 連鎖配對、💞 找好朋友、🙈 翻牌連連看、👑 大結局，🆕 👤 幫動物找影子！</p>`,
     picks: [{ key: 'style', title: '選玩法', options: [{ id: 'classic', label: '🐾 經典', sub: '線可以從外面繞過去' }, { id: 'fall', label: '🌀 會掉落', sub: '線不能出框・消掉後動物會滑動，每關方向不同' }] }],
     modes: [{ id: 'relax', label: '🐢 慢慢玩', sub: '不限時間・提示和洗牌用不完' }, { id: 'timed', label: '⏱ 限時挑戰', sub: '剩下的時間換獎勵分' }],
     levels: { count: LEVELS.length, max: LEVELS.length, label: lvLabel, short: lvShort, fresh: n => n >= 40 },
@@ -1650,7 +1830,7 @@ window.LKT = {
   },
 };
 function scr([r, c]) { const [a, b] = toScr(...cellXY(r, c)); return { x: a, y: b }; }
-MG.loop(dt => { if (state === 'play') update(dt); else if (state === 'party') updateParty(dt); else { t += dt; tick(dt); } draw(); });
+MG.loop(dt => { if (state === 'play') { if (!MG.panelOpen()) update(dt); } else if (state === 'party') updateParty(dt); else { t += dt; tick(dt); } draw(); });
 </script>
 </body>
 </html>
