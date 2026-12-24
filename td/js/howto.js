@@ -235,6 +235,58 @@ const HowTo = (() => {
     H.tap(27, 80, { at: 0.35, size: 0.8 });
   }
 
+  // ── 第三章的機關：開的是那一關自己的地圖 ──
+  const sceneAt = (g, H, li, x, y, cells, fn) => Render.mini(g, x, y, cells, 100 + (H.still ? 0.6 : H.t), fn, li);
+  // 雪崩陷阱（霜牙雪原）：點雪坡 → 雪滑下來砸中路上的敵人
+  const SNOW = (g, H, fn) => sceneAt(g, H, 20, 2.75, 3.35, 3.4, fn), SX = 4.5;
+  const herd = (K, y) => [0, 1, 2].forEach(i => K.enemy('goblin', SX, y - i * 0.72, { id: i, wob: 60 + y * 8 + i * 2 }));
+  function tapSnow(g, H) {
+    SNOW(g, H, K => { K.G.traps.forEach(t => { t.cd = 0; }); K.mech(); herd(K, 5.2 + step(H, 0, 1) * 0.5); });
+    H.tap(82, 58, { at: 0.35, size: 0.95 });
+  }
+  function snowFall(g, H) {
+    SNOW(g, H, K => {
+      const at = 0.3, u = H.still ? 0.6 : H.p / at, hit = H.still ? 0 : (H.p - at) / 0.4, t = K.G.traps[0];
+      K.G.traps.forEach(q => { q.cd = q === t ? 14 : 0; }); K.mech();
+      if (H.still || hit <= 0) herd(K, 5.7); else [0, 1, 2].forEach(i => K.dead('goblin', SX, 5.7 - i * 0.72, hit));
+      const [ax, ay] = K.P(t.cx, t.cy), [bx, by] = K.P(SX, 5.0);
+      if (H.still || u < 1) for (let i = 0; i < 9; i++) { const v = clamp(u * 1.3 - (i % 3) * 0.12, 0, 1), x = ax + (bx - ax) * v + (i % 3 - 1) * 9, y = ay - 18 + (by - ay + 18) * v + (Math.floor(i / 3) - 1) * 17 * v, r = 6 + (i % 4) * 1.4; circ(g, x, y, r, '#dcebf6'); circ(g, x - r * 0.25, y - r * 0.3, r * 0.72, '#ffffff'); }
+      else if (hit < 1) for (let i = 0; i < 12; i++) { const an = i * 0.52, d = 12 + hit * 26; g.save(); g.globalAlpha = 1 - hit; circ(g, bx + Math.cos(an) * d, by + Math.sin(an) * d, 5 * (1 - hit * 0.5), '#ffffff'); g.restore(); }
+    });
+  }
+  // 碎石（矮人熔爐）：點一下 → 再點一下花金幣清掉 → 就能蓋塔
+  const FORGE = (g, H, fn) => sceneAt(g, H, 21, 2.9, 2.2, 3.2, fn), RUB = { x: 4, y: 3 };
+  const rubbleGone = (K, gone, fn) => { const c = K.G.grid[RUB.y][RUB.x]; c.rub = !gone; try { fn(); } finally { c.rub = true; } };
+  function tapRubble(g, H) {
+    FORGE(g, H, K => K.mech({ selRub: H.still || H.p > 0.35 ? RUB : null }));
+    H.tap(52, 46, { at: 0.35, size: 0.95 });
+  }
+  function payRubble(g, H) {
+    const at = 0.35, d = H.still ? 0.5 : (H.p - at) / 0.3;
+    FORGE(g, H, K => rubbleGone(K, !H.still && d > 0, () => {
+      K.mech({ selRub: RUB });
+      const [x, y] = K.P(RUB.x + 0.5, RUB.y + 0.5);
+      if (!H.still && d > 0 && d < 1) for (let i = 0; i < 9; i++) { const an = i * 0.7; g.save(); g.globalAlpha = 1 - d; circ(g, x + Math.cos(an) * (6 + d * 20), y + Math.sin(an) * (4 + d * 14) - Math.sin(d * 3.14) * 8, 4, i % 2 ? '#8a7e74' : '#5a4e48'); g.restore(); }
+      if (H.still || (d > 0 && d < 1)) { g.save(); g.globalAlpha = H.still ? 1 : 1 - d * d; coin(g, 82, 20 + (H.still ? 0 : d * 12), 7); g.restore(); }
+    }));
+    H.tap(52, 46, { at, size: 0.95 });
+  }
+  function rubbleTower(g, H) {
+    FORGE(g, H, K => rubbleGone(K, true, () => { K.mech(); K.tower('arrow', 0, RUB.x + 0.5, RUB.y + 0.55, { build: H.still ? 1 : clamp((H.p - 0.15) / 0.4, 0, 1) }); }));
+    if (!H.still && H.p > 0.55) for (const [x, y] of [[26, 24], [78, 26], [76, 60]]) H.spark(x, y, 6, 1 - (H.p - 0.55) / 0.45);
+  }
+  // 輸送帶（齒輪要塞）：點拉桿 → 輸送帶反轉，敵人被往回送
+  const COG = (g, H, fn) => sceneAt(g, H, 23, 6.1, 5.35, 4.3, fn), BY = 8.5;
+  const march = (K, x, back) => [0, 1, 2].forEach(i => K.enemy('goblin', x - i * 0.75, BY, { id: i, face: 1, wob: 60 + x * 8 * (back ? 0.3 : 1) + i * 2 }));
+  function tapLever(g, H) {
+    COG(g, H, K => { K.G.belt.on = 0; K.G.belt.cd = 0; K.mech(); march(K, 7.5 + step(H, 0, 1) * 0.6); });
+    H.tap(81, 30, { at: 0.35, size: 0.95 });
+  }
+  function beltBack(g, H) {
+    COG(g, H, K => { K.G.belt.on = 3; K.G.belt.cd = 20; K.mech(); K.G.belt.on = 0; march(K, 8.1 - step(H, 0.05, 0.95) * 1.7, true); });
+    H.arrow(H.still ? 74 : 74, 54, 34, 54, { width: 5, head: 11, color: '#ffcf7a' });
+  }
+
   // ── 剩越多心，星星越多 ──
   const tally = n => (g, H) => {
     H.bg('#2f3966', '#1c2344');
@@ -252,6 +304,9 @@ const HowTo = (() => {
     freeze: [[(g, H) => tapSkill(g, H, 'freeze'), frozen], '圖解：按雪花，全部的敵人都被冰凍住'],
     air: [[cannonMiss, '|', arrowHits], '圖解：會飛的敵人，砲塔打不到，箭塔打得到'],
     troops: [[hold, '|', tapBarracks, tapRoad], '圖解：兵營的士兵在路上擋住敵人；點兵營再點道路，士兵會走過去'],
+    avalanche: [[tapSnow, snowFall, '⭐'], '圖解：敵人走到虛線圈裡時點雪坡，雪崩下來把敵人砸倒'],
+    rubble: [[tapRubble, payRubble, rubbleTower], '圖解：點碎石，再點一次花金幣清掉，就可以在那裡蓋塔'],
+    belt: [[tapLever, beltBack], '圖解：點拉桿，輸送帶反轉，把敵人往回送'],
     stars: [[tally(3), '|', tally(1)], '圖解：剩下的心越多，拿到的星星越多'],
   };
   return { strip: k => HowStrip.make(STRIPS[k][0], STRIPS[k][1]), STRIPS };

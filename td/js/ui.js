@@ -476,6 +476,9 @@ const UI = (() => {
     $('bName').textContent = `${li + 1}. ${L.name}`;
     $('bEn').textContent = L.en;
     $('bStory').textContent = L.story;
+    // 這一關有第三章的機關而且還沒打贏過：出征前先看圖解
+    const how = r && r.stars ? [] : [[L.traps, 'avalanche'], [L.rubble, 'rubble'], [L.belts, 'belt']].filter(q => q[0]).map(q => q[1]);
+    $('bHow').replaceChildren(...how.map(HowTo.strip)); $('bHow').hidden = !how.length;
     const foes = [...new Set(L.pool.map(p => p[0]).concat(L.boss ? [L.boss] : []).concat(L.midBoss ? [L.midBoss[1]] : []))];
     $('bInfo').textContent = `${L.waves} 波 · ${L.entries.length > 1 ? L.entries.length + ' 個入口' : L.paths.length > 1 ? '岔路' : '單一路線'}${L.boss ? ' · 有頭目' : ''}${L.tp ? ' · 傳送陣' : ''}${L.pads ? ' · 水晶基座' : ''}${L.storm ? ' · 沙暴' : ''}${L.current ? ' · 海流' : ''}${L.bridges ? ' · 吊橋' : ''}${L.fog ? ' · 夜霧' : ''}${L.river ? ' · 河道' : ''}${L.weather ? ' · 天氣變化' : ''}${L.tunnel ? ' · 地道' : ''}${L.rotor ? ' · 旋轉祭壇' : ''}${L.traps ? ' · 雪崩陷阱' : ''}${L.rubble ? ' · 碎石與熔爐基座' : ''}${L.nests ? ' · 冰洞巢穴' : ''}${L.belts ? ' · 輸送帶' : ''}${L.cold ? ' · 寒潮與火盆' : ''}${r ? ' · 最佳 ' + '★'.repeat(r.stars) : ''}`;
     $('bFoes').innerHTML = foes.map(k => `<img alt="${ENEMIES[k].name}" title="${ENEMIES[k].name}" src="${Render.icon('enemy', k)}">`).join('');
@@ -498,6 +501,7 @@ const UI = (() => {
     }
     syncDiff();
     show('ovLevels', 'ovBrief');
+    HowStrip.wake();
   }
   function heroPick() {
     const box = $('bHero'), cur = HeroUI.current();
@@ -580,10 +584,13 @@ const UI = (() => {
       <li><b>地道</b>：敵人在地底下走，看不到也打不到，上面可以蓋塔。<b>旋轉祭壇</b>：每隔幾秒轉向，決定敵人走哪條路。</li>
       <li><b>菁英模式</b>：過關後解鎖，每關兩個固定詞綴，過關得 2 顆星。<b>每週挑戰</b>：每週一換地圖與規則，看你能撐幾波。</li></ul>
       <h3>第三章 · 霜火北境（第 21 關以後）</h3>
-      <ul><li><b>雪崩陷阱</b>：點路旁的雪坡，積雪崩下來砸中虛線圈裡的地面敵人（小怪會被砸暈），各自冷卻 ${TRAP.cd} 秒。</li>
-      <li><b>碎石</b>：點一下看價錢、再點一次花 ${RUB_COST} 金幣清掉，之後就能蓋塔。有些碎石底下埋著<b>熔爐基座</b>（攻速 +20%、傷害 +10%）。</li>
-      <li><b>冰洞巢穴</b>：到了指定波次會甦醒，每一波出怪時不斷放出小雪妖。旁邊沒有敵人時，塔會自動打冰洞，打爛有賞金。</li>
-      <li><b>輸送帶</b>：點路旁的拉桿，輸送帶反轉 5 秒，把上面的地面敵人往回送（頭目只推一半），冷卻 ${BELT.cd} 秒。</li>
+      <div data-how="avalanche"></div>
+      <ul><li><b>雪崩陷阱</b>：點路旁的雪坡，積雪崩下來砸中虛線圈裡的地面敵人（小怪會被砸暈），各自冷卻 ${TRAP.cd} 秒。</li></ul>
+      <div data-how="rubble"></div>
+      <ul><li><b>碎石</b>：點一下看價錢、再點一次花 ${RUB_COST} 金幣清掉，之後就能蓋塔。有些碎石底下埋著<b>熔爐基座</b>（攻速 +20%、傷害 +10%）。</li>
+      <li><b>冰洞巢穴</b>：到了指定波次會甦醒，每一波出怪時不斷放出小雪妖。旁邊沒有敵人時，塔會自動打冰洞，打爛有賞金。</li></ul>
+      <div data-how="belt"></div>
+      <ul><li><b>輸送帶</b>：點路旁的拉桿，輸送帶反轉 5 秒，把上面的地面敵人往回送（頭目只推一半），冷卻 ${BELT.cd} 秒。</li>
       <li><b>寒潮</b>：每隔一陣子吹來，火盆 2 格以外的塔攻速變慢；把主力塔蓋在火盆旁邊。</li>
       <li><b>頭目連戰</b>（標題畫面，打贏第 20 關後開放）：所有塔都能用，十三個頭目一個接一個來，看你能打倒幾個。</li>
       <li><b>發條兵</b>不怕減速、冰凍和暈眩；<b>冰霜巫師</b>會把附近的塔凍住；<b>冰晶蛾</b>倒下時讓附近的同伴得到護盾。</li></ul>
