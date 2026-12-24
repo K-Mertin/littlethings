@@ -2,6 +2,7 @@
 // 夜市小吃王：新手引導
 //   Story  開場故事（像素插圖＋對話，可跳過，新遊戲只播一次）
 //   Guide  阿德伯一章一章帶著玩：功能慢慢解鎖、按鈕發亮、目前目標、小獎勵
+//   Hand   會動的小手，指著現在要點的地方（發亮的按鈕、要擺的那一格、「繼續」）：給還不認字的孩子看
 //   Hint   卡關時的提示（沒客人、沒錢、排隊太長…）
 //   Help   「怎麼玩」說明頁（有圖）
 
@@ -327,7 +328,7 @@ const Guide = {
   pair() { return Game.S.scen === 'sweet' ? ['tea', 'milk'] : ['flour', 'egg']; },
   pairN() { return this.pair().map(k => ING[k].n); },
   init() {
-    this.el = $('#coach'); this.gel = $('#goal');
+    this.el = $('#coach'); this.gel = $('#goal'); Hand.init();
     this.el.addEventListener('click', e => {
       const b = e.target.closest('[data-g]');
       if (b && b.dataset.g === 'skip') { this.askSkip(); return; }
@@ -565,6 +566,39 @@ const Guide = {
     const el = this.gel, hr = $('#hud').getBoundingClientRect(), ev = $('#hudEv'), eb = ev && ev.textContent ? ev.getBoundingClientRect().bottom : 0;
     el.style.top = Math.max(hr.bottom + 2, eb + 4) + 'px';
     el.style.left = (R.left + 8) + 'px';
+  },
+};
+
+// ====================== 會動的小手 ======================
+const Hand = {
+  el: null, W: 118,
+  init() {
+    this.el = HowStrip.make([(g, H) => H.tap(40, 30, { at: 0.35, color: '#ff6a2a', size: 1.05 })], '點這裡');
+    this.el.id = 'tuthand'; this.el.hidden = true; document.body.appendChild(this.el);
+    setInterval(() => this.tick(), 60);
+  },
+  // 現在要指著哪裡：[x, y]（畫面座標）或 null
+  at() {
+    const mid = (e, kx = 0.5) => { const r = e && !e.hidden && e.getBoundingClientRect(); return r && r.width ? [r.left + r.width * kx, r.top + r.height / 2] : null; };
+    if (Main.state !== 'play') return null;
+    // 說話：第一幕故事和第一課指「▼ 繼續」，之後的課只指最後的橘色按鈕
+    if (Story.open) return Story.i === 0 ? mid(Story.el.querySelector('.vnx')) : null;
+    if (Guide.coachOpen) return mid(Guide.el.querySelector('[data-g="ok"]'), 0.7) || (Guide.ob() && Guide.ob().ch === 0 ? mid(Guide.el.querySelector('.vnx')) : null);
+    if (!Guide.on() || UI.modal || Help.open) return null;
+    const t = Guide.tile();
+    if (t) { const p = R.toScreen((t[0] + 0.5) * TILE, (t[1] + 0.5) * TILE); return p[0] > 0 && p[1] > 0 && p[0] < innerWidth && p[1] < innerHeight ? p : null; }
+    const e = Guide.hlEl; if (!e) return null;
+    const p = mid(e, e.offsetWidth > 160 ? 0.75 : 0.5); if (!p) return null;
+    // 面板裡捲到看不見的地方就先不指
+    const b = e.closest('.pb'); if (b) { const r = b.getBoundingClientRect(); if (p[1] < r.top || p[1] > r.bottom) return null; }
+    return p;
+  },
+  tick() {
+    const p = this.at();
+    if (!p) { this.el.hidden = true; return; }
+    this.el.style.transform = `translate(${Math.round(p[0] - this.W * 0.4)}px,${Math.round(p[1] - this.W * 0.3)}px)`;
+    this.el.classList.toggle('up', Story.open);
+    if (this.el.hidden) { this.el.hidden = false; HowStrip.wake(); }
   },
 };
 
