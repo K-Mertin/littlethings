@@ -25,13 +25,24 @@ const KEYS = {
   KeyV: 'heal', Semicolon: 'heal', KeyM: 'map', Tab: 'map', Escape: 'pause', KeyP: 'pause', Enter: 'ok',
 };
 const kb = {}, touch = {}, pad = {};
+const tapped = EM.tapped = {};   // 按一下就放開（比一幀還短）也要算到：先記著，下一次讀輸入時用掉
 EM.touch = touch;
+// 現在用什麼在玩：提示要畫哪一種按鍵
+EM.device = () => document.body.classList.contains('touch') ? 'touch' : EM.usingPad ? 'pad' : 'kb';
+// 每個動作在三種裝置上的按鍵：[畫在圖示裡的字, 句子裡的說法]
+EM.KEYCAP = {
+  kb: { left: ['←', '←'], right: ['→', '→'], up: ['↑', '↑'], down: ['↓', '↓'], jump: ['X', ' X '], attack: ['Z', ' Z '], dash: ['C', ' C（或 Shift）'], heal: ['V', ' V '], map: ['M', ' M '] },
+  pad: { left: ['◀', '◀'], right: ['▶', '▶'], up: ['▲', '▲'], down: ['▼', '▼'], jump: ['A', ' A '], attack: ['X', ' X '], dash: ['B', ' B '], heal: ['Y', ' Y '], map: ['☰', ' Back '] },
+  touch: { left: ['◀', '◀'], right: ['▶', '▶'], up: ['▲', '▲'], down: ['▼', '▼'], jump: ['跳', '「跳」'], attack: ['砍', '「砍」'], dash: ['衝刺', '「衝刺」'], heal: ['回復', '「回復」'], map: ['地圖', '「地圖」'] },
+};
+// 句子裡的 {jump} 換成現在這種裝置的說法
+EM.keyText = text => text.replace(/\{(\w+)\}/g, (m, k) => (EM.KEYCAP[EM.device()][k] || [m, m])[1]);
 addEventListener('keydown', e => {
   const k = KEYS[e.code]; if (!k) return;
-  e.preventDefault(); if (!e.repeat) kb[k] = true;
+  e.preventDefault(); if (!e.repeat) { kb[k] = true; tapped[k] = true; }
 });
 addEventListener('keyup', e => { const k = KEYS[e.code]; if (k) kb[k] = false; });
-addEventListener('blur', () => { for (const k in kb) kb[k] = false; for (const k in touch) touch[k] = false; });
+addEventListener('blur', () => { for (const k in kb) kb[k] = false; for (const k in touch) touch[k] = false; for (const k in tapped) tapped[k] = false; });
 function pollPad() {
   for (const k in pad) pad[k] = false;
   const gps = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -49,7 +60,7 @@ function pollPad() {
 EM.pollInput = function () {
   pollPad();
   for (const k of ['left', 'right', 'up', 'down', 'jump', 'attack', 'dash', 'heal', 'map', 'pause', 'ok']) {
-    const v = !!(kb[k] || touch[k] || pad[k]);
+    const v = !!(kb[k] || touch[k] || pad[k] || tapped[k]); tapped[k] = false;
     IN.pressed[k] = v && !IN._prev[k];
     IN._prev[k] = v;
     IN[k] = v;
