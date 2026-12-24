@@ -82,6 +82,7 @@ const UI = {
   // ---------- 畫面切換 ----------
   show(id, from) {
     for (const o of document.querySelectorAll('.ov')) o.hidden = o.id !== id;
+    if (id) $(id).scrollTop = 0; // 每次打開都從最上面開始（例如死掉後按「再來一次」）
     this.ov = id; this.ovFrom = from || null;
     this.stopAuto();
     if (id) Snd.play('click');
