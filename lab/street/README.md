@@ -16,6 +16,8 @@
 - 玩家和行人的碰撞：每 0.25 秒把行人位置讀回 CPU（`renderer.getArrayBufferAsync`），`collide()` 一起檢查。
 - 店內只留夾娃娃機那個 NPC；原本街上的 NPC 由人群取代。
 
+- 手機：「快速前往」和設定的關閉鈕黏在面板下面（清單很長，不用捲到底）；直拿時不顯示 `#gpuTag`，才不會疊到「前往」。
+
 ## 存檔
 `localStorage` 前綴 `mwLabStreet.`：`avatar`、`quality`、`sound`、`time`、`weather`、`crowd`。和原版 `street/` 分開。
 
