@@ -208,6 +208,23 @@ body.replaying #toast{top:calc(max(8px,env(safe-area-inset-top)) + 104px)}
 #dlgX{position:absolute;top:4px;right:5px;border:0;background:transparent;color:var(--mute);font-size:13px;cursor:pointer}
 @keyframes dlgIn{from{transform:translateX(-16px);opacity:0}to{transform:none;opacity:1}}
 body.touch .touchOnly{display:inline-block}
+/* the start button stays at the bottom edge while the options scroll behind it */
+.gorow{position:sticky;bottom:-22px;z-index:2;margin:0 -28px;padding:10px 28px 14px;background:linear-gradient(180deg,rgba(255,250,240,0),#fdf8ee 30%)}
+/* 會動的圖解（how.js、howto.js）：只有觸控裝置看得到 */
+.how{display:flex;align-items:center;justify-content:center;gap:4px}
+.how canvas{flex:0 1 92px;min-width:0;width:92px;aspect-ratio:1;border-radius:10px;border:2px solid var(--line);display:block}
+.how i{font-style:normal;color:#ff8a1c;font-size:14px;flex:none}
+.howrows{display:none;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px;margin-top:12px}
+body.touch .howrows{display:grid}
+.howrow{border:2px solid var(--line);border-radius:14px;background:#fff;padding:7px}
+.howrow p{margin:5px 0 0;font-size:12.5px;font-weight:600;color:var(--mute);text-align:center}
+#dlg{flex-wrap:wrap}
+#dlg>div{flex:1;min-width:0}
+#dlg>#dlgHow{flex:0 0 100%;display:none}
+body.touch #dlgHow:not(:empty){display:block!important}
+#dlgHow .how canvas{flex-basis:64px;width:64px}
+#dlgHow .four canvas{flex-basis:50px;width:50px}
+#dlgHow .how{gap:2px} #dlgHow .how i{font-size:10px}
 
 @media (max-width:900px),(max-height:600px){
   #mm{width:120px;height:120px}
@@ -321,7 +338,7 @@ body.small:not(.nosel) #qbar:empty{display:none}
   </div>
   <div id="mpanel" class="hidden">
     <div id="objs" class="pnl"><div class="ohead"><b id="mTitle"></b><button id="bObjs" title="Show / hide">–</button></div><ul id="objList"></ul></div>
-    <div id="dlg" class="pnl hidden"><img id="dlgAv" alt=""><div><b id="dlgWho"></b><p id="dlgText"></p></div><button id="dlgX" title="Close">✕</button></div>
+    <div id="dlg" class="pnl hidden"><img id="dlgAv" alt=""><div><b id="dlgWho"></b><p id="dlgText"></p></div><div id="dlgHow"></div><button id="dlgX" title="Close">✕</button></div>
   </div>
   <div id="toast"></div>
   <div id="tip" class="pnl hidden"></div>
@@ -340,7 +357,7 @@ body.small:not(.nosel) #qbar:empty{display:none}
       <button class="btn2" id="bReplays">Replays</button>
       <button class="btn2 hidden" id="bContinue">Continue <span id="contInfo"></span></button>
     </div>
-    <details id="howto"><summary>How to play</summary><div class="help" id="helpBox"></div></details>
+    <details id="howto"><summary>How to play</summary><div class="howrows" id="howA"></div><div class="help" id="helpBox"></div></details>
     <div class="wins" id="wins"></div>
     <a class="hall" href="../index.html">← Game Hall</a>
   </div>
@@ -351,7 +368,7 @@ body.small:not(.nosel) #qbar:empty{display:none}
     <div class="logo sm">Skirmish</div>
     <div class="opts" id="opts"></div>
     <p class="facnote" id="facNote"></p>
-    <div class="row"><button class="big" id="bGo">Start battle</button></div>
+    <div class="row gorow"><button class="big" id="bGo">Start battle</button></div>
     <div class="row"><button class="btn2" id="bSetupBack">← Back</button></div>
   </div>
 </div>
@@ -404,7 +421,7 @@ body.small:not(.nosel) #qbar:empty{display:none}
     <div class="row"><button class="btn2" id="bRestart">Restart</button><button class="btn2" id="bQuit">Quit to title</button><a class="btn2" href="../index.html">Game Hall</a></div>
     <label class="opt"><input type="checkbox" id="optSwap"> Swap mouse buttons (left-click gives orders, right-click selects)</label>
     <label class="opt"><input type="checkbox" id="optMat"> Detailed light and shading (turn off if the game feels slow)</label>
-    <details id="pauseHelp"><summary>How to play</summary><div class="help" id="helpBox2"></div></details>
+    <details id="pauseHelp"><summary>How to play</summary><div class="howrows" id="howB"></div><div class="help" id="helpBox2"></div></details>
   </div>
 </div>
 
@@ -419,6 +436,8 @@ body.small:not(.nosel) #qbar:empty{display:none}
     <div class="row"><button class="btn2" id="bEndMissions">Missions</button><button class="btn2" id="bEndTitle">Title</button><a class="btn2" href="../index.html">Game Hall</a></div>
   </div>
 </div>
+<script src="how.js"></script>
+<script src="lesson.js"></script>
 <script>
 'use strict';
 // =====================================================================
@@ -5501,7 +5520,7 @@ const MISSIONS = [
     start(M) {
       M.obj('mine', 'Mine 150 crystals'); M.obj('wk', 'Train 2 more Workers');
       M.say('Welcome, Commander! Your workers are already mining the blue crystals next to the Command Center.');
-      M.say('Click the Command Center, then press W (or tap the Worker button) to train more workers. Each costs 50 crystals.');
+      M.say('Click the Command Center, then press W (or tap the Worker button) to train more workers. Each costs 50 crystals.', 0, 'train');
     },
     tick(M) {
       const S = G.stats;
@@ -5509,17 +5528,18 @@ const MISSIONS = [
       M.set('wk', (S.made.worker || 0) >= 2, `Train 2 more Workers (${Math.min(2, S.made.worker || 0)}/2)`);
       if (M.isDone('mine') && M.isDone('wk') && !M.has('dep')) {
         M.obj('dep', 'Build a Supply Depot');
-        M.say('Great! Every unit needs supply. Select a worker, press B to open the build menu, then S for a Supply Depot, and click a free spot.');
+        M.say('Great! Every unit needs supply. Select a worker, press B to open the build menu, then S for a Supply Depot, and click a free spot.', 0, 'depot');
       }
       if (M.has('dep')) M.set('dep', (S.builtK.depot || 0) >= 1);
       if (M.isDone('dep') && !M.has('rax')) {
         M.obj('rax', 'Build a Barracks');
-        M.say('Now a Barracks, where soldiers are trained: worker, then B, then B again. It costs 150 crystals.');
+        M.say('Now a Barracks, where soldiers are trained: worker, then B, then B again. It costs 150 crystals.', 0, 'barracks');
       }
       if (M.has('rax')) M.set('rax', (S.builtK.barracks || 0) >= 1);
       if (M.isDone('rax') && !M.has('tr')) {
         M.obj('tr', 'Train 3 Troopers');
-        M.say('Click the Barracks and press T to train Troopers. Tip: with soldiers selected, right-click (or tap) the ground to send them there, or an enemy to attack it.');
+        M.say('Click the Barracks and press T to train Troopers.', 0, 'troop');
+        M.say('Tip: with soldiers selected, right-click (or tap) the ground to send them there, or an enemy to attack it.', 0, 'move');
       }
       if (M.has('tr')) { M.set('tr', (S.made.trooper || 0) >= 3, `Train 3 Troopers (${Math.min(3, S.made.trooper || 0)}/3)`); if (M.isDone('tr')) M.win(); }
     },
@@ -5751,7 +5771,7 @@ function makeMission(def, idx) {
     has(id) { return this.objs.some(o => o.id === id); },
     isDone(id) { const o = this.objs.find(o => o.id === id); return !!(o && o.done); },
     set(id, done, text) { const o = this.objs.find(o => o.id === id); if (!o) return; if (text && text !== o.text) { o.text = text; this.dirty = true; } if (done && !o.done) { o.done = true; this.dirty = true; sfx('done'); } },
-    say(text, who) { this.q.push({ text, who: who || this.who }); },
+    say(text, who, how) { this.q.push({ text, who: who || this.who, how }); },   // how: 圖解的名字（howto.js 的 STRIPS），觸控裝置才顯示
     win() { if (this.over) return; this.over = true; G.over = true; onMissionEnd(true); },
     lose(why) { if (this.over) return; this.over = true; G.over = true; this.why = why; onMissionEnd(false); },
   };
@@ -5767,9 +5787,10 @@ function missionUI(dt) {
   // dialogue: one line at a time, each long enough to read; tap to skip
   if (M.cur) { M.cur.t -= dt; if (M.cur.t <= 0) { M.cur = null; $('dlg').classList.add('hidden'); } }
   if (!M.cur && M.q.length && !paused) {
-    M.cur = M.q.shift(); M.cur.t = 3 + M.cur.text.length / 18;
+    M.cur = M.q.shift(); M.cur.t = 3 + M.cur.text.length / 18 + (M.cur.how && isTouch ? 4 : 0);
     $('dlgWho').textContent = M.cur.who; $('dlgText').textContent = M.cur.text; $('dlgAv').src = icon(roleK(0, 'worker'), 0);
-    const d = $('dlg'); d.classList.add('hidden'); void d.offsetWidth; d.classList.remove('hidden');
+    $('dlgHow').replaceChildren(...(M.cur.how && isTouch ? [HowTo.strip(M.cur.how)] : []));
+    const d = $('dlg'); d.classList.add('hidden'); void d.offsetWidth; d.classList.remove('hidden'); HowStrip.wake();
     sfx('click');
   }
   if ((M.ui -= dt) <= 0 || M.dirty) {
@@ -7077,8 +7098,9 @@ function sfxAt(n, x, y) {
 //  HUD
 // =====================================================================
 const $ = id => document.getElementById(id);
-let toastT = 0;
+let toastT = 0, quiet = false;   // quiet: while a replay runs the simulation, messages meant for the player stay off
 function toast(msg, kind = '') {
+  if (quiet) return;
   const t = $('toast'); t.textContent = msg; t.className = 'show ' + kind; clearTimeout(toastT);
   toastT = setTimeout(() => t.className = '', kind === 'bad' ? 2000 : 1600);
 }
@@ -7088,6 +7110,7 @@ function underAttack(t) {
   G.pings.push({ x: t.x, y: t.y, t: 3 });
   const vis = t.x > cam.x && t.x < cam.x + W / cam.z && t.y > cam.y && t.y < cam.y + (H - hudH()) / cam.z;
   G.lastAlert = G.time;
+  if (G.replay) return;
   if (vis) { G.lastAlert -= 8; return; }
   toast(t.d.worker ? 'Your workers are under attack!' : t.d.bld ? 'Your base is under attack!' : 'Your army is under attack!', 'bad');
   sfx('alert');
@@ -7209,7 +7232,7 @@ function updHud() {
   G.sel = G.sel.filter(id => { const e = G.byId.get(id); return e && e.alive && !(sideOf(e.team) !== MYSIDE && e.team >= 0 && G.fog && !visibleP(e)); });
   const R = G.res[ME], s = G.sup[ME];
   $('rC').textContent = Math.floor(R.c); $('rG').textContent = Math.floor(R.g);
-  $('rS').textContent = fmtSup(s.used) + '/' + s.cap; $('rS').className = s.used >= s.cap ? 'full' : '';
+  $('rS').textContent = fmtSup(s.used) + (s.cap ? '/' + s.cap : ''); $('rS').className = s.cap && s.used >= s.cap ? 'full' : '';   // no base in this mission: just count the units
   const m = Math.floor(G.time / 60), sec = Math.floor(G.time % 60); $('clock').textContent = m + ':' + String(sec).padStart(2, '0');
   const idle = G.ents.filter(e => e.alive && e.team === ME && e.d.worker && !e.captive && e.order.t === 'idle').length;
   $('nIdle').textContent = idle; $('bIdle').classList.toggle('none', !idle);
@@ -7861,6 +7884,7 @@ function enterGame() {
   const hq = G.blds.find(b => b.team === ME) || G.ents.find(e => e.team === ME && e.d.unit);
   if (hq) centerOn(hq.x + 60, hq.y - 40);
   cardSig = ''; infoSig = ''; updHud();
+  HowTo.guide();
 }
 let lastStart = null;
 function startSkirmish() {
@@ -7891,6 +7915,7 @@ function toTitle() {
   if (NET.on || NET.ws) { netSend({ k: 'bye' }); netClose(); NET.ended = true; }
   if (canAutosave()) saveGame();
   if (G && G.rec && !G.over && G.time > 60) storeReplay('Left early');
+  Lesson.stop();
   document.body.classList.remove('replaying'); $('rbar').classList.add('hidden');
   $('bAgain').classList.remove('hidden'); $('bRestart').classList.remove('hidden');
   paused = false;
@@ -8025,9 +8050,10 @@ function replayFrame(dt) {
   if (R.stop || R.done) { acc = 0; return; }
   acc += dt * R.speed; let n = 0;
   while (acc >= STEP && n < 6 * R.speed) {
-    while (R.i < R.cmds.length && R.cmds[R.i][0] <= (G.steps || 0)) doCmd(0, R.cmds[R.i++][1]);
+    quiet = true;
+    try { while (R.i < R.cmds.length && R.cmds[R.i][0] <= (G.steps || 0)) doCmd(0, R.cmds[R.i++][1]); } finally { quiet = false; }
     if ((G.steps || 0) >= R.end) { R.done = true; acc = 0; toast(stateHash() === R.hash ? 'End of the replay' : 'End of the replay (it drifted a little from the real game)'); updRbar(); return; }
-    sim(STEP); acc -= STEP; n++;
+    quiet = true; try { sim(STEP); } finally { quiet = false; } acc -= STEP; n++;
   }
   if (n >= 6 * R.speed) acc = 0;
 }
@@ -8078,11 +8104,16 @@ function frame(now) {
 }
 addEventListener('resize', resize);
 addEventListener('pagehide', () => { if (canAutosave()) saveGame(); });
+</script>
+<script src="howto.js"></script>
+<script>
 resize();
 if (matchMedia('(pointer: coarse)').matches) { isTouch = true; document.body.classList.add('touch'); }
 $('bMute').textContent = muted ? '♪̸' : '♪'; $('bMute').style.opacity = muted ? .5 : 1;
 showTitle();
 startDemo();
+HowTo.rows($('howA')); HowTo.rows($('howB'));
+for (const d of [$('howto'), $('pauseHelp')]) d.addEventListener('toggle', () => { HowStrip.wake(); if (d.open) d.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
 requestAnimationFrame(frame);
 
 // debug / test hooks
