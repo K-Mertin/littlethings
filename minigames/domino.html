@@ -18,15 +18,16 @@ let x = cv.getContext('2d');
 
 // ==LOGIC== (pure rules: a tiny deterministic grid "physics"; the tests run this part on its own)
 // grid cells x 0..W-1, y 0..H-1 (y goes down). terrain: 0 air, 1 solid (ground / shelf), 10+c = gate of colour c (solid until opened)
-// every piece sits in one cell (the seesaw takes three). Things that move: balls ⚽, cakes 🍰, toy trains 🚂 and bubbles 🫧.
+// every piece sits in one cell (the seesaw takes three). Things that move: balls ⚽, cakes 🍰, toy trains 🚂, bubbles 🫧 and rockets 🚀.
 const SPRING_UP = 2, SAW_UP = 3, FAN_RANGE = 6;
 const BODY = { ball: 1, cake: 1, train: 1 };
 const GOAL = { bell: 1, bln: 1, lamp: 1, train: 1, friend: 1 };
 // pieces a ball can't roll into (it gives them a push instead)
-const BLOCK = { dom: 1, bell: 1, lamp: 1, fan: 1, hero: 1, saw: 1, ball: 1, cake: 1, train: 1, friend: 1 };
+const BLOCK = { dom: 1, bell: 1, lamp: 1, fan: 1, hero: 1, saw: 1, ball: 1, cake: 1, train: 1, friend: 1, rkt: 1 };
 const DIRS = { ramp: 1, spring: 1, fan: 1, hero: 1, train: 1, belt: 1, tog: 1 };
 // pieces that need a floor under them
-const NEEDS_FLOOR = { dom: 1, ramp: 1, spring: 1, fan: 1, btn: 1, bell: 1, lamp: 1, bucket: 0, ball: 0, bub: 0, belt: 1, tog: 1 };
+const NEEDS_FLOOR = { dom: 1, ramp: 1, spring: 1, fan: 1, btn: 1, bell: 1, lamp: 1, bucket: 0, ball: 0, bub: 0, belt: 1, tog: 1, rkt: 1 };
+// 🚀 火箭 rkt [x, y, col]（col 沒寫 = 被碰一下就飛；有顏色 = 壓到一樣顏色的按鈕才飛）：一格一格往上飛，飛過的氣球會破，撞到東西或天花板就變成煙火
 // 輸送帶 belt [x, y, d, col]（col 沒寫 = 一開始就轉）、分岔開關 tog [x, y, d]（每過一顆球就換邊）、水管 pipe [x, y, 出口方向, 配對色]（同色兩個口相通）
 const RIDE = { ramp: 1, btn: 1, bucket: 1, belt: 1, tog: 1 };
 
@@ -46,6 +47,7 @@ function mkObj(a, fixed) {
   else if (k === 'pipe') { o.d = p ?? 1; o.col = q ?? 0; }
   else if (k === 'saw') o.tilt = p ?? -1;
   else if (k === 'bucket' || k === 'btn' || k === 'lamp' || k === 'claw') o.col = p ?? -1;
+  else if (k === 'rkt') o.col = fixed ? p ?? -1 : -1;   // 工具箱裡的火箭沒有顏色（放的時候第 4 格是方向，不是顏色）
   return o;
 }
 const cellsOf = o => o.k === 'saw' ? [[o.x - 1, o.y], [o.x, o.y], [o.x + 1, o.y]] : [[o.x, o.y]];
@@ -86,6 +88,7 @@ function trigger(S, col, x, y) {
     else if (o.k === 'train' && !o.on) startTrain(S, o);
     else if (o.k === 'claw' && !o.open) openClaw(S, o);
     else if (o.k === 'belt' && !o.on) { o.on = true; emit(S, { e: 'belt', x: o.x, y: o.y }); }
+    else if (o.k === 'rkt') launch(S, o);
   }
 }
 function openClaw(S, c) { c.open = true; const b = S.objs.find(o => o.id === c.ball); if (b) b.held = false; emit(S, { e: 'claw', x: c.x, y: c.y }); S.busy = true; }
@@ -119,7 +122,20 @@ function push(S, o, d, src) {
     case 'train': if (!o.on && o.col < 0) startTrain(S, o); break;
     case 'btn': press(S, o); break;
     case 'friend': emit(S, { e: 'bump', x: o.x, y: o.y }); break;
+    case 'rkt': if (o.col < 0) launch(S, o); break;
   }
+}
+// 🚀 點火：這一格先冒煙（這一下不動），下一下開始一格一格往上飛
+function launch(S, o) { if (o.fly || o.gone) return; o.fly = true; o.flyT = S.t; S.busy = true; emit(S, { e: 'rocket', x: o.x, y: o.y }); }
+function stepRocket(S, o) {
+  if (!o.fly || o.gone || o.flyT === S.t) return;
+  const y = o.y - 1, boom = () => { o.gone = true; o.fly = false; S.busy = true; emit(S, { e: 'boom', x: o.x, y: o.y }); };
+  if (y < 0 || solidT(S, o.x, y)) return boom();                 // 飛到最上面、撞到天花板：煙火
+  const os = at(S, o.x, y).filter(q => q !== o);
+  for (const q of os) if (q.k === 'bln' && !q.popped) { goal(S, q, 'bln'); q.popped = true; }
+  const bl = os.find(q => isBlock(q, o));
+  if (bl) { push(S, bl, 0, o); return boom(); }                    // 撞到鈴鐺會響、撞到骨牌會倒
+  o.y = y; S.busy = true;
 }
 function press(S, b) { if (b.pressed) return; b.pressed = true; emit(S, { e: 'btn', x: b.x, y: b.y, col: b.col }); trigger(S, b.col, b.x, b.y); }
 function hitCell(S, x, y, d, src) {
@@ -240,6 +256,7 @@ function tick(S) {
   }
   for (const b of S.objs) if (BODY[b.k]) { const was = [b.x, b.y, b.vx, b.up]; stepBody(S, b); if (b.x !== was[0] || b.y !== was[1]) S.busy = true; }
   for (const u of S.objs) if (u.k === 'bub') stepBubble(S, u);
+  for (const r of S.objs) if (r.k === 'rkt') stepRocket(S, r);
   if (S.goals && S.done.size >= S.goals && !S.win) { S.win = true; emit(S, { e: 'win' }); }
   S.idle = S.busy || S.q.length ? 0 : S.idle + 1;
   if (S.idle >= 2 || S.t > 400) S.over = true;
@@ -327,7 +344,7 @@ const LEVELS = [
     o: [['hero', 0, 0, 1], ['dom', 1, 0], ['ball', 3, 0], ['btn', 2, 4, 2], ['train', 5, 4, 1, 2], ['bln', 7, 4], ['bell', 9, 4]], t: { dom: 1, ramp: 1 }, sol: [['dom', 2, 0], ['ramp', 4, 4, -1]] },
   { k: 'free', nm: '自由創作', th: 'park', free: 1, map: ['..........', '###.......', '.......###', '..........', '...##.....', '##########'],
     o: [['hero', 0, 0, 1], ['bell', 9, 1], ['bln', 5, 1], ['btn', 6, 4, 1], ['lamp', 9, 4, 1], ['cake', 1, 4], ['friend', 0, 4]],
-    t: { dom: 6, ball: 3, ramp: 3, spring: 2, fan: 2, bub: 2 }, sol: [['dom', 1, 0], ['dom', 2, 0], ['ramp', 3, 3, 1], ['spring', 5, 4, 1]] },
+    t: { dom: 6, ball: 3, ramp: 3, spring: 2, fan: 2, bub: 2, rkt: 2 }, sol: [['dom', 1, 0], ['dom', 2, 0], ['ramp', 3, 3, 1], ['spring', 5, 4, 1]] },
   // ---- 31–40（2026/11 新增）：輸送帶、水管、分岔開關，雪地／糖果屋／星空 ----
   { k: 'belt', nm: '輸送帶', th: 'snow', map: ['........', '........', '........', '########'],
     o: [['ball', 1, 2], ['dom', 4, 2], ['dom', 5, 2], ['dom', 6, 2], ['bell', 7, 2]], s: [[1, 2]], t: { belt: 1 }, sol: [['belt', 1, 2, 1]] },
@@ -349,6 +366,19 @@ const LEVELS = [
     o: [['hero', 0, 3, 1], ['dom', 1, 3], ['dom', 3, 3], ['btn', 4, 3, 1], ['lamp', 5, 3, 1], ['ball', 6, 3], ['bln', 7, 3], ['pipe', 8, 3, 1, 0], ['pipe', 6, 0, 1, 0], ['dom', 8, 0], ['bell', 9, 0]], t: { dom: 1, belt: 1 }, sol: [['dom', 2, 3], ['belt', 6, 3, 1]] },
   { k: 'mix', nm: '星空大機關', th: 'night', map: ['..........', '..........', '.......###', '###.######', '......0...', '##########'],
     o: [['claw', 3, 0], ['ball', 3, 0], ['pipe', 1, 4, -1, 0], ['pipe', 7, 1, 1, 0], ['bucket', 8, 1, 0], ['lamp', 9, 1, 0], ['dom', 7, 4], ['bln', 9, 4]], t: { tog: 1, ball: 1, dom: 1 }, sol: [['tog', 3, 4, -1], ['ball', 3, 2], ['dom', 8, 4]] },
+  // ---- 41–46（2026/12 新增）：🚀 火箭（碰一下就往上飛，戳破上面的氣球、變成煙火），有顏色的火箭要壓按鈕；煙火晚會場景 ----
+  { k: 'rocket', nm: '火箭飛上天', th: 'fest', map: ['........', '........', '........', '........', '########'],
+    o: [['hero', 0, 3, 1], ['dom', 1, 3], ['dom', 2, 3], ['dom', 3, 3], ['dom', 4, 3], ['bln', 5, 1]], s: [[5, 3]], t: { rkt: 1 }, sol: [['rkt', 5, 3]] },
+  { k: 'rocket', nm: '一排氣球', th: 'park', map: ['........', '........', '........', '........', '########'],
+    o: [['hero', 0, 3, 1], ['ball', 1, 3], ['bln', 5, 0], ['bln', 5, 1], ['bln', 5, 2]], t: { rkt: 1 }, sol: [['rkt', 5, 3]] },
+  { k: 'rocketc', nm: '按鈕發射', th: 'room', map: ['........', '........', '........', '########'],
+    o: [['hero', 0, 2, 1], ['dom', 1, 2], ['dom', 3, 2], ['btn', 4, 2, 1], ['rkt', 7, 2, 1], ['bln', 7, 0]], s: [[2, 2]], t: { dom: 1 }, sol: [['dom', 2, 2]] },
+  { k: 'rocket', nm: '先按按鈕再點火', th: 'town', map: ['.........', '.........', '.........', '.........', '#########'],
+    o: [['hero', 0, 3, 1], ['ball', 1, 3], ['btn', 3, 3, 2], ['rkt', 8, 3, 2], ['bln', 8, 0], ['bln', 5, 1]], t: { rkt: 1 }, sol: [['rkt', 5, 3]] },
+  { k: 'rocket', nm: '斜坡送球去點火', th: 'sky', map: ['.........', '####.....', '.........', '.........', '#########'],
+    o: [['hero', 0, 0, 1], ['ball', 1, 0], ['bln', 2, 2]], t: { ramp: 1, rkt: 1 }, sol: [['ramp', 4, 3, -1], ['rkt', 2, 3]] },
+  { k: 'mix', nm: '煙火大會', th: 'fest', map: ['..........', '..........', '..........', '..........', '##########'],
+    o: [['hero', 0, 3, 1], ['dom', 1, 3], ['ball', 3, 3], ['btn', 4, 3, 0], ['rkt', 8, 3, 0], ['bln', 6, 1], ['bln', 8, 0], ['bln', 8, 2]], t: { dom: 1, rkt: 1 }, sol: [['dom', 2, 3], ['rkt', 6, 3]] },
 ];
 // 🔀 換一題: more puzzles for each level, same pieces and goals in a different layout (VARIANTS[n][i] replaces map / o / s / sol of level n).
 // every one is checked like the levels: its answer wins, an empty board does not, and leaving out any one answer piece does not.
@@ -665,8 +695,83 @@ const VARIANTS = {
     { map: ['..........', '.......###', '..........', '###.######', '......0...', '##########'],
       o: [['claw', 3, 0], ['ball', 3, 0], ['pipe', 1, 4, -1, 0], ['pipe', 4, 2, 1, 0], ['bucket', 5, 2, 0], ['lamp', 6, 2, 0], ['dom', 7, 4], ['bln', 9, 4]], sol: [['ball', 5, 0], ['dom', 8, 4], ['tog', 3, 4, 1]] },
   ],
+  41: [
+    { map: ['........', '........', '........', '........', '########'],
+      o: [['hero', 7, 3, -1], ['dom', 6, 3], ['dom', 5, 3], ['dom', 4, 3], ['dom', 3, 3], ['bln', 2, 1]], s: [[2, 3]], sol: [['rkt', 2, 3]] },
+    { map: ['.........', '.........', '.........', '.........', '#########'],
+      o: [['hero', 0, 3, 1], ['dom', 1, 3], ['dom', 2, 3], ['dom', 3, 3], ['dom', 4, 3], ['dom', 5, 3], ['bln', 6, 0], ['bln', 6, 2]], s: [[6, 3]], sol: [['rkt', 6, 3]] },
+    { map: ['........', '........', '........', '####....', '########'],
+      o: [['hero', 0, 2, 1], ['dom', 1, 2], ['dom', 2, 2], ['bln', 3, 0]], s: [[3, 2]], sol: [['rkt', 3, 2]] },
+  ],
+  42: [
+    { map: ['........', '........', '........', '........', '########'],
+      o: [['hero', 7, 3, -1], ['ball', 6, 3], ['bln', 2, 0], ['bln', 2, 1], ['bln', 2, 2]], sol: [['rkt', 2, 3]] },
+    { map: ['........', '###.....', '........', '........', '########'],
+      o: [['hero', 0, 0, 1], ['ball', 1, 0], ['bln', 6, 1], ['bln', 6, 2]], sol: [['rkt', 6, 3]] },
+    { map: ['........', '........', '........', '........', '########'],
+      o: [['hero', 0, 3, 1], ['ball', 1, 3], ['bln', 2, 3], ['bln', 5, 0], ['bln', 5, 1]], sol: [['rkt', 5, 3]] },
+  ],
+  43: [
+    { map: ['........', '........', '........', '########'],
+      o: [['hero', 7, 2, -1], ['dom', 6, 2], ['dom', 4, 2], ['btn', 3, 2, 1], ['rkt', 0, 2, 1], ['bln', 0, 0]], s: [[5, 2]], sol: [['dom', 5, 2]] },
+    { map: ['........', '........', '.....###', '........', '########'],
+      o: [['hero', 0, 3, 1], ['dom', 1, 3], ['dom', 3, 3], ['btn', 4, 3, 1], ['rkt', 6, 1, 1], ['bln', 6, 0]], s: [[2, 3]], sol: [['dom', 2, 3]] },
+    { map: ['.........', '.........', '.........', '#########'],
+      o: [['hero', 0, 2, 1], ['dom', 1, 2], ['dom', 2, 2], ['dom', 4, 2], ['btn', 5, 2, 0], ['rkt', 7, 2, 0], ['rkt', 8, 2, 0], ['bln', 7, 0], ['bln', 8, 1]], s: [[3, 2]], sol: [['dom', 3, 2]] },
+  ],
+  44: [
+    { map: ['.........', '.........', '.........', '.........', '#########'],
+      o: [['hero', 8, 3, -1], ['ball', 7, 3], ['btn', 5, 3, 2], ['rkt', 0, 3, 2], ['bln', 0, 0], ['bln', 3, 1]], sol: [['rkt', 3, 3]] },
+    { map: ['.........', '.........', '###......', '.........', '#########'],
+      o: [['hero', 0, 3, 1], ['ball', 1, 3], ['btn', 3, 3, 1], ['rkt', 1, 1, 1], ['bln', 1, 0], ['bln', 6, 1], ['bln', 6, 2]], sol: [['rkt', 6, 3]] },
+    { map: ['..........', '..........', '..........', '..........', '##########'],
+      o: [['hero', 0, 3, 1], ['ball', 1, 3], ['btn', 2, 3, 3], ['rkt', 9, 3, 3], ['bln', 9, 1], ['bln', 7, 0]], sol: [['rkt', 7, 3]] },
+  ],
+  45: [
+    { map: ['.........', '.....####', '.........', '.........', '#########'],
+      o: [['hero', 8, 0, -1], ['ball', 7, 0], ['bln', 6, 2]], sol: [['ramp', 4, 3, 1], ['rkt', 6, 3]] },
+    { map: ['.........', '#####....', '.........', '.........', '#########'],
+      o: [['hero', 0, 0, 1], ['ball', 1, 0], ['bln', 3, 2]], sol: [['ramp', 5, 3, -1], ['rkt', 3, 3]] },
+    { map: ['.........', '####.....', '.........', '.........', '.........', '#########'],
+      o: [['hero', 0, 0, 1], ['ball', 1, 0], ['bln', 1, 2], ['bln', 1, 3]], sol: [['ramp', 4, 4, -1], ['rkt', 1, 4]] },
+  ],
+  46: [
+    { map: ['..........', '..........', '..........', '..........', '##########'],
+      o: [['hero', 9, 3, -1], ['dom', 8, 3], ['ball', 6, 3], ['btn', 5, 3, 0], ['rkt', 1, 3, 0], ['bln', 3, 1], ['bln', 1, 0], ['bln', 1, 2]], sol: [['dom', 7, 3], ['rkt', 3, 3]] },
+    { map: ['..........', '..........', '........##', '..........', '##########'],
+      o: [['hero', 0, 3, 1], ['dom', 1, 3], ['ball', 3, 3], ['btn', 4, 3, 3], ['rkt', 9, 1, 3], ['bln', 9, 0], ['bln', 7, 0], ['bln', 7, 2]], sol: [['dom', 2, 3], ['rkt', 7, 3]] },
+    { map: ['..........', '..........', '..........', '..........', '##########'],
+      o: [['hero', 0, 3, 1], ['dom', 1, 3], ['ball', 3, 3], ['bln', 4, 3], ['btn', 5, 3, 2], ['rkt', 9, 3, 2], ['bln', 9, 1], ['bln', 7, 0], ['bln', 7, 1]], sol: [['dom', 2, 3], ['rkt', 7, 3]] },
+  ],
 };
 
+// 🖼️ 圖解用的迷你機關（開始畫面和第一次出現的新東西）：小小的關卡 + 要放上去的東西（put，最後一個是手拖上去的那個）
+//   tap: 1 = 不是用拖的，是「點一下轉方向」（先朝反方向放好）。測試會檢查每一個都真的會成功
+const DEMOS = {
+  dom: { th: 'meadow', map: ['......', '......', '######'], o: [['hero', 0, 1, 1], ['dom', 1, 1], ['dom', 2, 1], ['dom', 4, 1], ['bell', 5, 1]], put: [['dom', 3, 1]] },
+  ball: { th: 'room', map: ['.....', '.....', '#####'], o: [['hero', 0, 1, 1], ['dom', 3, 1], ['bell', 4, 1]], put: [['ball', 1, 1]] },
+  drop: { th: 'meadow', map: ['.....', '.....', '.....', '#####'], o: [['ramp', 0, 2, 1], ['dom', 2, 2], ['dom', 3, 2], ['bell', 4, 2]], put: [['ball', 0, 0]] },
+  ramp: { th: 'park', map: ['......', '...###', '......', '######'], o: [['hero', 5, 0, -1], ['ball', 4, 0], ['dom', 4, 2], ['bell', 5, 2]], put: [['ramp', 2, 2, 1]] },
+  flip: { th: 'park', map: ['......', '...###', '......', '######'], o: [['hero', 5, 0, -1], ['ball', 4, 0], ['dom', 4, 2], ['bell', 5, 2]], put: [['ramp', 2, 2, 1]], tap: 1 },
+  btn: { th: 'room', map: ['......', '......', '######'], o: [['hero', 0, 1, 1], ['dom', 1, 1], ['dom', 3, 1], ['btn', 4, 1, 1], ['lamp', 5, 1, 1]], put: [['dom', 2, 1]] },
+  spring: { th: 'meadow', map: ['......', '......', '...###', '...###', '######'], o: [['hero', 0, 3, 1], ['ball', 1, 3], ['dom', 4, 1], ['bell', 5, 1]], put: [['spring', 2, 3, 1]] },
+  pulley: { th: 'farm', map: ['......', '......', '.0....', '######'], o: [['ramp', 0, 2, 1], ['ball', 0, 2], ['bucket', 3, 1, 0], ['dom', 4, 2], ['bell', 5, 2]], put: [['ball', 3, 0]] },
+  fan: { th: 'room', map: ['......', '......', '######'], o: [['ball', 2, 1], ['dom', 4, 1], ['bell', 5, 1]], put: [['fan', 0, 1, 1]] },
+  cake: { th: 'party', map: ['......', '###...', '......', '######'], o: [['hero', 0, 0, 1], ['cake', 1, 0], ['friend', 1, 2]], put: [['ramp', 3, 2, -1]] },
+  saw: { th: 'park', map: ['.......', '.......', '.......', '.......', '#######'], o: [['saw', 4, 3, 1], ['ball', 5, 2], ['dom', 1, 3], ['bell', 0, 3]], put: [['ball', 3, 0]] },
+  bubble: { th: 'sea', map: ['.....', '.....', '.....', '#####'], o: [['hero', 0, 2, 1], ['ball', 1, 2], ['bln', 3, 0]], put: [['bub', 3, 2]] },
+  wind: { th: 'sky', map: ['......', '......', '#.....', '######'], o: [['claw', 1, 0], ['ball', 1, 0], ['dom', 4, 2], ['bell', 5, 2]], put: [['fan', 0, 1, 1]] },
+  trap: { th: 'farm', map: ['.....', '...1.', '.....', '.....', '#####'], o: [['hero', 0, 3, 1], ['bucket', 2, 3, 1], ['ball', 3, 0], ['bell', 3, 3]], put: [['ball', 1, 3]] },
+  bwind: { th: 'sea', map: ['......', '......', '#.....', '......', '######'], o: [['hero', 0, 3, 1], ['ball', 1, 3], ['bub', 2, 3], ['bell', 5, 1]], put: [['fan', 0, 1, 1]] },
+  two: { th: 'meadow', map: ['......', '......', '######'], o: [['hero', 0, 1, 1], ['dom', 1, 1], ['ball', 3, 1], ['bln', 4, 1], ['bell', 5, 1]], put: [['dom', 2, 1]] },
+  mix: { th: 'farm', map: ['........', '........', '.....###', '.....###', '########'], o: [['hero', 0, 3, 1], ['dom', 1, 3], ['ball', 3, 3], ['dom', 6, 1], ['bell', 7, 1]], put: [['dom', 2, 3], ['spring', 4, 3, 1]] },
+  belt: { th: 'snow', map: ['......', '......', '######'], o: [['ball', 1, 1], ['dom', 3, 1], ['dom', 4, 1], ['bell', 5, 1]], put: [['belt', 1, 1, 1]] },
+  pipe: { th: 'candy', map: ['......', '...###', '......', '######'], o: [['hero', 0, 2, 1], ['ball', 2, 2], ['pipe', 3, 2, 1, 0], ['pipe', 3, 0, 1, 0], ['dom', 4, 0], ['bell', 5, 0]], put: [['dom', 1, 2]] },
+  split: { th: 'night', map: ['.....', '.....', '.....', '#####'], o: [['claw', 2, 0], ['ball', 2, 0], ['tog', 2, 2, 1], ['bln', 0, 2], ['bell', 4, 2]], put: [['ball', 2, 1]] },
+  rocket: { th: 'fest', map: ['.....', '.....', '.....', '.....', '#####'], o: [['hero', 0, 3, 1], ['dom', 1, 3], ['dom', 2, 3], ['bln', 3, 0], ['bln', 3, 1]], put: [['rkt', 3, 3]] },
+  rocketc: { th: 'room', map: ['......', '......', '......', '######'], o: [['hero', 0, 2, 1], ['dom', 1, 2], ['btn', 3, 2, 1], ['rkt', 5, 2, 1], ['bln', 5, 0]], put: [['dom', 2, 2]] },
+};
+DEMOS.free = DEMOS.two;
 
 // ==GAME==
 const COL = [{ c: '#ff5d6c', d: '#b8323f', l: '#ffd0d5' }, { c: '#4c9cf0', d: '#2a64b0', l: '#d3e8ff' }, { c: '#ffc93a', d: '#b07f00', l: '#fff0bf' }, { c: '#a77cf2', d: '#6d48b8', l: '#e7dcff' }];
@@ -694,9 +799,11 @@ const NEWS = {
   pipe: ['🌀 鑽水管', '球滾進（或掉進）水管口，就會從<b>一樣顏色、一樣圖案</b>的另一個水管口跑出來，往小箭頭的方向滾！'],
   split: ['🔀 分岔開關', '球經過分岔開關，會往<b>箭頭的方向</b>走，然後箭頭就<b>換邊</b>。第一顆球走一邊，第二顆球走另一邊！'],
   free: ['🏗️ 自由創作', '下面的東西隨便你放，做出你自己的連鎖機關！放好的東西會自動存起來。'],
+  rocket: ['🚀 火箭', '火箭被<b>碰一下</b>就會<b>往上飛</b>！飛過的<b>氣球</b>都會破掉，飛到最上面就變成漂亮的<b>煙火</b> 🎆。把火箭放在氣球的<b>正下面</b>吧！'],
+  rocketc: ['🔘🚀 按鈕發射', '有顏色的火箭碰了不會飛，要壓到<b>一樣顏色的按鈕</b>，它才會咻一聲飛上去！'],
 };
-const MARK = { ball: '⚽', drop: '☁️', belt: '➡️', pipe: '🕳️', split: '🔀', ramp: '📐', flip: '🔄', btn: '🔘', spring: '🌀', pulley: '🪣', fan: '🌬️', cake: '🍰', saw: '⚖️', bubble: '🫧', wind: '💨', trap: '🚪', bwind: '🫧', two: '🎯', mix: '🎉', free: '🏗️' };
-const KIND_ORDER = ['dom', 'ball', 'ramp', 'spring', 'fan', 'bub', 'belt', 'tog'];
+const MARK = { rocket: '🚀', rocketc: '🚀', ball: '⚽', drop: '☁️', belt: '➡️', pipe: '🕳️', split: '🔀', ramp: '📐', flip: '🔄', btn: '🔘', spring: '🌀', pulley: '🪣', fan: '🌬️', cake: '🍰', saw: '⚖️', bubble: '🫧', wind: '💨', trap: '🚪', bwind: '🫧', two: '🎯', mix: '🎉', free: '🏗️' };
+const KIND_ORDER = ['dom', 'ball', 'ramp', 'spring', 'fan', 'bub', 'belt', 'tog', 'rkt'];
 const FREE = LEVELS.findIndex(d => d.free) + 1;
 const done = new Set(MG.store.get('domino.done', []));
 // 🔀 how many puzzles a level has, the one asked for (0 = the first), and the last one played (remembered per level)
@@ -735,6 +842,8 @@ const SND = {
   wind: () => nz(0.8, 600, 1800, 0.06, 0, 0.6),
   light: () => { tn(1568, 0.3, 0.04); tn(2093, 0.4, 0.03, 0.08); MG.sfx('sparkle'); },
   yum: () => { tn(660, 0.1, 0.06); tn(880, 0.12, 0.06, 0.1); tn(1100, 0.2, 0.05, 0.2); },
+  fuse: () => { nz(0.7, 700, 4200, 0.06, 0, 0.7); tn(500, 0.6, 0.02, 0.05, 'triangle'); },
+  boom: () => { nz(0.35, 900, 150, 0.14, 0, 0.6); for (let i = 0; i < 6; i++) nz(0.07, 5000, 3000, 0.04, 0.12 + i * 0.07, 4); for (const [f, d] of [[1047, 0.15], [1319, 0.3], [1568, 0.45]]) tn(f, 0.4, 0.025, d); },
 };
 
 // ---------- state ----------
@@ -749,13 +858,14 @@ function startLevel(n, v) {
   if (v == null) v = varOf(n);
   v = Math.max(0, Math.min(NV(n) - 1, v | 0));
   level = n; vari = v; def = levelDef(n, v); L = parseLevel(def);
+  MG.stamp('domino', 'L' + n);   // 結果畫面的「下一關」「再玩一次」「🔀 換一題」不會經過開始畫面，在這裡蓋章（🆕 小紅點才會消失）
   if (NV(n) > 1) setVar(n, v);
   placed = [];
   if (def.free) { const sv = MG.store.get('domino.free', []); if (Array.isArray(sv)) for (const [k, x0, y0, d] of sv) { const p = mkObj([k, x0, y0, d], false); if (KIND_ORDER.includes(k) && trayLeft(k) > 0 && canPlace(L, placed, k, x0, y0)) placed.push(p); } }
   S = null; drag = null; sel = null; hint = null; floats = []; fails = 0; winT = -1; usedHint = false; anims = {}; nudge = {}; pulses = []; gateOpen = {};
   state = 'play'; MG.hide(); MG.fx.clear(); layout(); hud(); lastIn = t;
   const k = def.k, fresh = NEWS[k] && !MG.store.get('domino.seen.' + k, false);
-  if (fresh) { MG.store.set('domino.seen.' + k, true); MG.panel({ title: NEWS[k][0], html: `<p>${NEWS[k][1]}</p>`, buttons: [{ label: '好！', on: () => MG.hide() }] }); }
+  if (fresh) { MG.store.set('domino.seen.' + k, true); MG.panel({ title: NEWS[k][0], html: `<p>${NEWS[k][1]}</p>`, how: newsHow(k), buttons: [{ label: '好！', on: () => MG.hide() }] }); }
 }
 function hud() {
   MG.stat('level', def && def.free ? '🏗️' : `第 ${level} 關`);
@@ -797,7 +907,8 @@ function layout() {
     const tw = twS;
     const tx = W - tw - 8, gap = 8;
     const cols = nk > 3 ? 2 : 1, rowsK = Math.ceil(nk / cols);
-    const bh2 = Math.round(Math.min(78 * U, (H - 30 - gap * (rowsK + 2)) / (rowsK + 2.3)));
+    // 每一格工具最高是按鈕的 1.15 倍：用真正的總高度來算，大字模式和手機橫放時 ▶ 才不會超出畫面
+    const bh2 = Math.round(Math.min(78 * U, (H - 24 - gap * (rowsK + 2)) / (rowsK * 1.15 + 2.3)));
     const kw = (tw - gap * (cols - 1)) / cols, kh = Math.min(bh2 * 1.15, cols > 1 ? kw : bh2 * 1.15);
     const totH = rowsK * kh + (rowsK - 1) * gap + gap * 2 + bh2 * 2.3 + gap;
     let yy = Math.max(12, (H - totH) / 2);
@@ -935,6 +1046,10 @@ function onEvents(evs) {
       case 'pipe': { anims['pipe' + e.x + ',' + e.y] = t; anims['pipe' + e.x2 + ',' + e.y2] = t + TICK() * 0.5; MG.sfx('whoosh'); tn(520, 0.12, 0.05); tn(780, 0.16, 0.05, TICK() * 0.5); const qx = CX(e.x2 + 0.5), qy = CY(e.y2 + 0.5); setTimeout(() => { if (S) { say(qx, qy - cs * 0.7, 'Whoosh! 🌀', '#1a7f70'); MG.fx.burst(qx, qy, { n: 10, colors: ['#c4f5ec', '#fff', '#ffd23f'], speed: 110, up: 40, size: 3.5 * cs / 60, life: 0.5 }); } }, TICK() * 500); break; }
       case 'belt': nz(0.5, 200, 400, 0.05); tn(220, 0.3, 0.03, 0, 'square'); say(px, py - cs * 0.5, 'Go! ▶️', '#2a64b0'); break;
       case 'lost': MG.sfx('miss'); break;
+      case 'rocket': SND.fuse(); say(px, py - cs * 0.7, 'Whoosh! 🚀', '#e0603a'); MG.fx.burst(px, CY(e.y + 0.95), { n: 10, colors: ['#ffffff', '#e8e2f0', '#ffd23f'], speed: 90, up: 20, size: 4 * cs / 60, life: 0.5, grav: 40 }); break;
+      case 'boom': { SND.boom(); const cl = ['#ff5d6c', '#ffd23f', '#4c9cf0', '#7be38a', '#a77cf2', '#ff9fd0', '#fff'], by0 = Math.max(cs * 0.6, py - cs * 0.3);
+        MG.fx.burst(px, by0, { n: 34, colors: cl, shape: 'star', speed: 260, up: 60, size: 5 * cs / 60, life: 0.9, grav: 70 });
+        setTimeout(() => { if (S) MG.fx.burst(px + cs * 0.6, by0 + cs * 0.2, { n: 20, colors: cl, shape: 'sq', speed: 200, up: 50, size: 4 * cs / 60, life: 0.8, grav: 70 }); }, 160); break; }
       case 'goal': {
         const n = S.done.size, big = n >= S.goals;
         const words = { bell: 'Ding dong! 🔔', bln: 'Pop! 🎈', lamp: 'Light! 💡', train: 'Choo choo! 🚂', friend: 'Yum! 😋' };
@@ -962,8 +1077,8 @@ function winNow() {
   state = 'won'; winT = t;
   MG.sfx('win'); setTimeout(() => MG.sfx('yay'), 300);
   MG.fx.burst(W0 / 2, H0 * 0.35, { n: 50, colors: ['#ff5d6c', '#ffd23f', '#4c9cf0', '#7be38a', '#fff'], shape: 'star', speed: 320, up: 180, size: 7 });
-  const tc = { snow: ['#ffffff', '#cfe9ff', '#9fd0ff'], candy: ['#ff6fa8', '#ffd6ec', '#7fd3ff', '#ffd23f'], night: ['#fff6a0', '#ffd23f', '#ffffff'], sea: ['#bfefff', '#ffffff', '#5cc4ec'], party: ['#ff5d8f', '#ffc93a', '#a77cf2'] }[def.th];
-  if (tc) setTimeout(() => MG.fx.burst(W0 * 0.3, H0 * 0.3, { n: 30, colors: tc, shape: def.th === 'snow' || def.th === 'night' ? 'star' : 'sq', speed: 260, up: 140, size: 6 }), 350);
+  const tc = { snow: ['#ffffff', '#cfe9ff', '#9fd0ff'], candy: ['#ff6fa8', '#ffd6ec', '#7fd3ff', '#ffd23f'], night: ['#fff6a0', '#ffd23f', '#ffffff'], sea: ['#bfefff', '#ffffff', '#5cc4ec'], party: ['#ff5d8f', '#ffc93a', '#a77cf2'], fest: ['#ff5d6c', '#ffd23f', '#4c9cf0', '#a77cf2', '#ffffff'] }[def.th];
+  if (tc) setTimeout(() => MG.fx.burst(W0 * 0.3, H0 * 0.3, { n: 30, colors: tc, shape: def.th === 'snow' || def.th === 'night' || def.th === 'fest' ? 'star' : 'sq', speed: 260, up: 140, size: 6 }), 350);
   done.add(level); MG.store.set('domino.done', [...done]);
   const rec = MG.record('domino', level);
   setTimeout(() => {
@@ -1057,7 +1172,8 @@ function endDrag(e) {
 cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', () => { drag = null; });
 addEventListener('keydown', e => {
-  if (state !== 'play') return;
+  // 說明視窗開著的時候按 Enter／空白鍵是按視窗的按鈕，不要順便讓機關跑起來
+  if (state !== 'play' || MG.panelOpen()) return;
   if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); }
   else if (e.key === 'h' || e.key === 'H') showHint();
   else if (e.key === 'Backspace' || e.key === 'Delete') clearAll();
@@ -1074,6 +1190,7 @@ const THEMES = {
   town: { sky: ['#ffc9de', '#ffe6ef', '#fff6f9'], far: ['#e8cbe0', '#dab6d2'], hill: ['#d2c8f0', '#b5a8e0'], ground: ['#a9d878', '#86bd56'], soil: ['#c9a27a', '#a57e56'], out: 1, houses: 1, mark: 'tower', mid: 'tree', amb: 'bird' },
   snow: { sky: ['#a9d4f2', '#dcedf9', '#f6fbff'], far: ['#cfe0ee', '#b4cbe0'], caps: 1, hill: ['#f4f9ff', '#dbe8f4'], ground: ['#ffffff', '#dce9f5'], soil: ['#b9c8d8', '#8fa2b8'], out: 1, mark: 'cabin', mid: 'pine', amb: 'snow', snowy: 1 },
   candy: { sky: ['#ffc4e2', '#ffe4f1', '#fff6fb'], far: ['#f4c2dc', '#e6a8cc'], hill: ['#c4efd6', '#9fe0bc'], ground: ['#ff9ec8', '#f07aae'], soil: ['#9a6342', '#74462c'], out: 1, mark: 'castle', mid: 'lolli', amb: 'sprinkle', candy: 1 },
+  fest: { sky: ['#2a1d5c', '#4e3a8f', '#9a6ab4'], far: ['#3a3274', '#2e2862'], hill: ['#3b4f7e', '#2f416a'], ground: ['#5aa072', '#3f8458'], soil: ['#5a4535', '#3f3025'], out: 1, night: 1, mark: 'ferris', mid: 'pine', amb: 'firework' },
   night: { sky: ['#17214f', '#2f3d7c', '#5d63a6'], far: ['#2b3a70', '#223062'], caps: 1, hill: ['#2f5a62', '#244a52'], ground: ['#4a8f63', '#36744c'], soil: ['#544233', '#3a2d22'], out: 1, night: 1, mark: 'village', mid: 'pine', amb: 'firefly' },
   room: { wall: ['#fff2d6', '#ffe6bd'], floor: ['#e0a868', '#c08348'], soil: ['#c08348', '#9a6332'], out: 0, amb: 'dust' },
   party: { wall: ['#ffe3ef', '#ffd0e2'], floor: ['#d99a60', '#b77a42'], soil: ['#b77a42', '#8f5a2c'], out: 0, bunting: 1, amb: 'dust' },
@@ -1370,6 +1487,17 @@ function drawAmbient() {
     const cl = ['#ff5d8f', '#4cb4f0', '#ffd23f', '#7be38a', '#a77cf2'];
     x.lineWidth = 3 * U; x.lineCap = 'round';
     for (let i = 0; i < 22; i++) { const xx = (hr(i + 2) * W + Math.sin(t * 0.6 + i) * 18) % W, yy = (hr(i + 8) * gy + t * (10 + hr(i) * 12)) % (gy + 20) - 10, a = t * (0.5 + hr(i)) + i; x.strokeStyle = cl[i % 5]; x.beginPath(); x.moveTo(xx - Math.cos(a) * 4 * U, yy - Math.sin(a) * 4 * U); x.lineTo(xx + Math.cos(a) * 4 * U, yy + Math.sin(a) * 4 * U); x.stroke(); }
+  } else if (k === 'firework') {
+    // 遠遠的天空一直有小煙火：一圈小點點慢慢散開、變淡
+    const cl = ['#ff7b8a', '#ffd86a', '#7cc4ff', '#a8f0b0', '#d6a8ff'];
+    for (let i = 0; i < 3; i++) {
+      const per = 2.6 + i * 0.7, u = ((t + i * 1.1) % per) / per, n = Math.floor((t + i * 1.1) / per);
+      const fx0 = (0.12 + hr(n * 3 + i) * 0.76) * (sc.RW || W), fy0 = gy * (0.12 + hr(n * 5 + i + 1) * 0.3), R = (26 + hr(n + i * 7) * 22) * U * Math.sqrt(u), a = (1 - u) * 0.75;
+      x.fillStyle = cl[(n + i) % 5]; x.globalAlpha = a;
+      for (let k2 = 0; k2 < 14; k2++) { const an = k2 / 14 * Math.PI * 2; x.beginPath(); x.arc(fx0 + Math.cos(an) * R, fy0 + Math.sin(an) * R + u * u * 10 * U, 2.2 * U * (1 - u * 0.5), 0, 7); x.fill(); }
+      x.globalAlpha = 1;
+    }
+    for (let i = 0; i < 9; i++) { const xx = hr(i + 30) * W, yy = gy - cs * (0.3 + hr(i + 31) * 1.4) + Math.sin(t * 0.9 + i) * 10, a = 0.4 + 0.5 * Math.sin(t * 3 + i * 2); if (a <= 0.05) continue; x.fillStyle = `rgba(255,240,170,${a})`; x.beginPath(); x.arc(xx, yy, 2.2 * U, 0, 7); x.fill(); }
   } else if (k === 'dust') {
     for (let i = 0; i < 12; i++) { const xx = (hr(i + 4) * W + Math.sin(t * 0.3 + i) * 30), yy = (hr(i + 14) * gy - t * (4 + hr(i) * 5)) % gy, yy2 = yy < 0 ? yy + gy : yy, a = 0.35 + 0.35 * Math.sin(t * 2 + i); x.fillStyle = `rgba(255,255,240,${a})`; x.beginPath(); x.arc(xx, yy2, 2 * U, 0, 7); x.fill(); }
   }
@@ -1800,6 +1928,39 @@ function drawHero(o, mood, sq) {
   MG.puPu(x, cx, cy, r, mood, sq * 0.15 + q, { look: (o.d || 1) * (run ? 1 : 0.7), arms: sq > 0.2 || won ? 'up' : undefined });
 }
 
+// 🚀 火箭：紅色尖頭、白色身體、圓窗戶裡有小臉、兩片尾翼；有顏色的火箭身上有一圈那個顏色（跟按鈕一樣）
+function drawRocket(X, Y, s, ci, fly) {
+  const cx = X + s / 2, top = Y + s * 0.14, bot = Y + s * 0.86, w = s * 0.34, C = COL[ci];
+  x.save(); x.lineJoin = 'round'; x.lineCap = 'round';
+  if (!fly) { x.fillStyle = 'rgba(40,30,20,.16)'; x.beginPath(); x.ellipse(cx, Y + s - 1, s * 0.3, s * 0.06, 0, 0, 7); x.fill();
+    x.fillStyle = '#9aa3b5'; x.strokeStyle = '#646d82'; x.lineWidth = Math.max(1.5, s * 0.025); rr(cx - s * 0.26, Y + s * 0.88, s * 0.52, s * 0.1, s * 0.04); x.fill(); x.stroke(); }
+  if (fly) {   // 火：外面橘色、裡面黃色，會一直跳
+    const fl = 0.75 + 0.25 * Math.sin(t * 40) + 0.1 * Math.sin(t * 23);
+    x.fillStyle = '#ff8a2a'; x.beginPath(); x.moveTo(cx - w * 0.42, bot - s * 0.02); x.quadraticCurveTo(cx - w * 0.3, bot + s * 0.25 * fl, cx, bot + s * 0.42 * fl); x.quadraticCurveTo(cx + w * 0.3, bot + s * 0.25 * fl, cx + w * 0.42, bot - s * 0.02); x.fill();
+    x.fillStyle = '#ffe066'; x.beginPath(); x.moveTo(cx - w * 0.22, bot); x.quadraticCurveTo(cx - w * 0.14, bot + s * 0.15 * fl, cx, bot + s * 0.26 * fl); x.quadraticCurveTo(cx + w * 0.14, bot + s * 0.15 * fl, cx + w * 0.22, bot); x.fill();
+  }
+  const lw = Math.max(1.6, s * 0.03); x.lineWidth = lw; x.strokeStyle = '#7a3040';
+  // 尾翼
+  x.fillStyle = '#ff5d6c';
+  for (const sd of [-1, 1]) { x.beginPath(); x.moveTo(cx + sd * w * 0.42, bot - s * 0.26); x.quadraticCurveTo(cx + sd * w * 1.05, bot - s * 0.12, cx + sd * w * 0.95, bot + s * 0.03); x.lineTo(cx + sd * w * 0.4, bot - s * 0.04); x.closePath(); x.fill(); x.stroke(); }
+  // 身體
+  const bodyP = () => { x.beginPath(); x.moveTo(cx, top); x.bezierCurveTo(cx + w * 0.75, top + s * 0.12, cx + w * 0.6, bot - s * 0.1, cx + w * 0.42, bot); x.lineTo(cx - w * 0.42, bot); x.bezierCurveTo(cx - w * 0.6, bot - s * 0.1, cx - w * 0.75, top + s * 0.12, cx, top); x.closePath(); };
+  const bg2 = x.createLinearGradient(cx - w * 0.6, 0, cx + w * 0.6, 0); bg2.addColorStop(0, C ? C.l : '#ffffff'); bg2.addColorStop(0.55, C ? C.l : '#f4f1fa'); bg2.addColorStop(1, C ? C.c : '#c9c2dc');
+  x.fillStyle = bg2; bodyP(); x.fill();
+  x.save(); bodyP(); x.clip();
+  x.fillStyle = '#ff5d6c'; x.fillRect(cx - w, top - 2, w * 2, s * 0.17);                               // 紅色尖頭
+  if (C) { x.fillStyle = C.c; x.fillRect(cx - w, bot - s * 0.2, w * 2, s * 0.11); }                  // 有顏色的火箭：一圈那個顏色（沒有顏色的火箭是白白的）
+  x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.ellipse(cx - w * 0.28, top + s * 0.32, w * 0.09, s * 0.17, 0, 0, 7); x.fill();
+  x.restore();
+  bodyP(); x.stroke();
+  // 圓窗戶和小臉
+  const wy = top + s * 0.32, wr = w * 0.3;
+  x.fillStyle = '#8fd6ff'; x.strokeStyle = '#5a6a8a'; x.lineWidth = Math.max(1.6, s * 0.035); x.beginPath(); x.arc(cx, wy, wr, 0, 7); x.fill(); x.stroke();
+  x.fillStyle = '#2a2a3a'; for (const sd of [-1, 1]) { x.beginPath(); x.arc(cx + sd * wr * 0.38, wy - wr * 0.05, wr * 0.13, 0, 7); x.fill(); }
+  x.strokeStyle = '#2a2a3a'; x.lineWidth = Math.max(1, s * 0.018); x.beginPath(); if (fly) x.arc(cx, wy + wr * 0.3, wr * 0.22, 0, 7); else x.arc(cx, wy + wr * 0.15, wr * 0.28, 0.3, Math.PI - 0.3); x.stroke();
+  x.restore();
+}
+
 // ---------- drawing: the board ----------
 function bodyPos(o, f) {
   // smooth move between last tick's cell and this tick's cell
@@ -1946,6 +2107,7 @@ function drawPiece(k, X, Y, s, d, extra = {}) {
     case 'bub': drawBubble(X + s / 2, Y + s / 2, s * 0.38); break;
     case 'belt': drawBelt(X, Y, s, d || 1, -1, true); break;
     case 'tog': drawTog(X, Y, s, d || 1, 1); break;
+    case 'rkt': drawRocket(X, Y, s, -1, 0); break;
   }
 }
 function drawObj(o, f) {
@@ -2016,6 +2178,14 @@ function drawObj(o, f) {
     case 'tog': { const ft = o.flipT != null && S ? (S.t - o.flipT + f) : 9; drawTog(X, Y, s, o.d, Math.min(1, ft / 0.9)); flipFx(o, X, Y); break; }
     case 'pipe': { const pa = anims['pipe' + o.x + ',' + o.y]; drawPipe(X, Y, s, o.d, o.col, pa != null && t - pa < 0.35 ? Math.sin((t - pa) / 0.35 * Math.PI) : 0); break; }
     case 'saw': drawSaw(o, s, sawAngNow(o)); break;
+    case 'rkt': {
+      if (S && o.gone) break;
+      // 點火的那一下抖一抖、冒煙；飛的時候一格一格往上滑，屁股有火
+      const fly = S && o.fly, gy2 = fly ? o.py + (o.y - o.py) * (S.over ? 1 : f) : o.y, shake = fly && o.flyT === S.t ? Math.sin(t * 60) * s * 0.03 : 0;
+      if (fly) for (let k2 = 1; k2 <= 3; k2++) { x.fillStyle = `rgba(240,236,250,${0.5 - k2 * 0.12})`; x.beginPath(); x.arc(X + s / 2 + Math.sin(t * 9 + k2) * s * 0.05, CY(gy2) + s * (0.95 + k2 * 0.22), s * (0.1 + k2 * 0.05), 0, 7); x.fill(); }
+      drawRocket(X + shake, CY(gy2), s, o.col, fly ? 1 : 0);
+      break;
+    }
     case 'hero': {
       const hs = S && t - heroSq < 0.4 ? Math.sin((t - heroSq) / 0.4 * Math.PI) : 0;
       drawHero(o, state === 'won' ? 'yay' : S && S.over && !S.win ? 'ouch' : S && !S.over && t - heroSq > 0.5 ? 'wow' : 'happy', hs);
@@ -2046,7 +2216,7 @@ function drawWires(objs) {
   for (const s0 of src) {
     const C = COL[s0.col], ax = CX(s0.x + 0.5), ay = CY(s0.y + (s0.k === 'btn' ? 0.92 : 0.6));
     const targets = [];
-    for (const o of objs) if (o !== s0 && o.col === s0.col && (o.k === 'lamp' || o.k === 'fan' || o.k === 'train' || o.k === 'claw')) targets.push([CX(o.x + 0.5), CY(o.y + (o.k === 'claw' ? 0.1 : 0.85))]);
+    for (const o of objs) if (o !== s0 && o.col === s0.col && !o.gone && (o.k === 'lamp' || o.k === 'fan' || o.k === 'train' || o.k === 'claw' || o.k === 'rkt')) targets.push([CX(o.x + 0.5), CY(o.y + (o.k === 'claw' ? 0.1 : o.k === 'rkt' ? 0.62 : 0.85))]);
     for (let gy = 0; gy < L.H; gy++) for (let gx = 0; gx < L.W; gx++) if (L.ter[gy][gx] === 10 + s0.col) targets.push([CX(gx + 0.5), CY(gy + 0.5)]);
     const pl = pulses.find(p => p.col === s0.col);
     for (const [tx0, ty] of targets) {
@@ -2168,20 +2338,115 @@ function drawFloats() {
   x.globalAlpha = 1;
 }
 
+// ---------- 🖼️ 圖解：小格子裡用遊戲自己的畫法，畫一個真的會跑的迷你機關 ----------
+// 每個示範先在背景把機關跑一遍、記下每一步（frames），格子裡再照時間播放；畫的時候暫時把畫布、格子大小、場地換成小格子的
+const HOWP = 2.4;    // 圖解每一格一輪幾秒（和 mini.js 一樣）
+const DEMO_V = 600;   // 100×100 的小格子放大成 600×600 來畫，線條和遊戲裡一樣粗細
+const demoCache = {};
+function demoOf(key) {
+  if (demoCache[key]) return demoCache[key];
+  const d = DEMOS[key] || DEMOS.dom, L2 = parseLevel({ map: d.map, o: d.o, sol: d.put });
+  const cs2 = Math.floor(Math.min(596 / L2.W, 560 / (L2.H - 0.25)));
+  const dm = { d, L: L2, cs: cs2, bx: Math.round((DEMO_V - L2.W * cs2) / 2), by: Math.round(DEMO_V - cs2 * 0.75 - (L2.H - 1) * cs2), frames: [] };
+  const S2 = makeSim(L2, L2.sol), snap = () => ({ ...S2, objs: S2.objs.map(o => ({ ...o })), ter: S2.ter.map(r => r.slice()), done: new Set(S2.done), q: [], ev: S2.ev.splice(0) });
+  for (const o of S2.objs) { o.px = o.x; o.py = o.y; }
+  dm.frames.push(snap());
+  while (!S2.over && S2.t < 60) { for (const o of S2.objs) if (o.k === 'saw') o.ptilt = o.tilt; tick(S2); dm.frames.push(snap()); }
+  return (demoCache[key] = dm);
+}
+// 小格子座標（0～100）
+const demoPt = (dm, gx, gy) => [(dm.bx + gx * dm.cs) * 100 / DEMO_V, (dm.by + gy * dm.cs) * 100 / DEMO_V];
+// 畫一個畫面：o.S = 播到哪一步（沒有 = 還在擺東西）、o.f = 這一步走了多少、o.T = 假的時間、o.placed = 擺好的東西、o.slot = 要放東西的虛線格
+function demoPaint(g, dm, o) {
+  const keep = { x, cs, bx, by, L, S, anims, nudge, gateOpen, t, state, W0, H0, placed, winT, heroSq, side };
+  try {
+    x = g; cs = dm.cs; bx = dm.bx; by = dm.by; L = dm.L; S = o.S || null; anims = o.anims || {}; nudge = {}; gateOpen = o.gateOpen || {};
+    t = o.T || 0; state = o.won ? 'won' : 'play'; W0 = H0 = DEMO_V; placed = o.placed || []; winT = o.winT ?? -9; heroSq = o.heroSq ?? -9; side = false;
+    g.save(); g.scale(100 / DEMO_V, 100 / DEMO_V);
+    const th = THEMES[dm.d.th] || THEMES.meadow, gy = CY(L.H - 1);
+    // 天空（或房間的牆）＋一朵雲
+    let gr = g.createLinearGradient(0, 0, 0, gy);
+    if (th.out) { gr.addColorStop(0, th.sky[0]); gr.addColorStop(1, th.sky[2]); } else { gr.addColorStop(0, th.wall[0]); gr.addColorStop(1, th.wall[1]); }
+    g.fillStyle = gr; g.fillRect(0, 0, DEMO_V, DEMO_V);
+    if (th.night) { for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(255,255,230,${0.4 + hr(i + 3) * 0.5})`; g.beginPath(); g.arc(hr(i) * DEMO_V, hr(i + 99) * gy * 0.85, 2 + hr(i + 7) * 3, 0, 7); g.fill(); } }
+    else if (th.out && gy > 150) cloud(DEMO_V * 0.6, Math.min(80, gy * 0.3), 1.3, 0.95);
+    if (!th.out) { g.fillStyle = 'rgba(255,255,255,.35)'; for (let xx = 0; xx < DEMO_V; xx += 60) g.fillRect(xx, 0, 22, gy); }
+    drawTerrain(th);
+    const objs = S ? S.objs : [...L.objs, ...placed];
+    for (let yy = 0; yy < L.H; yy++) for (let xx = 0; xx < L.W; xx++) { const v = L.ter[yy][xx]; if (v >= 10) { const ot = gateOpen[xx + ',' + yy]; drawGate(xx, yy, v - 10, ot != null ? Math.min(1, (t - ot) / 0.5) : 0); } }
+    if (o.slot) { const [sx, sy] = o.slot; g.strokeStyle = 'rgba(255,140,40,.9)'; g.lineWidth = Math.max(4, cs * 0.06); g.setLineDash([cs * 0.12, cs * 0.09]); rr(CX(sx) + cs * 0.1, CY(sy) + cs * 0.08, cs * 0.8, cs * 0.88, cs * 0.14); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(255,220,120,.3)'; g.fill(); }
+    drawWires(objs);
+    if (S) for (const q of objs) if (q.k === 'fan' && q.on) drawWind(q);
+    const f = o.f ?? 1;
+    for (const q of objs.filter(q => !BODY[q.k] && q.k !== 'bub').concat(objs.filter(q => q.k === 'bub'), objs.filter(q => BODY[q.k]))) drawObj(q, f);
+    // 火箭飛到上面的煙火
+    for (const b of o.booms || []) { const u = (t - b.t) / 0.9; if (u < 0 || u >= 1) continue; const cx = CX(b.x + 0.5), cy = Math.max(cs * 0.5, CY(b.y + 0.3)), R = cs * (0.25 + u * 1.1);
+      g.globalAlpha = 1 - u; ['#ff5d6c', '#ffd23f', '#4c9cf0', '#7be38a', '#a77cf2', '#ff9fd0'].forEach((c, i) => { for (let k2 = 0; k2 < 3; k2++) { const an = (i * 3 + k2) / 18 * Math.PI * 2; g.fillStyle = c; g.beginPath(); g.arc(cx + Math.cos(an) * R, cy + Math.sin(an) * R, cs * 0.07, 0, 7); g.fill(); } }); g.globalAlpha = 1; }
+    // 完成的目標冒星星
+    if (S) for (const q of S.objs) if (GOAL[q.k] && S.done.has(q.id) && o.goalT && o.goalT[q.id] != null) { const u = Math.min(1, (t - o.goalT[q.id]) / 0.5); for (let k2 = 0; k2 < 5; k2++) { const an = k2 / 5 * Math.PI * 2 - 1.57, R = cs * (0.35 + 0.35 * u); g.save(); g.globalAlpha = 1 - u * 0.4; g.translate(CX(q.x + 0.5) + Math.cos(an) * R, CY(q.y + 0.4) + Math.sin(an) * R); g.fillStyle = '#ffd23f'; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -1.57 + i * Math.PI / 5, rr2 = (i % 2 ? 0.4 : 1) * cs * 0.1; g.lineTo(Math.cos(a) * rr2, Math.sin(a) * rr2); } g.fill(); g.restore(); } }
+    if (o.hold) { const [hx, hy, k, dd] = o.hold; g.save(); g.globalAlpha = 0.95; drawPiece(k, hx - cs / 2, hy - cs * 0.62, cs, dd); g.restore(); }
+    g.restore();
+  } finally { ({ x, cs, bx, by, L, S, anims, nudge, gateOpen, t, state, W0, H0, placed, winT, heroSq, side } = keep); }
+}
+// 第 1 格：把東西從下面拖到虛線格子（或：點一下，斜坡轉個方向）
+function howBuild(key) {
+  return (g, H) => {
+    const dm = demoOf(key), d = dm.d, put = dm.L.sol, last = put[put.length - 1], rest = put.slice(0, -1);
+    const [tx, ty] = demoPt(dm, last.x + 0.5, last.y + 0.55);
+    if (d.tap) {
+      const flipped = H.still || H.p > 0.38, pc = { ...last, d: flipped ? last.d : -last.d };
+      demoPaint(g, dm, { placed: [...rest, pc], T: H.t, anims: { ['flip' + last.x + ',' + last.y]: 0.38 * HOWP } });
+      H.tap(tx, ty, { at: 0.35, size: 0.85 });
+      return;
+    }
+    const k = H.k(0.12, 0.62), sx = 50 + (tx - 50) * 0.35, sy = 97, hx = sx + (tx - sx) * k, hy = sy + (ty - sy) * k, down = !H.still && k < 1;
+    demoPaint(g, dm, { placed: down ? rest : put, slot: down ? [last.x, last.y] : null, T: H.t, hold: down && H.p > 0.08 ? [hx * DEMO_V / 100, hy * DEMO_V / 100, last.k, last.d] : null });
+    H.drag([[sx, sy], [tx, ty]], { a: 0.12, b: 0.62, size: 0.85 });
+  };
+}
+// 機關跑起來：照記下來的每一步播放（停在最後成功的樣子）
+function howRun(key, badge) {
+  return (g, H) => {
+    const dm = demoOf(key), N = dm.frames.length - 1, a = 0.06, b = 0.82, D = (b - a) * HOWP / N;
+    const u = H.still ? N * D : Math.max(0, (H.p - a) * HOWP), i = Math.min(N, Math.floor(u / D)), f = i >= N ? 1 : (u - i * D) / D;
+    const an = {}, gate = {}, booms = [], goalT = {}; let winT, heroSq;
+    for (let j = 1; j <= i; j++) for (const e of dm.frames[j].ev) {
+      const tt = j * D;
+      if (e.e === 'goal') { an['goal' + e.id] = tt; goalT[e.id] = tt; } else if (e.e === 'saw') an.saw = tt; else if (e.e === 'gate') gate[e.x + ',' + e.y] = tt;
+      else if (e.e === 'pipe') { an['pipe' + e.x + ',' + e.y] = tt; an['pipe' + e.x2 + ',' + e.y2] = tt + D * 0.5; } else if (e.e === 'boom') booms.push({ x: e.x, y: e.y, t: tt });
+      else if (e.e === 'win') winT = tt; else if (e.e === 'heropush') heroSq = tt;
+    }
+    demoPaint(g, dm, { S: dm.frames[i], f, T: u, anims: an, gateOpen: gate, booms, goalT, won: winT != null, winT, heroSq });
+    if (badge && (H.still || H.p < 0.3)) { const al = H.still ? 1 : 1 - H.k(0.18, 0.3); g.save(); g.globalAlpha = al; g.fillStyle = '#2f8a48'; g.beginPath(); g.arc(13, 13, 9, 0, 7); g.fill(); g.fillStyle = '#7be38a'; g.beginPath(); g.arc(13, 12, 8, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(10, 8); g.lineTo(18, 12); g.lineTo(10, 16); g.closePath(); g.fill(); g.restore(); }
+  };
+}
+// ▶ 按下去：工具箱裡那顆綠色的大按鈕
+function howGo(g, H) {
+  H.bg('#fff3d6', '#f6dca8');
+  const pr = !H.still && H.p > 0.33 && H.p < 0.5, X = 22, Y = 30 + (pr ? 3 : 0), w = 56, h = 40;
+  g.fillStyle = '#2f8a48'; rr2(g, X, 34 + 3, w, h, 10); g.fill();
+  const gr = g.createLinearGradient(0, Y, 0, Y + h); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.2, '#7be38a'); gr.addColorStop(1, '#5fd172'); g.fillStyle = gr; g.strokeStyle = '#2f8a48'; g.lineWidth = 2.5; rr2(g, X, Y, w, h, 10); g.fill(); g.stroke();
+  g.fillStyle = '#fff'; g.strokeStyle = '#1f6e35'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); g.moveTo(42, Y + 9); g.lineTo(62, Y + 20); g.lineTo(42, Y + 31); g.closePath(); g.fill(); g.stroke();
+  H.tap(52, Y + 22, { at: 0.38 });
+}
+const rr2 = (g, X, Y, w, h, r) => { g.beginPath(); g.roundRect(X, Y, w, h, r); };
+const newsHow = k => DEMOS[k] ? { panels: [howBuild(k), howRun(k, true), '⭐'], label: '先把東西放好，按 ▶️，機關成功' } : null;
+const HOW_START = { panels: [howBuild('dom'), howGo, howRun('dom'), '⭐'], label: '把骨牌拖到缺口，按 ▶️，骨牌一個推一個，鈴鐺響了' };
+
 // ---------- menu ----------
 function menu() {
   state = 'menu';
   if (!L) { def = LEVELS[0]; L = parseLevel(def); layout(); }
   MG.choose({
-    id: 'domino', title: '骨牌連鎖',
+    id: 'domino', title: '骨牌連鎖', how: HOW_START,
     html: `<p>幫噗噗做一個<b>連鎖機關</b>！從下面把骨牌、球、斜坡、彈簧、電風扇、泡泡<b>拖到場地上</b>，按 ▶️，噗噗推一下，一個碰一個……鈴鐺就會噹噹響！</p>` +
       `<p>還有翹翹板、水桶開門、彩色按鈕、活板門，要點燈、開火車、戳破氣球、把蛋糕送給好朋友。不成功也沒關係，修一修再按 ▶️，不會失敗 ^_^</p>` +
-      `<p>新：<b>輸送帶</b>、<b>水管</b>、<b>分岔開關</b>（31–40 關）！</p>` +
+      `<p>新：<b>輸送帶</b>、<b>水管</b>、<b>分岔開關</b>（31–40 關）、<b>🚀 火箭</b>（41–46 關）！</p>` +
       `<p>每一關都有好幾題：按 🔀 <b>換一題</b>，一樣的東西，換一個不一樣的機關！</p>`,
     modes: [{ id: 'slow', label: '🐢 慢慢看', sub: '機關動得慢一點' }, { id: 'fast', label: '🐇 快快看', sub: '機關動得快一點' }],
     modesTitle: '機關動多快？',
     levels: {
-      count: LEVELS.length, max: LEVELS.length,
+      count: LEVELS.length, max: LEVELS.length, fresh: n => n >= 41,
       label: n => `${n}（${LEVELS[n - 1].nm}${done.has(n) ? ' ✓' : ''}）`,
       short: n => `${n}${MARK[LEVELS[n - 1].k] || ''}${done.has(n) && n !== FREE ? '<small>✓</small>' : ''}`,
     },
