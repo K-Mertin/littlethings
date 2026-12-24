@@ -4,6 +4,8 @@ import { CpuSim } from './cpu.js';
 import { M, TOOLS, FREE_TOOLS } from './mats.js';
 import { LEVELS, buildLevel, freeScene } from './levels.js';
 import { Sound } from './audio.js';
+import { Lesson, openGuide, guideOpen, tapHand, dragHand, TOUCH } from '../../kit/guide.js';
+import { cell, pick, ROWS } from './howto.js';
 const sound = new Sound();
 
 const params = new URLSearchParams(location.search);
@@ -162,6 +164,7 @@ function startFree() {
 }
 
 function startLevel(i) {
+  Lesson.stop();
   level = LEVELS[i]; mode = 'level'; $('hint').classList.add('hidden');
   buildTools();
   const [w, h] = GPU ? [400, 250] : [240, 150];
@@ -292,6 +295,31 @@ function confetti() {
 function showHint() { if (save.hinted) return; $('hint').classList.remove('hidden'); setTimeout(hideHint, 9000); }
 function hideHint() { if (!$('hint').classList.contains('hidden')) { $('hint').classList.add('hidden'); save.hinted = 1; persist(); } }
 
+// 看圖就會玩：❓ 圖解面板；第一次用手指玩（存檔 taught＝看過了）示範 沙子 → 水 → 種子放進水裡會發芽
+function teach() {
+  if (mode !== 'free') startFree(); hideHint(); $('hint').classList.add('hidden');
+  const btn = (k) => document.querySelector(`#tools [data-id="${k}"]`), mid = (k) => { const r = btn(k).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  // 倒在畫面的哪裡（開場的水池在右邊）
+  const spot = (fx, fy) => { const r = canvas.getBoundingClientRect(); return [r.left + r.width * fx, r.top + r.height * fy]; };
+  const pour = (k, label, pics, fx, fy) => ({
+    id: k, label, pics, begin: () => btn(k).scrollIntoView({ block: 'nearest', inline: 'center' }),
+    marks: () => { if (tool !== k) return [btn(k)]; const [x, y] = spot(fx, fy); return [{ x, y, r: 34 }]; },
+    hands: [{ size: 170, at: () => (tool === k ? spot(fx, fy) : mid(k)), cell: (g, H) => (tool === k ? dragHand(20) : tapHand)(g, H) }],
+    ok: () => ptr.down && tool === k, hold: 0.8, release: true, max: 16,
+  });
+  const f = innerHeight < 460 ? 0.56 : 0.44;
+  Lesson.start({
+    when: () => !guideOpen() && mode === 'free' && $('levelPick').classList.contains('hidden') && !document.hidden,
+    end: () => { save.taught = 1; save.hinted = 1; persist(); },
+    steps: [
+      pour('sand', '選沙子，按住畫面倒下去', [pick.sand, cell.sand], 0.36, f),
+      pour('water', '選水，倒進池子裡', [pick.water, cell.water], 0.7, f),
+      pour('seed', '選種子，撒進水裡會長大開花', [pick.seed, cell.grow], 0.7, f),
+    ],
+  });
+}
+$('howBtn').onclick = () => { Lesson.stop(); openGuide({ title: '🏖️ 沙之實驗室怎麼玩', rows: ROWS, replay: TOUCH ? () => { hideOverlays(); teach(); } : null }); };
+
 function updateHud() {
   if (mode !== 'level') return;
   $('prog').style.width = Math.round(L.prog * 100) + '%';
@@ -341,13 +369,14 @@ await loadStep(0.9, '鋪沙子…');
 startFree();
 await loadStep(1, '好了！');
 { const el = $('loading'); el.style.opacity = 0; setTimeout(() => el.remove(), 400); }
-setTool(tool); showHint();
+setTool(tool); if (TOUCH && !save.taught && !params.has('paused')) setTimeout(teach, 600); else showHint();
 $('soundBtn').onclick = () => { sound.start(); sound.setOn(!sound.on); save.soundOff = !sound.on; persist(); $('soundBtn').textContent = sound.on ? '🔊' : '🔇'; };
 if (save.soundOff) sound.setOn(false); $('soundBtn').textContent = sound.on ? '🔊' : '🔇';
 if (!params.has('paused')) requestAnimationFrame(loop);
 
 // 自動測試用
 window.__sand = {
+  teach, Lesson, save, get tool() { return tool; },
   sim, GPU, LEVELS,
   get mode() { return mode; }, get L() { return L; }, get simTime() { return simTime; },
   startLevel, startFree, setTool,
