@@ -236,7 +236,7 @@ const MG = (() => {
       if (!el.isConnected || !over || over.hidden) return;
       requestAnimationFrame(tick);
       if (now - last < 33) return; last = now;
-      drawAll(((now - t0) / 1000 / HOW_P) % 1);
+      drawAll(Math.max(0, (now - t0) / 1000 / HOW_P) % 1);   // rAF 的時間可能比 t0 早一點點：進度不能是負的
     };
     drawAll(0); requestAnimationFrame(tick);
   }
