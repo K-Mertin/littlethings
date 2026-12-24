@@ -81,7 +81,8 @@
 | `js/route.js` | 第 13 關 A／B 分歧路線 |
 | `js/awaken.js` | Lv11 覺醒 |
 | `js/ships2.js` | 第四架機體幻翼 |
-| `js/balance.js` | 武器平衡、機體相性、關卡進度條；最後載入 |
+| `js/balance.js` | 武器平衡、機體相性、關卡進度條；遊戲規則裡最後載入 |
+| `js/how.js`／`js/howto.js` | 「怎麼玩」會動的圖解（`how.js` 和 `boom/how.js` 一樣，每格畫什麼在 `howto.js`）、第一次起飛的手勢示範（真的拖過就記在存檔 `flown`） |
 
 ## 存檔
 localStorage `sky.v1`（JSON，`Store.data`）：

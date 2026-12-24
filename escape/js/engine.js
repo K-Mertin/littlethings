@@ -49,11 +49,13 @@ const G = {
       if (sh > maxSh) { sh = Math.max(Math.round(W / ratio), maxSh); vw = Math.round(sh * ratio); }
       sw = W;
     } else {
-      const invBelow = W < H ? 170 : 104;
+      // 橫放時道具欄放得下：標題＋一排道具＋說明列（156）；推理事件多一排「追問／出示證物」按鈕（220）
+      const isCase = this.ctrl && this.ctrl.kind === 'case';
+      const invBelow = W < H ? 170 : isCase ? 220 : 156;
       const w1 = Math.min(W, (avail - invBelow) * ratio);
       const sideW = W > 900 ? 190 : 150;
       const w2 = Math.min(W - sideW, avail * ratio);
-      side = w2 > w1 * 1.04 && W > H;
+      side = w2 > w1 * (isCase ? 0.98 : 1.04) && W > H;
       main.style.setProperty('--sideW', sideW + 'px');
       sw = Math.floor(side ? w2 : w1); sh = Math.floor(sw / ratio); vw = sw;
     }
@@ -63,7 +65,8 @@ const G = {
     this.vw = vw; this.sw = sw; this.panMax = Math.max(0, vw - sw);
     wrap.classList.toggle('pannable', this.panMax > 0);
     this.setPan(this.pan == null ? this.panMax / 2 : this.pan, false);
-    const cols = side ? 2 : clamp(Math.floor(W / 74), 5, 10);
+    // 橫放又把道具欄放在下面時高度很有限，格子縮在 70 左右，只排一排
+    const cols = side ? 2 : W > H ? Math.max(8, Math.ceil(sw / 78)) : clamp(Math.floor(W / 74), 5, 10);
     $('#slots').style.setProperty('--cols', cols);
     if (!side) $('#inv').style.maxWidth = Math.max(sw, Math.min(W, 640)) + 'px'; else $('#inv').style.maxWidth = '';
     $('#dlg').style.setProperty('--dlgH', (H < 460 ? 90 : 120) + 'px');

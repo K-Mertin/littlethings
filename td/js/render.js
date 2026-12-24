@@ -767,6 +767,57 @@ const Render = (() => {
     return (iconCache[key] = c.toDataURL());
   }
 
+  // ───────── 圖解的小場景（howto.js 用）─────────
+  // 在 100×100 的小畫布上開一個小窗，看第一關真正的地圖：(x0, y0) 是左上角（格）、cells 是看得到幾格寬。
+  // fn 收到一組「照遊戲的畫法畫」的小工具，座標都是地圖上的格子。V、dpr 只在畫的時候借用，不影響正在玩的那一局。
+  const miniBg = {};
+  let miniG = null;
+  function mini(ctx, x0, y0, cells, time, fn) {
+    const keep = [V, dpr, lastG], s = 100 / cells, M = 1.5;
+    const d = clamp(Math.ceil((ctx.getTransform ? ctx.getTransform().a : 2) * 2) / 2, 1, 3.5);
+    if (!miniG) miniG = fakeGame(0);
+    lastG = miniG; dpr = d;
+    try {
+      const W = (COLS + M * 2) * s, H = (ROWS + M * 2) * s, key = cells + '@' + d;
+      if (!miniBg[key]) {
+        const c = miniBg[key] = Gfx.canvas(W * d, H * d), x = c.getContext('2d'); x.scale(d, d);
+        V = makeView(s, false, M * s, M * s);
+        Terrain.paint(x, V, miniG, W, H);
+        for (const p of Terrain.genProps(miniG).sort((p, q) => p.wy - q.wy)) drawProp(x, p, s, 0);
+      }
+      ctx.drawImage(miniBg[key], -(x0 + M) * s, -(y0 + M) * s, W, H);
+      V = makeView(s, false, -x0 * s, -y0 * s);
+      Crew.setDpr(d); budReset(100, 100, s);
+      const P = V.P;
+      fn({
+        s, P,
+        // 塔：u 可以指定大小（畫在卡片上）；o.build 0→1 施工中、o.flash 0→1 升級閃光、o.pull 弓拉開多少、o.rec 後座力
+        tower(k, tier, x, y, o) { const [a, b] = P(x, y); this.towerAt(k, tier, a, b, s, o); },
+        towerAt(k, tier, a, b, u, o) {
+          o = o || {};
+          const st = TOWERS[k].tiers[tier], t = { k, tier, spec: -1, id: 3, recoil: o.rec || 0, cd: (1 - (o.pull === undefined ? 0.6 : o.pull)) / (st.rate || 1), st, stunT: 0, pulse: 0 };
+          if (o.build !== undefined && o.build < 1) { const gy = b + u * 0.12; partial(ctx, towerSprites(k, tier, -1, u)[0], a, gy, 1 - Math.pow(1 - o.build, 2)); scaffold(ctx, a, gy, u, o.build, time); return; }
+          if (o.flash > 0 && o.flash < 1) t._ut = time - o.flash * 0.6;
+          drawTower(ctx, t, a, b, u, time, o.ang === undefined ? -Math.PI / 5 : o.ang, !t._ut);
+        },
+        enemy(k, x, y, o) {
+          const [a, b] = P(x, y), D = ENEMIES[k];
+          const e = Object.assign({ k, d: D, r: D.r, id: 1, fly: !!D.fly, boss: false, vis: true, wob: time * 9, dist: 9, P: { len: 99 }, hp: 1, maxHp: 1, shield: 0, shieldMax: 0, flash: 0, frozenT: 0, slowA: 0, x, y }, o);
+          if (e.fly) ell(ctx, a, b + s * 0.1, enemyR(e, s) * 0.8, enemyR(e, s) * 0.25, 'rgba(10,10,30,.2)');
+          enemyStatus(ctx, e, a, drawEnemy(ctx, e, a, b, s, time, e.face || 1, 0), s, time, 0);
+        },
+        dead(k, x, y, u) { if (u < 1) drawDeath(ctx, { k, x, y, r: ENEMIES[k].r, t: u, dur: 1, face: 1, fly: !!ENEMIES[k].fly }, s, time); },
+        soldier(x, y, face, f, swing) { const [a, b] = P(x, y); ell(ctx, a, b + s * 0.06, s * 0.17, s * 0.06, 'rgba(20,10,20,.3)'); ctx.save(); ctx.translate(a, b + s * 0.06); ctx.scale(face, 1); Crew.soldier(ctx, s, troopLook('foot', 0), f, swing); ctx.restore(); },
+        flag(x, y) { const [a, b] = P(x, y); rallyFlag(ctx, a, b, s, time); },
+        castle(dx) { const u = s * 0.9, [a, b] = castlePos(miniG); const sp = Gfx.sprite('castle:' + Math.round(u * 4) / 4, u * 2.4, u * 2.6, u * 1.2, u * 2.15, dpr, x => Art.castle(x, Math.round(u * 4) / 4, 'back')); Gfx.drawSprite(ctx, sp, a + dx, b + s * 0.2); ctx.save(); ctx.translate(a + dx, b + s * 0.2); Art.castleFlags(ctx, u, time); ctx.restore(); },
+        portal() { drawPortal(ctx, portalSpots(miniG)[0], s, time, 'meadow'); },
+        range(x, y, r, c) { rangeCircle(ctx, x, y, r, c || '#ffffff', s, time); },
+        tile(x, y, on) { const [a, b] = P(x, y); rrect(ctx, a - s * 0.44, b - s * 0.44, s * 0.88, s * 0.88, s * 0.18); ctx.fillStyle = on ? 'rgba(255,220,100,.22)' : 'rgba(255,255,240,.12)'; ctx.fill(); brackets(ctx, a, b, s * (on ? 0.92 : 0.8), on ? '#ffd84a' : 'rgba(255,255,240,.6)', on ? 2 : 1); },
+        meteor(x, y, u) { if (u >= 0 && u <= 1) drawProjectiles(ctx, { projs: [{ k: 'meteor', x0: x + 1.5, y0: y - 2.5, x: lerp(x + 1.5, x, u), y: lerp(y - 2.5, y, u), tx: x, ty: y, tt: u, T: 1, h: 7 * (1 - u), r: 1.15 }] }, s, s * Art.HS, time, 0); },
+      });
+    } finally { [V, dpr, lastG] = keep; Crew.setDpr(dpr); }
+  }
+
   // ───────── 每幀 ─────────
   function goldTarget() {
     if (!goldPos || goldT <= 0) {
@@ -1065,6 +1116,10 @@ const Render = (() => {
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const x = a + sx * w / 2, y = b + sy * w / 2; ctx.moveTo(x, y - sy * k); ctx.lineTo(x, y); ctx.lineTo(x - sx * k, y); }
     ctx.stroke(); ctx.lineCap = 'butt';
   }
+  function rallyFlag(ctx, p, q, s, time) {
+    ctx.strokeStyle = '#5a3a22'; ctx.lineWidth = Math.max(2, s * 0.04); ctx.beginPath(); ctx.moveTo(p, q); ctx.lineTo(p, q - s * 0.55); ctx.stroke();
+    const wv = Math.sin(time * 6) * s * 0.03; ctx.fillStyle = '#ffd36b'; ctx.beginPath(); ctx.moveTo(p, q - s * 0.55); ctx.quadraticCurveTo(p + s * 0.15, q - s * 0.55 + wv, p + s * 0.3, q - s * 0.47); ctx.quadraticCurveTo(p + s * 0.15, q - s * 0.42 + wv, p, q - s * 0.38); ctx.closePath(); ctx.fill();
+  }
   function groundUi(ctx, G, ui, s, time) {
     // 戰旗光環
     for (const t of G.towers) if (t.k === 'banner') {
@@ -1081,8 +1136,9 @@ const Render = (() => {
         brackets(ctx, a, b, s * 0.78, 'rgba(255,255,240,.45)', Math.max(1, s * 0.025));
       }
     }
-    if (ui.selTile) {
-      const [a, b] = V.P(ui.selTile.x + 0.5, ui.selTile.y + 0.5), p = 0.5 + 0.5 * Math.sin(time * 6);
+    const pick = ui.selTile || ui.hint;   // hint：第一關指路的小手指著的格子（howto.js 的 Guide）
+    if (pick) {
+      const [a, b] = V.P(pick.x + 0.5, pick.y + 0.5), p = 0.5 + 0.5 * Math.sin(time * 6);
       rrect(ctx, a - s * 0.44, b - s * 0.44, s * 0.88, s * 0.88, s * 0.18); ctx.fillStyle = `rgba(255,220,100,${0.14 + p * 0.1})`; ctx.fill();
       brackets(ctx, a, b, s * (0.9 + p * 0.05), '#ffd84a', Math.max(2, s * 0.05));
     }
@@ -1096,10 +1152,8 @@ const Render = (() => {
       if (t.rally) {
         // 集結點：小旗＋擋人的範圍
         const [p, q] = V.P(t.rally.x, t.rally.y);
-        ctx.save(); ctx.strokeStyle = 'rgba(255,220,120,.85)'; ctx.lineWidth = 2; ctx.setLineDash([s * 0.08, s * 0.08]); ctx.lineDashOffset = time * s * 0.3; ctx.beginPath(); ctx.ellipse(p, q, s * 1.05, s * 1.05, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
-        ctx.strokeStyle = '#5a3a22'; ctx.lineWidth = Math.max(2, s * 0.04); ctx.beginPath(); ctx.moveTo(p, q); ctx.lineTo(p, q - s * 0.55); ctx.stroke();
-        const wv = Math.sin(time * 6) * s * 0.03; ctx.fillStyle = '#ffd36b'; ctx.beginPath(); ctx.moveTo(p, q - s * 0.55); ctx.quadraticCurveTo(p + s * 0.15, q - s * 0.55 + wv, p + s * 0.3, q - s * 0.47); ctx.quadraticCurveTo(p + s * 0.15, q - s * 0.42 + wv, p, q - s * 0.38); ctx.closePath(); ctx.fill();
-        ctx.restore();
+        ctx.save(); ctx.strokeStyle = 'rgba(255,220,120,.85)'; ctx.lineWidth = 2; ctx.setLineDash([s * 0.08, s * 0.08]); ctx.lineDashOffset = time * s * 0.3; ctx.beginPath(); ctx.ellipse(p, q, s * 1.05, s * 1.05, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+        rallyFlag(ctx, p, q, s, time);
       }
     }
     if (ui.ghost) {
@@ -1557,5 +1611,5 @@ const Render = (() => {
     ctx.restore();
   }
 
-  return { want, warmLeft: () => warmQ.length, setView, view, ensureBg, invalidate, frame, thumb, icon, setLow, drawTowerAt: drawTower, fakeGame };
+  return { want, warmLeft: () => warmQ.length, setView, view, ensureBg, invalidate, frame, thumb, icon, mini, setLow, drawTowerAt: drawTower, fakeGame };
 })();

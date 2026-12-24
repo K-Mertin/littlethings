@@ -268,6 +268,12 @@ const Game = {
     });
   },
 
+  // 自動降過畫質的話，換地圖時試著升回一級（可能只是剛好有別的程式在忙）；一次開啟最多試兩次，免得忽高忽低
+  perfRetry() {
+    if (!this.lowFx || (this.upN || 0) >= 2) return;
+    this.upN = (this.upN || 0) + 1; this.slowT = 0; this.avgDt = 0.016;
+    if (this.qual) { this.qual--; Store.data.qual = this.qual; Store.save(); this.resize(); } else this.lowFx = false;
+  },
   // ───── 主迴圈 ─────
   loop(ts) {
     const raw = (ts - (this.last || ts)) / 1000, dt = Math.min(0.05, raw); this.last = ts;

@@ -334,6 +334,7 @@ const Guide = {
       if (b && b.dataset.g === 'ok') { this.closeCoach(); return; }
       this.tapCoach();
     });
+    $('#coachDim').addEventListener('click', () => this.tapCoach()); // 點變暗的地方也能繼續聽（和開場故事一樣），不用剛好點到對話框
     this.gel.addEventListener('click', e => {
       Snd.init();
       const b = e.target.closest('[data-g]'); const k = b ? b.dataset.g : 'body';

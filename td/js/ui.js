@@ -97,7 +97,8 @@ const UI = (() => {
   function say(html, sec) { msg = html; msgT = sec || 2.5; lastTipHtml = ''; }
 
   // ───────── 技能圖示 ─────────
-  function skillIcon(kind) {
+  function skillIcon(kind) { return skillCanvas(kind).toDataURL(); }
+  function skillCanvas(kind) {
     const c = document.createElement('canvas'), S = 72; c.width = S; c.height = S;
     const x = c.getContext('2d');
     if (kind === 'meteor') {
@@ -117,7 +118,7 @@ const UI = (() => {
         x.stroke();
       }
     }
-    return c.toDataURL();
+    return c;
   }
 
   // ───────── 商店 ─────────
@@ -143,7 +144,7 @@ const UI = (() => {
       b.classList.toggle('poor', !locked && G.gold < cost);
       b.classList.toggle('sel', App.ui.armed === k || App.ui.pending === k);
       const em = b.querySelector('.pr');
-      const want = locked ? `第 ${d.unlock + 1} 關解鎖` : '<i></i><em>' + cost + '</em>';
+      const want = locked ? (App.portrait ? `🔒${d.unlock + 1}關` : `第 ${d.unlock + 1} 關解鎖`) : '<i></i><em>' + cost + '</em>';
       if (em._w !== want) { em._w = want; em.innerHTML = want; }
     }
   }
@@ -308,7 +309,7 @@ const UI = (() => {
     const k = ui.pending || ui.armed;
     if (k) {
       const d = TOWERS[k];
-      return `<b>${d.name}</b>：${esc(d.desc)}${ui.pending ? ' 再點一次確認建造。' : ' 點空地建造。'}`;
+      return `<b>${d.name}</b>：${ui.pending ? '再點一次就蓋好。' : '點空地建造。'}${esc(d.desc)}`;
     }
     if (ui.selTile) return '選一座塔蓋在這裡。';
     if (ui.selHero) return '';
@@ -377,6 +378,7 @@ const UI = (() => {
     tickHeroBtn(G);
     const th = tipHtml(G);
     if (th !== lastTipHtml) { lastTipHtml = th; $('tip').innerHTML = th; }
+    Guide.tick(G);
   }
   function resetPanel() { lastPanelKey = ''; lastPv = ''; lastTipHtml = ''; msg = null; lastLives = null; lastGold = null; }
 
@@ -546,14 +548,25 @@ const UI = (() => {
   function help(back) {
     const tw = TOWER_ORDER.map(k => `<div><img alt="" src="${Render.icon('tower', k, 1)}"><span><b>${TOWERS[k].name}</b>${esc(TOWERS[k].desc)}</span></div>`).join('');
     const en = ENEMY_ORDER.filter(k => k !== 'mini' && k !== 'skeleton').map(k => `<div><img alt="" src="${Render.icon('enemy', k)}"><span><b>${ENEMIES[k].name}</b>${esc(ENEMIES[k].desc)}</span></div>`).join('');
-    $('helpBody').innerHTML = `<h2>怎麼玩</h2>
+    $('helpBody').innerHTML = `<button class="hx" aria-label="關閉">✕</button><h2>怎麼玩</h2>
       <p>敵人會沿著道路走向你的城堡，漏掉一隻就扣生命。在路旁的空地蓋塔擋住牠們，撐過所有波次就過關。</p>
-      <h3>基本操作</h3>
-      <ul><li>點空地 → 選一座塔 → 再點一次確認建造。（電腦上也可以先按 <kbd>1</kbd>–<kbd>9</kbd> 再點地圖）</li>
-      <li>點已經蓋好的塔：升級、選攻擊目標（最前／最後／最強／最近）或賣掉。Lv3 之後可以選兩種專精之一。</li>
-      <li>一波出完之後會倒數，提早叫下一波能多拿金幣。右上角可以切換 1×／2×／3× 速度。</li>
-      <li>隕石：點技能再點地圖。冰封：凍住全場。都有冷卻時間。</li>
-      <li>過關剩越多生命，星星越多。星星可以到「天賦樹」換永久加成。</li>
+      <div data-how="lose"></div>
+      <h3>蓋塔</h3><div data-how="build"></div>
+      <p>點空地 → 選一座塔 → 再點一次確認建造。<span class="kb">（電腦上也可以先按 <kbd>1</kbd>–<kbd>9</kbd> 再點地圖）</span></p>
+      <h3>開始一波</h3><div data-how="go"></div>
+      <p>塔蓋好就按「開始！」。一波出完之後會倒數，提早叫下一波能多拿金幣。右上角可以切換 1×／2×／3× 速度。</p>
+      <h3>升級</h3><div data-how="upgrade"></div>
+      <p>點已經蓋好的塔：升級、選攻擊目標（最前／最後／最強／最近）或賣掉。Lv3 之後可以選兩種專精之一。</p>
+      <h3>技能</h3><div data-how="meteor"></div>
+      <p>隕石：點技能再點地圖。用過要等一下才能再用。</p>
+      <div data-how="freeze"></div>
+      <p>冰封：凍住全場，${SKILLS.freeze.unlock ? `打贏第 ${SKILLS.freeze.unlock} 關之後解鎖。` : ''}</p>
+      <h3>會飛的敵人</h3><div data-how="air"></div>
+      <p>砲塔打不到空中，要用箭塔這類能打空中的塔。</p>
+      <h3>兵營（第 15 關以後）</h3><div data-how="troops"></div>
+      <p>士兵會在路上擋住敵人。點兵營再點附近的道路，可以叫士兵換地方站。</p>
+      <h3>星星</h3><div data-how="stars"></div>
+      <ul><li>過關剩越多生命，星星越多。星星可以到「天賦樹」換永久加成。</li>
       <li>過關之後可以挑戰「限定塔種」「無技能」「鐵人」，各多拿 1 顆星。無盡模式每 5 波會換一個詞綴。</li>
       <li>「圖鑑」裡可以看所有的塔、遇過的敵人和成就。</li></ul>
       <h3>特殊地形（第 11 關以後）</h3>
@@ -565,7 +578,7 @@ const UI = (() => {
       <li><b>河道</b>：敵人坐船順流而下，速度 ×1.5；士兵擋不住、毒池會被沖走。</li>
       <li><b>天氣</b>：暴雨讓塔變慢、狂風讓飛行敵人加速、雷暴劈中敵人而且法師塔 +35%。</li>
       <li><b>地道</b>：敵人在地底下走，看不到也打不到，上面可以蓋塔。<b>旋轉祭壇</b>：每隔幾秒轉向，決定敵人走哪條路。</li>
-      <li><b>兵營</b>：點兵營再點道路可以移動集結點。<b>菁英模式</b>：過關後解鎖，每關兩個固定詞綴，過關得 2 顆星。<b>每週挑戰</b>：每週一換地圖與規則，看你能撐幾波。</li></ul>
+      <li><b>菁英模式</b>：過關後解鎖，每關兩個固定詞綴，過關得 2 顆星。<b>每週挑戰</b>：每週一換地圖與規則，看你能撐幾波。</li></ul>
       <h3>第三章 · 霜火北境（第 21 關以後）</h3>
       <ul><li><b>雪崩陷阱</b>：點路旁的雪坡，積雪崩下來砸中虛線圈裡的地面敵人（小怪會被砸暈），各自冷卻 ${TRAP.cd} 秒。</li>
       <li><b>碎石</b>：點一下看價錢、再點一次花 ${RUB_COST} 金幣清掉，之後就能蓋塔。有些碎石底下埋著<b>熔爐基座</b>（攻速 +20%、傷害 +10%）。</li>
@@ -579,8 +592,10 @@ const UI = (() => {
       <h3 class="kb">鍵盤快捷鍵</h3>
       <p class="kb"><kbd>1</kbd>–<kbd>9</kbd> 選塔　<kbd>U</kbd>/<kbd>I</kbd> 升級（左／右專精）　<kbd>S</kbd> 賣掉　<kbd>T</kbd> 換目標　<kbd>Q</kbd> 隕石　<kbd>W</kbd> 冰封　<kbd>N</kbd> 下一波　<kbd>F</kbd> 速度　<kbd>空白</kbd> 暫停　<kbd>Esc</kbd> 取消　<kbd>M</kbd> 靜音</p>
       <button class="big" id="hClose">知道了</button>`;
-    $('hClose').addEventListener('click', () => { Snd.sfx('click'); $('ovHelp').hidden = true; if (back) back(); });
-    $('ovHelp').hidden = false;
+    for (const el of $('helpBody').querySelectorAll('[data-how]')) el.replaceWith(HowTo.strip(el.dataset.how));
+    for (const b of [$('hClose'), $('helpBody').querySelector('.hx')]) b.addEventListener('click', () => { Snd.sfx('click'); $('ovHelp').hidden = true; if (back) back(); });
+    $('ovHelp').hidden = false; $('ovHelp').scrollTop = 0;
+    HowStrip.wake();
   }
 
   function showResult(G, rec) {
@@ -625,12 +640,12 @@ const UI = (() => {
     const el = $('achToast');
     el.innerHTML = `<i class="medal on"></i><div><small>成就解鎖</small><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`;
     // 遊戲中：小一點，放在地圖下緣，不擋住上方的路線
-    const V = App.scene === 'play' && App.Vplay, inPlay = !!V;
+    const V = App.scene === 'play' && App.game && App.game.state !== 'won' && App.game.state !== 'lost' && App.Vplay, inPlay = !!V;   // 打完了就放上面，才不會蓋住結算的「下一關」
     el.classList.toggle('inplay', inPlay);
     if (inPlay) { el.style.left = (V.ox + V.w / 2) + 'px'; el.style.top = (V.oy + V.h - 6) + 'px'; }
     else { el.style.left = ''; el.style.top = ''; }
     el.hidden = false; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
     clearTimeout(achT); achT = setTimeout(() => { el.hidden = true; }, inPlay ? 2800 : 3600);
   }
-  return { rush, playStory, storyNext, achToast, buildShop, tick, resetPanel, show, syncToggles, levels, setAct, weekly, brief, syncDiff, meta, help, showResult, say, skillIcon, starsHtml };
+  return { rush, playStory, storyNext, achToast, buildShop, tick, resetPanel, show, syncToggles, levels, setAct, weekly, brief, syncDiff, meta, help, showResult, say, skillIcon, skillCanvas, starsHtml };
 })();

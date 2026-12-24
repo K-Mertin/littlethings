@@ -1,6 +1,16 @@
 'use strict';
 // 推理事件簿：調查現場 → 證詞找矛盾 → 指認犯人
-function wrapText(t, n) { const out = []; let cur = ''; for (const ch of t) { if (ch === '\n') { out.push(cur); cur = ''; continue; } cur += ch; if (cur.length >= n && !'，。！？、」）'.includes(ch)) { out.push(cur); cur = ''; } } if (cur) out.push(cur); return out; }
+function wrapText(t, n) { // 標點不放在一行的開頭：一個標點可以多擠一格，連著兩個就讓前一個字一起下去
+  const out = [], cs = [...t], P = c => c && '，。！？、」）…'.includes(c); let cur = '';
+  cs.forEach((ch, i) => {
+    if (ch === '\n') { out.push(cur); cur = ''; return; }
+    cur += ch;
+    if (cur.length < n) return;
+    if (!P(cs[i + 1])) { out.push(cur); cur = ''; }
+    else if (cur.length === n && !P(ch) && P(cs[i + 2])) { out.push(cur.slice(0, -1)); cur = ch; }
+  });
+  if (cur) out.push(cur); return out;
+}
 const heartSvg = on => `<svg viewBox="0 0 24 24"><path d="M12 21C3 14 2 9 4.5 6.2 6.8 3.6 10.4 4.4 12 7c1.6-2.6 5.2-3.4 7.5-.8C22 9 21 14 12 21z" fill="${on ? '#f06a5a' : 'rgba(255,240,215,.15)'}" stroke="#2a1c15" stroke-width="1.5"/></svg>`;
 
 function CaseCtrl(def, resume) {
@@ -16,7 +26,9 @@ function CaseCtrl(def, resume) {
   C.addEv = (id, quiet) => { if (C.has(id)) return; C.ev.push(id); C.newI[id] = 1; if (!quiet) { Snd.play('pick'); G.toast(`證物「<b>${D.ev[id].n}</b>」記進了證物簿。`); } };
   C.begin = () => G.dlg(D.intro, () => { C.enterStage(); });
   C.enterStage = () => {
-    const S = stage(); C.line = 0; G.held = null; C.save(); C.render();
+    const S = stage(); C.line = 0; G.held = null; C.save();
+    if (S && S.type !== 'inv') G.setPan(G.panMax / 2, false); // 直向手機：調查時可能拖到旁邊，證詞框畫在正中間，要先轉回來
+    C.render();
     if (!S) return;
     if (S.type === 'test') { Music.set('tense'); G.dlg([{ big: 1, t: '〜 證詞 〜' }, { t: `<b>${S.title}</b>\n找出證詞和證物互相矛盾的地方，選好證物後按「出示證物」。\n不確定的時候，可以按「追問」多問一點。` }], () => C.render()); }
     else Music.set('case');

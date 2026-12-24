@@ -166,7 +166,7 @@ const W = {
       return s + `<circle cx="150" cy="150" r="9" fill="url(#brass)" ${SW2}/></svg>`;
     };
     const body = G.modal(`<h3>${o.title}</h3><p class="sub">${o.sub}</p><div class="cf">${face()}</div>
-      <div class="btnRow"><button class="sec" data-c="h-">時針 ◀</button><button class="sec" data-c="h+">時針 ▶</button>${o.hasMin() ? '<button class="sec" data-c="m-">分針 ◀</button><button class="sec" data-c="m+">分針 ▶</button>' : ''}</div>
+      <div class="btnRow hm"><button class="sec" data-c="h-">時針 ◀</button><button class="sec" data-c="h+">時針 ▶</button>${o.hasMin() ? '<button class="sec" data-c="m-">分針 ◀</button><button class="sec" data-c="m+">分針 ▶</button>' : ''}</div>
       <p class="msg"></p><div class="btnRow"><button class="ok" data-c="ok">就是這個時間</button></div>`, { w: 460 });
     body.onclick = e => {
       const b = e.target.closest('[data-c]'); if (!b || b.disabled) return;
