@@ -1062,6 +1062,8 @@
 .tr-wide .tr-dig>.tr-gbox{grid-area:main;align-self:center}
 .tr-wide .tr-dig>.tr-sc{grid-area:sc}.tr-wide .tr-dig>.tr-now{grid-area:now}.tr-wide .tr-dig>.tr-tabs{grid-area:tabs}.tr-wide .tr-dig>.tr-acts{grid-area:acts}.tr-wide .tr-dig>.tr-mine{grid-area:mine;justify-self:center}
 .tr-wide .tr-gbox.main{padding:20px 8px 6px 18px}
+/* 手機橫拿：右邊的東西比小島高時，小島不要跟著往下置中（最下面一排會掉到畫面外，挖不到） */
+@media (max-height:520px){.tr-wide .tr-dig>.tr-gbox{align-self:start;position:sticky;top:0}}
 .tr-wide .tr-gbox.main .tr-isl{position:relative}
 .tr-wide .tr-gbox.main .tr-ih{position:absolute;top:-16px;left:50%;transform:translateX(-50%);z-index:6;min-height:0;background:rgba(10,70,120,.75);border-radius:999px;padding:2px 10px 2px 2px}
 .tr-wide .tr-gbox.main .tr-hav{width:26px;height:26px}

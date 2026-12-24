@@ -1,6 +1,6 @@
 # Crystal Outpost
 
-A bright little real-time strategy game in the spirit of StarCraft. Mine crystals and gas, build a base, train an army and destroy every enemy building. Play as the **Blue Outpost** (machines), **the Bloom** (plants and bugs) or **the Shards** (living crystal), three factions that build, grow and fight in different ways, in three campaigns (one per faction) or in skirmish matches, 1 vs 1 or 2 vs 2 with a computer ally. Everything is in one file (`index.html`): no build step, no image or sound files, no libraries.
+A bright little real-time strategy game in the spirit of StarCraft. Mine crystals and gas, build a base, train an army and destroy every enemy building. Play as the **Blue Outpost** (machines), **the Bloom** (plants and bugs) or **the Shards** (living crystal), three factions that build, grow and fight in different ways, in three campaigns (one per faction) or in skirmish matches, 1 vs 1 or 2 vs 2 with a computer ally. The game is one file (`index.html`) plus three small scripts for the picture guides: no build step, no image or sound files, no libraries.
 
 ## Play
 Open `index.html` in a browser. The title screen has three choices; a computer-vs-computer match plays behind it.
@@ -34,6 +34,7 @@ Every skirmish, survival and co-op survival game is recorded as its starting see
 - ❚❚ / ▶ pauses, **1× 2× 4× 8×** sets the speed, and the bar shows how far along it is
 - **Whole map** / **Your view** switches between seeing everything and only what you could see during the game
 - you can click units and buildings to look at them, but not give orders; ✕ (or Quit in the pause menu) goes back to the title
+- messages meant for the player ("Your base is under attack!" and so on) stay off during a replay
 - the replay is checked against the real game at the end; if it ever drifted (for example after continuing an autosave in another browser) it says so
 
 Your choices are remembered. Skirmish games autosave every 30 seconds and when you leave the page; **Continue** on the title screen picks the game back up. Missions don't autosave.
@@ -72,6 +73,12 @@ Left-click only selects (clicking empty ground keeps the selection; Esc or ✕ c
 
 ### Phones and tablets
 Tap a unit or building to select it. With units selected, tap the ground to go there (they won't stop to fight) or an enemy to attack only that one. **Press and hold the ground** (a red ring appears) and let go to attack-move instead. Drag with one finger to scroll (it glides when you flick), pinch to zoom, and **press and hold, then drag** to box-select. **⚔** in the top bar selects every soldier. Landscape works best.
+
+**Picture guides** (for children who can't read yet), only when playing with a finger:
+- In mission 1, and in a first Blue Outpost skirmish or survival game, a big hand and a bright ring point at the next thing to tap: the Command Center, the Worker button, a worker, the hammer, a building, a good free spot, the Barracks, a Trooper, the ground, and an idle worker and the crystals. It looks at the real state of the game, so it only points at things that will work right now (enough crystals and supply, nothing under a panel) and waits a moment before showing up. If the thing is off screen it shows a drag instead. Following the hand finishes mission 1.
+- What has been done once is saved in `crystalOutpost.guide`; skirmishes stop showing the hand when everything has been done, mission 1 always shows it.
+- Commander Pip's tutorial lines in mission 1 come with a strip of small moving pictures (`M.say(text, who, 'train')`), and **How to play** starts with the same strips.
+- `how.js`: the picture-strip engine (a copy of `boom/how.js`); `lesson.js`: ring and hand (same file in `racing/` and `cobblekeep/`); `howto.js`: what each picture shows and `want()`, which decides what to point at
 
 On phones the HUD switches to a compact layout (tablets and computers keep the full one):
 - the production queue sits in a slim bar right above the buttons, so it is always visible; tap an item to cancel it

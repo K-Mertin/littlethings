@@ -499,7 +499,7 @@ AED 是什麼設備？|自動體外心臟電擊去顫器|血壓計|呼吸器|血
 .qz-bar i{display:block;height:100%;background:linear-gradient(90deg,#14b8a6,#22c26a);transform-origin:left}
 .qz-bar i.low{background:#ef4444}
 .qz-main{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;justify-content:center}
-.qz-rank{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;flex:none}
+.qz-rank{display:flex;gap:6px;overflow-x:auto;padding:12px 6px 4px 2px;margin-top:-10px;flex:none}
 .qz-r{position:relative;display:flex;align-items:center;gap:4px;background:#fff;border-radius:999px;padding:3px 10px 3px 4px;box-shadow:0 2px 0 var(--line);font-size:13px;font-weight:700;flex:none}
 .qz-r.me{box-shadow:0 0 0 2px var(--pri)}
 .qz-r b{font-family:var(--round);color:var(--mute);width:14px;text-align:center}

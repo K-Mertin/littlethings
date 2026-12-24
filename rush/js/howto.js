@@ -41,11 +41,13 @@ function howRender(g, G, t) {
   for (const e of G.fx) if (e.k === 'ring') drawRing(g, e);
   for (const o of G.objs) if (o.t !== 'spike') items.push({ z: o.t === 'lob' ? o.z - 0.3 : o.z, o });
   for (const e of G.fx) if (e.k !== 'ring') items.push({ z: e.z - 0.05, e });
+  for (const o of G.objs) if (o.t === 'boss' && o.tent) items.push({ z: -0.05, tent: o });
   items.push({ z: 0.001, crowd: 1 });
   items.sort((a, b) => b.z - a.z);
   for (const it of items) {
     const o = it.o;
     if (it.crowd) drawCrowd(g, G, t);
+    else if (it.tent) drawTentacles(g, it.tent, t);
     else if (it.e) drawFxItem(g, it.e);
     else if (o.t === 'gate') drawGate(g, o, t);
     else if (o.t === 'en') drawEnemy(g, o);
@@ -56,9 +58,11 @@ function howRender(g, G, t) {
     else if (o.t === 'saw') drawSaw(g, o);
     else if (o.t === 'lob') drawLob(g, o);
     else if (o.t === 'geyser') drawGeyserPlume(g, o, t);
+    else if (o.t === 'bubble') drawBubbleObj(g, o, t);
   }
   drawLobWarnTop(g, G, t);
   drawSkyTop(g, G, t);
+  drawSeaTop(g, G, t);
   drawBullets(g, G);
   drawFloats(g, G);
 }
@@ -215,6 +219,38 @@ function howWind(g, H) {
   const p = howP(H), k = H.k(0.45, 0.75), px = H.still ? -0.4 : lerp(H.k(0.1, 0.42) * 1.7, -0.6, k);
   howScene(g, H, { px, N: 5, dist: H.t * 2, L: { theme: THEMES[5] }, gust: { dir: 1, warn: H.still || p < 0.12 ? 1 : 0 } }, pt => { howFinger(H, pt, 1.7, -1.2, 0.45, 0.75); H.ok(86, 15, (p - 0.78) * 5); });
 }
+// ---- 海底：搭大氣泡飛過海溝、漩渦、章魚大王 ----
+function howBubble(ok) {
+  return (g, H) => {
+    const p = H.still ? 0.72 : H.p, d = p * 15, bz = 4.6 - d, tz = 9.2 - d, bx = -1.1, px = ok ? lerp(1.2, bx, H.k(0.06, 0.27)) : 1.2;
+    const up = ok && bz < 0.4, fh = up ? 1.6 * clamp((0.4 - bz) / 1.6, 0, 1) * clamp((tz + 5.4) / 1.2, 0, 1) : 0, fall = !ok && tz < 0.6;
+    const objs = [{ t: 'trench', id: 1, z: tz, len: 3, burn: fall }];
+    if (!up) objs.push({ t: 'bubble', id: 2, x: bx, z: bz, r: 1.05 });
+    howScene(g, H, { px, num: 1, N: fall ? 2 : 5, dist: d, badgeRed: fall ? 1 : 0, L: { theme: THEMES[6] }, fh, float: fh > 0 ? { t: 2 } : null, objs, cam: { hw: 3.3, h: 7.4, d: 8 } }, pt => {
+      if (ok) howFinger(H, pt, 1.2, bx, 0.06, 0.27);
+      (ok ? H.ok : H.no)(86, 15, (p - 0.7) * 5);
+    });
+  };
+}
+function howWhirl(g, H) {
+  const p = howP(H), px = H.still ? 1.6 : lerp(lerp(0.9, -0.1, H.k(0.05, 0.3)), 1.9, H.k(0.34, 0.6)), z = 4.6 - p * 5.5;
+  const e = howEn('grunt', lerp(0.6, -1.5, clamp(p / 0.4, 0, 1)), z + lerp(2.6, 0.2, clamp(p / 0.45, 0, 1)), { big: 1.2 }), gone = !H.still && p > 0.5;
+  howScene(g, H, { px, N: 5, dist: p * 5.5, L: { theme: THEMES[6] }, objs: [{ t: 'whirl', id: 1, x: -1.5, z, r: 1.2 }, ...(gone || H.still ? [] : [e])], fx: gone ? howDie(e, (p - 0.5) / 0.2) : [] }, pt => { howFinger(H, pt, -0.1, 1.9, 0.34, 0.6); H.ok(86, 15, (p - 0.75) * 5); });
+}
+const howKraken = o => howBossObj(Object.assign({ k: 'kraken', z: 7.4 }, o));
+function howTent(g, H) {
+  const p = howP(H), T = 0.58, down = H.still || p > T, px = lerp(-1.3, 2.3, H.k(0.14, 0.42));
+  const tn = { lanes: [-2.6, 0], safe: 2.6, T: 1.5, t: down ? 0 : 1.5 * (1 - p / T), down: down ? 1.7 - (H.still ? 0.4 : (p - T) * 2.4) : 0 };
+  howScene(g, H, { px, N: 4, scroll: false, cam: Object.assign({}, HOW_FAR, { hw: 4.1 }), L: { theme: THEMES[6] }, objs: [howKraken({ ph: H.t * 3, tent: tn, atk: 0, weak: down ? 1 : 0 })] }, pt => { howFinger(H, pt, -1.3, 2.3, 0.14, 0.42); H.ok(86, 15, (p - 0.7) * 5); });
+}
+function howWeak(g, H) {
+  const p = howP(H), tn = { lanes: [-2.6, 0], safe: 2.6, T: 1.5, t: 0, down: 1.2 };
+  howScene(g, H, { px: 2.3, N: 4, fire: 1, scroll: false, cam: Object.assign({}, HOW_FAR, { hw: 4.1 }), L: { theme: THEMES[6] }, objs: [howKraken({ x: 1, ph: H.t * 3, tent: tn, weak: 1, hit: Math.floor(H.t * 10) % 2 })], bullets: howShots(H.t, [1.8, 2.3, 2.8], 6.4, 'rifle', [-0.1, -0.1, -0.1]) }, () => {
+    const k = H.still ? 0.4 : clamp(1 - p * 0.8, 0, 1);   // 血掉得很快
+    g.fillStyle = 'rgba(10,10,20,.72)'; rr(g, 16, 88, 68, 9, 3.5); g.fill();
+    g.fillStyle = '#ff4f7a'; rr(g, 17.5, 89.5, Math.max(4, 65 * k), 6, 2.5); g.fill();
+  });
+}
 // ---- 10. 紅圈、頭目重擊 ----
 function howBombDodge(g, H) {
   const p = howP(H), T = 0.62, q = H.still ? 0.75 : Math.min(1, p / T), px = lerp(1.2, -1.6, H.k(0.12, 0.42)), land = !H.still && p > T;
@@ -251,6 +287,8 @@ const HOW_STRIPS = {
   trap: [[howSaw, '|', howSpikes, '|', howSpikeHurt], '圖解：刀鋸和尖刺打不壞，移到旁邊閃開；踩到會少兵'],
   bridge: [[howBridge(false, true), '|', howBridge(true, true), '|', howBridge(false, false)], '圖解：岩漿要走石橋，斷橋要走木板橋，沒走在橋上會少兵'],
   sky: [[howGeyser, '|', howBolt, '|', howWind], '圖解：火口冒煙就要噴火，藍圈會被雷劈，都要快移開；強風吹過來要往反方向拉'],
+  bubble: [[howBubble(true), '|', howBubble(false), '|', howWhirl], '圖解：碰到大氣泡，部隊會浮起來飛過海溝；沒搭到會掉下去少兵；漩渦會吸人，要往旁邊拉，怪物會被捲走'],
+  kraken: [[howTent, howWeak], '圖解：章魚大王用觸手壓住兩條路，站到沒有觸手的那一條；觸手趴著的時候頭上有黃色箭頭，趁機打它'],
   dodge: [[howBombDodge, '|', howSlam], '圖解：紅圈和紅色長條是要被打到的地方，快移到旁邊'],
   boss: [[howBossFight, '⭐'], '圖解：人越多越快打倒頭目，打倒就過關'],
   spec: [[howTakeGate('spec', 'medic', 'rifle', { spec: { medic: 3, mortar: 0, guard: 0 } }), '|', howTakeGate('buff', 'shield', 'rifle', { buff: { shield: 5, fury: 0 } }, true)], '圖解：紫色的門加入特別的士兵，粉紅色的門給你幾秒鐘的無敵護罩'],

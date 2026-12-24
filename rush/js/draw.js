@@ -66,6 +66,7 @@ function buildBg(th) {
   const r = rng(th.id.length * 97 + 7);
   if (th.id === 'volcano') bgVolcano(g, CW, hy, r);
   else if (th.id === 'sky') bgSky(g, CW, hy, r);
+  else if (th.id === 'sea') bgSea(g, CW, hy, r);
   else if (th.id === 'night') {
     for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(255,255,255,${0.3 + r() * 0.7})`; g.fillRect(r() * CW, r() * hy * 0.8, 1.5 * R.dpr, 1.5 * R.dpr); }
     g.fillStyle = radial(g, CW * 0.78, hy * 0.3, hy * 0.18, '#fff8e0', '#e8d8a0', 0, 0); ell(g, CW * 0.78, hy * 0.3, hy * 0.12, hy * 0.12); g.fill();
@@ -196,7 +197,7 @@ function drawGround(g, th, dist) {
     g.fillRect(0, b.y, R.W, a.y - b.y + 1);
   }
   const GT = groundTex();
-  texBands(g, zNear, Math.min(zFar, 70), dist, GT.grass, null, null, 1);
+  texBands(g, zNear, Math.min(zFar, 70), dist, th.wet ? GT.road : GT.grass, null, null, 1);
   // 路面
   const nl = P(-ROAD, zNear, 0), nr = P(ROAD, zNear, 0), fl = P(-ROAD, zFar, 0), fr = P(ROAD, zFar, 0);
   g.fillStyle = th.road[0]; quad(g, nl, nr, fr, fl);
@@ -361,7 +362,9 @@ function drawBoss(g, b, t) {
     const set = b.phase > 1 ? BK.r : BK.n;
     F = set[b.dead ? 0 : raise ? 4 : b.atk > 0 ? (ap > 0.7 ? 5 : 6) : (Math.floor(Math.abs(b.ph) * 4 / Math.PI) & 3)];
   }
-  const BW = F ? Math.ceil(F.wh * u * F.width / F.height) : Math.ceil(6.4 * u), BH = F ? Math.ceil(F.wh * u) : Math.ceil(6.2 * u);
+  // 章魚大王：觸手趴著時頭低低的（弱點），要噴墨汁前鼓起來
+  const sy = b.weak > 0 ? 1 - 0.16 * Math.min(1, b.weak / 0.2) : b.squirt > 0 ? 1.04 + 0.05 * Math.sin(t * 26) : 1, sx = b.weak > 0 ? 1.05 : b.squirt > 0 ? 1.1 : 1;
+  const BW = Math.ceil((F ? F.wh * F.width / F.height : 6.8) * u * sx), BH = Math.ceil((F ? F.wh : 6.2) * u * sy);
   if (BW < 4 || BH < 4) return;
   if (!R.bossCv) { R.bossCv = mkCanvas(8, 8); R.bossSil = mkCanvas(8, 8); }
   const C = R.bossCv, S = R.bossSil;
@@ -370,7 +373,7 @@ function drawBoss(g, b, t) {
   c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, C.width, C.height);
   if (F) c.drawImage(F, 0, 0, BW, BH);
   else {
-    c.translate(BW / 2, BH - 0.2 * u); c.scale(u, u);
+    c.translate(BW / 2, BH - 0.2 * u); c.scale(u * sx, u * sy);
     BOSS_DRAW[b.k](c, { ap, raise, bob, rage: b.phase > 1, t, ph: b.ph, dead: b.dead });
   }
   const sg = S.getContext('2d');
@@ -622,6 +625,7 @@ function render(G, t) {
   if (R.hy > 2) g.drawImage(R.bg, -R.bgPad - R.camX * 2 * R.dpr, 0);
   drawClouds(g, th, t);
   drawGround(g, th, G.dist);
+  if (th.wet) drawCaustics(g, t, G.dist);
   drawGroundDetail(g, th, G.dist);
   drawHazGround(g, G, t);
   for (const e of G.fx) if (e.k === 'ring') drawRing(g, e);
@@ -635,7 +639,7 @@ function render(G, t) {
     const h = hash(k * 2 + (side > 0 ? 1 : 0) + th.id.length * 1000);
     if (h % 10 < 3) continue;
     const kind = th.decor[(h >>> 4) % th.decor.length];
-    const far = kind === 'building' || kind === 'mesa' || kind === 'windmill';
+    const far = kind === 'building' || kind === 'mesa' || kind === 'windmill' || kind === 'wreck';
     const x = side * (ROAD + (far ? 5.5 : 1.9) + ((h >>> 9) % 70) / 10);
     const z = k * SP - G.dist + ((h >>> 3) % 20) / 10;
     if (z < -Z0 + 1 || z > ZSPAWN + 6) continue;
@@ -645,6 +649,7 @@ function render(G, t) {
   for (const o of G.objs) {
     if (o.t === 'spike') continue;
     if (o.t === 'divider') { dividerItems(items, o); continue; }
+    if (o.t === 'boss' && o.tent) items.push({ z: G.up ? 0.6 : -0.05, tent: o });
     items.push({ z: o.t === 'lob' ? o.z - 0.3 : o.z, o });
   }
   for (const e of G.fx) if (e.k !== 'ring' && !(e.k === 'die' && e.boss)) items.push({ z: e.z - 0.05, e });
@@ -656,6 +661,7 @@ function render(G, t) {
     else if (it.div) drawDividerSeg(g, it);
     else if (it.e) drawFxItem(g, it.e);
     else if (it.crowd) drawCrowd(g, G, t);
+    else if (it.tent) drawTentacles(g, it.tent, t);
     else {
       const o = it.o;
       if (o.t === 'gate') drawGate(g, o, t);
@@ -667,19 +673,22 @@ function render(G, t) {
       else if (o.t === 'saw') drawSaw(g, o);
       else if (o.t === 'lob' || o.t === 'shell') drawLob(g, o);
       else if (o.t === 'geyser') drawGeyserPlume(g, o, t);
+      else if (o.t === 'bubble') drawBubbleObj(g, o, t);
     }
   }
   drawLobWarnTop(g, G, t);
   if (typeof drawSkyTop === 'function') drawSkyTop(g, G, t);
+  if (th.wet) drawRays(g, t);
   if (G.rule === 'fog') drawFogRule(g, th);
   if (G.rule === 'dark') drawDarkRule(g, G);
   drawBullets(g, G);
   drawParts(g, G);
   drawFloats(g, G);
   drawWeather(g, th, t);
+  drawSeaTop(g, G, t);
   if (th.dark) { g.fillStyle = 'rgba(30,10,60,.12)'; g.fillRect(-20, -20, R.W + 40, R.H + 40); }
   g.setTransform(1, 0, 0, 1, 0, 0);
-  if (!th.dark) {
+  if (!th.dark && !th.wet) {
     if (!R.sun) {
       R.sun = mkCanvas(R.W, R.H); const s = R.sun.getContext('2d');
       const gr = s.createRadialGradient(R.W * 0.15, 0, 0, R.W * 0.15, 0, Math.max(R.W, R.H) * 0.8);
@@ -711,10 +720,11 @@ function drawEnemy(g, o) {
   const A = ART[o.art || o.k];
   const fi = Math.floor(o.ph / (Math.PI / 2)) & 3;
   const spr = o.hit > 0 ? A.fl[fi] : A.fr[fi];
-  const p0 = P(o.x, o.z, 0), p = o.fly ? P(o.x, o.z, 0.9 + 0.15 * Math.sin(o.ph * 0.5)) : p0;
-  const h = spr.wh ? spr.wh * o.h / ENEMIES[o.art || o.k].h * p.s : o.h * 1.12 * p.s, w = h * spr.width / spr.height;
+  const p0 = P(o.x, o.z, 0), p = o.k === 'jelly' && o.hy != null ? P(o.x, o.z, o.hy - 0.15) : o.fly ? P(o.x, o.z, 0.9 + 0.15 * Math.sin(o.ph * 0.5)) : p0;
+  const h = spr.wh ? spr.wh * o.h / ENEMIES[o.art || o.k].h * p.s : o.h * 1.12 * p.s, w0 = h * spr.width / spr.height;
+  const pk = o.pop > 0 ? 1 + 0.35 * Math.sin(o.pop * 3.1) : o.puffT > 0 && o.puffT < 0.55 ? 1 + 0.09 * Math.sin(o.puffT * 60) : 1, w = w0 * pk;   // 河豚鼓起來
   if (p.y - h > R.H + 50 || p.x + w < 0 || p.x - w > R.W) return;
-  drawShadow(g, p0.x, p0.y, o.r * 2.4 * p0.s * (o.fly ? 0.7 : 1));
+  drawShadow(g, p0.x, p0.y, o.r * 2.4 * p0.s * (o.fly ? 0.7 : o.k === 'jelly' && o.hy != null ? 1.15 - o.hy * 0.25 : 1));
   if (o.k === 'healer' && o.atk > 0) { g.globalCompositeOperation = 'lighter'; const gs = h * 1.6; g.globalAlpha = o.atk / 0.4; g.drawImage(ART.glowW, p.x - gs / 2, p.y - h * 0.6 - gs / 2, gs, gs); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
   g.drawImage(spr, p.x - w / 2, p.y - h * (1 - (spr.foot || 0)), w, h);
   if ((o.k === 'brute' || o.k === 'shield' || o.k === 'healer' || o.k === 'magma') && o.hp < o.max) {
@@ -740,7 +750,7 @@ const MUZ = { rifle: ['y', 0.5], smg: ['y', 0.4], shotgun: ['o', 0.75], rocket: 
 function drawCrowd(g, G, t) {
   const S = G.sold;
   if (!S.length) return;
-  const cr = crowdR();
+  const cr = crowdR(), fh = G.fh || 0, wet = G.L.theme.wet;
   const pc = P(G.px, 0, 0);
   drawShadow(g, pc.x, pc.y + cr.rz * 0.1 * pc.s, cr.rx * 2.6 * pc.s);
   // 從後面畫到前面
@@ -757,26 +767,28 @@ function drawCrowd(g, G, t) {
   const SV = (ART.soldierW && ART.soldierW[G.wid]) || ART.soldierV, SI = (ART.soldierIdleW && ART.soldierIdleW[G.wid]) || ART.soldierIdle;
   for (const i of order) {
     const so = S[i];
-    const p = P(G.px + so.x, so.z, 0);
+    const p0 = P(G.px + so.x, so.z, 0), p = fh > 0 ? P(G.px + so.x, so.z, fh + 0.12 * Math.sin(t * 5 + i)) : p0;
     const k = 1 + so.pop * 0.6;
     const v = i % 5 === 1 ? 1 : i % 7 === 3 ? 2 : 0;
     const spr = walking ? SV[v][Math.floor(so.ph / (Math.PI / 2)) & 3] : SI[v];
     const h = (spr.wh || 1.02) * p.s * k, w = h * spr.width / spr.height;
-    drawShadow(g, p.x, p.y, 0.62 * p.s * k);
+    drawShadow(g, p0.x, p0.y, 0.62 * p0.s * k);
     g.drawImage(spr, p.x - w / 2, p.y - h * (1 - (spr.foot || 0)), w, h);
+    if (wet) { const q = 0.6 * p.s * k; g.drawImage(ART.helm, p.x - q / 2, p.y - h * (1 - (spr.foot || 0)) - q * 0.1, q, q); }   // 海底：每個士兵戴一顆泡泡頭盔
     if (specAt[i]) drawSpecBadge(g, specAt[i], p.x, p.y - h * (1 - (spr.foot || 0)) - 0.05 * p.s, 0.34 * p.s);
     if (so.fl > 0) {
-      const m = P(G.px + so.x + 0.075, so.z + 0.05, 0.98 * k);
+      const m = P(G.px + so.x + 0.075, so.z + 0.05, 0.98 * k + fh);
       const s = mz[1] * m.s * (0.8 + Math.random() * 0.4);
       g.globalCompositeOperation = 'lighter';
       g.drawImage(ART.flash[mz[0]], m.x - s / 2, m.y - s * 0.7, s, s);
       g.globalCompositeOperation = 'source-over';
     }
   }
+  drawFloatBubble(g, G, t);
   drawShieldBubble(g, G, t);
   // 人數牌
   if (G.demo) return;
-  const top = P(G.px, cr.rz, 1.3);
+  const top = P(G.px, cr.rz, 1.3 + fh * 1.15);
   const u = R.u * R.dpr;
   const txt = String(G.N);
   const fs = 22 * u;
@@ -803,13 +815,14 @@ function drawBullets(g, G) {
   const glows = [];
   for (const b of G.bullets) {
     const w = WEAPONS[b.wid];
-    const a = P(b.x, b.z, 1.0);
+    const bh = b.fh ? 1 + b.fh * Math.max(0, 1 - b.d / 14) : 1.0;   // 浮在氣泡裡開槍：從高處往下飛
+    const a = P(b.x, b.z, bh);
     if (a.y < 0) continue;
     const L = b.wid === 'laser' ? 2.6 : w.len;
-    const c = P(b.x - b.vx / BULLET_V * L, b.z - b.vz / BULLET_V * L, 1.0);
+    const c = P(b.x - b.vx / BULLET_V * L, b.z - b.vz / BULLET_V * L, bh);
     if (b.wid === 'rocket') {
       g.strokeStyle = '#4a4f5a'; g.lineWidth = Math.max(2.5, 0.16 * a.s);
-      const m = P(b.x - b.vx / BULLET_V * 0.5, b.z - b.vz / BULLET_V * 0.5, 1.0);
+      const m = P(b.x - b.vx / BULLET_V * 0.5, b.z - b.vz / BULLET_V * 0.5, bh);
       g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(m.x, m.y); g.stroke();
       g.fillStyle = '#e8453c'; ell(g, a.x, a.y, Math.max(1.5, 0.08 * a.s), Math.max(1.5, 0.08 * a.s)); g.fill();
       glows.push(['rocket', m.x, m.y, 0.8 * m.s]);

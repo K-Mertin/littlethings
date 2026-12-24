@@ -15,7 +15,7 @@
 | 5 | `cobblekeep/` | Cobble Keep | 3D FPS | three、peerjs、qrcode | ✓ | ✓ |
 | 6 | `zijia/` | 銘甲戰記 | **有建置**：`zijia/src/` → `sh build.sh` → 複製 `index.html` 到 `zijia/`（離線那行在 build.sh 裡） | — | ✓ | ✓ |
 | 7 | `racing/` | Sunny Circuit | 3D 賽車 | three、peerjs、qrcode | ✓ | ✓ |
-| 8 | `outpost/` | Crystal Outpost | 單一檔案 RTS；線上對戰走 `/api/outpost/room` | — | ✓ | |
+| 8 | `outpost/` | Crystal Outpost | `index.html` 一個大檔的 RTS＋`how.js`／`lesson.js`／`howto.js`（圖解和手勢示範）；線上對戰走 `/api/outpost/room` | — | ✓ | |
 | 9 | `brawl/` | 小夥伴大作戰 | `index.html`＋`js/`；`controller.html` 手機手把 | peerjs、qrcode | ✓ | ✓ |
 | S | `sky/` | 空戰 | `index.html`＋`js/`；three 只用來預渲染 | three | — | |
 | G | `rush/` | 千軍突圍 | `index.html`＋`js/`；`tools/sim.js` 平衡模擬器 | three（失敗退回 2D） | — | |

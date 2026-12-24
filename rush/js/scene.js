@@ -149,7 +149,7 @@ function drawFence(g, it, th) {
 }
 
 function drawClouds(g, th, t) {
-  if (th.dark || th.hot || R.hy < R.H * 0.06) return;
+  if (th.dark || th.hot || th.wet || R.hy < R.H * 0.06) return;
   const S = ART.scene;
   for (let i = 0; i < 5; i++) {
     const sp = 0.004 + (i % 3) * 0.002;
@@ -168,7 +168,7 @@ function drawWeather(g, th, t) {
   const W = R.W, H = R.H, d = R.dpr;
   if (SCN.wxTheme !== th.id + W) {
     SCN.wxTheme = th.id + W; SCN.wx = [];
-    const n = th.id === 'snow' ? 80 : th.id === 'night' ? 70 : th.id === 'desert' ? 36 : th.id === 'volcano' ? 46 : th.id === 'sky' ? 26 : 18;
+    const n = th.id === 'snow' ? 80 : th.id === 'night' ? 70 : th.id === 'desert' ? 36 : th.id === 'volcano' ? 46 : th.id === 'sky' ? 26 : th.id === 'sea' ? 40 : 18;
     for (let i = 0; i < n; i++) SCN.wx.push({ x: Math.random() * W, y: Math.random() * H, s: 0.5 + Math.random(), ph: Math.random() * 6 });
   }
   const scroll = G && G.scroll && G.st === 'play' ? 1 : 0.3;
@@ -185,6 +185,11 @@ function drawWeather(g, th, t) {
       p.x += (wd + Math.sin(t + p.ph) * 20) * d * dt; p.y += (18 + p.s * 10) * d * dt;
       if (p.ph > 4.5) { g.fillStyle = 'rgba(255,255,255,.8)'; g.save(); g.translate(p.x, p.y); g.rotate(Math.sin(t * 2 + p.ph)); ell(g, 0, 0, 5 * p.s * d, 1.6 * p.s * d); g.fill(); g.restore(); }
       else { g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 2 * d; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + 30 * p.s * d, p.y); g.stroke(); }
+    } else if (th.id === 'sea') {
+      // 往上冒的氣泡、慢慢漂的浮游生物
+      if (p.ph > 3.4) { p.y -= (40 + p.s * 50) * d * dt; p.x += Math.sin(t * 2 + p.ph) * 14 * d * dt; const s = (3 + p.s * 4) * d; g.globalAlpha = 0.8; g.drawImage(ART.bubS, p.x - s, p.y - s, s * 2, s * 2); g.globalAlpha = 1; }
+      else { p.y += (8 + p.s * 8) * d * dt; p.x += Math.sin(t * 0.6 + p.ph) * 12 * d * dt; g.fillStyle = `rgba(210,255,245,${0.35 + 0.25 * Math.sin(t * 2 + p.ph * 3)})`; ell(g, p.x, p.y, 1.3 * p.s * d, 1.3 * p.s * d); g.fill(); }
+      if (p.y < -20) { p.y = H + 15; p.x = Math.random() * W; }
     } else if (th.id === 'snow') {
       p.y += (40 + p.s * 50) * d * dt; p.x += Math.sin(t * 1.4 + p.ph) * 18 * d * dt;
       g.fillStyle = 'rgba(255,255,255,.85)'; ell(g, p.x, p.y, 2.2 * p.s * d, 2.2 * p.s * d); g.fill();

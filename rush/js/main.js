@@ -82,7 +82,7 @@ function startMode(mode) {
   show(null);
   AU.music(G.L.theme.bgm, false);
   showRule(G.rule, mode === 'daily' ? `每日挑戰 · ${String(G.L.daily).replace(/(\d{4})(\d\d)(\d\d)/, '$1/$2/$3')}` : mode === 'boss' ? `頭目連戰 · 第 1 戰 · ${BOSSES[BR_BOSSES[0]].name}` : '無盡模式 · 第 1 段');
-  if (mode === 'boss') toast('六個頭目一個接一個！中間的路上記得多拿士兵', 2.8);
+  if (mode === 'boss') toast(BR_CN + '個頭目一個接一個！中間的路上記得多拿士兵', 2.8);
   if (mode === 'daily') toast('每日挑戰不使用強化，大家的條件都一樣', 2.6);
 }
 
@@ -149,6 +149,17 @@ function handleEvents() {
       case 'gustwarn': AU.sfx('warn'); tipOnce('gust', `強風要從${a.dir > 0 ? '左' : '右'}邊吹過來了！往反方向拉住部隊`, 3); break;
       case 'gust': AU.sfx('gust'); break;
       case 'fall': AU.sfx('fall'); vibrate(15); break;
+      case 'bubble': AU.sfx('bubble'); floatText(G.px, 1.5, 3.4, '浮起來了！', '#d8fbff', 1); break;
+      case 'pop': AU.sfx('pop'); break;
+      case 'bubcome': tipOnce('bossbub', '大氣泡飄過來了！搭上去，觸手就壓不到', 2.8); break;
+      case 'whirlhit': AU.sfx('whirl'); G.flash = 0.35; vibrate(20); break;
+      case 'swallow': AU.sfx('swallow'); break;
+      case 'puff': AU.sfx('puff'); break;
+      case 'sting': AU.sfx('sting'); vibrate(15); break;
+      case 'tent': AU.sfx('slam'); vibrate(50); break;
+      case 'squirt': AU.sfx('squirt'); break;
+      case 'ink': AU.sfx('ink'); tipOnce('ink', '章魚大王噴墨汁了！一下就會散掉，先看著部隊', 2.6); break;
+      case 'inked': AU.sfx('inked'); tipOnce('inked', '踩到墨汁會變慢，快走出來', 2.4); break;
     }
   }
   G.q.length = 0;
@@ -156,6 +167,7 @@ function handleEvents() {
 function vibrate(ms) { try { if (navigator.vibrate && Save.d.sfx) navigator.vibrate(ms); } catch (e) { } }
 
 function tutorial() {
+  const free = !(UI.toastT > 0.3);   // 海底新東西一次來好幾樣：上一句看完再講下一句
   for (const o of G.objs) {
     if (o.t === 'lob' && o.z < 30) tipOnce('lob', '地上的紅圈是炸彈要掉下來的地方，快閃開！', 3);
     else if (o.t === 'crate' && o.z < 40) tipOnce('crate', '補給箱：對著它開槍，打開就拿到上面的獎勵', 3);
@@ -172,6 +184,14 @@ function tutorial() {
     else if (o.t === 'lava' && o.z < 40) tipOnce('lava', '岩漿河！對準石橋走過去才不會被燙到', 3);
     else if (o.t === 'en' && o.k === 'eagle' && o.z < 30) tipOnce('eagle', '疾風鷹飛得很快，靠近時會直接衝過來，快對準打', 3);
     else if (o.t === 'en' && o.k === 'bomber' && o.z < 30) tipOnce('bomber', '氣球炸彈兵會飄在前面丟炸彈，先打下來', 3);
+    else if (o.t === 'trench' && o.z < 45) tipOnce('trench', '前面有海溝，沒有橋！碰到大氣泡就會浮起來飛過去', 3.4);
+    else if (o.t === 'bubble' && !o.vx && free && o.z < 34) tipOnce('bubble', '大氣泡：碰到它，整個部隊會浮起來，下面的東西都碰不到', 3);
+    else if (o.t === 'whirl' && o.z < 40) tipOnce('whirl', '漩渦會把部隊吸過去！往旁邊用力拉；怪物也會被捲走', 3.2);
+    else if (o.t === 'en' && o.k === 'puffer' && free && o.z < 30) tipOnce('puffer', '河豚靠近會鼓成大刺球，趁牠還小先打', 3);
+    else if (o.t === 'en' && o.k === 'jelly' && free && o.z < 30) tipOnce('jelly', '水母上下飄，會擋住子彈；飄高的時候可以從下面鑽過去', 3.2);
+    else if (o.t === 'en' && o.k === 'crab' && free && o.z < 30) tipOnce('crab', '螃蟹會橫著走，跟著牠左右移動才打得到', 3);
+    else if (o.t === 'boss' && o.weak > 0) tipOnce('weak', '章魚大王的觸手趴著不動了，頭是弱點，快打！', 2.6);
+    else if (o.t === 'boss' && o.tent) tipOnce('tent', '章魚大王要用觸手壓住兩條路！站到有箭頭的那一條', 2.8);
     else if (o.t === 'boss' && o.zap) tipOnce('zap', '雷霆巨鷹要劈兩條路了！站到沒有藍光的那一條', 2.8);
     else if (o.t === 'geyser' && o.z < 40) tipOnce('geyser', '火口冒煙就要噴火了，避開它；怪物走過去也會被燒', 3.2);
     else if (o.t === 'gate' && o.k === 'spec' && o.z < 45 && !o.pair.used) tipOnce('specgate', '紫色的兵種門：醫護兵會救人、砲兵會打砲、盾兵會擋傷害', 3.4);
@@ -252,21 +272,27 @@ function finishDaily(win) {
 }
 
 function coinK() { return 1 + (Save.d.up.coin || 0) * 0.05; }
+const mm = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+// 頭目還沒這麼多個的時候留下的最快紀錄（找頭目最多的那一筆）
+function oldBossBest() {
+  const n = Object.keys(Save.d.brBest).map(Number).filter(k => k < BR_BOSSES.length && Save.d.brBest[k]).sort((a, b) => b - a)[0];
+  return n ? { n, cn: CN_NUM[n], sec: Save.d.brBest[n] } : null;
+}
 function finishBoss(win) {
   const d = Save.d, sec = Math.round(G.t);
   const st = win ? starsOf() : 0;
-  const prev = d.bossBest || 0, rec = win && (!prev || sec < prev);
-  if (rec) d.bossBest = sec;
+  const nb = BR_BOSSES.length, prev = d.brBest[nb] || 0, rec = win && (!prev || sec < prev);   // 紀錄照頭目數分開比
+  if (rec) d.brBest[nb] = sec;
   if (win) d.bossStars = Math.max(d.bossStars || 0, st);
   const beaten = win ? BR_BOSSES.length : G.leg;
   d.bossMost = Math.max(d.bossMost || 0, beaten);
-  const coins = Math.round((win ? 160 + st * 30 + (d.bossWins ? 0 : 120) : 10 + G.leg * 30 + Math.floor(G.kills / 10)) * coinK());
-  if (win) d.bossWins = (d.bossWins || 0) + 1;
+  const coins = Math.round((win ? 160 + st * 30 + (d.brWins[nb] ? 0 : 120) : 10 + G.leg * 30 + Math.floor(G.kills / 10)) * coinK());
+  if (win) { d.bossWins = (d.bossWins || 0) + 1; d.brWins[nb] = (d.brWins[nb] || 0) + 1; }
   d.coins += coins; d.plays++; Save.save();
   AU.sfx(win ? 'win' : 'lose');
-  const mm = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const old = !prev && oldBossBest();
   $('#resultBody').innerHTML = `<p class="eyebrow">頭目連戰</p>
-      <h2 class="big ${win ? 'ok' : 'bad'}">${win ? (rec ? '新紀錄！' : '六連勝！') : '部隊全滅'}</h2>
+      <h2 class="big ${win ? 'ok' : 'bad'}">${win ? (rec && prev ? '新紀錄！' : BR_CN + '連勝！') : '部隊全滅'}</h2>
       ${win ? `<div class="stars">${[0, 1, 2].map(i => `<span class="st ${i < st ? 'on' : ''}" style="animation-delay:${0.25 + i * 0.25}s">★</span>`).join('')}</div>` : ''}
       <div class="stats">
         <div><b>${beaten}/${BR_BOSSES.length}</b><span>打倒頭目</span></div>
@@ -274,7 +300,7 @@ function finishBoss(win) {
         <div><b>${win ? G.N : G.peak}</b><span>${win ? '存活士兵' : '最多兵力'}</span></div>
         <div><b class="gold">+${coins}</b><span>金幣</span></div>
       </div>
-      <p class="hint">${win ? (prev ? `最快紀錄：${mm(d.bossBest)}` : '第一次全部打倒！') : '路上先拿兵種門：砲兵和醫護兵打頭目很有用。'}</p>
+      <p class="hint">${win ? (prev ? `最快紀錄：${mm(d.brBest[nb])}` : `第一次打倒全部${BR_CN}個頭目！${old ? `<br>以前${old.cn}個頭目的最快紀錄 ${mm(old.sec)} 也還留著` : ''}`) : '路上先拿兵種門：砲兵和醫護兵打頭目很有用。'}</p>
       ${resultRow(win ? '再挑戰一次' : '再試一次')}`;
   show('result'); refreshCoins();
 }
@@ -403,7 +429,8 @@ function goTitle() {
   $('#endInfo').textContent = Save.d.endBest ? `最遠 ${Save.d.endBest} 公尺` : '一直跑到全滅';
   const bOpen = bossOpen();
   $('#bossBtn').classList.toggle('locked', !bOpen);
-  $('#bossInfo').textContent = !bOpen ? '🔒 過第 3 關開放' : Save.d.bossBest ? `最快 ${Math.floor(Save.d.bossBest / 60)}:${String(Save.d.bossBest % 60).padStart(2, '0')}` : Save.d.bossMost ? `最多打倒 ${Save.d.bossMost} 個` : '六個頭目連續挑戰';
+  const nb = BR_BOSSES.length, best = Save.d.brBest[nb], old = !best && oldBossBest();
+  $('#bossInfo').textContent = !bOpen ? '🔒 過第 3 關開放' : best ? `最快 ${mm(best)}` : old ? `${old.cn}頭目最快 ${mm(old.sec)}` : Save.d.bossMost ? `最多打倒 ${Save.d.bossMost} 個` : `${BR_CN}個頭目連續挑戰`;
   const dd = Save.d.daily;
   $('#dailyInfo').textContent = dd && dd.key === todayKey() && dd.best ? `今天最佳 ${dd.best} 人` : '今天還沒挑戰';
   refreshCoins();

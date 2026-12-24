@@ -76,6 +76,18 @@ function play(s, seed) {
         }
         tx = bestSide * A.ROAD / 2;
       }
+      // 大氣泡：前面有海溝就一定要搭；沒有海溝，順路也搭
+      let bub = null;
+      if (!G.up) for (const o of G.objs) {
+        if (o.t !== 'bubble') continue;
+        if (o.vx) { if (Math.abs(o.x - G.px) < 2.2 && Math.abs(o.x) < 4) { bub = o; break; } continue; }
+        if (o.z < 0 || o.z > 26 || (next && next.z < o.z)) continue;
+        const T = o.z / Math.max(0.1, G.spd), bx = o.cx + o.amp * Math.sin((G.t + T) * o.f + o.ph);
+        const need = G.objs.some(q => q.t === 'trench' && q.z > o.z && q.z < o.z + 14);
+        if (!need && Math.abs(bx - G.px) > 2.5) continue;
+        if (!bub || (need && Math.abs(bx - G.px) < Math.abs(bub.bx - G.px))) { bub = o; o.bx = bx; }
+      }
+      if (bub) tx = bub.vx ? bub.x : bub.bx;
       // 危險：刀鋸、尖刺、紅圈
       const cr = { rx: 0.3 * Math.sqrt(Math.min(64, G.N) + 0.6) + 0.25 };
       const danger = x => {
@@ -91,6 +103,9 @@ function play(s, seed) {
           if (o.t === 'lava' && o.z < 7 && o.z + o.len > -2) { const T = Math.max(0, o.z) / Math.max(0.1, G.spd); if (!o.bridges.some(b => { const bx = b.cx + b.amp * Math.sin((G.t + T) * b.f + b.ph); return Math.abs(bx - x) < b.w - 0.25; })) d += 6; }
           if (o.t === 'boss' && o.breath && x * o.breath.side > -0.6) d += 5;
           if (o.t === 'geyser' && o.z > -2 && o.z < 6 && (o.warn || o.erupt) && Math.abs(o.x - x) < o.r + cr.rx * 0.6 + 0.3) d += 3;
+          if (o.t === 'whirl' && o.z > -2 && o.z < 8 && Math.abs(o.x - x) < o.r + cr.rx * 0.35 + 0.4) d += 4;
+          if (o.t === 'boss' && o.tent && o.tent.down >= 0 && o.tent.lanes.some(lx => Math.abs(lx - x) < 1.25 + cr.rx * 0.35 + 0.2)) d += 5;
+          if (o.t === 'en' && o.k === 'jelly' && o.z > -1 && o.z < 5) { const T = Math.max(0, o.z) / Math.max(0.1, G.spd); if (Math.abs(o.x - x) < cr.rx + 0.4 && 1.35 + 1.15 * Math.sin((G.t + T) * o.f + o.zph) < 1.35) d += 2; }
           if (o.t === 'pool' && o.z > -1 && o.z < 5 && Math.abs(o.x - x) < o.r + cr.rx * 0.5 + 0.2) d += 1;
           if (o.t === 'lava' && o.z < 9 && o.z + o.len > -2) {
             const ex = Math.max(0.35, cr.rx * 0.5); let ok = false;
@@ -100,7 +115,7 @@ function play(s, seed) {
         }
         return d;
       };
-      if (danger(tx) > 0) {
+      if (!G.up && danger(tx) > 0) {
         let bx = tx, bd = 1e9;
         for (let x = -3.6; x <= 3.61; x += 0.3) { const dd = danger(x) * 10 + Math.abs(x - tx) + (next && next.z < 10 && next.pair.n === 2 && Math.sign(x || 1) !== Math.sign(tx || 1) ? 6 : 0); if (dd < bd) { bd = dd; bx = x; } }
         tx = bx;
@@ -108,7 +123,7 @@ function play(s, seed) {
     }
     const n0 = G.N;
     // 強風吹的時候，人要反應一下才拉得回來
-    const gusting = G.gust && G.gust.warn <= 0;
+    const gusting = (G.gust && G.gust.warn <= 0) || G.objs.some(o => o.t === 'whirl' && o.pull);   // 被漩渦吸住也一樣
     A.step(dt, gusting && (Math.floor(t * 60) % 15) ? null : { abs: tx });
     G = A.G;
     if (LOSSLOG && G.N < n0 && G.q.length === 0) { }
@@ -122,7 +137,7 @@ function play(s, seed) {
 for (let s = s0; s <= s1; s++) {
   let bl = 0, bt = 0, w = 0, st = 0, tt = 0, Ns = [], peaks = [], fails = [];
   for (let r = 0; r < runs; r++) {
-    const res = play(s, 1000 + r * 77 + s);
+    const res = play(s, +process.env.REAL > 1 ? +process.env.REAL : process.env.REAL ? undefined : 1000 + r * 77 + s);   // REAL=1：跑遊戲裡真正的那一份關卡，不換種子；REAL=種子：試別的種子
     if (process.env.SEEDS) console.log('   seed', 1000 + r * 77 + s, res.win ? 'win' : 'lose', 'N', res.N, 'peak', res.peak, 'dist', (res.dist / res.len).toFixed(2));
     if (res.win) { w++; st += res.stars; bl += res.bossLoss; bt += res.bossT; Ns.push(res.N); } else fails.push((res.dist / res.len).toFixed(2) + (G_boss(res) ? 'B' + res.bossHpLeft.toFixed(2) : ''));
     tt += res.t; peaks.push(res.peak);

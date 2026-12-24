@@ -61,6 +61,8 @@
   @media (orientation:portrait){ body.touch #gauge{bottom:calc(190px + env(safe-area-inset-bottom,0px))} }
   body.rulehud #toast{top:calc(150px + env(safe-area-inset-top,0px))}
   @media (max-width:520px){ #lapBox .rule b{font-size:20px} body.rulehud #lapBox .lap{font-size:18px} }
+  /* solo events on a phone have no position box: the lap box moves to the left edge so it fits beside the map */
+  @media (max-width:520px){ #posBox[hidden]~#lapBox{left:calc(12px + env(safe-area-inset-left,0px));transform:none;padding:6px 14px} #posBox[hidden]~#lapBox .lap{font-size:18px;white-space:nowrap} }
   #lapBox .rule{font-weight:800;font-variant-numeric:tabular-nums;font-size:14px;line-height:1.25}
   #lapBox .rule b{display:block;font-family:var(--round);font-weight:700;font-size:26px;color:var(--ink)}
   #lapBox .rule .hot{color:#e5483b} #lapBox .rule .ok{color:#2e9b48} #lapBox .rule .cb{color:#ff8a2a}
@@ -230,6 +232,15 @@
   .go:active{transform:translateY(4px);box-shadow:0 2px 0 var(--red-dk)}
   .alt{display:block;width:100%;margin-top:10px;border:2px solid var(--line);border-radius:16px;padding:10px;background:#fff;font-weight:800;font-size:16px;text-align:center;text-decoration:none;color:var(--ink)}
   .help{margin:14px 0 0;color:var(--ink-2);font-size:13px;font-weight:700;line-height:1.6}
+  /* 會動的圖解（how.js、howto.js）：選單和暫停畫面，只有觸控裝置看得到 */
+  .howrows{display:grid;gap:8px;margin-top:14px}
+  .howrow{border:2px solid var(--line);border-radius:16px;background:#fff;padding:8px}
+  .howrow p{margin:6px 2px 0;text-align:center;font-size:13px;font-weight:800;color:var(--ink-2);line-height:1.35}
+  .how{display:flex;align-items:center;justify-content:center;gap:6px}
+  .how canvas{width:calc(50% - 16px);max-width:150px;aspect-ratio:1;border-radius:14px;display:block}
+  .how i{font-style:normal;color:#ff8a1c;font-size:18px}
+  @media (min-width:760px){ #menu .howrows{grid-template-columns:repeat(3,1fr)} #menu .howrow p{font-size:12px} }
+  @media (orientation:portrait){ #lesson{--ls-top:27%} }
   kbd{font-family:var(--round);font-size:12px;border:2px solid var(--line);border-bottom-width:3px;border-radius:6px;padding:0 5px;background:#fff;color:var(--ink)}
   table{width:100%;border-collapse:collapse;font-weight:700;font-variant-numeric:tabular-nums}
   td{padding:7px 6px;border-bottom:2px solid var(--line)}
@@ -297,6 +308,7 @@
     <button class="alt" id="padBtn">📱 Use your phone as the controller</button>
     <p class="help" id="helpKeys"><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd> or <kbd>WASD</kbd> drive &middot; hold <kbd>Space</kbd> while turning to drift, let go for a boost (learn it in <b>Drift school</b>) &middot; press gas the moment the lights go green for a perfect start &middot; tuck in behind a car to slipstream &middot; <kbd>R</kbd> back on track &middot; <kbd>C</kbd> camera &middot; <kbd>P</kbd> pause &middot; <kbd>M</kbd> sound</p>
     <p class="help" id="helpTouch" hidden>The car accelerates by itself. Steer with &#9664; &#9654;, hold <b>DRIFT</b> while turning and let go for a boost (learn it in <b>Drift school</b>), <b>BRAKE</b> to slow down or reverse. Tap <b>DRIFT</b> the moment the lights go green for a perfect start.</p>
+    <div id="howMenu" hidden></div>
   </div>
 </section>
 
@@ -336,6 +348,7 @@
     <button class="alt" id="demoPause" hidden>Watch the demo</button>
     <button class="alt" id="soundBtn">Sound: on</button>
     <button class="alt" id="quitBtn">Quit to menu</button>
+    <div id="howPause" hidden></div>
   </div>
 </section>
 
@@ -353,6 +366,9 @@
   </div>
 </section>
 
+<script src="how.js"></script>
+<script src="lesson.js"></script>
+<script src="howto.js"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -3087,7 +3103,7 @@ addEventListener('keydown', e => {
   const k = e.code;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
   if (e.repeat) { keys.add(k); return; }
-  keys.add(k);
+  keys.add(k); if (Lesson.on) Lesson.stop();
   if (demo.on && state === 'race' && !['KeyP', 'Escape', 'KeyM'].includes(k)) stopDemo('Your turn! Same keys: steer + hold Space in the corner.');
   if ((k === 'KeyP' || k === 'Escape') && (state === 'race' || state === 'countdown')) pauseGame();
   else if ((k === 'KeyP' || k === 'Escape') && state === 'paused') resumeGame();
@@ -3919,6 +3935,10 @@ setInterval(() => {
 
 function step(dt) {
   if (state === 'countdown') {
+    if (Lesson.on) {                                   // 第一次用手指玩：先看完手勢示範才倒數，按 ◀ ▶ 前輪會跟著轉
+      const inp = playerInput(); player.steer = lerp(player.steer, inp.steer, 1 - Math.exp(-dt * 10)); player.throttle = 0; launch.at = null;
+      return;
+    }
     cdT += dt;
     const n = Math.floor(cdT);
     if (n !== step.lastN) {
@@ -4363,6 +4383,8 @@ function buildMenu() {
   });
   $('wxBox').hidden = settings.mode !== 'race';
   $('helpKeys').hidden = TOUCH; $('helpTouch').hidden = !TOUCH;
+  if (TOUCH && !$('howMenu').firstChild) { $('howMenu').append(HowTo.rows()); $('howPause').append(HowTo.rows()); $('howMenu').hidden = $('howPause').hidden = false; }
+  HowStrip.wake();
   $('soundBtn').textContent = 'Sound: ' + (settings.sound ? 'on' : 'off');
 }
 
@@ -4740,6 +4762,7 @@ function showUI(mode) {
 }
 
 function toMenu() {
+  Lesson.stop();
   if (demo.on) { demo.on = false; $('demoCap').hidden = true; }
   RULE = { type: 'race' }; if (cpGate) cpGate.visible = false; cars.forEach(c => { c.out = false; }); $('hRule').hidden = true; document.body.classList.remove('rulehud');
   timeScale = 1;
@@ -4793,6 +4816,19 @@ function startRace() {
   camera.position.set(player.x - Math.sin(player.h) * 10, 4, player.z - Math.cos(player.h) * 10);
   showUI('race');
   $('toast').hidden = true;
+  firstLesson();
+}
+
+// 第一次用手指比賽：倒數前示範 ◀ ▶、DRIFT、BRAKE（howto.js）。存檔 how = { n: 看過幾次, ok: 做到哪幾步 }；
+// 三步都做到、按了跳過、或看過兩次就不再出現；以前就賺過獎金的舊存檔也不用看。
+function firstLesson() {
+  Lesson.stop();
+  const seen = store.get('how', null) || { n: CAREER.earned > 0 ? 2 : 0, ok: [] };
+  if (!TOUCH || !Lesson.finger || demo.on || PAD.live() || seen.n >= 2) return;
+  HowTo.lesson({
+    held: () => touchKeys, when: () => state === 'countdown',
+    end(ok, skipped) { player.steer = 0; store.set('how', { n: skipped || ok.length === 3 ? 2 : seen.n + 1, ok }); },
+  });
 }
 
 function playerFinished() {
@@ -4907,7 +4943,7 @@ function showResults() {
 
 function pauseGame() { $('demoPause').hidden = settings.mode !== 'drill' || demo.on; pauseGameInner(); }
 $('demoPause').onclick = () => { demo.on = true; startRace(); };
-function pauseGameInner() { if (state !== 'race' && state !== 'countdown') return; pauseGame.prev = state; state = 'paused'; touchKeys.clear(); document.querySelectorAll('.tb.on').forEach(b => b.classList.remove('on')); showUI('pause'); }
+function pauseGameInner() { if (state !== 'race' && state !== 'countdown') return; pauseGame.prev = state; state = 'paused'; touchKeys.clear(); document.querySelectorAll('.tb.on').forEach(b => b.classList.remove('on')); showUI('pause'); HowStrip.wake(); }
 function resumeGame() { if (state !== 'paused') return; state = pauseGame.prev; showUI('race'); }
 $('pauseBtn').onclick = pauseGame;
 $('camBtn').onclick = () => { cycleCam(); $('camBtn').blur(); };

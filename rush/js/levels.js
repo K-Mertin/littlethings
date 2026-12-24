@@ -26,8 +26,13 @@ const THEMES = [
     sky: ['#4f9cff', '#9fd0ff', '#eaf6ff'], far: '#d6e8fb', far2: '#bcd6f4',
     side: ['#f6f9ff', '#e9f1fd'], road: ['#a08a6c', '#957f62'], kerb: ['#ffffff', '#ffc83d'], line: '#fff4c0',
     decor: ['cloudpuff', 'floatrock', 'balloon', 'cloudpuff', 'skytower', 'floatrock'], fog: 'rgba(236,246,255,', bgm: 5, airy: true },
+  { id: 'sea', name: '海底王國',
+    sky: ['#8ff0f2', '#2fa6d4', '#13609e'], far: '#1c6c9c', far2: '#124d7c',
+    side: ['#2f93a4', '#2a889b'], road: ['#4d7f9c', '#467590'], kerb: ['#ff8f86', '#fff0dc'], line: '#e6fff4',
+    decor: ['coral', 'kelp', 'coral', 'clam', 'ruin', 'kelp', 'wreck'], fog: 'rgba(24,116,170,', bgm: 6, wet: true },
 ];
 
+// seed：指定用哪一份產生出來的關卡（海底三關挑過，海溝、漩渦、水母群都遇得到）；沒寫就照關號算
 const STAGES = [
   { name: '綠野小路',   boss: 'golem',    rule: 'none',  feats: [] },
   { name: '風車農場',   boss: 'golem',    rule: 'crate', df: 1.02, feats: ['crate'] },
@@ -47,6 +52,9 @@ const STAGES = [
   { name: '雲端棧道',   boss: 'thunder',  rule: 'wind',  df: 1.05, feats: ['gap', 'crate', 'slide', 'spec', 'buff'] },
   { name: '雷雲高原',   boss: 'thunder',  rule: 'storm', df: 0.89, feats: ['gap', 'wall', 'roul', 'spec', 'buff', 'crate'] },
   { name: '天空之城',   boss: 'thunder',  rule: 'skyfinal', df: 0.99, feats: ['gap', 'saw', 'spike', 'roul', 'spec', 'buff', 'crate', 'wall'] },
+  { name: '珊瑚公路',   boss: 'kraken',   rule: 'bubble', df: 1.06, seed: 269, feats: ['trench', 'jelly', 'crate', 'slide', 'spec', 'buff'] },
+  { name: '沉船海灣',   boss: 'kraken',   rule: 'whirl', df: 1.05, seed: 56, feats: ['whirl', 'jelly', 'wall', 'crate', 'spec', 'buff'] },
+  { name: '深海王宮',   boss: 'kraken',   rule: 'seafinal', df: 1.04, seed: 13188, feats: ['trench', 'whirl', 'jelly', 'spike', 'roul', 'spec', 'buff', 'crate', 'wall'] },
 ];
 
 // 每關的特殊規則
@@ -69,6 +77,9 @@ const RULES = {
   wind:  { name: '強風', desc: '一陣一陣的強風會把部隊吹向旁邊，看箭頭提早往反方向拉' },
   storm: { name: '雷雨', desc: '雷會打在地上的藍圈，圈亮起來之前快離開；怪物也會被劈到' },
   skyfinal: { name: '天空之城', desc: '強風、雷擊、斷橋全部都來了' },
+  bubble: { name: '大氣泡', desc: '碰到大氣泡就會浮起來，從海溝和怪物上面飛過去' },
+  whirl: { name: '大漩渦', desc: '漩渦會把部隊吸過去，用力往旁邊拉；怪物也會被捲走' },
+  seafinal: { name: '海底大冒險', desc: '海溝、漩渦、水母群全部都來了，記得搭大氣泡' },
 };
 
 const BOSSES = {
@@ -78,6 +89,7 @@ const BOSSES = {
   mech:     { name: '機械魔王', r: 2.2, h: 4.8 },
   dragon:   { name: '熔岩炎龍', r: 2.4, h: 4.6 },
   thunder:  { name: '雷霆巨鷹', r: 2.3, h: 4.4 },
+  kraken:   { name: '章魚大王', r: 2.3, h: 4.3 },
 };
 
 const startN = s => 6 + s * 2;
@@ -89,13 +101,17 @@ function genDps(wid, lv) { const w = WEAPONS[wid]; return w.rate * w.dmg * (w.n 
 // 產生一關。回傳事件清單（依距離排序）
 function genStage(s, seed, opts) {
   opts = opts || {};
-  const R = rng(seed || (s * 7919 + 1301));
+  const R = rng(seed || STAGES[s - 1].seed || (s * 7919 + 1301));
   const ri = (a, b) => a + Math.floor(R() * (b - a + 1));
   const pick = a => a[Math.floor(R() * a.length)];
   const ev = [];
   const L = { rule: opts.rule || STAGES[s - 1].rule, feats: opts.feats || STAGES[s - 1].feats };
   const hot = opts.hot != null ? opts.hot : (s >= 13 && s <= 15);   // 火山的新怪物
-  const airy = opts.airy != null ? opts.airy : s >= 16;              // 天空的新怪物
+  const airy = opts.airy != null ? opts.airy : (s >= 16 && s <= 18);  // 天空的新怪物
+  const wet = opts.wet != null ? opts.wet : s >= 19;                 // 海底的新怪物和大氣泡
+  let trenchN = 0;
+  // 洗牌：sort 裡面丟亂數的話，每種瀏覽器比較的次數不一樣，同一個種子會洗出不同的關卡；海底開始改用自己洗的（前面的關卡不動，免得變樣）
+  const mix = a => { if (!wet) return a.sort(() => R() - 0.5); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   let specGiven = 0;
   const len = opts.len || 400 + s * 28;
   const spd = 7 + s * 0.12;
@@ -147,7 +163,7 @@ function genStage(s, seed, opts) {
     if (!second && fx.includes('roul') && cyc > 0 && R() < 0.4) {
       const mk = () => {
         const vals = [{ k: 'mul', v: 2 }, { k: 'add', v: rnd5(Math.max(4, N * 0.5)) }, { k: 'add', v: -rnd5(Math.max(3, N * 0.3)) }, R() < 0.5 ? { k: 'div', v: 2 } : { k: 'mul', v: 3 }];
-        return vals.sort(() => R() - 0.5);
+        return mix(vals);
       };
       ev.push({ d, type: 'gates', roul: [{ vals: mk(), per: 0.75 + R() * 0.3 }, { vals: mk(), per: 0.75 + R() * 0.3 }], step: gateStep() });
       N = Math.round(N * 1.6);
@@ -202,7 +218,7 @@ function genStage(s, seed, opts) {
   }
 
   function wave(T, guard) {
-    const H = dps() * T * (hot || airy ? 1.1 : 1);
+    const H = dps() * T * (hot || airy || wet ? 1.1 : 1);
     const sHP = dps() / N; // 一名士兵等值
     const kinds = [];
     const ng = ri(7, 12) + Math.min(8, s);
@@ -222,12 +238,19 @@ function genStage(s, seed, opts) {
       if (guard == null && R() < 0.5) for (let i = ri(1, 2); i > 0; i--) kinds.push('bomber');
       if (R() < 0.35) kinds.push('healer');
     }
+    if (wet) {
+      for (let i = ri(1, 3); i > 0; i--) kinds.push('puffer');
+      if (guard == null && R() < 0.6) for (let i = ri(1, 2); i > 0; i--) kinds.push('crab');
+      if (guard == null && R() < 0.5) for (let i = ri(1, 2); i > 0; i--) kinds.push('jelly');
+      // 飄過來的大氣泡：搭上去可以從這一波怪物上面飛過去
+      if (guard == null && R() < 0.3) ev.push({ d: d - 9, type: 'bubble', list: [{ cx: (R() * 2 - 1) * 2.6, amp: 0.4 + R() * 0.6, f: 0.8 + R() * 0.5, ph: R() * 6 }] });
+    }
     if (L.rule === 'horde') { const n0 = kinds.length; for (let i = 0; i < n0; i++) if (kinds[i] === 'grunt' || kinds[i] === 'runner') kinds.push(kinds[i]); }
     let W = 0; for (const k of kinds) W += ENEMIES[k].hpK;
     const h = H / W;
     const list = [];
     const rows = Math.ceil(kinds.length / 5);
-    kinds.sort(() => R() - 0.5);
+    mix(kinds);
     kinds.forEach((k, i) => {
       const row = Math.floor(i / 5);
       const x = guard != null ? clamp(guard + (R() - 0.5) * 3, -PX_MAX, PX_MAX) : (R() * 2 - 1) * (ROAD - 0.7);
@@ -288,11 +311,12 @@ function genStage(s, seed, opts) {
   }
 
   function feature() {
-    const opts = L.feats.filter(f => f === 'wall' || f === 'saw' || f === 'spike' || f === 'lava' || f === 'geyser' || f === 'gap');
+    const opts = L.feats.filter(f => f === 'wall' || f === 'saw' || f === 'spike' || f === 'lava' || f === 'geyser' || f === 'gap' || f === 'trench' || f === 'whirl' || f === 'jelly');
     if (!opts.length || d > len - 110) return;
-    const main = { wall: 'wall', saw: 'saw', spike: 'spike', lava: 'lava', geyser: 'geyser', wind: 'gap', storm: 'gap', skyfinal: 'gap' }[L.rule];
-    if (R() > (main ? 0.8 : 0.5)) return;
-    const f = main && R() < 0.6 ? main : pick(opts);
+    const main = { wall: 'wall', saw: 'saw', spike: 'spike', lava: 'lava', geyser: 'geyser', wind: 'gap', storm: 'gap', skyfinal: 'gap', bubble: 'trench', whirl: 'whirl', seafinal: 'trench' }[L.rule];
+    const first = L.rule === 'bubble' && !trenchN;   // 大氣泡這關一開始就先遇到一條海溝
+    if (!first && R() > (main ? 0.8 : 0.5)) return;
+    const f = first ? 'trench' : main && R() < 0.6 ? main : pick(opts);
     if (f === 'wall') {
       const rw = R() < 0.45 ? { k: 'mul', v: 2 } : lv < LV_MAX && R() < 0.3 ? { k: 'lv', v: 1 } : { k: 'add', v: rnd5(Math.max(8, N * (0.6 + R() * 0.4))) };
       ev.push({ d, type: 'wall', hp: dps() * (1.3 + R() * 0.6 + s * 0.03), rw, sHP: dps() / N, expN: N });
@@ -336,6 +360,27 @@ function genStage(s, seed, opts) {
       for (let i = 0; i < n; i++) list.push({ dz: i * 4.5, x: (R() * 2 - 1) * 3.0, per: 2.6 + R() * 0.8, ph: R() * 3 });
       ev.push({ d, type: 'geyser', list });
       d += 10 + n * 4.5;
+    } else if (f === 'trench') {
+      // 海溝：整條路都斷了、沒有橋，要先搭上前面的大氣泡才過得去；第 20 關以後氣泡飄得比較遠
+      const mv = s >= 20, amp = () => mv ? 0.7 + R() * 0.8 : 0.35;
+      const sd = R() < 0.5 ? -1 : 1, list = [{ cx: sd * (0.6 + R() * 1.8), amp: amp(), f: 0.8 + R() * 0.5, ph: R() * 6 }];
+      if (!trenchN || R() < 0.4) list.push({ cx: -sd * 2.3, amp: amp(), f: 0.8 + R() * 0.5, ph: R() * 6 });
+      trenchN++;
+      ev.push({ d, type: 'bubble', list });
+      ev.push({ d: d + 9, type: 'trench', len: 4.6 });
+      d += 26;
+    } else if (f === 'whirl') {
+      // 漩渦：左右交錯，會把部隊（和怪物）往中間吸
+      const n = ri(1, 2), sd = R() < 0.5 ? -1 : 1, list = [];
+      for (let i = 0; i < n; i++) list.push({ dz: i * 11, x: sd * (i % 2 ? -1 : 1) * (0.7 + R() * 1.9) });
+      ev.push({ d, type: 'whirl', list });
+      d += 10 + n * 10;
+    } else if (f === 'jelly') {
+      // 水母群：一整排上上下下，趁牠飄上去的時候從下面鑽過去
+      const ph = R() * 6, list = [];
+      for (let i = 0; i < 5; i++) list.push({ x: (i - 2) * 1.75, ph: ph + (i % 2 ? Math.PI : 0) });
+      ev.push({ d, type: 'jelly', list, hp: dps() * 0.22, exp: dps() });
+      d += 16;
     }
   }
 
@@ -362,10 +407,10 @@ function genStage(s, seed, opts) {
   }
   const bk = opts.boss || STAGES[s - 1].boss;
   const tier = opts.tier != null ? opts.tier : (s - 1) % 3;
-  const bossT = (11 + s * 0.15) * (opts.bossK || 1) * ((hot || airy) && opts.bossK == null ? 1.1 : 1);
+  const bossT = (11 + s * 0.15) * (opts.bossK || 1) * (opts.bossK != null ? 1 : wet ? 1.5 : hot || airy ? 1.1 : 1);
   ev.push({ d: len, type: 'boss', k: bk, tier, hp: dps() * bossT, eat: Math.max(1, N * 0.05), sHP: dps() / N, exp: dps() });
   ev.sort((a, b) => a.d - b.d);
-  return { s, len, spd, ev, theme: opts.theme || themeOf(s), name: opts.name || STAGES[s - 1].name, expN: N, rule: L.rule, feats: L.feats, hot, airy };
+  return { s, len, spd, ev, theme: opts.theme || themeOf(s), name: opts.name || STAGES[s - 1].name, expN: N, rule: L.rule, feats: L.feats, hot, airy, wet };
 }
 
 // ---- 無盡模式：一段一段接下去，每段尾巴有頭目 ----
@@ -376,8 +421,9 @@ const THEME_RULES = {
   night:  ['dark', 'roul', 'spike', 'wall', 'saw', 'horde'],
   volcano: ['lava', 'geyser', 'inferno', 'lava', 'crate', 'saw'],
   sky: ['wind', 'storm', 'wind', 'storm', 'crate', 'roul'],
+  sea: ['bubble', 'whirl', 'bubble', 'whirl', 'seafinal', 'crate'],
 };
-const BOSS_OF_THEME = { meadow: 'golem', desert: 'scorpion', snow: 'yeti', night: 'mech', volcano: 'dragon', sky: 'thunder' };
+const BOSS_OF_THEME = { meadow: 'golem', desert: 'scorpion', snow: 'yeti', night: 'mech', volcano: 'dragon', sky: 'thunder', sea: 'kraken' };
 function featsOf(rule) { const st = STAGES.find(x => x.rule === rule); return st ? st.feats : []; }
 
 function legStage(leg, seed, carry) {
@@ -386,30 +432,32 @@ function legStage(leg, seed, carry) {
   const list = THEME_RULES[theme.id];
   const rule = leg === 0 ? 'crate' : list[Math.floor(R() * list.length)];
   const sv = Math.min(12, 2 + leg * 2);
-  return genStage(sv, (seed || 1) * 7 + leg * 101, { rule, feats: featsOf(rule).concat(leg >= 2 ? ['spec'] : []), hot: !!theme.hot, airy: !!theme.airy, boss: BOSS_OF_THEME[theme.id], theme, name: `第 ${leg + 1} 段 · ${theme.name}`, len: 330 + Math.min(leg, 6) * 25, tier: Math.min(2, Math.floor(leg / 4)), bossK: 0.8, startN: carry && carry.N, wid: carry && carry.wid, lv: carry && carry.lv });
+  return genStage(sv, (seed || 1) * 7 + leg * 101, { rule, feats: featsOf(rule).concat(leg >= 2 ? ['spec'] : []), hot: !!theme.hot, airy: !!theme.airy, wet: !!theme.wet, boss: BOSS_OF_THEME[theme.id], theme, name: `第 ${leg + 1} 段 · ${theme.name}`, len: 330 + Math.min(leg, 6) * 25, tier: Math.min(2, Math.floor(leg / 4)), bossK: 0.8, startN: carry && carry.N, wid: carry && carry.wid, lv: carry && carry.lv });
 }
 
 // ---- 每日挑戰：用日期當種子，每天一關不一樣 ----
 function todayKey(d) { d = d || new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
 function dailyStage(key) {
   const R = rng(key * 31 + 17);
-  const nw = key >= 20261031 ? THEMES.length : key >= 20261029 ? 5 : 4;   // 火山 10/29、天空 10/31 起加入每日挑戰
+  const nw = key >= 20261226 ? 7 : key >= 20261031 ? 6 : key >= 20261029 ? 5 : 4;   // 火山 10/29、天空 10/31、海底 12/26 起加入每日挑戰
   const theme = THEMES[Math.floor(R() * nw)];
   const list = THEME_RULES[theme.id];
   const rule = list[Math.floor(R() * list.length)];
   const sv = 5 + Math.floor(R() * 5);
-  const L = genStage(sv, key, { rule, feats: featsOf(rule).concat(nw > 4 ? ['spec'] : []), hot: !!theme.hot, airy: !!theme.airy, boss: BOSS_OF_THEME[theme.id], theme, name: '每日挑戰' });
+  const L = genStage(sv, key, { rule, feats: featsOf(rule).concat(nw > 4 ? ['spec'] : []), hot: !!theme.hot, airy: !!theme.airy, wet: !!theme.wet, boss: BOSS_OF_THEME[theme.id], theme, name: '每日挑戰' });
   L.daily = key;
   return L;
 }
 
-// ---- 頭目連戰：六個頭目一個接一個，中間只有一小段路 ----
-const BR_BOSSES = ['golem', 'scorpion', 'yeti', 'mech', 'dragon', 'thunder'];
+// ---- 頭目連戰：七個頭目一個接一個，中間只有一小段路 ----
+const BR_BOSSES = ['golem', 'scorpion', 'yeti', 'mech', 'dragon', 'thunder', 'kraken'];
+const CN_NUM = ['零', '一', '兩', '三', '四', '五', '六', '七', '八', '九', '十'];
+const BR_CN = CN_NUM[BR_BOSSES.length];   // 畫面上的「七個頭目」「七連勝」
 function bossLeg(i, seed, carry) {
   const R = rng((seed || 1) * 53 + i * 311 + 3);
   const theme = THEMES[i];
   const list = THEME_RULES[theme.id];
   const rule = i === 0 ? 'crate' : list[Math.floor(R() * list.length)];
   const sv = 3 + i * 3;
-  return genStage(sv, (seed || 1) * 11 + i * 211, { rule, feats: featsOf(rule).concat(['spec']), hot: !!theme.hot, airy: !!theme.airy, boss: BR_BOSSES[i], theme, name: `第 ${i + 1} 戰 · ${BOSSES[BR_BOSSES[i]].name}`, len: 230 + i * 10, tier: Math.min(2, Math.floor((i + 1) / 2)), bossK: 0.85, startN: carry && carry.N, wid: carry && carry.wid, lv: carry && carry.lv });
+  return genStage(sv, (seed || 1) * 11 + i * 211, { rule, feats: featsOf(rule).concat(['spec']), hot: !!theme.hot, airy: !!theme.airy, wet: !!theme.wet, boss: BR_BOSSES[i], theme, name: `第 ${i + 1} 戰 · ${BOSSES[BR_BOSSES[i]].name}`, len: 230 + i * 10, tier: Math.min(2, Math.floor((i + 1) / 2)), bossK: 0.85, startN: carry && carry.N, wid: carry && carry.wid, lv: carry && carry.lv });
 }

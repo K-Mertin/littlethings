@@ -500,6 +500,7 @@ function expFor(a,d,kill){
 // =====================================================================
 function fitMap(){
   const wrap=$('.board'); if(!wrap) return;
+  if(typeof autoZoom==='function') autoZoom(wrap.clientWidth-2);
   const avail=(wrap.clientWidth-2)*(typeof mapZoom==='function'?mapZoom():1);
   const spr=typeof gfxActive==='function'&&gfxActive();
   const cs=spr?gfxPickCs(avail,G.W):clamp(Math.floor((avail-(G.W-1))/G.W),21,46);
@@ -557,9 +558,11 @@ function renderFMenu(){
   // 只放在機體附近，挑遮住最少目標與機體的位置
   const cand=compact?[[ux+cs/2-fw/2,uy-fh-g],[ux+cs/2-fw/2,uy+cs+g],[ux+cs+g,uy+cs/2-fh/2],[ux-fw-g,uy+cs/2-fh/2],[ux+cs/2-fw/2,uy-fh-g-cs],[ux+cs/2-fw/2,uy+cs*2+g]]
     :[[ux+cs+g,uy-4],[ux+cs+g,uy+cs-fh+4],[ux-fw-g,uy-4],[ux-fw-g,uy+cs-fh+4],[ux+cs+g,uy+cs/2-fh/2],[ux-fw-g,uy+cs/2-fh/2],[ux,uy-fh-g],[ux+cs-fw,uy-fh-g],[ux,uy+cs+g],[ux+cs-fw,uy+cs+g]];
+  // 手機橫拿時地圖比畫面高：選單要整個留在看得到的範圍裡，不然按不到
+  const vh=typeof innerHeight==='number'?innerHeight:1e9; let y0=Math.max(0,4-br.top), y1=Math.min(br.height-fh,vh-4-br.top-fh); if(y1<y0){ y0=Math.min(y0,Math.max(0,br.height-fh)); y1=y0; }
   let best=null;
   for(let [x,y] of cand){
-    x=Math.max(4,Math.min(x,br.width-fw-4)); y=Math.max(0,Math.min(y,br.height-fh));
+    x=Math.max(4,Math.min(x,br.width-fw-4)); y=Math.max(y0,Math.min(y,y1));
     let sc=0; for(const c of cells){ const ox=Math.min(x+fw,c.R)-Math.max(x,c.L), oy=Math.min(y+fh,c.B)-Math.max(y,c.T); if(ox>2&&oy>2) sc+=c.w*Math.min(1,ox*oy/(cs*cs)+.35); }
     sc+=Math.hypot(x+fw/2-(ux+cs/2),y+fh/2-(uy+cs/2))/(cs*4);
     if(!best||sc<best.sc) best={x,y,sc};
@@ -1149,7 +1152,7 @@ async function startPlayerPhase(){
   phaseUpkeep('P');
   if(G.pstat&&G.turn>1){ const p=G.pstat; log(`── 敵方回合結果：我方受到 ${fmt(p.taken)} 傷害${p.lost?`、被擊墜 ${p.lost} 台`:''}；反擊造成 ${fmt(p.dealt)} 傷害${p.kills?`、擊墜 ${p.kills} 台`:''}。`,'sys'); }
   G.pstat=null;
-  G.busy=true; render();
+  G.busy=true; render(); if(typeof mapFocus==='function') mapFocus();
   if(typeof battleBgm==='function') battleBgm('P');
   await banner(`第 ${G.turn} 回合　我方`, 'P');
   await runEvents('P');
