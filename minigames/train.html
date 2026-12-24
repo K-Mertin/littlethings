@@ -13,7 +13,8 @@
 <script>
 'use strict';
 MG.init({ id: 'train', title: '火車軌道', stats: ['level', 'goal'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let x = cv.getContext('2d');          // 圖解的小畫布會暫時借用（見 howArt）
 
 // ==LOGIC== (pure rules + solver; also run by the tests on their own)
 const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0], OPP = d => (d + 2) & 3, ROT = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
@@ -81,6 +82,15 @@ const LEVELS = [
   { k: 'turn', th: 'beach', nm: '過吊橋再回來', pcs: 'sc', map: ['.T..S.....', '....S..T..', '....S.....', '....S.....', '.f..S.T...', '....S....T'], s: [[0, 3, 'E', 0, 1]], p: [[2, 1, -1, 'duck'], [6, 0, -1, 'fox'], [7, 3, -1, 'frog']], tt: [[9, 4, 'W']], db: [[4, 2, 'h']], sol: '1.3.s1 2.3.c3 2.2.s0 2.1.c1 3.1.c2 3.2.c0 5.2.c3 5.1.s0 5.0.c1 6.0.c2 6.1.s0 6.2.s0 6.3.c0 7.3.s1 8.3.c2 8.4.c0 S4.2.1' },
   { k: 'grand', th: 'city', nm: '城市總站大集合', pcs: 'sc', map: ['T.........', '.........h', '..........', '.-..+.....', '.T......T.', '..........', 'h.....f..T'], s: [[0, 3, 'E', 0], [7, 0, 'W', 1]], t: [[2, 0, 'S', 0], [4, 6, 'N', 1]], st: [[2, 1, 'v', 3, 'mail']], sw: [[2, 3, 'E', 'W', 'N']], p: [[7, 2, 3, 'mail'], [5, 1, 1, 'cat']], tt: [[9, 3, 'W']], sg: [[3, 3, 'h']], sol: '5.3.c3 5.2.c1 6.2.s1 7.2.s1 8.2.c2 8.3.c0 2.2.s0 6.0.s1 5.0.c1 5.1.c3 4.1.c1 4.2.s0 4.4.s0 4.5.s0 S2.3.1', tale: '等綠燈、過路口、拿了信在轉車台掉頭，再倒進岔路送到郵局' },
   { k: 'grand', th: 'snow', nm: '雪山大團圓', pcs: 'sc', map: ['.....FMM..', '......MM..', '.T...FMM.T', '......MM..', '......MM..', '......MM..', '.T....MM.T'], s: [[0, 3, 'E', 0, 1]], st: [[2, 3, 'h', 1, 'juice'], [4, 2, 'v', 0, 'apple']], tu: [[6, 1, 'W', 7, 5, 'E']], p: [[9, 3, 0, 'apple'], [4, 2, 1, 'juice', 0], [9, 5, -1, 'penguin'], [3, 5, -1, 'penguin']], tt: [[9, 1, 'S']], kb: [[4, 3]], g: [[5, 1, 'h', 0]], sol: '1.3.s1 3.3.c2 3.4.s0 3.5.c0 4.5.c3 4.4.s0 4.3.s0 4.1.c1 8.5.s1 9.5.c3 9.4.s0 9.3.s0 9.2.s0', tale: '按按鈕、開柵門、穿山洞，在山的另一邊掉頭，把蘋果變成果汁帶回家' },
+  // ---- v4: 🚃 座位不夠（cap = 座位數）：坐滿了，別的朋友要等下一趟 ----
+  {k: 'seat', th: 'farm', nm: '繞兩圈', pcs: 'sc', cap: 1, map: ['....f...', 'T.f....T', '.T...Tf.', '...T....', '........'], s: [[3, 1, 'S', 0, 1]], p: [[4, 1, -1, 'bunny'], [4, 3, -1, 'duck']], sol: '3.2.c0 4.2.c2 4.3.c0 5.3.s1 6.3.c3 6.2.s0 6.1.c2 5.1.s1 4.1.c0 4.0.c2 3.0.c1', tale: '只有一個座位，火車繞了兩圈，把小兔子和小鴨都載回家'},
+  {k: 'seat', th: 'meadow', nm: '先送一個', pcs: 'sc', cap: 1, map: ['.f.....T', '......b.', '........', '...f...T', '.T.....b'], s: [[0, 3, 'E']], p: [[1, 2, 0, 'bear'], [4, 3, 1, 'cat']], st: [[5, 3, 'v', 0], [4, 0, 'v', 1]], sol: '1.3.c3 1.2.c1 2.2.c2 2.3.s0 2.4.c0 3.4.s1 4.4.s1 5.4.c3 5.2.c2 4.2.c1 4.3.c3 3.3.c0 3.2.s0 3.1.c1 4.1.c3', tale: '先把一個朋友送到車站，座位空出來再載下一個'},
+  {k: 'seat', th: 'town', nm: '一次載一箱', pcs: 'sc', cap: 1, map: ['.....T...', '..f......', '.........', 'T......f.', '...T.....', '........T'], s: [[0, 5, 'E']], p: [[2, 3, 0, 'apple'], [2, 2, 3, 'mail']], st: [[5, 2, 'h', 0, 'apple'], [5, 1, 'h', 3, 'mail']], sol: '1.5.s1 2.5.c3 2.4.s0 2.3.c1 3.3.s1 4.3.s1 5.3.s1 6.3.c3 6.2.c2 4.2.s1 3.2.s1 2.2.c0 2.1.c1 3.1.s1 4.1.s1', tale: '蘋果和信一次載一箱，果汁店和郵局都收到了'},
+  {k: 'seat', th: 'beach', nm: '過河送朋友', pcs: 'sc', cap: 1, s: [[0, 1, 'E']], t: [[7, 0, 'W']], p: [[1, 1, 0, 'bunny'], [1, 2, 1, 'bear']], st: [[2, 1, 'v', 0], [4, 0, 'h', 1]], map: ['.....~..', '.....~..', 'f....~..', '.fT..~..', 'T....~.T'], sol: '1.1.c3 1.0.c1 2.0.c2 2.2.c3 1.2.c1 1.3.s0 1.4.c0 2.4.s1 3.4.c3 3.3.s0 3.2.s0 3.1.s0 3.0.c1 5.0.s1 6.0.s1', tale: '過了小木橋，一個一個把朋友送到車站，再開到終點'},
+  {k: 'seat', th: 'autumn', nm: '轉車台來回載', pcs: 'sc', cap: 1, map: ['......T..', 'T........', '.....f.T.', '......f..', '....T....', '...T.....'], s: [[0, 4, 'E']], p: [[4, 2, 0, 'fox'], [1, 4, 1, 'cat']], tt: [[8, 3, 'W']], st: [[6, 1, 'h', 0], [7, 4, 'v', 1]], sol: '1.4.s1 2.4.s1 3.4.c3 3.3.c1 4.3.s1 5.3.c2 5.4.c0 6.4.c2 6.5.c0 7.5.c3 7.3.c2 6.3.c0 6.2.c2 5.2.s1 4.2.c0 4.1.c1 5.1.s1', tale: '開到轉車台掉頭回來，把小狐狸和小貓一個一個送到'},
+  {k: 'seat', th: 'farm', nm: '排隊坐火車', pcs: 'sc', cap: 1, s: [[0, 3, 'E']], t: [[6, 0, 'W']], p: [[1, 2, 0, 'pig'], [2, 2, 1, 'sheep'], [4, 0, 2, 'duck']], st: [[3, 1, 'v', 0], [4, 1, 'v', 1], [5, 0, 'h', 2]], map: ['.......', 'T......', '.....T.', '.......', '......f'], sol: '1.3.c3 1.2.s0 1.1.c1 2.1.c3 2.0.c1 3.0.c2 3.2.c3 2.2.c1 2.3.c0 3.3.s1 4.3.c3 4.2.s0 4.0.c1', tale: '小豬、小羊和小鴨排隊坐火車，一個接一個都送到了'},
+  {k: 'seat', th: 'city', nm: '兩個座位', pcs: 'sc', cap: 2, s: [[0, 1, 'E']], t: [[7, 4, 'W']], p: [[1, 3, 0, 'bunny'], [1, 4, 0, 'frog'], [2, 3, 1, 'fox']], st: [[2, 4, 'h', 0], [6, 4, 'h', 1]], map: ['....o.T.', '..Tf....', '..f.....', '........', '........'], sol: '1.1.c2 1.2.s0 1.3.s0 1.4.c0 3.4.c3 3.3.c2 2.3.c0 2.2.c1 3.2.s1 4.2.s1 5.2.c2 5.3.s0 5.4.c0', tale: '兩個座位坐滿了，先送到車站，再回來載下一個'},
+  {k: 'seat', th: 'snow', nm: '雪地送貨大冒險', pcs: 'sc', cap: 1, s: [[0, 0, 'E']], t: [[7, 4, 'W']], p: [[1, 0, 0, 'apple'], [3, 0, 1, 'penguin'], [3, 4, 3, 'mail']], st: [[2, 3, 'v', 0, 'apple'], [3, 3, 'v', 1], [6, 4, 'h', 3, 'mail']], map: ['....~...', '...f~...', '....~.T.', '....~...', '....~...'], sol: '1.0.c2 1.1.s0 1.2.s0 1.3.s0 1.4.c0 2.4.c3 2.2.s0 2.1.s0 2.0.c1 3.0.c2 3.1.s0 3.2.s0 3.4.c0 4.4.s1 5.4.s1', tale: '雪地裡一次載一個：蘋果送到果汁店、小企鵝送到車站、信送到郵局 🎉'},
 ];
 // 🔀 換一題: every puzzle level has a few more maps — the same way to play and about as long, with the same scenery.
 // Each one keeps its own answer (found by the solver below, and checked by the tests in both board directions).
@@ -310,6 +320,45 @@ const VARS = /*VARS*/{
     { map: ['..TT..MM..', '.....TMM..', '......MM..', '......MM..', '.T.T.FMMf.', '......MM..', '.....FMM..'], s: [[0, 3, 'E', 0, 1]], st: [[2, 3, 'h', 1, 'juice'], [4, 4, 'v', 0, 'apple']], tu: [[6, 5, 'W', 7, 1, 'E']], p: [[9, 3, 0, 'apple'], [4, 4, 1, 'juice', 0], [9, 1, -1, 'penguin'], [3, 1, -1, 'penguin']], tt: [[9, 5, 'N']], kb: [[4, 3]], g: [[5, 5, 'h', 0]], sol: '1.3.s1 3.3.c3 3.2.s0 3.1.c1 4.1.c2 4.2.s0 4.3.s0 4.5.c0 8.1.s1 9.1.c2 9.2.s0 9.3.s0 9.4.s0' },
     { map: ['..MM..T...', '..MMT.....', '..MM......', '..MMT.....', '..MMF.T...', '..MM...f..', '..MMF.....'], s: [[9, 3, 'W', 0, 1]], st: [[7, 3, 'h', 1, 'juice'], [5, 4, 'v', 0, 'apple']], tu: [[3, 5, 'E', 2, 1, 'W']], p: [[0, 3, 0, 'apple'], [5, 4, 1, 'juice', 0], [0, 1, -1, 'penguin'], [6, 1, -1, 'penguin']], tt: [[0, 5, 'N']], kb: [[5, 3]], g: [[4, 5, 'h', 0]], sol: '8.3.s1 6.3.c0 6.2.s0 6.1.c2 5.1.c1 5.2.s0 5.3.s0 5.5.c3 1.1.s1 0.1.c1 0.2.s0 0.3.s0 0.4.s0' },
   ],
+  47: [
+    {map: ['f.......', '........', '..T..bf.', '.......T', '.b..T...'], s: [[6, 1, 'E', 0, 1]], p: [[5, 1, -1, 'bunny'], [6, 4, -1, 'duck']], sol: '7.1.c2 7.2.c3 6.2.c1 6.3.s0 6.4.c3 5.4.c0 5.3.c2 4.3.c0 4.2.s0 4.1.c1 5.1.s1'},
+    {map: ['........', '..b.T.b.', 'f...b...', '..Tf....', '........'], s: [[1, 2, 'E', 0, 1]], p: [[2, 4, -1, 'bunny'], [4, 4, -1, 'duck']], sol: '2.2.s1 3.2.c2 3.3.c0 4.3.c2 4.4.c3 3.4.s1 2.4.s1 1.4.c0 1.3.c2 0.3.c0 0.2.c1'},
+    {map: ['...b....', '......f.', '......T.', '.T.....T', 'f...T.f.'], s: [[2, 2, 'N', 0, 1]], p: [[5, 0, -1, 'bunny'], [2, 3, -1, 'duck']], sol: '2.1.c1 3.1.s1 4.1.c3 4.0.c1 5.0.c2 5.1.s0 5.2.c3 4.2.s1 3.2.c1 3.3.c3 2.3.c0'},
+  ],
+  48: [
+    {map: ['f..T....', 'T....f..', '........', '....T...', '....f..T'], s: [[0, 4, 'E']], p: [[3, 4, 0, 'bear'], [1, 4, 1, 'cat']], st: [[6, 4, 'h', 0], [6, 1, 'v', 1]], sol: '1.4.s1 2.4.c3 2.3.s0 2.2.s0 2.1.c1 3.1.s1 4.1.s1 5.1.c3 5.0.c1 6.0.c2 6.2.c3 5.2.s1 4.2.s1 3.2.c1 3.3.s0 3.4.c0 4.4.s1 5.4.s1'},
+    {map: ['b......f', '........', '.T.f....', 'TT......', '...T....'], s: [[0, 4, 'E']], p: [[4, 3, 0, 'bear'], [2, 1, 1, 'cat']], st: [[5, 1, 'h', 0], [6, 3, 'v', 1]], sol: '1.4.s1 2.4.c3 2.3.s0 2.2.s0 2.1.s0 2.0.c1 3.0.s1 4.0.s1 5.0.s1 6.0.c2 6.1.s0 6.2.s0 6.4.c3 5.4.s1 4.4.c0 4.3.s0 4.2.s0 4.1.c1'},
+  ],
+  49: [
+    {map: ['...T....T', '......f..', 'f.h......', '.........', '....f....', '........T'], s: [[0, 4, 'E']], p: [[1, 3, 0, 'apple'], [6, 5, 3, 'mail']], st: [[4, 1, 'v', 0, 'apple'], [5, 3, 'v', 3, 'mail']], sol: '1.4.c3 1.3.c1 2.3.s1 3.3.s1 4.3.c3 4.2.s0 4.0.c1 5.0.c2 5.1.s0 5.2.c0 6.2.c2 6.3.s0 6.4.s0 6.5.c3 5.5.c0 5.4.s0'},
+    {map: ['.....f...', '...T.....', '....f....', '.hT......', 'T.....h..', '.........'], s: [[0, 5, 'E']], p: [[2, 5, 0, 'apple'], [5, 4, 3, 'mail']], st: [[6, 2, 'h', 0, 'apple'], [4, 3, 'h', 3, 'mail']], sol: '1.5.s1 2.5.s1 3.5.s1 4.5.s1 5.5.s1 6.5.s1 7.5.c3 7.4.s0 7.3.s0 7.2.c2 5.2.c1 5.3.s0 5.4.c3 4.4.s1 3.4.c0 3.3.c1'},
+    {map: ['..T..h...', '.....ff..', '.........', '.........', '..h....h.', '.......h.'], s: [[0, 2, 'E']], p: [[4, 5, 0, 'apple'], [2, 3, 3, 'mail']], st: [[6, 0, 'v', 0, 'apple'], [5, 2, 'v', 3, 'mail']], sol: '1.2.s1 2.2.c2 2.3.c0 3.3.s1 4.3.c3 4.2.s0 4.1.c1 5.1.c2 5.3.s0 5.4.c3 4.4.c1 4.5.c0 5.5.s1 6.5.c3 6.4.s0 6.3.s0 6.2.s0 6.1.s0'},
+  ],
+  50: [
+    {s: [[0, 2, 'E']], t: [[7, 4, 'W']], p: [[3, 2, 0, 'bunny'], [1, 3, 1, 'bear']], st: [[5, 2, 'v', 0], [6, 4, 'h', 1]], map: ['b.~...bT', '.b~.....', '..~.....', '..~...f.', '..~.....'], sol: '1.2.s1 2.2.s1 3.2.s1 4.2.c3 4.1.c1 5.1.c2 5.3.c3 4.3.s1 3.3.s1 2.3.s1 1.3.c1 1.4.c0 2.4.s1 3.4.s1 4.4.s1 5.4.s1'},
+    {s: [[0, 4, 'E']], t: [[7, 1, 'W']], p: [[1, 3, 0, 'bunny'], [1, 1, 1, 'bear']], st: [[4, 4, 'h', 0], [6, 1, 'h', 1]], map: ['..b~.b..', '...~....', '...~....', 'f..~..f.', '...~...T'], sol: '1.4.c3 1.3.c1 2.3.c2 2.4.c0 3.4.s1 5.4.c3 5.3.s0 5.2.c2 4.2.s1 3.2.s1 2.2.s1 1.2.c0 1.1.c1 2.1.s1 3.1.s1 4.1.s1 5.1.s1'},
+    {s: [[0, 0, 'E']], t: [[7, 0, 'W']], p: [[5, 0, 0, 'bunny'], [3, 1, 1, 'bear']], st: [[5, 1, 'v', 0], [6, 1, 'v', 1]], map: ['....~...', '....~...', '....~...', '.b.b~...', '....~...'], sol: '1.0.s1 2.0.s1 3.0.s1 4.0.s1 5.0.c2 5.2.c3 4.2.s1 3.2.c0 3.1.c2 2.1.c1 2.2.s0 2.3.s0 2.4.c0 3.4.s1 4.4.s1 5.4.s1 6.4.c3 6.3.s0 6.2.s0 6.0.c1'},
+  ],
+  51: [
+    {map: ['........T', '.T.......', 'f........', '.f.......', '......T..', '.........'], s: [[0, 0, 'E']], p: [[6, 3, 0, 'fox'], [2, 2, 1, 'cat']], tt: [[8, 3, 'W']], st: [[4, 1, 'h', 0], [7, 2, 'v', 1]], sol: '1.0.s1 2.0.c2 2.1.s0 2.2.c0 3.2.c3 3.1.s0 3.0.c1 4.0.s1 5.0.s1 6.0.s1 7.0.c2 7.1.s0 7.3.c3 6.3.s1 5.3.c0 5.2.s0 5.1.c2'},
+    {map: ['.........', '........T', '.....f...', '..T...f..', '.........', '...T...f.'], s: [[0, 3, 'E']], p: [[4, 0, 0, 'fox'], [3, 4, 1, 'cat']], tt: [[8, 3, 'W']], st: [[5, 3, 'h', 0], [6, 4, 'v', 1]], sol: '1.3.c2 1.4.c0 2.4.s1 3.4.s1 4.4.s1 5.4.c2 5.5.c0 6.5.c3 6.3.s0 6.2.c2 5.2.c0 5.1.s0 5.0.c2 4.0.c1 4.1.s0 4.2.s0 4.3.c0'},
+    {map: ['.........', '...f..T..', '..T......', '.........', '..f......', '...T..T..'], s: [[0, 3, 'E']], p: [[2, 0, 0, 'fox'], [1, 3, 1, 'cat']], tt: [[8, 2, 'W']], st: [[1, 4, 'h', 0], [4, 2, 'v', 1]], sol: '1.3.s1 2.3.s1 3.3.s1 4.3.c3 4.1.c2 3.1.s1 2.1.c0 2.0.c1 3.0.s1 4.0.s1 5.0.c2 5.1.s0 5.2.s0 5.3.s0 5.4.c3 4.4.s1 3.4.s1 2.4.s1'},
+  ],
+  52: [
+    {s: [[0, 4, 'E']], t: [[6, 2, 'W']], p: [[3, 3, 0, 'pig'], [2, 2, 1, 'sheep'], [4, 2, 2, 'duck']], st: [[3, 2, 'v', 0], [4, 1, 'v', 1], [5, 2, 'h', 2]], map: ['.....f.', '.......', 'T......', '.......', '.....w.'], sol: '1.4.s1 2.4.s1 3.4.c3 3.3.s0 3.1.c2 2.1.c1 2.2.c3 1.2.c0 1.1.s0 1.0.c1 2.0.s1 3.0.s1 4.0.c2 4.2.c0'},
+    {s: [[0, 0, 'E']], t: [[6, 0, 'W']], p: [[1, 1, 0, 'pig'], [2, 0, 1, 'sheep'], [4, 0, 2, 'duck']], st: [[2, 3, 'v', 0], [3, 1, 'v', 1], [5, 0, 'h', 2]], map: ['.......', 'w......', '.......', '...f...', '.......'], sol: '1.0.c2 1.1.s0 1.2.s0 1.3.s0 1.4.c0 2.4.c3 2.2.s0 2.1.s0 2.0.c1 3.0.c2 3.2.c0 4.2.c3 4.1.s0 4.0.c1'},
+    {s: [[0, 2, 'E']], t: [[6, 3, 'W']], p: [[1, 2, 0, 'pig'], [1, 1, 1, 'sheep'], [5, 1, 2, 'duck']], st: [[3, 3, 'v', 0], [4, 0, 'h', 1], [5, 2, 'v', 2]], map: ['T......', 'f.....w', '.......', 'w......', '....T..'], sol: '1.2.s1 2.2.c2 2.3.s0 2.4.c0 3.4.c3 3.2.s0 3.1.c2 2.1.s1 1.1.c0 1.0.c1 2.0.s1 3.0.s1 5.0.c2 5.1.s0 5.3.c0'},
+  ],
+  53: [
+    {s: [[0, 0, 'E']], t: [[7, 4, 'W']], p: [[1, 3, 0, 'bunny'], [1, 4, 0, 'frog'], [2, 3, 1, 'fox']], st: [[2, 4, 'h', 0], [6, 4, 'h', 1]], map: ['.....T..', '...o....', '.....f..', '........', '........'], sol: '1.0.c2 1.1.s0 1.2.s0 1.3.s0 1.4.c0 3.4.c3 3.3.c2 2.3.c0 2.2.c1 3.2.s1 4.2.s1 5.2.c2 5.3.s0 5.4.c0'},
+    {s: [[0, 4, 'E']], t: [[7, 0, 'W']], p: [[1, 4, 0, 'bunny'], [3, 4, 0, 'frog'], [2, 3, 1, 'fox']], st: [[5, 3, 'v', 0], [6, 0, 'h', 1]], map: ['...f....', 'T...T.oo', '......f.', '.T......', '........'], sol: '1.4.s1 2.4.s1 3.4.s1 4.4.s1 5.4.c3 5.2.c2 4.2.s1 3.2.c1 3.3.c3 2.3.c0 2.2.s0 2.1.s0 2.0.c1 3.0.s1 4.0.s1 5.0.s1'},
+    {s: [[0, 1, 'E']], t: [[7, 1, 'W']], p: [[1, 1, 0, 'bunny'], [3, 2, 0, 'frog'], [2, 2, 1, 'fox']], st: [[6, 3, 'v', 0], [5, 1, 'v', 1]], map: ['........', '........', '........', '..ff....', '.T..T...'], sol: '1.1.c2 1.2.c0 2.2.c3 2.1.c1 3.1.s1 4.1.c3 4.0.c1 5.0.c2 5.2.c3 4.2.s1 3.2.c1 3.3.c0 4.3.s1 5.3.c2 5.4.c0 6.4.c3 6.2.s0 6.1.c1'},
+  ],
+  54: [
+    {s: [[0, 4, 'E']], t: [[7, 4, 'W']], p: [[1, 4, 0, 'apple'], [1, 3, 1, 'penguin'], [4, 3, 3, 'mail']], st: [[2, 3, 'h', 0, 'apple'], [3, 0, 'h', 1], [6, 4, 'h', 3, 'mail']], map: ['.....~..', '.....~..', '.....~..', '.....~..', '.....~..'], sol: '1.4.s1 2.4.s1 3.4.c3 3.3.c2 1.3.c0 1.2.s0 1.1.s0 1.0.c1 2.0.s1 4.0.c2 4.1.s0 4.2.s0 4.3.s0 4.4.c0 5.4.s1'},
+    {s: [[0, 3, 'E']], t: [[7, 0, 'W']], p: [[2, 4, 0, 'apple'], [2, 3, 1, 'penguin'], [2, 1, 3, 'mail']], st: [[3, 4, 'h', 0, 'apple'], [3, 2, 'h', 1], [6, 0, 'h', 3, 'mail']], map: ['.....~..', '.....~..', 'TT...~..', '.....~..', '.....~o.'], sol: '1.3.c2 1.4.c0 2.4.s1 4.4.c3 4.3.c2 3.3.s1 2.3.c0 2.2.c1 4.2.c3 4.1.c2 3.1.s1 2.1.c0 2.0.c1 3.0.s1 4.0.s1 5.0.s1'},
+    {s: [[0, 4, 'E']], t: [[7, 4, 'W']], p: [[1, 4, 0, 'apple'], [1, 3, 1, 'penguin'], [5, 4, 3, 'mail']], st: [[2, 2, 'v', 0, 'apple'], [4, 2, 'v', 1], [6, 4, 'h', 3, 'mail']], map: ['...~.f.f', '...~.of.', '...~....', '...~...T', '...~....'], sol: '1.4.s1 2.4.c3 2.3.s0 2.1.c2 1.1.c1 1.2.s0 1.3.c3 0.3.c0 0.2.s0 0.1.s0 0.0.c1 1.0.s1 2.0.s1 3.0.s1 4.0.c2 4.1.s0 4.3.s0 4.4.c0 5.4.s1'},
+  ],
 }/*/VARS*/;
 const nVar = n => 1 + ((VARS[n] || []).length);
 const FREE = LEVELS.findIndex(d => d.free) + 1;          // the sandbox (new levels come after it, so saved progress keeps its numbers)
@@ -324,7 +373,7 @@ const blocked = t => t === 1 || t === 2 || t >= 4;
 // a runtime level: W×H cells, ter (terrain), fix (fixed pieces), user (pieces the kid laid), P (passengers), trains
 function buildLevel(def) {
   const H = def.map.length, W = def.map[0].length, N = W * H;
-  const L = { W, H, rot: 0, ter: new Array(N).fill(0), flo: new Array(N).fill(false), fix: new Array(N).fill(null), user: new Array(N).fill(null), P: [], trains: [], pcs: def.pcs, count: !!def.count, free: !!def.free, k: def.k, hasTerm: !!(def.t && def.t.length), inv: null };
+  const L = { W, H, rot: 0, ter: new Array(N).fill(0), flo: new Array(N).fill(false), fix: new Array(N).fill(null), user: new Array(N).fill(null), P: [], trains: [], pcs: def.pcs, count: !!def.count, free: !!def.free, k: def.k, hasTerm: !!(def.t && def.t.length), inv: null, cap: def.cap || 0 };
   const id = (x0, y0) => y0 * W + x0;
   def.map.forEach((row, y0) => [...row].forEach((ch, x0) => { const i = id(x0, y0); L.ter[i] = TER[ch] ?? 0; L.flo[i] = ch === 'f'; if (FIXC[ch]) L.fix[i] = { k: FIXC[ch][0], r: FIXC[ch][1] }; }));
   for (const [x0, y0, d, col = 0, loop = 0] of def.s || []) {
@@ -434,7 +483,10 @@ function arrive(L, ti, cell, PS, get) {
   L.P.forEach((q, pid) => { if (PS[pid] === ti && ((home && q.col < 0) || (col != null && q.col === col))) { PS[pid] = -2; ev.push({ e: 'drop', pid }); } });
   L.P.forEach((q, pid) => {
     if (PS[pid] !== -1 || q.cell !== cell || (q.after != null && PS[q.after] !== -2)) return;   // a chained parcel waits until the one before it is delivered
-    if (q.key) { PS[pid] = -2; ev.push({ e: 'key', pid }); } else { PS[pid] = ti; ev.push({ e: 'pick', pid }); }
+    if (q.key) { PS[pid] = -2; ev.push({ e: 'key', pid }); }
+    // 🚃 座位不夠（cap）：座位都坐滿了，朋友就在月台上等下一趟
+    else if (L.cap && PS.filter(v => v === ti).length >= L.cap) ev.push({ e: 'full', pid });
+    else { PS[pid] = ti; ev.push({ e: 'pick', pid }); }
   });
   return ev;
 }
@@ -644,6 +696,7 @@ const NEWS = {
   grand: ['🎉 大旅程', '最後的大冒險！按鈕、柵門、吊橋、山洞、工廠……全部都會用到。一步一步來，開不過去就修一修再出發 ^_^'],
   turn: ['🔄 轉車台', '鐵軌的盡頭有一個圓圓的<b>轉車台</b>！火車開上去會<b>轉半圈、掉頭開回來</b>。把鐵軌接到轉車台，火車就能順著原路回去，把朋友送到剛剛經過的車站。'],
   signal: ['🚦 紅綠燈', '<b>紅燈</b>的時候火車會乖乖停下來等。等另一列火車<b>先開過去</b>，再<b>點一下紅綠燈</b>變成綠燈，火車就會繼續開。太早點會撞在一起喔——沒關係，再試一次就好！'],
+  seat: ['🚃 座位不夠', '這列火車只有<b>一個座位</b>（看車廂上的小坐墊）！坐滿了，別的朋友會搖搖頭等下一趟。先把車上的朋友送到，座位空出來，再回來載下一個——可以<b>多繞一圈</b>喔！'],
   free: ['🏗️ 自由蓋鐵路', '想怎麼蓋就怎麼蓋！小動物會在車站等車，把牠們送到一樣顏色的車站。蓋好的鐵路會自動存起來。'],
 };
 function lvDef(n, v = 0) { const b = LEVELS[n - 1], o = v ? (VARS[n] || [])[v - 1] : null; return o ? { ...b, ...o } : b; }
@@ -664,7 +717,7 @@ function startLevel(n, keepUser = null, v = null) {
   brush = null; erase = false; hint = null; floats = []; hops = []; smoke = []; usedHint = false; solCache = null; freeCount = 0; freeTimer = 1.5;
   state = 'play'; resetTrains(); layout(); MG.hide(); MG.fx.clear(); hud();
   const k = [def.k, def.tt && 'turn', def.sg && 'signal'].find(z => z && NEWS[z] && !MG.store.get('train.seen.' + z, false)), fresh = !!k;
-  if (fresh) { MG.store.set('train.seen.' + k, true); MG.panel({ title: NEWS[k][0], html: `<p>${NEWS[k][1]}</p>`, buttons: [{ label: '好！', on: () => MG.hide() }] }); }
+  if (fresh) { MG.store.set('train.seen.' + k, true); MG.panel({ title: NEWS[k][0], html: `<p>${NEWS[k][1]}</p>`, how: NEWS_HOW[k] || null, buttons: [{ label: '好！', on: () => MG.hide() }] }); }
 }
 function hud() {
   MG.stat('level', isFree() ? '🏗️' : `第 ${level} 關`);
@@ -677,7 +730,7 @@ function hud() {
 }
 function resetTrains() {
   for (const p of L.fix) if (p && p.k === 'sig') p.on = 0;           // every run starts with the lights red
-  PS = L.P.map(() => -1); runSeen = new Set(); stuckAt = []; hops = []; delivered = 0; gotStars = new Set(); homed = []; party = null;
+  PS = L.P.map(() => -1); runSeen = new Set(); stuckAt = []; hops = []; delivered = 0; gotStars = new Set(); homed = []; party = null; fullT = new Map();
   for (const k of gateA.keys()) gateA.set(k, 0);
   trains = L.trains.map((s, i) => {
     const T = { i, col: s.col, cell: s.cell, ein: OPP(s.d), eout: s.d, kind: 'go', t: 0.92, arrived: true, st: 'idle', trail: [], chuff: 0, puff: 0, term: false, mood: 'happy', bump: 0, odo: 0, toot: 0, ip: 0.3 + i * 0.4 };
@@ -1061,6 +1114,12 @@ function onArrive(T) {
       for (const [gi] of gateA) if (L.fix[gi].key === e.pid) { const gc = cc(gi); MG.fx.burst(gc.x, gc.y, { n: 10, colors: ['#7be38a', '#fff'], speed: 90, up: 50, size: 3.5 * cs / 60 }); say({ x: gc.x, y: gc.y - cs * 0.5 }, 'Open! 🚧', '#2f8a48'); }
       continue;
     }
+    if (e.e === 'full') {
+      // 🚃 座位坐滿了：朋友搖搖頭、揮揮手，等火車放下別人再來載
+      const w = waitPos(q); fullT.set(e.pid, t);
+      say({ x: w.x, y: w.y - cs * 0.55 }, 'Full! 🚃', '#5a6f90'); MG.sfx('tick'); tn(440, 0.1, 0.04); tn(330, 0.16, 0.04, 0.12);
+      continue;
+    }
     if (e.e === 'pick') {
       hops.push({ pid: e.pid, from: waitPos(q), T, k: 0, kind: 'on' });
       MG.sfx('pop'); if (ITEMS[q.an]) { tn(520, 0.08, 0.05); tn(780, 0.1, 0.05, 0.08); } else SND.squeak(); MG.sfx('sparkle');
@@ -1133,7 +1192,8 @@ function winNow() {
   if (ns && gs > (best[level] || 0)) { best[level] = gs; MG.store.set('train.stars', best); }
   const rec = MG.record('train', level);
   setTimeout(() => {
-    if (state !== 'won') return;
+    // 過關後這 2 秒內如果打開了 ☰ 選關，就不要把過關視窗蓋上去
+    if (state !== 'won' || MG.panelOpen()) return;
     let nx = level + 1 <= LEVELS.length ? level + 1 : null;
     if (nx === FREE && FREE < LEVELS.length) nx++;          // the sandbox is always in the list; carry on with the next adventure
     const its = L.P.filter(q => !q.key), cargo = its.some(q => ITEMS[q.an]);
@@ -1142,7 +1202,7 @@ function winNow() {
       title: `第 ${level} 關完成！`,
       html: `<p>${MG.heroName}開著火車${what}，嘟嘟～ ^_^</p>` + (ns ? `<p class="stars">${'⭐'.repeat(gs)}${'☆'.repeat(ns - gs)}　撿到 ${gs} 顆星星</p>` : '') + (nVar(level) > 1 ? `<p>🔀 這是第 ${vari + 1}/${nVar(level)} 題，按「換一題」可以玩不一樣的地圖</p>` : '') + (nx ? `<p>下一關：${lvDef(nx).nm}</p>` : '') + (rec.isNew && level > 1 ? '<p class="new">新紀錄！^_^</p>' : ''),
       buttons: [
-        ...(nx ? [{ label: nx === FREE ? '去自由蓋' : '下一關', on: () => { MG.store.set('train.pickLevel', nx); startLevel(nx); } }] : []),
+        ...(nx ? [{ label: nx === FREE ? '去自由蓋' : '下一關', on: () => { MG.store.set('train.pickLevel', nx); MG.stamp('train', 'L' + nx); startLevel(nx); } }] : []),
         ...(nVar(level) > 1 ? [{ label: '🔀 換一題', alt: true, on: () => swapVariant(true) }] : []),
         { label: '再玩一次', alt: true, on: () => startLevel(level) },
         { label: '選關卡', alt: true, on: menu },
@@ -1270,7 +1330,8 @@ cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', () => { drag = null; press = null; });
 addEventListener('pointerup', () => { press = null; });
 addEventListener('keydown', e => {
-  if (state !== 'play') return;
+  // 說明視窗開著時，空白鍵／Enter 是按視窗上的「好！」，不要偷偷讓火車出發
+  if (state !== 'play' || MG.panelOpen()) return;
   idleT = 0; tip = null;
   if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); }
   if (e.key === 'h' || e.key === 'H') showHint();
@@ -1409,6 +1470,14 @@ function drawBg() {
   sky.addColorStop(0, niu && th === 'meadow' ? '#fff1dc' : P.sky[0]); sky.addColorStop(1, niu && th === 'meadow' ? '#fde7cf' : P.sky[1]);
   g.fillStyle = sky; g.fillRect(0, 0, W, H);
   backdrop(g, W, H, P, th);
+  groundArt(g, P, th, s);
+  if (P.dark) { g.fillStyle = NIGHT; g.fillRect(0, 0, W, H); }
+  trayPanel(g);
+  drawOverlay();
+  bgDirty = false; dirty = true;
+}
+// the board itself: ground, water, roads, crops, fences, trees and houses, tunnel mouths, station platforms (also used by the 圖解 pictures)
+function groundArt(g, P, th, s) {
   boardArt(g, P, th, s);
   // water (merged cells), roads, then props
   for (let i = 0; i < L.W * L.H; i++) if (L.ter[i] === 3 || L.ter[i] === 11) waterCell(g, i, s);
@@ -1435,10 +1504,6 @@ function drawBg() {
   // station platforms and houses
   houses = [];
   for (let i = 0; i < L.W * L.H; i++) { const p = L.fix[i]; if (p && (p.k === 'stn' || p.k === 'term' || p.k === 'start')) stationArt(g, i, p, s); }
-  if (P.dark) { g.fillStyle = NIGHT; g.fillRect(0, 0, W, H); }
-  trayPanel(g);
-  drawOverlay();
-  bgDirty = false; dirty = true;
 }
 // what lies around the board: hills, barns, skylines, the sea, snowy peaks, the moon
 function backdrop(g, W, H, P, th) {
@@ -1773,7 +1838,11 @@ function bush(g, cx0, cy0, s) {
 // mountains (and the tunnel doors) are drawn above the trains, so a train really disappears inside
 function drawOverlay() {
   const [c, g] = offscreen(); ovC = c;
-  const s = cs, W = L.W;
+  mountainArt(g, cs);
+  if (TH().dark) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = NIGHT; g.fillRect(0, 0, cv.lw, cv.lh); g.globalCompositeOperation = 'source-over'; }
+}
+function mountainArt(g, s) {
+  const W = L.W;
   const isM = i => i >= 0 && L.ter[i] === 4;
   const pairCol = {}; let pc = 0;
   for (let i = 0; i < W * L.H; i++) { const p = L.fix[i]; if (p && p.k === 'portal' && pairCol[i] == null) { pairCol[i] = pairCol[p.to] = pc++; } }
@@ -1812,7 +1881,6 @@ function drawOverlay() {
       g.restore();
     }
   }
-  if (TH().dark) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = NIGHT; g.fillRect(0, 0, cv.lw, cv.lh); g.globalCompositeOperation = 'source-over'; }
 }
 function stationArt(g, i, p, s) {
   const c = { x: bx + (i % L.W + 0.5) * s, y: by + (((i / L.W) | 0) + 0.5) * s };
@@ -1974,6 +2042,7 @@ const drawRider = (px, py, r, an, col, o = {}) => ITEMS[an] ? drawItem(px, py, r
 const KEYC = [{ c: '#ff5d6c', d: '#b8333f' }, { c: '#4c9cf0', d: '#2a6fc0' }, { c: '#ffc93a', d: '#c79200' }];
 
 // ---------- the living world: buttons, gates, drawbridges, stars, cars, boats, critters, weather ----------
+let fullT = new Map();          // 🚃 坐不下的朋友：什麼時候搖頭的
 let gotStars = new Set(), dbA = new Map(), gateA = new Map(), xing = [], roads = [], boats = [], critters = [], parts = [], lit = new Map();
 function initWorld() {
   dbA = new Map(); gateA = new Map(); lit = new Map();
@@ -2510,15 +2579,25 @@ const CAR = 0.74, TS = () => cs / 48;
 const LOCO = [{ b: '#ffa390', m: '#f4614f', d: '#c23c34', k: '#8a2420' }, { b: '#a6d2ff', m: '#4f9af0', d: '#2f6cc4', k: '#1d4a8e' }];
 const WAGC = [{ m: '#ffd66a', d: '#dfa01e', k: '#9a6a08', in: '#b97c12' }, { m: '#9be6b8', d: '#45b27e', k: '#1f7a50', in: '#2f8f62' }, { m: '#ffc0d8', d: '#e678a6', k: '#a8386a', in: '#c25586' }, { m: '#c9b6ff', d: '#8f74e0', k: '#5a3fb0', in: '#7257c4' }];
 // one wagon, or two when there are many friends to carry (the second one rolls out of the station once the train is moving)
-const nWag = T => (L.free || (trains.length === 1 && L.P.filter(q => !q.key).length >= 3)) ? 2 : 1;
+const nWag = T => L.cap ? Math.ceil(L.cap / 2) : (L.free || (trains.length === 1 && L.P.filter(q => !q.key).length >= 3)) ? 2 : 1;
 const wagAt = (T, j) => behind(T, cs * (CAR + j * 0.6));
 const wagGrow = (T, j) => j === 0 ? 1 : Math.max(0, Math.min(1, ((T.odo || 0) - 0.72) / 0.22));
 function ridersOf(T, pid = -1) { return L.P.map((q, k) => k).filter(k => PS[k] === T.i || k === pid || hops.some(h => h.pid === k && h.kind === 'on' && h.T === T)); }
 function seatIndex(T, pid, leaving = false) { return Math.max(0, ridersOf(T, leaving ? pid : -1).indexOf(pid)); }
 function seatPos(T, k) {
-  const nw = nWag(T), n = ridersOf(T).length, cap = n <= nw * 2 ? 2 : 4, kk = k % (cap * nw), w = Math.floor(kk / cap), j = kk % cap;
-  const c = wagAt(T, w), s = TS(), lx = (cap === 2 ? [5.6, -5.6] : [5.6, -5.6, 5.6, -5.6])[j], ly = cap === 2 ? 0 : [-5.2, -5.2, 5.2, 5.2][j];
+  const nw = nWag(T), n = ridersOf(T).length, cap = L.cap || n <= nw * 2 ? 2 : 4, kk = k % (cap * nw), w = Math.floor(kk / cap), j = kk % cap;
+  // 🚃 只有一個座位的車廂：座位在正中間
+  const c = wagAt(T, w), s = TS(), lx = L.cap === 1 ? 0 : (cap === 2 ? [5.6, -5.6] : [5.6, -5.6, 5.6, -5.6])[j], ly = cap === 2 ? 0 : [-5.2, -5.2, 5.2, 5.2][j];
   return { x: c.x + (Math.cos(c.a) * lx - Math.sin(c.a) * ly) * s, y: c.y + (Math.sin(c.a) * lx + Math.cos(c.a) * ly) * s - 10 * s, r: (cap === 2 ? 7.6 : 6.2) * s, w };
+}
+function cushion(px, py, r) {
+  x.save(); x.translate(px, py);
+  x.fillStyle = 'rgba(40,30,20,.25)'; x.beginPath(); x.ellipse(0, r * 0.28, r * 0.95, r * 0.42, 0, 0, 7); x.fill();
+  x.fillStyle = '#ff8fb1'; x.strokeStyle = '#c2557e'; x.lineWidth = Math.max(1, r * 0.14);
+  x.beginPath(); x.roundRect(-r * 0.85, -r * 0.45, r * 1.7, r * 0.85, r * 0.35); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.55)'; x.beginPath(); x.ellipse(-r * 0.3, -r * 0.2, r * 0.32, r * 0.12, 0, 0, 7); x.fill();
+  x.fillStyle = '#c2557e'; x.beginPath(); x.arc(0, 0, r * 0.1, 0, 7); x.fill();
+  x.restore();
 }
 // fake 3-D: the same shape drawn again and again a little higher up the screen looks like a solid toy block
 function slab(px, py, a, h0, h1, side, top, path, edge = null, deco = null) {
@@ -2627,6 +2706,8 @@ function drawTrain(T) {
   for (const un of units) {
     if (un.loco) { drawLoco(T, { x: h0.x + bump, y: h0.y - chug, a: h0.a }, pal); continue; }
     drawWagon(T, un.j, un.c, un.k);
+    // 🚃 座位不夠的關卡：空的座位畫成小坐墊，一看就知道還能坐幾個
+    if (L.cap && un.k >= 1) for (let k = ridersOf(T).length; k < L.cap; k++) { const sp = seatPos(T, k); if (sp.w === un.j) cushion(sp.x, sp.y + sp.r * 0.9, sp.r); }
     seats.filter(sp => sp.w === un.j).sort((p, q) => p.y - q.y).forEach(sp => drawRider(sp.x, sp.y + Math.sin(t * 8 + sp.k) * 0.8 * s, sp.r, L.P[sp.k].an, L.P[sp.k].col, { happy: true }));
   }
 }
@@ -2678,8 +2759,12 @@ function drawWaiting() {
       x.fillStyle = 'rgba(30,40,20,.18)'; x.beginPath(); x.ellipse(w.x, w.y + r * 1.6, r * 1.15, r * 0.35, 0, 0, 7); x.fill();
       x.fillStyle = '#f3ead6'; x.strokeStyle = '#b8ab92'; x.lineWidth = Math.max(1, s * 0.02); x.beginPath(); x.ellipse(w.x, w.y + r * 1.5, r * 1.05, r * 0.32, 0, 0, 7); x.fill(); x.stroke();
     }
-    if (ITEMS[q.an]) drawItem(w.x, w.y - bob * 0.3 - r * 0.2, r * 0.95, q.an, q.col);
-    else drawAnimal(w.x, w.y - bob, r, q.an, q.col, { body: true, wave: near || coming || (hint && hint.i === q.cell), happy: near, blink: ((t + pid * 1.7) % 3.2) < 0.13 });
+    // 🚃 坐不下：搖搖頭（貨物就左右晃一晃），一秒多
+    const ft = t - (fullT.get(pid) ?? -9), shake = ft < 1.3 ? Math.sin(ft * 20) * 0.28 * (1 - ft / 1.3) : 0;
+    if (ITEMS[q.an]) drawItem(w.x + shake * r, w.y - bob * 0.3 - r * 0.2, r * 0.95, q.an, q.col);
+    else {
+      drawAnimal(w.x, w.y - bob, r, q.an, q.col, { body: true, wave: near || coming || (hint && hint.i === q.cell), happy: near && !shake, blink: ((t + pid * 1.7) % 3.2) < 0.13, rot: shake });
+    }
     if (coming && !ITEMS[q.an]) { x.font = `900 ${Math.round(s * 0.2)}px system-ui,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 3; x.strokeStyle = '#fff'; x.strokeText('!', w.x + r * 1.1, w.y - r * 1.6 - bob); x.fillStyle = '#ff6a00'; x.fillText('!', w.x + r * 1.1, w.y - r * 1.6 - bob); }
   });
 }
@@ -3052,18 +3137,363 @@ function draw(dt) {
   void W; void H;
 }
 
+// ---------- 圖解：開始畫面和每一種新玩法的說明圖（給還不認字的孩子看） ----------
+// 每一格是 100×100 的小畫布，全部用遊戲自己的畫法：先寫一個小小的關卡（寫法和 LEVELS 一樣），
+// 地面、樹、河、車站月台烤成一張圖，每一幀再畫鋪上去的鐵軌、車站小屋、吊橋柵門、火車和小動物。
+// 畫的時候暫時借用遊戲的畫筆 x、格子大小 cs、關卡 L……（hwWith），畫完馬上換回來。
+const HOWC = new Map();
+function hwWith(B, fn, g = null) {
+  const keep = [x, cs, bx, by, L, PS, trains, houses, glows, hint, dbA, gateA];
+  if (g) x = g;
+  cs = B.s; bx = B.bx; by = B.by; L = B.L; PS = B.L.P.map(() => -1); trains = []; houses = []; glows = []; hint = null; dbA = new Map(); gateA = new Map();
+  try { fn(); } finally { [x, cs, bx, by, L, PS, trains, houses, glows, hint, dbA, gateA] = keep; }
+}
+function hwBake(def) {
+  const key = JSON.stringify(def); let B = HOWC.get(key); if (B) return B;
+  const L2 = buildLevel({ pcs: 'sc', th: 'meadow', ...def }), s = Math.min(94 / L2.W, 90 / L2.H);
+  B = { L: L2, s, bx: (100 - L2.W * s) / 2, by: (100 - L2.H * s) / 2 + 2, houses: [] };
+  const K = 3, mk = () => { const c = document.createElement('canvas'); c.width = c.height = 100 * K; const g = c.getContext('2d'); g.setTransform(K, 0, 0, K, 0, 0); return [c, g]; };
+  hwWith(B, () => {
+    const P = TH(), [c1, g1] = mk(), [c2, g2] = mk();
+    const sky = g1.createLinearGradient(0, 0, 0, 100); sky.addColorStop(0, P.sky[0]); sky.addColorStop(1, P.sky[1]); g1.fillStyle = sky; g1.fillRect(0, 0, 100, 100);
+    groundArt(g1, P, L.th, cs);
+    for (let i = 0; i < L.W * L.H; i++) { const p = L.fix[i]; if (p && p.k !== 'sw' && p.k !== 'db') { const c = cc(i); drawTrack(g1, c.x, c.y, cs, p, 'fixed', L.ter[i] === 3, i); } }
+    B.houses = houses.slice().sort((a, b) => a[1] - b[1]);
+    mountainArt(g2, cs);
+    B.bg = c1; B.ov = c2;
+  });
+  HOWC.set(key, B); return B;
+}
+// 走一條路：cells = 火車依序經過的格子，d0 = 第一格的車頭方向；回傳 u（第幾格，可以小於 0 或超過最後）→ 位置和方向
+function hwPath(S, cells, d0 = 'E') {
+  const dirTo = (a, b) => [0, 1, 2, 3].find(d => DX[d] === b[0] - a[0] && DY[d] === b[1] - a[1]) ?? 1;
+  const n = cells.length, hd = cells.map((c, k) => k ? dirTo(cells[k - 1], c) : ED[d0]), out = cells.map((c, k) => k < n - 1 ? dirTo(c, cells[k + 1]) : hd[k]);
+  const E = (k, d) => { const c = S.c(cells[k][0], cells[k][1]); return { x: c.x + DX[d] * S.s / 2, y: c.y + DY[d] * S.s / 2 }; };
+  return u => {
+    if (u < 0) { const p = E(0, OPP(hd[0])); return { x: p.x + DX[hd[0]] * u * S.s, y: p.y + DY[hd[0]] * u * S.s, a: ROT[hd[0]] }; }
+    if (u >= n) { const p = E(n - 1, out[n - 1]); return { x: p.x + DX[out[n - 1]] * (u - n) * S.s, y: p.y + DY[out[n - 1]] * (u - n) * S.s, a: ROT[out[n - 1]] }; }
+    const k = Math.floor(u), f = u - k, ein = OPP(hd[k]), eo = out[k], A = E(k, ein), Bp = E(k, eo);
+    if (OPP(ein) === eo) return { x: A.x + (Bp.x - A.x) * f, y: A.y + (Bp.y - A.y) * f, a: ROT[eo] };
+    const c = S.c(cells[k][0], cells[k][1]), ox = c.x + (DX[ein] + DX[eo]) * S.s / 2, oy = c.y + (DY[ein] + DY[eo]) * S.s / 2;
+    const a0 = Math.atan2(A.y - oy, A.x - ox); let dth = Math.atan2(Bp.y - oy, Bp.x - ox) - a0; while (dth > Math.PI) dth -= Math.PI * 2; while (dth < -Math.PI) dth += Math.PI * 2;
+    const th = a0 + dth * f; return { x: ox + Math.cos(th) * S.s / 2, y: oy + Math.sin(th) * S.s / 2, a: th + Math.sign(dth) * Math.PI / 2 };
+  };
+}
+const tok = s => s.split(' ').filter(Boolean).map(z => { const [a, b, c] = z.split('.'); return { x: +a, y: +b, p: { k: c[0], r: +c[1] || 0 } }; });
+// 畫一格：def = 小關卡，fn(S) 照順序畫上面的東西
+function hscene(g, H, def, fn) {
+  const B = hwBake(def);
+  g.drawImage(B.bg, 0, 0, 100, 100);
+  hwWith(B, () => {
+    const s = cs, TS0 = s / 48;
+    const S = {
+      s, H, L,
+      c: (cx, cy) => ({ x: bx + (cx + 0.5) * s, y: by + (cy + 0.5) * s }),
+      i: (cx, cy) => cy * L.W + cx,
+      // 鋪好的鐵軌（list 是 '1.0.c2 1.1.s0' 這種寫法）；n = 鋪到第幾塊，最後一塊 pop 0→1 會「咚」一下放下來
+      lay(list, n = Infinity, pop = 1, rot = null) {
+        tok(list).slice(0, Math.ceil(Math.min(n, 99))).forEach((q, k, a) => {
+          const c = S.c(q.x, q.y), last = k === a.length - 1 && pop < 1, sc = last ? 1.25 - 0.25 * pop : 1;
+          g.save(); g.translate(c.x, c.y); if (rot && rot.x === q.x && rot.y === q.y) g.rotate(rot.a); g.scale(sc, sc); if (last) g.globalAlpha = Math.min(1, 0.3 + pop);
+          drawTrack(g, 0, 0, s, q.p, 'user', L.ter[S.i(q.x, q.y)] === 3, S.i(q.x, q.y)); g.restore();
+        });
+      },
+      houses() { for (const h of B.houses) house(g, ...h); },
+      // 轉轍器：on = 0 / 1（綠色箭頭指的那一邊）
+      sw(cx, cy, on) {
+        const p = L.fix[S.i(cx, cy)], c = S.c(cx, cy), offB = on ? p.a : p.b, onB = on ? p.b : p.a;
+        g.save(); g.globalAlpha = 0.35; drawTrack(g, c.x, c.y, s, pieceFor(p.c, offB), 'fixed'); g.restore();
+        drawTrack(g, c.x, c.y, s, pieceFor(p.c, onB), 'fixed');
+        const corner = [0, 1, 2, 3].find(d => d !== p.c && d !== p.a && d !== p.b) ?? 0, sx = c.x + DX[corner] * s * 0.3, sy = c.y + DY[corner] * s * 0.3, sr = s * 0.2;
+        g.fillStyle = '#fff'; g.strokeStyle = '#2f9a4c'; g.lineWidth = Math.max(1.5, s * 0.04); g.beginPath(); g.arc(sx, sy, sr, 0, 7); g.fill(); g.stroke();
+        g.save(); g.translate(sx, sy); g.rotate(ROT[onB]); g.fillStyle = '#2fb565'; g.beginPath(); g.moveTo(sr * 0.65, 0); g.lineTo(-sr * 0.1, -sr * 0.55); g.lineTo(-sr * 0.1, -sr * 0.22); g.lineTo(-sr * 0.6, -sr * 0.22); g.lineTo(-sr * 0.6, sr * 0.22); g.lineTo(-sr * 0.1, sr * 0.22); g.lineTo(-sr * 0.1, sr * 0.55); g.closePath(); g.fill(); g.restore();
+        return { x: sx, y: sy };
+      },
+      // 吊橋、柵門、按鈕、轉車台、紅綠燈：w = { db: { 格子: 0～1 }, gate: { 格子: 0～1 }, ps: [...]（按鈕按下去 = -2）, sig: { 格子: 0/1 } }
+      world(w = {}) {
+        for (const k in w.db || {}) dbA.set(+k, w.db[k]);
+        for (let i = 0; i < L.fix.length; i++) { const p = L.fix[i]; if (!p) continue; if (p.k === 'gate') gateA.set(i, (w.gate || {})[i] || 0); if (p.k === 'db') { p.on = (w.db || {})[i] > 0.97 ? 1 : 0; if (!dbA.has(i)) dbA.set(i, 0); } if (p.k === 'sig') p.on = (w.sig || {})[i] || 0; }
+        if (w.ps) PS = w.ps.slice();
+        drawBridges(); drawGates(); drawButtons(); drawTurntables();
+      },
+      signals() { drawSignals(); },
+      over() { g.drawImage(B.ov, 0, 0, 100, 100); },
+      // 火車：P = hwPath(...)，u = 車頭在第幾格；o = { col, mood, wag（車廂數）, riders: [{ an, col }], seats（座位數，空的畫坐墊）, spin }
+      train(P, u, o = {}) {
+        const T = { i: 0, col: o.col || 0, mood: o.mood || 'happy', odo: u * 1.6, toot: o.toot || 0, st: o.st || 'run' };
+        const nw = o.wag ?? 1, h = P(u), units = [];
+        for (let j = 0; j < nw; j++) units.push({ j, c: o.cars ? o.cars[j] : P(u - CAR - j * 0.6) });
+        units.push({ loco: true, c: o.head || h }); units.sort((a, b) => a.c.y - b.c.y);
+        const rid = o.riders || [], n = Math.max(rid.length, o.seats || 0);
+        for (const un of units) {
+          if (un.loco) { drawLoco(T, un.c, LOCO[T.col]); continue; }
+          drawWagon(T, un.j, un.c);
+          for (let k = 0; k < n; k++) {
+            if (Math.floor(k / 2) !== un.j) continue;
+            const lx = n === 1 ? 0 : k % 2 ? -5.6 : 5.6, c = un.c, px = c.x + Math.cos(c.a) * lx * TS0, py = c.y + Math.sin(c.a) * lx * TS0 - 10 * TS0, r = 7.6 * TS0;
+            if (rid[k]) drawRider(px, py, r, rid[k].an, rid[k].col, { happy: true }); else cushion(px, py + r * 0.9, r);
+          }
+        }
+        return h;
+      },
+      seat(P, u, k = 0, n = 1) { const c = P(u - CAR), lx = n === 1 ? 0 : k % 2 ? -5.6 : 5.6; return { x: c.x + Math.cos(c.a) * lx * TS0, y: c.y + Math.sin(c.a) * lx * TS0 - 10 * TS0 }; },
+      // 在月台上等車的小動物（或貨物）；at = { x, y }
+      friend(at, an, col, o = {}) {
+        if (o.pad !== false) { const r = s * 0.15; g.fillStyle = 'rgba(30,40,20,.18)'; g.beginPath(); g.ellipse(at.x, at.y + r * 1.6, r * 1.15, r * 0.35, 0, 0, 7); g.fill(); g.fillStyle = '#f3ead6'; g.strokeStyle = '#b8ab92'; g.lineWidth = Math.max(1, s * 0.02); g.beginPath(); g.ellipse(at.x, at.y + r * 1.5, r * 1.05, r * 0.32, 0, 0, 7); g.fill(); g.stroke(); }
+        if (ITEMS[an]) drawItem(at.x + (o.rot || 0) * s * 0.1, at.y - s * 0.03, s * 0.15 * (o.k || 1), an, col);
+        else drawAnimal(at.x, at.y, s * 0.16 * (o.k || 1), an, col, { body: o.body !== false, wave: !!o.wave, happy: !!o.happy, rot: o.rot || 0 });
+      },
+      // 跳上車／跳下車：從 a 跳到 b（f = 0→1）
+      hop(a, b, f, an, col) { const px = a.x + (b.x - a.x) * f, py = a.y + (b.y - a.y) * f - Math.sin(f * Math.PI) * s * 0.5; drawRider(px, py, s * 0.15, an, col, { happy: true }); },
+      // 工具列的 ▶️ 出發 按鈕
+      go(px, py, w, press = 0) {
+        const hh = w * 0.62, dy = press * 2;
+        g.fillStyle = '#2f8f45'; g.beginPath(); g.roundRect(px - w / 2, py - hh / 2 + 2.5, w, hh, hh * 0.3); g.fill();
+        g.fillStyle = '#5ccf6e'; g.strokeStyle = '#2f8f45'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(px - w / 2, py - hh / 2 + dy, w, hh, hh * 0.3); g.fill(); g.stroke();
+        g.fillStyle = '#fff'; g.beginPath(); g.moveTo(px - hh * 0.22, py - hh * 0.28 + dy); g.lineTo(px + hh * 0.32, py + dy); g.lineTo(px - hh * 0.22, py + hh * 0.28 + dy); g.closePath(); g.fill();
+      },
+      // 「不行」的記號（擋在那一格上）
+      no(px, py, r) { g.save(); g.strokeStyle = '#e8504a'; g.lineWidth = r * 0.22; g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.arc(px, py, r, 0, 7); g.fill(); g.stroke(); g.beginPath(); g.moveTo(px - r * 0.7, py + r * 0.7); g.lineTo(px + r * 0.7, py - r * 0.7); g.stroke(); g.restore(); },
+      emoji: (ch, px, py, size) => H.emoji(ch, px, py, size),
+    };
+    fn(S);
+  }, g);
+}
+const hk = (H, a, b) => H.still ? 1 : Math.max(0, Math.min(1, (H.p - a) / (b - a)));      // 這一輪在 a～b 之間的進度（等速）
+// ---- 圖解用的小關卡（和真的關卡一樣的寫法） ----
+const HW = {
+  start: { map: ['....', '..T.', 'f...'], s: [[0, 0, 'E']], t: [[3, 2, 'W']] },
+  fix: { map: ['.-..', 'T..f'], s: [[0, 0, 'E']], t: [[3, 0, 'W']] },
+  pick: { th: 'farm', map: ['....', '....', '.T.f'], s: [[0, 1, 'E']], t: [[3, 1, 'W']], p: [[2, 1, -1, 'bunny']] },
+  color: { th: 'town', map: ['....', '....', 'f.T.'], s: [[0, 1, 'E']], st: [[1, 1, 'h', 1], [3, 1, 'h', 0]] },
+  bridge: { map: ['.~.', '.~.', '.~f'], s: [[0, 1, 'E']], t: [[2, 1, 'W']] },
+  switch: { th: 'town', map: ['.r-.', '..-T'], s: [[0, 1, 'E']], t: [[3, 0, 'W']], sw: [[1, 1, 'W', 'E', 'N']] },
+  tunnel: { th: 'snow', map: ['.MM.', '.MM.', '.MM.'], s: [[0, 0, 'E']], t: [[3, 2, 'W']], tu: [[1, 0, 'W', 2, 2, 'E']] },
+  loop: { th: 'night', map: ['...', '.T.', '...'], s: [[0, 1, 'N', 0, 1]], p: [[2, 1, -1, 'duck']] },
+  two: { th: 'city', map: ['....', 'TfTT', '....'], s: [[0, 0, 'E', 0], [0, 2, 'E', 1]], t: [[3, 0, 'W', 0], [3, 2, 'W', 1]] },
+  count: { th: 'autumn', map: ['....', '.T..'], s: [[0, 0, 'E']], t: [[3, 0, 'W']] },
+  cross: { map: ['...', '...', 'f..'], s: [[0, 1, 'E', 0], [1, 0, 'S', 1]], t: [[2, 1, 'W', 0], [1, 2, 'N', 1]] },
+  cargo: { th: 'farm', map: ['....', '....', 'w.ww'], s: [[0, 1, 'E']], st: [[3, 1, 'h', 0, 'apple']], p: [[1, 1, 0, 'apple']] },
+  gate: { th: 'farm', map: ['..F.', '....', '..F.'], s: [[0, 1, 'E']], t: [[3, 1, 'W']], kb: [[1, 1]], g: [[2, 1, 'h', 0]] },
+  draw: { th: 'beach', map: ['.S.', '.S.', '.S.'], s: [[0, 1, 'E']], t: [[2, 1, 'W']], db: [[1, 1, 'h']] },
+  chain: { th: 'town', map: ['....', '....', 'T..h'], s: [[0, 1, 'E']], st: [[2, 1, 'h', 1, 'log'], [3, 1, 'h', 2, 'toy']] },
+  grand: { th: 'beach', map: ['..FS.', '...S.', '..FS.'], s: [[0, 1, 'E']], t: [[4, 1, 'W']], kb: [[1, 1]], g: [[2, 1, 'h', 0]], db: [[3, 1, 'h']] },
+  turn: { map: ['....', 'T.f.'], s: [[0, 0, 'E']], st: [[1, 0, 'h', 0]], p: [[2, 0, 0, 'bunny']], tt: [[3, 0, 'W']] },
+  signal: { th: 'town', map: ['....', '..+.', '....'], s: [[0, 1, 'E', 0], [2, 0, 'S', 1]], t: [[3, 1, 'W', 0], [2, 2, 'N', 1]], sg: [[1, 1, 'h']] },
+  free: { map: ['....', '.T..', '....'], s: [[0, 2, 'E']], st: [[2, 0, 'v', 0]], p: [[2, 0, 0, 'bunny']] },
+  seat: { th: 'farm', map: ['...', '.T.', '...'], s: [[0, 1, 'N', 0, 1]], p: [[1, 0, -1, 'bunny'], [2, 1, -1, 'duck']] },
+};
+const LOOP3 = [[0, 1], [0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1]], LOOP3T = '0.0.c1 1.0.s1 2.0.c2 2.1.s0 2.2.c3 1.2.s1 0.2.c0';
+// 一般的一格：火車沿著路從 u0 開到 u1（在這一輪的 a～b 之間）
+const hRun = (S, cells, d0, u0, u1, a = 0.1, b = 0.85, o = {}) => { const P = hwPath(S, cells, d0), u = u0 + (u1 - u0) * hk(S.H, a, b); S.train(P, u, o); return { P, u }; };
+// 鋪鐵軌：手指沿著 pts 畫，鐵軌一塊一塊跟著出現
+const hDraw = (S, list, pts, a = 0.12, b = 0.7) => {
+  const n = tok(list).length, m = hk(S.H, a, b) * n, k = Math.ceil(m);
+  S.lay(list, k, k ? Math.min(1, (m - (k - 1)) * 2.5) : 1);
+  return () => S.H.drag(pts.map(([cx, cy]) => { const c = S.c(cx, cy); return [c.x, c.y]; }), { a, b });
+};
+const NEWS_HOW = {
+  curve: [
+    (g, H) => hscene(g, H, HW.start, S => { const hand = hDraw(S, '1.0.c2 1.1.s0 1.2.c0 2.2.s1', [[1, 0], [1, 1], [1, 2], [2, 2]]); S.houses(); S.train(hwPath(S, [[0, 0]], 'E'), 0.5, { st: 'idle' }); hand(); }),
+    (g, H) => hscene(g, H, HW.start, S => { S.lay('1.0.c2 1.1.s0 1.2.c0 2.2.s1'); S.houses(); hRun(S, [[0, 0], [1, 0], [1, 1], [1, 2], [2, 2], [3, 2]], 'E', 0.5, 5.5); }),
+    '⭐'],
+  fix: [
+    (g, H) => hscene(g, H, HW.fix, S => { S.lay('2.0.s1', 1, 1, { x: 2, y: 0, a: -Math.PI / 2 * (1 - hk(H, 0.4, 0.58)) }); S.houses(); S.train(hwPath(S, [[0, 0]], 'E'), 0.5, { st: 'idle' }); const c = S.c(2, 0); H.tap(c.x, c.y, { at: 0.35 }); }),
+    (g, H) => hscene(g, H, HW.fix, S => { S.lay('2.0.s1'); S.houses(); hRun(S, [[0, 0], [1, 0], [2, 0], [3, 0]], 'E', 0.5, 3.5); }),
+    '⭐'],
+  pick: [
+    (g, H) => hscene(g, H, HW.pick, S => {
+      S.lay('1.1.s1 2.1.s1'); S.houses();
+      const P = hwPath(S, [[0, 1], [1, 1], [2, 1], [3, 1]], 'E'), u = 0.5 + 2 * hk(H, 0.05, 0.45), f = hk(H, 0.5, 0.75), w = { x: S.c(2, 1).x - S.s * 0.27, y: S.c(2, 1).y - S.s * 0.24 };
+      S.train(P, u, { riders: f >= 1 ? [{ an: 'bunny', col: -1 }] : [] });
+      if (f <= 0) S.friend(w, 'bunny', -1, { wave: true }); else if (f < 1) S.hop(w, S.seat(P, u), f, 'bunny', -1);
+    }),
+    (g, H) => hscene(g, H, HW.pick, S => { S.lay('1.1.s1 2.1.s1'); S.houses(); const k = hk(H, 0.05, 0.6); hRun(S, [[0, 1], [1, 1], [2, 1], [3, 1]], 'E', 2.5, 3.5, 0.05, 0.6, { riders: [{ an: 'bunny', col: -1 }], mood: k >= 1 ? 'yay' : 'happy' }); }),
+    '⭐'],
+  color: [
+    (g, H) => hscene(g, H, HW.color, S => {
+      S.lay('2.1.s1'); S.houses();
+      const P = hwPath(S, [[0, 1], [1, 1], [2, 1], [3, 1]], 'E'), u = 0.5 + 3 * hk(H, 0.05, 0.6), f = hk(H, 0.62, 0.85), spot = stationSpot(S.i(3, 1), false);
+      S.train(P, u, { riders: f > 0 ? [] : [{ an: 'bear', col: 0 }] });
+      if (f > 0 && f < 1) S.hop(S.seat(P, u), spot, f, 'bear', 0); else if (f >= 1) S.friend(spot, 'bear', 0, { happy: true, pad: false });
+    }),
+    '⭐'],
+  bridge: [
+    (g, H) => hscene(g, H, HW.bridge, S => { const hand = hDraw(S, '1.1.s1', [[0.6, 1], [1.4, 1]], 0.2, 0.55); S.houses(); S.train(hwPath(S, [[0, 1]], 'E'), 0.5, { st: 'idle' }); hand(); }),
+    (g, H) => hscene(g, H, HW.bridge, S => { S.lay('1.1.s1'); S.houses(); S.train(hwPath(S, [[0, 1]], 'E'), 0.5, { st: 'idle' }); const c = S.c(1, 2); drawTrack(g, c.x, c.y, S.s, { k: 'c', r: 3 }, 'ghost', true); if (hk(H, 0.4, 0.45) >= 1) S.no(c.x, c.y, S.s * 0.32); H.tap(c.x, c.y, { at: 0.35 }); }),
+    (g, H) => hscene(g, H, HW.bridge, S => { S.lay('1.1.s1'); S.houses(); hRun(S, [[0, 1], [1, 1], [2, 1]], 'E', 0.5, 2.5); }),
+    '⭐'],
+  switch: [
+    (g, H) => hscene(g, H, HW.switch, S => { S.houses(); const sg = S.sw(1, 1, hk(H, 0.38, 0.4) >= 1 ? 1 : 0); S.train(hwPath(S, [[0, 1]], 'E'), 0.5, { st: 'idle' }); H.tap(sg.x, sg.y, { at: 0.35 }); }),
+    (g, H) => hscene(g, H, HW.switch, S => { S.houses(); S.sw(1, 1, 1); hRun(S, [[0, 1], [1, 1], [1, 0], [2, 0], [3, 0]], 'E', 0.5, 4.5); }),
+    '⭐'],
+  tunnel: [
+    (g, H) => hscene(g, H, HW.tunnel, S => { S.houses(); hRun(S, [[0, 0], [1, 0], [2, 0]], 'E', 0.5, 2.6, 0.1, 0.8, { wag: 1 }); S.over(); }),
+    (g, H) => hscene(g, H, HW.tunnel, S => { S.houses(); hRun(S, [[2, 2], [3, 2]], 'E', -0.6, 1.5, 0.1, 0.8); S.over(); }),
+    '⭐'],
+  loop: [
+    (g, H) => hscene(g, H, HW.loop, S => {
+      S.lay(LOOP3T); S.houses();
+      const P = hwPath(S, LOOP3, 'N'), u = 0.5 + 4.3 * hk(H, 0.05, 0.7), f = Math.max(0, Math.min(1, (u - 4.5) / 0.3)), w = waitPos(L.P[0]);
+      S.train(P, u, { riders: f >= 1 ? [{ an: 'duck', col: -1 }] : [] });
+      if (f <= 0) S.friend(w, 'duck', -1, { wave: true }); else if (f < 1) S.hop(w, S.seat(P, u), f, 'duck', -1);
+    }),
+    (g, H) => hscene(g, H, HW.loop, S => {
+      S.lay(LOOP3T); S.houses();
+      const P = hwPath(S, LOOP3, 'N'), u = 4.8 + 3.7 * hk(H, 0.05, 0.6), f = hk(H, 0.62, 0.85), spot = stationSpot(S.i(0, 1), false);
+      S.train(P, u, { riders: f > 0 ? [] : [{ an: 'duck', col: -1 }] });
+      if (f > 0 && f < 1) S.hop(S.seat(P, u), spot, f, 'duck', -1); else if (f >= 1) S.friend(spot, 'duck', -1, { happy: true, pad: false });
+    }),
+    '⭐'],
+  two: [
+    (g, H) => hscene(g, H, HW.two, S => { S.lay('1.0.s1 2.0.s1 1.2.s1 2.2.s1'); S.houses(); hRun(S, [[0, 0], [1, 0], [2, 0], [3, 0]], 'E', 0.5, 3.5, 0.1, 0.75); hRun(S, [[0, 2], [1, 2], [2, 2], [3, 2]], 'E', 0.5, 3.5, 0.2, 0.85, { col: 1 }); }),
+    '⭐'],
+  count: [
+    (g, H) => hscene(g, H, HW.count, S => {
+      const k = hk(H, 0.15, 0.6), placed = k >= 1;
+      S.lay('1.0.s1 2.0.s1', placed ? 2 : 1); S.houses(); S.train(hwPath(S, [[0, 0]], 'E'), 0.5, { st: 'idle' });
+      const tx = 30, ty = 88, ts = 18, ic = pieceIcon('s', ts, TH());
+      g.drawImage(ic, tx - ts / 2 - 3, ty - ts / 2 - 3, ic.width / (cv._mgScale || 1), ic.height / (cv._mgScale || 1));
+      g.fillStyle = '#ff6a3d'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(tx + ts * 0.55, ty - ts * 0.5, 6.5, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = '#fff'; g.font = '900 9px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(placed ? '1' : '2', tx + ts * 0.55, ty - ts * 0.5 + 0.5);
+      const c = S.c(2, 0); if (k > 0 && k < 1) { const px = tx + (c.x - tx) * k, py = ty + (c.y - ty) * k; drawTrack(g, px, py, S.s * 0.8, { k: 's', r: 1 }, 'ghost'); }
+      H.drag([[tx, ty], [c.x, c.y]], { a: 0.15, b: 0.6 });
+    }),
+    (g, H) => hscene(g, H, HW.count, S => { S.lay('1.0.s1 2.0.s1'); S.houses(); hRun(S, [[0, 0], [1, 0], [2, 0], [3, 0]], 'E', 0.5, 3.5); }),
+    '⭐'],
+  cross: [
+    (g, H) => hscene(g, H, HW.cross, S => {
+      const k = hk(H, 0.15, 0.6); S.lay('1.1.' + (k >= 1 ? 'x0' : 's1')); S.houses();
+      S.train(hwPath(S, [[0, 1]], 'E'), 0.5, { st: 'idle' }); S.train(hwPath(S, [[1, 0]], 'S'), 0.5, { st: 'idle', col: 1 });
+      const a = S.c(1, 0.55), b = S.c(1, 1.45); H.drag([[a.x, a.y], [b.x, b.y]], { a: 0.15, b: 0.6 });
+    }),
+    (g, H) => hscene(g, H, HW.cross, S => { S.lay('1.1.x0'); S.houses(); hRun(S, [[1, 0], [1, 1], [1, 2]], 'S', 0.5, 2.5, 0.5, 0.9, { col: 1 }); hRun(S, [[0, 1], [1, 1], [2, 1]], 'E', 0.5, 2.5, 0.05, 0.45); }),
+    '⭐'],
+  cargo: [
+    (g, H) => hscene(g, H, HW.cargo, S => {
+      S.lay('2.1.s1'); S.houses();
+      const P = hwPath(S, [[0, 1], [1, 1], [2, 1], [3, 1]], 'E'), u = 0.5 + hk(H, 0.05, 0.3) + 2 * hk(H, 0.55, 0.85), f = hk(H, 0.32, 0.52), w = waitPos(L.P[0]);
+      S.train(P, u, { riders: f >= 1 ? [{ an: 'apple', col: 0 }] : [] });
+      if (f <= 0) S.friend(w, 'apple', 0, { pad: false }); else if (f < 1) S.hop(w, S.seat(P, u), f, 'apple', 0);
+    }),
+    (g, H) => hscene(g, H, HW.cargo, S => {
+      S.lay('2.1.s1'); S.houses();
+      const P = hwPath(S, [[0, 1], [1, 1], [2, 1], [3, 1]], 'E'), u = 3.5, f = hk(H, 0.15, 0.45), spot = stationSpot(S.i(3, 1), false);
+      S.train(P, u, { riders: f > 0 ? [] : [{ an: 'apple', col: 0 }], mood: f >= 1 ? 'yay' : 'happy', st: 'idle' });
+      if (f > 0 && f < 1) S.hop(S.seat(P, u), spot, f, 'apple', 0); else if (f >= 1) { S.emoji('🧃', spot.x + 2, spot.y - 6 - 4 * hk(H, 0.5, 0.7), 14); }
+    }),
+    '⭐'],
+  gate: [
+    (g, H) => hscene(g, H, HW.gate, S => {
+      S.houses(); const u = 0.5 + hk(H, 0.05, 0.4), on = u >= 1.45, open = hk(H, 0.45, 0.75);
+      S.world({ ps: [on ? -2 : -1], gate: { [S.i(2, 1)]: on ? open : 0 } }); S.train(hwPath(S, [[0, 1], [1, 1], [2, 1], [3, 1]], 'E'), u, { st: on ? 'idle' : 'run' });
+    }),
+    (g, H) => hscene(g, H, HW.gate, S => { S.houses(); S.world({ ps: [-2], gate: { [S.i(2, 1)]: 1 } }); hRun(S, [[0, 1], [1, 1], [2, 1], [3, 1]], 'E', 1.5, 3.5); }),
+    '⭐'],
+  draw: [
+    (g, H) => hscene(g, H, HW.draw, S => { S.houses(); const i = S.i(1, 1), c = S.c(1, 1); S.world({ db: { [i]: hk(H, 0.42, 0.75) } }); S.train(hwPath(S, [[0, 1]], 'E'), 0.5, { st: 'idle' }); H.tap(c.x + S.s * 0.32, c.y - S.s * 0.34, { at: 0.35 }); }),
+    (g, H) => hscene(g, H, HW.draw, S => { S.houses(); S.world({ db: { [S.i(1, 1)]: 1 } }); hRun(S, [[0, 1], [1, 1], [2, 1]], 'E', 0.5, 2.5); }),
+    '⭐'],
+  chain: [
+    (g, H) => hscene(g, H, HW.chain, S => {
+      S.lay('1.1.s1'); S.houses();
+      const P = hwPath(S, [[0, 1], [1, 1], [2, 1], [3, 1]], 'E'), u = 0.5 + 2 * hk(H, 0.05, 0.4), f = hk(H, 0.42, 0.62), spot = stationSpot(S.i(2, 1), false), z = hk(H, 0.66, 0.85);
+      S.train(P, u, { riders: f > 0 ? [] : [{ an: 'log', col: 1 }], st: u >= 2.5 ? 'idle' : 'run' });
+      if (f > 0 && f < 1) S.hop(S.seat(P, u), spot, f, 'log', 1);
+      if (z > 0) { g.save(); g.translate(spot.x, spot.y - S.s * 0.55); g.scale(z, z); drawItem(0, 0, S.s * 0.17, 'toy', 2, { crate: false }); g.restore(); H.spark(spot.x + S.s * 0.25, spot.y - S.s * 0.8, 4, z); }
+    }),
+    (g, H) => hscene(g, H, HW.chain, S => {
+      S.lay('1.1.s1'); S.houses();
+      const P = hwPath(S, [[0, 1], [1, 1], [2, 1], [3, 1]], 'E'), u = 2.5 + hk(H, 0.15, 0.5), f = hk(H, 0.55, 0.8), spot = stationSpot(S.i(3, 1), false);
+      S.train(P, u, { riders: f > 0 ? [] : [{ an: 'toy', col: 2 }] });
+      if (f > 0 && f < 1) S.hop(S.seat(P, u), spot, f, 'toy', 2); else if (f >= 1) H.spark(spot.x, spot.y - S.s * 0.3, 5);
+    }),
+    '⭐'],
+  grand: [
+    (g, H) => hscene(g, H, HW.grand, S => {
+      S.houses(); const u = 0.5 + 4 * hk(H, 0.05, 0.9), on = u >= 1.45;
+      S.world({ ps: [on ? -2 : -1], gate: { [S.i(2, 1)]: on ? Math.min(1, (u - 1.45) * 3) : 0 }, db: { [S.i(3, 1)]: 1 } });
+      S.train(hwPath(S, [[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]], 'E'), u);
+    }),
+    '⭐'],
+  turn: [
+    (g, H) => hscene(g, H, HW.turn, S => {
+      S.lay('2.0.s1'); S.houses(); S.world();
+      const P = hwPath(S, [[0, 0], [1, 0], [2, 0], [3, 0]], 'E'), u = 0.5 + 3 * hk(H, 0.05, 0.75), f = Math.max(0, Math.min(1, (u - 2.5) / 0.3)), w = waitPos(L.P[0]);
+      S.train(P, u, { riders: f >= 1 ? [{ an: 'bunny', col: 0 }] : [] });
+      if (f <= 0) S.friend(w, 'bunny', 0, { wave: true }); else if (f < 1) S.hop(w, S.seat(P, u), f, 'bunny', 0);
+    }),
+    (g, H) => hscene(g, H, HW.turn, S => {
+      S.lay('2.0.s1'); S.houses(); S.world();
+      const sp = hk(H, 0.05, 0.35), back = hk(H, 0.4, 0.75), f = hk(H, 0.78, 0.95), ctr = S.c(3, 0), spot = stationSpot(S.i(1, 0), false);
+      const Pin = hwPath(S, [[0, 0], [1, 0], [2, 0], [3, 0]], 'E'), Pout = hwPath(S, [[3, 0], [2, 0], [1, 0], [0, 0]], 'W');
+      if (back <= 0) {
+        // 在轉車台上轉半圈：整列火車繞著轉車台的中心轉
+        const an = sp * Math.PI, rot = p => { const dx = p.x - ctr.x, dy = p.y - ctr.y; return { x: ctr.x + dx * Math.cos(an) - dy * Math.sin(an), y: ctr.y + dx * Math.sin(an) + dy * Math.cos(an), a: p.a + an }; };
+        S.train(Pin, 3.5, { head: rot(Pin(3.5)), cars: [rot(Pin(3.5 - CAR))], riders: [{ an: 'bunny', col: 0 }], mood: 'wow' });
+      } else {
+        const u = 0.5 + 1.95 * back; S.train(Pout, u, { riders: f > 0 ? [] : [{ an: 'bunny', col: 0 }] });
+        if (f > 0 && f < 1) S.hop(S.seat(Pout, u), spot, f, 'bunny', 0); else if (f >= 1) S.friend(spot, 'bunny', 0, { happy: true, pad: false });
+      }
+    }),
+    '⭐'],
+  signal: [
+    (g, H) => hscene(g, H, HW.signal, S => { S.houses(); S.world({ sig: {} }); hRun(S, [[2, 0], [2, 1], [2, 2]], 'S', 0.5, 2.5, 0.1, 0.85, { col: 1 }); S.train(hwPath(S, [[0, 1]], 'E'), 0.5, { st: 'idle' }); S.signals(); }),
+    (g, H) => hscene(g, H, HW.signal, S => {
+      S.houses(); const on = hk(H, 0.3, 0.32) >= 1; S.world({ sig: { [S.i(1, 1)]: on ? 1 : 0 } });
+      S.train(hwPath(S, [[2, 2]], 'S'), 0.5, { st: 'idle', col: 1 }); hRun(S, [[0, 1], [1, 1], [2, 1], [3, 1]], 'E', 0.5, 3.5, 0.4, 0.92); S.signals();
+      const c = S.c(1, 1); H.tap(c.x + S.s * 0.27, c.y - S.s * 0.3, { at: 0.28 });
+    }),
+    '⭐'],
+  free: [
+    (g, H) => hscene(g, H, HW.free, S => { const hand = hDraw(S, '1.2.s1 2.2.c3 2.1.s0', [[1, 2], [2, 2], [2, 1]], 0.15, 0.6); S.houses(); S.train(hwPath(S, [[0, 2]], 'E'), 0.5, { st: 'idle' }); S.friend(stationSpot(S.i(2, 0), true), 'bunny', 0, { pad: false, wave: true }); hand(); }),
+    (g, H) => hscene(g, H, HW.free, S => {
+      S.lay('1.2.s1 2.2.c3 2.1.s0'); S.houses();
+      const P = hwPath(S, [[0, 2], [1, 2], [2, 2], [2, 1], [2, 0]], 'E'), u = 0.5 + 4 * hk(H, 0.05, 0.6), f = Math.max(0, Math.min(1, (u - 4.4) / 0.1)) * hk(H, 0.6, 0.8), w = stationSpot(S.i(2, 0), true);
+      S.train(P, u, { riders: f >= 1 ? [{ an: 'bunny', col: 0 }] : [] });
+      if (f <= 0) S.friend(w, 'bunny', 0, { pad: false, wave: true }); else if (f < 1) S.hop(w, S.seat(P, u), f, 'bunny', 0);
+    }),
+    '😀'],
+  // 🚃 座位不夠：只有一個座位，坐滿了別的朋友要等下一圈
+  seat: [
+    (g, H) => hscene(g, H, HW.seat, S => {
+      S.lay(LOOP3T); S.houses();
+      const P = hwPath(S, LOOP3, 'N'), u = H.still ? 4.6 : 0.5 + 8 * hk(H, 0.05, 0.92), wb = waitPos(L.P[0]), wd = waitPos(L.P[1]), home = stationSpot(S.i(0, 1), false);
+      const fb = Math.max(0, Math.min(1, (u - 2.5) / 0.35)), fo = Math.max(0, Math.min(1, (u - 8.15) / 0.35)), sh = H.still ? 0.2 : u > 4.4 && u < 5.6 ? Math.sin((u - 4.4) * 16) * 0.3 : 0;    // 靜止圖停在小鴨坐不下、搖頭的那一刻
+      S.train(P, u, { riders: fb >= 1 && fo <= 0 ? [{ an: 'bunny', col: -1 }] : [], seats: 1 });
+      if (fb <= 0) S.friend(wb, 'bunny', -1, { wave: true }); else if (fb < 1) S.hop(wb, S.seat(P, u), fb, 'bunny', -1);
+      if (fo > 0 && fo < 1) S.hop(S.seat(P, u), home, fo, 'bunny', -1); else if (fo >= 1) S.friend(home, 'bunny', -1, { happy: true, pad: false });
+      S.friend(wd, 'duck', -1, { rot: sh });
+      if (sh) S.no(wd.x + S.s * 0.24, wd.y - S.s * 0.24, S.s * 0.11);
+    }),
+    (g, H) => hscene(g, H, HW.seat, S => {
+      S.lay(LOOP3T); S.houses();
+      const P = hwPath(S, LOOP3, 'N'), u = 2.6 + 2 * hk(H, 0.05, 0.5), f = Math.max(0, Math.min(1, (u - 4.45) / 0.15)) * hk(H, 0.5, 0.75), wd = waitPos(L.P[1]);
+      S.friend(stationSpot(S.i(0, 1), false), 'bunny', -1, { happy: true, pad: false });
+      S.train(P, u, { riders: f >= 1 ? [{ an: 'duck', col: -1 }] : [], seats: 1, mood: f >= 1 ? 'yay' : 'happy' });
+      if (f <= 0) S.friend(wd, 'duck', -1, { wave: true }); else if (f < 1) S.hop(wd, S.seat(P, u), f, 'duck', -1);
+    }),
+    '⭐'],
+};
+// 開始畫面：畫一條線鋪鐵軌 ➜ 點一下轉方向 ➜ 按 ▶️ 出發 ➜ ⭐
+const HOW = [
+  (g, H) => hscene(g, H, HW.start, S => { const hand = hDraw(S, '1.0.c2 1.1.s0 1.2.c0 2.2.s1', [[1, 0], [1, 1], [1, 2], [2, 2]]); S.houses(); S.train(hwPath(S, [[0, 0]], 'E'), 0.5, { st: 'idle' }); hand(); }),
+  (g, H) => hscene(g, H, HW.start, S => { S.lay('1.0.c2 1.1.s0 1.2.c0 2.2.s1', 9, 1, { x: 1, y: 2, a: -Math.PI / 2 * (1 - hk(H, 0.4, 0.58)) }); S.houses(); S.train(hwPath(S, [[0, 0]], 'E'), 0.5, { st: 'idle' }); const c = S.c(1, 2); H.tap(c.x, c.y, { at: 0.35 }); }),
+  (g, H) => hscene(g, H, HW.start, S => { S.lay('1.0.c2 1.1.s0 1.2.c0 2.2.s1'); S.houses(); hRun(S, [[0, 0], [1, 0], [1, 1], [1, 2], [2, 2], [3, 2]], 'E', 0.5, 5.5, 0.3, 0.92); const pr = hk(H, 0.18, 0.2) >= 1 && hk(H, 0.3, 0.32) < 1 ? 1 : 0; S.go(84, 89, 22, pr); H.tap(84, 89, { at: 0.2 }); }),
+  '⭐'];
+
 // ---------- menu ----------
 function menu() {
   state = 'menu';
   if (!L) { def = lvDef(1); L = buildLevel(def); layout(); resetTrains(); }
   MG.choose({
-    id: 'train', title: '火車軌道',
+    id: 'train', title: '火車軌道', how: HOW,
     html: `<p>幫噗噗的小火車蓋鐵路！手指在草地上<b>畫一條線</b>就會鋪好鐵軌，點一下軌道可以<b>轉方向</b>。蓋好按 ▶️，小火車就嘟嘟嘟出發！</p>` +
-      `<p>載小動物、送貨物到商店、按按鈕開柵門、放下吊橋、穿山洞、扳轉轍器、兩列火車一起開，還有會讓火車掉頭的 🔄 轉車台和要等一等的 🚦 紅綠燈……每一關都有不一樣的風景：農場、小鎮、海邊、雪地、城市、晚上。沿路還有 ⭐ 星星可以撿！每一關都有好幾張地圖，按 🔀「換一題」就能換一張再玩。開不過去也沒關係，修一修再出發，不會失敗 ^_^</p>`,
+      `<p>載小動物、送貨物到商店、按按鈕開柵門、放下吊橋、穿山洞、扳轉轍器、兩列火車一起開，還有會讓火車掉頭的 🔄 轉車台、要等一等的 🚦 紅綠燈和座位不夠、要一個一個載的 🚃 小火車……每一關都有不一樣的風景：農場、小鎮、海邊、雪地、城市、晚上。沿路還有 ⭐ 星星可以撿！每一關都有好幾張地圖，按 🔀「換一題」就能換一張再玩。開不過去也沒關係，修一修再出發，不會失敗 ^_^</p>`,
     modes: [{ id: 'slow', label: '🐢 慢慢開', sub: '火車開慢一點' }, { id: 'fast', label: '🐇 快快開', sub: '火車開快一點' }],
     modesTitle: '火車開多快？',
     levels: {
-      count: LEVELS.length, max: LEVELS.length,
+      count: LEVELS.length, max: LEVELS.length, fresh: n => n > 46,          // 第 47 關起（🚃 座位不夠）沒玩過的有 🆕 紅點
       label: n => `${n}（${lvDef(n).nm}${done.has(n) ? ' ✓' : ''}）`,
       short: n => `${n}${MARK[lvDef(n).k] || ''}${done.has(n) && n !== FREE ? '<small>✓</small>' : ''}`,
     },
@@ -3072,7 +3502,7 @@ function menu() {
     start: (m, lv) => { mode = m; startLevel(lv); },
   });
 }
-const MARK = { fix: '🔧', pick: '🐰', color: '🎨', bridge: '🌉', switch: '🔀', tunnel: '⛰️', loop: '🔁', two: '🚂', count: '🧮', cross: '✚', free: '🏗️', cargo: '📦', gate: '🚧', draw: '⛵', chain: '📜', grand: '🎉', turn: '🔄', signal: '🚦' };
+const MARK = { fix: '🔧', pick: '🐰', color: '🎨', bridge: '🌉', switch: '🔀', tunnel: '⛰️', loop: '🔁', two: '🚂', count: '🧮', cross: '✚', free: '🏗️', cargo: '📦', gate: '🚧', draw: '⛵', chain: '📜', grand: '🎉', turn: '🔄', signal: '🚦', seat: '🚃' };
 
 window.TRT = {
   get state() { return state; }, get level() { return level; }, get mode() { return mode; },
@@ -3120,7 +3550,7 @@ MG.loop(dt => {
   if (L && state !== 'menu') {
     for (const T of trains) { moveTrain(T, dt); if (T.bump > 0) T.bump -= dt; if (T.toot > 0) T.toot -= dt; if (T.st !== 'run' && !inTunnel(T) && (T.ip -= dt) <= 0) { T.ip = 1.1; puff(T, 0.7); } }
     crashCheck();
-    if (state === 'play') freeSpawn(dt);
+    if (state === 'play' && !MG.panelOpen()) freeSpawn(dt);
   }
   stuckAt = stuckAt.filter(s => s.t < 30);
   if (L && state !== 'menu') stepWorld(dt);
