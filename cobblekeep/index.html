@@ -57,6 +57,8 @@
   #flash{position:fixed;inset:0;pointer-events:none;z-index:1;opacity:0;background:rgba(255,236,140,.6)}
   #mini{position:fixed;right:calc(14px + env(safe-area-inset-right,0px));top:calc(12px + env(safe-area-inset-top,0px));border-radius:14px;background:rgba(255,250,243,.82);box-shadow:0 6px 18px rgba(67,39,95,.18);pointer-events:none;z-index:1}
   body.touch #mini{top:calc(66px + env(safe-area-inset-top,0px))}
+  /* phone held sideways: the map sits left of the buttons instead of behind SWAP and 180° */
+  @media (max-height:460px){body.touch #mini{top:calc(12px + env(safe-area-inset-top,0px));right:calc(176px + env(safe-area-inset-right,0px))}}
   #hint{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);font-family:var(--round);font-weight:600;color:#fff;background:rgba(67,39,95,.55);padding:6px 14px;border-radius:12px;pointer-events:none;z-index:1}
   #rush{position:fixed;left:50%;top:calc(52px + env(safe-area-inset-top,0px));transform:translateX(-50%);font-family:var(--round);font-weight:700;font-size:16px;color:#fff;padding:6px 16px;border-radius:999px;background:linear-gradient(90deg,#ff6fae,#ffb03f,#7fd8ff,#a274ff);box-shadow:0 4px 14px rgba(255,111,174,.5);pointer-events:none;z-index:1;animation:rushp 1s ease-in-out infinite alternate}
   @keyframes rushp{from{transform:translateX(-50%) scale(1)}to{transform:translateX(-50%) scale(1.06)}}
@@ -137,7 +139,8 @@
   .pnl{background:linear-gradient(180deg,rgba(42,31,56,.86),rgba(20,14,28,.86));border:1.5px solid rgba(232,193,114,.55);border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,236,190,.15)}
   .pnl b{color:#fff4dc;font-family:"Cinzel",Georgia,serif;font-weight:700;text-shadow:0 2px 0 rgba(0,0,0,.4)}
   .pnl span{color:var(--gold);font-family:var(--body);letter-spacing:.14em}
-  body.zh .pnl span{letter-spacing:.2em}
+  body.zh .pnl span{letter-spacing:.2em;white-space:nowrap}
+  @media (max-width:480px){body.zh .pnl span{letter-spacing:0;font-size:8px}}
   .pnl.hp b.low{color:#ff6a6a}
   .pnl.sh b{color:#9fd4ff}
   .pnl.pil b{color:#9ff4ff}
@@ -203,6 +206,16 @@
   #knob{background:linear-gradient(180deg,#f8dc98,#c08a36)}
   #stickHint{border-color:rgba(232,193,114,.7);background:rgba(20,14,28,.25);font-family:var(--round)}
   #lookHint{background:rgba(20,14,28,.55);border-color:rgba(232,193,114,.6);font-family:var(--body)}
+  /* 會動的圖解（how.js、howto.js）：標題和暫停畫面，只有觸控裝置看得到 */
+  .howrows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px;width:100%}
+  .howrow{border:1.5px solid rgba(232,193,114,.35);border-radius:12px;background:rgba(0,0,0,.25);padding:8px}
+  .howrow p{margin:6px 0 0;font-size:12.5px;line-height:1.35;font-weight:700;color:var(--ink-2);text-align:center}
+  .how{display:flex;align-items:center;justify-content:center;gap:5px}
+  .how canvas{flex:0 1 104px;min-width:0;width:104px;aspect-ratio:1;border-radius:10px;display:block}
+  .how i{font-style:normal;color:var(--gold);font-size:15px;flex:none}
+  body.lesson #lookHint{display:none}
+  @media (orientation:portrait){#lesson{--ls-top:26%}}
+  #tToy{font-size:12px}
   /* story panels */
   #story{position:fixed;inset:0;z-index:6;background:#0b0710;cursor:pointer;overflow:hidden;-webkit-user-select:none;user-select:none}
   #story .sp-art{position:absolute;inset:0;animation:spz 14s ease-out both}
@@ -283,6 +296,9 @@
 <div id="story" hidden></div>
 <div id="loading">Loading Cobble Keep…</div>
 
+<script src="how.js"></script>
+<script src="lesson.js"></script>
+<script src="howto.js"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -2438,7 +2454,7 @@ TZ.addEventListener('touchmove', e => {
       const mag = Math.min(1, m / R), dz = mag < .15 ? 0 : (mag - .15) / .85;
       tmove.x = m ? dx / Math.min(m, R) * dz : 0; tmove.y = m ? dy / Math.min(m, R) * dz : 0;
     } else if (t.identifier === lookId || t.identifier === fireId) {
-      touchTurn += (t.clientX - lookX) * Math.PI / (innerWidth * .55) * TSET.turn; lookX = t.clientX;
+      touchTurn += (t.clientX - lookX) * Math.PI / (innerWidth * .55) * TSET.turn; if (t.identifier === lookId) lookSum += Math.abs(t.clientX - lookX); lookX = t.clientX;
       if (t.identifier === lookId) LOOKHINT.classList.add('off');
     }
   }
@@ -3131,7 +3147,7 @@ function tickMsgs(dt) {
   if (ch || n !== msgs.length) $('msgs').innerHTML = msgs.map((m, i) => `<div class="toast${i ? ' old' : ''}${m.life < .5 ? ' out' : ''}">${m.t}</div>`).join('');
 }
 function drawMap() {
-  const c = $('mini'), s = Math.max(3, Math.floor(Math.min(220, innerWidth * .32) / MW)), W = MW * s + 16, H = MH * s + 16;
+  const c = $('mini'), s = Math.max(3, Math.floor(Math.min(Math.min(220, innerWidth * .32) / MW, touchMode && innerHeight <= 460 ? innerHeight * .44 / MH : 99))), W = MW * s + 16, H = MH * s + 16;
   if (c.width !== W * 2) { c.width = W * 2; c.height = H * 2; c.style.width = W + 'px'; c.style.height = H + 'px'; }
   const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, W, H);
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
@@ -3538,6 +3554,21 @@ function beginStage(i, L) {
   flow = null; time = 0; mStep = 0; msgs = []; $('msgs').innerHTML = ''; Object.keys(HUDC).forEach(k => delete HUDC[k]); bannerT = 0; $('bossIntro').hidden = true;
   say(t('stageSay', { n: i + 1, name: stName(i) })); setTimeout(() => { if (state === 'play' && SI === i) say(stTip(i)); }, 1400);
   state = 'play'; ov.hidden = true; showUI(true); resetTouch(); goFullscreen(); tryLock(); last = performance.now();
+  firstLesson();
+}
+// 第一次用手指玩：走路、轉頭、開火的手勢示範（howto.js）。存檔 cobblekeep.how = { n: 看過幾次, ok: 做到哪幾步 }；
+// 都做到了、按了跳過、看過兩次，或以前就過過關的舊存檔，都不再出現。
+let lookSum = 0;
+function firstLesson() {
+  Lesson.stop(); document.body.classList.remove('lesson');
+  let seen = null; try { seen = JSON.parse(localStorage.getItem('cobblekeep.how')); } catch (e) { }
+  seen = seen || { n: Object.values(records).some(r => r && r.cleared) ? 2 : 0, ok: [] };
+  if (!touchMode || !Lesson.finger || pad.on || seen.n >= 2) return;
+  document.body.classList.add('lesson');
+  HowTo.lesson({
+    inp: () => ({ move: Math.hypot(tmove.x, tmove.y), look: lookSum }), when: () => state === 'play' && !player.dead && !pad.on,
+    end(ok, skipped) { document.body.classList.remove('lesson'); try { localStorage.setItem('cobblekeep.how', JSON.stringify({ n: skipped || ok.length === 3 ? 2 : seen.n + 1, ok })); } catch (e) { } },
+  });
 }
 // start a stage from a menu: a new chapter opens with its story panel (the very first time, with the prologue too)
 function startStage(i, L) {
@@ -3558,7 +3589,8 @@ function settingsHTML() {
     <span>${t('autofire')}</span><div class="seg">${seg('autofire', true, t('on'))}${seg('autofire', false, t('off'))}</div></div>
     <p class="sub tdesc" style="font-size:13px;max-width:46ch">${t(TSET.scheme === 'easy' ? 'easyDesc' : 'dualDesc')}</p>`;
 }
-function bindSettings(rerender) { card.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { const [k, v] = b.dataset.set.split(':'); TSET[k] = k === 'scheme' ? v : k === 'turn' ? +v : v === 'true'; saveTS(); updateHints(); rerender(); }); }
+function howBox() { const b = $('howBox'); if (b) { b.replaceChildren(HowTo.rows(LANG)); HowStrip.wake(); } }
+function bindSettings(rerender) { howBox(); card.querySelectorAll('[data-set]').forEach(b => b.onclick = () => { const [k, v] = b.dataset.set.split(':'); TSET[k] = k === 'scheme' ? v : k === 'turn' ? +v : v === 'true'; saveTS(); updateHints(); rerender(); }); }
 function pause() {
   if (state !== 'play') return; state = 'paused'; mouseDown = false; resetTouch();
   if (document.pointerLockElement) document.exitPointerLock();
@@ -3570,7 +3602,7 @@ function pauseCard() {
     $('quit').onclick = titleScreen; $('restart').onclick = () => beginHorde(SI); bindSettings(pauseCard); return; }
   showCard(`<div class="eyebrow">${t('paused', { n: SI + 1 })}</div><h1>${stName(SI)}</h1>
     <p class="sub">${t('foes')} ${stats.kills}/${stats.killsT} · ${t('treasure')} ${stats.items}/${stats.itemsT}${pillars.length ? ` · ${t('pillars')} ${stats.pillars}/${pillars.length}` : ''} · ${fmt(stats.time)}</p>
-    <button id="go" type="button">${t('resume')}</button>${settingsHTML()}<div class="row"><button id="restart" type="button" class="ghost">${t('restart')}</button><button id="quit" type="button" class="ghost">${t('select')}</button></div>`, resume);
+    <button id="go" type="button">${t('resume')}</button>${settingsHTML()}<div class="row"><button id="restart" type="button" class="ghost">${t('restart')}</button><button id="quit" type="button" class="ghost">${t('select')}</button></div>${touchMode ? '<div id="howBox" style="width:100%"></div>' : ''}`, resume);
   $('quit').onclick = titleScreen; $('restart').onclick = () => beginStage(stageStart.i, stageStart.L); bindSettings(pauseCard);
 }
 function stageClear() {
@@ -3665,6 +3697,7 @@ function applyLang() {
 }
 let titleTab = null;
 function titleScreen() {
+  Lesson.stop(); document.body.classList.remove('lesson');
   const wasPlaying = state !== 'title';
   state = 'title'; bannerT = 0; $('bossIntro').hidden = true;
   if (document.pointerLockElement) document.exitPointerLock();
@@ -3688,7 +3721,7 @@ function titleScreen() {
     ${tabs}${arenaTab ? `<p class="sub tdesc" style="font-size:13px;max-width:52ch">${t('hz.desc')}</p>` : ep === 2 ? `<p class="sub tdesc" style="font-size:13px;max-width:52ch">${t('ep2Note')}</p>` : ''}
     <div class="worlds">${arenaTab ? arenas : worlds}</div>
     <div class="tset"><span>${t('difficulty')}</span><div class="seg">${dseg}</div><span>${t('language')}</span><div class="seg"><button type="button" data-lang="zh" class="${LANG === 'zh' ? 'cur' : ''}">繁體中文</button><button type="button" data-lang="en" class="${LANG === 'en' ? 'cur' : ''}">English</button></div></div>
-    ${touchMode ? settingsHTML() : `<div class="keyshelp">${K.map((x, i) => i % 2 ? `<span>${x}</span>` : `<b>${x}</b>`).join('')}</div>`}
+    ${touchMode ? '<div id="howBox" style="width:100%"></div>' + settingsHTML() : `<div class="keyshelp">${K.map((x, i) => i % 2 ? `<span>${x}</span>` : `<b>${x}</b>`).join('')}</div>`}
     <p class="note">${t('starsNote')} ${total ? t('starsHave', { s: total, t: STAGES.length * 3 }) : ''} ${t('saved')}</p>`, arenaTab ? () => beginHorde(0) : () => startStage(cur, STAGES[cur].loadout));
   card.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { const i = +b.dataset.s; startStage(i, STAGES[i].loadout); });
   card.querySelectorAll('[data-h]').forEach(b => b.onclick = () => beginHorde(+b.dataset.h));

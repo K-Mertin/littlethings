@@ -359,12 +359,25 @@ function drawWeather(ctx,cs,now){
 // 地圖縮放（手機：＋／－按鈕或雙指縮放；放大後可左右拖曳地圖）
 // =====================================================================
 const ZOOMS=[1,1.5,2,2.5];
-let _zoomI=0; try{ _zoomI=Math.max(0,Math.min(ZOOMS.length-1,+(localStorage.getItem(SAVE+'zoom')||0))); }catch(_){}
+let _zoomI=0, _zoomAuto=true; try{ const z=localStorage.getItem(SAVE+'zoom'); _zoomAuto=z==null; _zoomI=Math.max(0,Math.min(ZOOMS.length-1,+(z||0))); }catch(_){}
+// 窄螢幕（手機直拿）又還沒自己調過縮放：放大到一格至少 36px，小朋友的手指才點得準；其他螢幕維持 100%
+function autoZoom(w){
+  if(!_zoomAuto||typeof innerWidth==='undefined') return;
+  let i=0; if(innerWidth<=520&&w>0&&G.W) while(i<ZOOMS.length-1&&w*ZOOMS[i]/G.W<36) i++;
+  if(i!==_zoomI){ _zoomI=i; zoomUi(); }
+}
+// 地圖放大、超出畫面時：把我方機體捲進來（我方回合開始時呼叫；已經看得到就不動）
+function mapFocus(){
+  const wrap=document.querySelector&&document.querySelector('.mapwrap'); if(!wrap||!(wrap.scrollWidth>wrap.clientWidth+2)) return;
+  const us=G.units.filter(u=>u.side==='P'&&!u.obj), at=u=>(u.x+.5)/G.W*wrap.scrollWidth, seen=u=>at(u)>wrap.scrollLeft+16&&at(u)<wrap.scrollLeft+wrap.clientWidth-16;
+  if(!us.length||us.every(seen)) return;
+  const u=us.find(q=>q.cid==='gang')||us[0]; wrap.scrollLeft=Math.max(0,at(u)-wrap.clientWidth/2); wrap.dataset.z='1';
+}
 function mapZoom(){ return ZOOMS[_zoomI]||1; }
 function setZoom(i){
   i=Math.max(0,Math.min(ZOOMS.length-1,i)); if(i===_zoomI) return;
   const wrap=document.querySelector('.mapwrap'), fx=wrap&&wrap.scrollWidth>wrap.clientWidth?(wrap.scrollLeft+wrap.clientWidth/2)/wrap.scrollWidth:.5;
-  _zoomI=i; try{ localStorage.setItem(SAVE+'zoom',String(i)); }catch(_){}
+  _zoomI=i; _zoomAuto=false; try{ localStorage.setItem(SAVE+'zoom',String(i)); }catch(_){}
   fitMap(); render(); zoomUi();
   if(wrap){ const was=wrap.dataset.z==='1', g=G.units.find(u=>u.cid==='gang'&&u.side==='P'), t=G.sel&&G.units.includes(G.sel)?G.sel:!was&&g?g:null;
     const f=t?(t.x+.5)/G.W:fx; wrap.scrollLeft=Math.max(0,f*wrap.scrollWidth-wrap.clientWidth/2); wrap.dataset.z=wrap.scrollWidth>wrap.clientWidth+2?'1':''; }
