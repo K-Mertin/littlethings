@@ -39,7 +39,7 @@
 ## 共用功能（`common.js`，全域 `TB`）
 - `TB.store`：localStorage，key 一律加前綴 `tb:`。
 - `TB.sfx(name)`：落子、吃子、翻牌、勝負等音效；`tb:muted` 靜音。
-- `TB.dialog()`／`TB.seg()`／`TB.segVal()`：新局對話框和分段按鈕。`TB.toast()` 小提示。
+- `TB.dialog()`／`TB.seg()`／`TB.segVal()`：新局對話框和分段按鈕（內容比畫面長時在對話框裡捲，按鈕固定在底部）。`TB.toast()` 小提示。
 - `TB.bump(game, key)`／`TB.stats(game)`：戰績，存 `tb:stats:<遊戲>`；有變動會延遲載入 `badges.js` 檢查成就並跳通知。
 - `TB.elo`：跟電腦下棋的等級分天梯。電腦最弱 600、最強 1900 分，用 Elo 公式更新，稱號從「新手」到「五段」；存 `tb:elo:<遊戲>`（`{ r, n, best }`）。
 - `TB.worker(fn)`：把電腦思考的函式丟進 Web Worker，不支援時退回主執行緒。
