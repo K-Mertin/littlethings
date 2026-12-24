@@ -578,7 +578,8 @@ const aiOpts = (o = {}) => ({ ...o, R: NR, K: KW });
 const nameOf = p => vsCpu ? (p === human ? '你' : '嘟嘟') : CN[p] + '噗噗';
 const cpuColor = () => 3 - human;
 const isBusy = () => clock < busyUntil;
-const humanTurn = () => state === 'play' && !result && turn > 0 && (!vsCpu || turn === human) && !isBusy() && !think && !(puz && puz.reply);
+// 說明視窗開著的時候不算輪到你（不然「停太久」的小手、⭐❗提示和謎題的跳跳提示，在說明後面就開始計時了）
+const humanTurn = () => state === 'play' && !result && turn > 0 && (!vsCpu || turn === human) && !isBusy() && !think && !(puz && puz.reply) && !MG.panelOpen();
 const cssScale = () => Math.max(0.1, (parseFloat(cv.style.width) || W) / W);
 const needConfirm = (pt) => pt !== 'mouse' && cs * cssScale() < 34;
 
@@ -743,15 +744,16 @@ function stoneSprite(col, rL, face = 'happy') {
   sprites.set(key, c);
   return c;
 }
-function drawStone(cx, cy, r, col, o = {}) {
-  const sp = stoneSprite(col, r, o.face), k = r / sp.R;
-  x.save(); x.translate(cx, cy + (o.dy || 0));
-  if (o.rot) x.rotate(o.rot);
-  x.scale(o.sx ?? 1, o.sy ?? 1);
-  if (o.a != null) x.globalAlpha = o.a;
-  if (o.ns) { const hh = Math.round(sp.S / 2 + sp.oy + sp.R * 0.6); x.drawImage(sp, 0, 0, sp.S, hh, -sp.S / 2 * k, -(sp.S / 2 + sp.oy) * k, sp.S * k, hh * k); }   // 飛在空中：不要把地上的影子一起帶走
-  else x.drawImage(sp, -sp.S / 2 * k, -(sp.S / 2 + sp.oy) * k, sp.S * k, sp.S * k);
-  x.restore();
+// g：畫在哪張畫布（預設是遊戲畫面；圖解的小格子也用它）；o.res：小圖用比較細的點陣圖
+function drawStone(cx, cy, r, col, o = {}, g = x) {
+  const sp = stoneSprite(col, r * (o.res || 1), o.face), k = r / sp.R;
+  g.save(); g.translate(cx, cy + (o.dy || 0));
+  if (o.rot) g.rotate(o.rot);
+  g.scale(o.sx ?? 1, o.sy ?? 1);
+  if (o.a != null) g.globalAlpha = o.a;
+  if (o.ns) { const hh = Math.round(sp.S / 2 + sp.oy + sp.R * 0.6); g.drawImage(sp, 0, 0, sp.S, hh, -sp.S / 2 * k, -(sp.S / 2 + sp.oy) * k, sp.S * k, hh * k); }   // 飛在空中：不要把地上的影子一起帶走
+  else g.drawImage(sp, -sp.S / 2 * k, -(sp.S / 2 + sp.oy) * k, sp.S * k, sp.S * k);
+  g.restore();
 }
 
 // ---------- 場景：每一種棋都有自己的地方 ----------
@@ -1221,6 +1223,7 @@ function toggleDots() {
 
 // ---------- 提示：簡單模式和兩人模式，停一下就會看到「這裡可以贏 ⭐」和「小心這裡 ❗」 ----------
 let lastInput = 0, turnKey = -1, turnT0 = 0, cues = null;
+let kcur = -1;   // 鍵盤的格子游標（-1 = 沒有用鍵盤）
 function lineWinsFor(p) {
   if (kind === 'rv') return [];
   const ms = kind === 'gk' ? LG.gkCands(board, N, 1) : LG.lnMoves(kind, board, N, NR);
@@ -1256,6 +1259,7 @@ cv.addEventListener('pointerdown', e => {
   lastInput = clock;
   const p = cv.logical(e);
   if (state !== 'play') return;
+  kcur = -1;
   const b = btnAt(p);
   if (b) { pressBtn(b); return; }
   if (!humanTurn()) { if ((think || (puz && puz.reply)) && cellAt(p) >= 0) say('Thinking… 🤔', 1.2, cpuColor()); return; }
@@ -1267,6 +1271,7 @@ cv.addEventListener('pointerdown', e => {
 });
 cv.addEventListener('pointermove', e => {
   const p = cv.logical(e);
+  if (e.pointerType === 'mouse' && kcur >= 0 && (Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0)) > 2) kcur = -1;   // 滑鼠動了：收起鍵盤游標
   if (press && press.id === e.pointerId) { press.cell = target(cellAt(p)); hover = press.cell; return; }
   if (e.pointerType === 'mouse') {
     hover = state === 'play' ? target(cellAt(p)) : -1;
@@ -1289,10 +1294,30 @@ cv.addEventListener('pointerup', e => {
 const ptrCancel = () => { press = null; hover = -1; };
 cv.addEventListener('pointercancel', ptrCancel);
 cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !press) hover = -1; });
+// 鍵盤：方向鍵移動格子游標（四子棋只選直排），Enter／空白鍵下棋
+const kStart = () => last >= 0 ? last : ((NR / 2) | 0) * N + ((N / 2) | 0);
+function keyPlace() {
+  const i = target(kcur);
+  if (!humanTurn() || i < 0) { if (think || (puz && puz.reply)) say('Thinking… 🤔', 1.2, cpuColor()); return; }
+  if (!legal(i)) { if (!board[i] && kind === 'rv') { MG.sfx('miss'); say(showDots ? 'Not here ❌ 👉 •' : 'Not here ❌', 1.4, turn); } else MG.sfx('miss'); return; }
+  hover = -1; ghost = -1;
+  if (puz) puzTap(i); else doMove(i);
+}
 addEventListener('keydown', e => {
   if (MG.panelOpen() || state !== 'play' || e.ctrlKey || e.metaKey || e.altKey) return;
+  const dir = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
   if (e.key === 'u' || e.key === 'U') { e.preventDefault(); undo(); }
   else if (e.key === 'h' || e.key === 'H') { e.preventDefault(); giveHint(); }
+  else if (dir) {
+    e.preventDefault(); lastInput = clock; MG.unlock();
+    if (kcur < 0) kcur = kStart();
+    else kcur = clamp(((kcur / N) | 0) + dir[0], 0, NR - 1) * N + clamp(kcur % N + dir[1], 0, N - 1);
+    hover = -1; ghost = -1; MG.sfx('tick');
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault(); lastInput = clock; MG.unlock();
+    if (kcur < 0) { kcur = kStart(); MG.sfx('tick'); return; }
+    keyPlace();
+  }
 });
 document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('gesturestart', e => e.preventDefault());
@@ -1336,6 +1361,9 @@ function update(dt) {
 // ======================================================================
 // 🧩 下棋小謎題（36 關）：G = 你（綠色），P = 嘟嘟（粉色），. = 空格；棋盤由上往下一列一列寫，用 / 分開。
 // t：win1 一步就贏、block 擋住它、flip 翻最多（黑白棋）、win2 兩步就贏；mix = 一關裡有好幾題（大挑戰）
+// 第 37 關起：sweep 翻光光（黑白棋：一步把粉紅全部翻成綠色，只有一個地方做得到）、
+//   block2 擋兩次（先擋住；嘟嘟接著下在 p 那一格，又做出一個「差一顆」，再擋一次。p 在盤面上是空格）
+// 新的盤面都是合理的棋局：綠色和粉紅一樣多（你先下），或粉紅多一顆（嘟嘟先下）；黑白棋中間四格一定有棋
 // 只能往後加，不要改順序或刪掉（存檔的星星是照關卡號碼記的）
 // ======================================================================
 const PUZ = [
@@ -1375,6 +1403,18 @@ const PUZ = [
   /* 34 */ { mix: [{ t: 'block', g: 'g9', b: '........./........./..G....../...P...../....P..../.....P.../......P../....G..../.........' }, { t: 'win2', g: 't3', b: '..G/.P./G..' }, { t: 'win1', g: 'c4', b: '......./......./......./....G../..PPG../.PGGG.P' }] },
   /* 35 */ { mix: [{ t: 'flip', g: 'r8', b: '....G.../.P.G..../..PP.G../...PPG../.GGPPGG./...PP.../.....P../........' }, { t: 'win2', g: 'c4', b: '......./......./......./......./..PP.../P.GG..P' }, { t: 'win2', g: 'g9', b: '........./........./..P....../...GGG.../........./........./....P..../........./.........' }] },
   /* 36 */ { mix: [{ t: 'win2', g: 't3', b: 'P.G/.P./G..' }, { t: 'block', g: 'g9', b: '........./.P......./.PP.PP.../........./....G..../...G...../........./........./.........' }, { t: 'win2', g: 'g9', b: '........./........./..P....../........./.....GGGP/....G..../....G..../....G..../....P....' }, { t: 'win1', g: 'c4', b: '......./......./......./..G..../..GP.../PPGP...' }] },
+  /* 37 */ { t: 'sweep', g: 'r4', b: '...G/.GP./.PG./.PPG' },
+  /* 38 */ { t: 'block2', g: 't3', b: '.pG/.PG/..P' },
+  /* 39 */ { t: 'sweep', g: 'r6', b: '....../G...G./P.GG../.PPPG./P...../G.....' },
+  /* 40 */ { t: 'block2', g: 'c4', b: '......./......./......./....p../...GP../.GGPPP.' },
+  /* 41 */ { t: 'sweep', g: 'r6', b: 'GPP.../...PP./..GP.G/.GGP../.G.G../......' },
+  /* 42 */ { t: 'block2', g: 'g9', b: '........./....G..../....P..../...GP.G../.GPPPP.../...GpG.../........./........./.........' },
+  /* 43 */ { t: 'sweep', g: 'r8', b: '......../GP.PPPG./...P..../...GP.../...GGP../....G.G./......../........' },
+  /* 44 */ { t: 'block2', g: 't3', b: '.P./.P./G.p' },
+  /* 45 */ { t: 'block2', g: 'c4', b: '......./......./......./...G.../..PPP../.GGPGp.' },
+  /* 46 */ { t: 'sweep', g: 'r8', b: '.....G../...GPP../.....PP./...GP.P./...PG.G./..G...../.....G../.G......' },
+  /* 47 */ { mix: [{ t: 'sweep', g: 'r4', b: 'GP.G/.PPG/GGP./..G.' }, { t: 'block2', g: 'g9', b: 'G......../.P......./..P.G..../...P.G.../..GpPPP../...G..G../........./........./.........' }, { t: 'win2', g: 'g9', b: 'P......../........./..G...G../...G.P.../......P../...P.G.../..G....../.......P./.........' }] },
+  /* 48 */ { mix: [{ t: 'block2', g: 't3', b: 'G.p/.PG/.P.' }, { t: 'sweep', g: 'r6', b: '...PG./..PP../..PGP./..GG.G/.G..../......' }, { t: 'block2', g: 'c4', b: '......./......./......./.p...../GP.G.../GPPP...' }, { t: 'win2', g: 'c4', b: '......./......./......./....P../...GG../.PPGGP.' }] },
 ];
 const PT = {   // 每種題目：一次性的中文說明、圖示、遊戲中的英文提示
   win1: { ic: '🎯', name: '一步就贏', say: 'Make a line! 🎯', intro: '找一個格子，下下去就能<b>連成一排</b>！看看哪裡只差一顆？<br>（井字遊戲連 3 個、四子棋連 4 個、五子棋連 5 個）' },
@@ -1382,10 +1422,24 @@ const PT = {   // 每種題目：一次性的中文說明、圖示、遊戲中�
   flip: { ic: '🔄', name: '翻最多', say: 'Flip the most! 🔄', intro: '黑白棋：把粉紅棋子夾在中間就會翻成綠色。找出能<b>翻最多顆</b>的地方！<br>手指按著格子不放，會看到「+幾」。' },
   win2: { ic: '✌️', name: '兩步就贏', say: 'Win in 2! ✌️', intro: '先下一顆，做出<b>兩個</b>「只差一顆就贏」的地方。嘟嘟只能擋一個，下一步你就贏了！' },
   mix: { ic: '👑', name: '大挑戰', say: '', intro: '一關裡面有<b>好幾題</b>：不同的棋、不同的玩法，全部答對就過關！上面的小圓點是第幾題。' },
+  sweep: { ic: '🧹', name: '翻光光', say: 'Flip them all! 🧹', intro: '黑白棋：只有<b>一個</b>地方，下下去可以把<b>全部</b>粉紅棋子一次翻成綠色！<br>手指按著格子不放，看看「+幾」是不是跟粉紅一樣多。' },
+  block2: { ic: '🧱', name: '擋兩次', say: 'Block 2 times! 🛡️', intro: '先把嘟嘟<b>缺的那一格</b>擋住。嘟嘟不放棄，會再下一顆、又快連成一排，<b>再擋一次</b>就過關！' },
 };
 const puzStages = n => PUZ[n - 1].mix || [PUZ[n - 1]];
 const puzType = n => PUZ[n - 1].mix ? 'mix' : PUZ[n - 1].t;
 const puzStars = () => MG.store.get('chess.puz', {}) || {};
+// 擋兩次：盤面上的 p ＝ 嘟嘟等一下要下的格子
+const puzReplyCell = st => st.b.replace(/\//g, '').indexOf('p');
+// 黑白棋：從 s 下下去，每一個方向「夾住粉紅的那顆綠色」（翻光光卡住時讓它們跳一跳）
+function rvAnchors(b, s) {
+  const out = [], r0 = (s / N) | 0, c0 = s % N;
+  for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    let r = r0 + dr, c = c0 + dc, k = 0;
+    while (r >= 0 && r < N && c >= 0 && c < N && b[r * N + c] === 2) { r += dr; c += dc; k++; }
+    if (k && r >= 0 && r < N && c >= 0 && c < N && b[r * N + c] === 1) out.push(r * N + c);
+  }
+  return out;
+}
 
 function puzBoard(st) {
   setBoardType(st.g);
@@ -1408,6 +1462,8 @@ function pWins(b, m, p) {
 function puzSolve(b, t) {
   const ms = pMoves(b, 1);
   if (t === 'flip') { const f = ms.map(m => LG.rvFlips(b, N, m, 1).length), best = Math.max(0, ...f); return ms.filter((m, k) => f[k] === best && best > 0); }
+  if (t === 'sweep') { const pk = LG.rvCount(b)[1]; return ms.filter(m => pk > 0 && LG.rvFlips(b, N, m, 1).length === pk); }
+  if (t === 'block2') t = 'block';   // 第一下就是「擋住它」
   if (t === 'win1') return ms.filter(m => pWins(b, m, 1));
   if (t === 'block') return ms.filter(m => { b[m] = 1; const ok = !pMoves(b, 2).some(r => pWins(b, r, 2)); b[m] = 0; return ok; });
   if (t === 'win2') return ms.filter(m => {
@@ -1423,6 +1479,8 @@ function puzSolve(b, t) {
 function puzRelated(b, t, sols) {
   const s = sols[0]; if (s == null) return [];
   if (t === 'flip') return LG.rvFlips(b, N, s, 1);
+  if (t === 'sweep') return rvAnchors(b, s);
+  if (t === 'block2') t = 'block';
   const lineOf = (cell, p) => { const v = b[cell]; b[cell] = p; const L = kind === 'gk' ? LG.gkWinLine(b, N, cell) : LG.lnWinLine(b, N, NR, cell, KW); b[cell] = v; return (L || []).filter(j => j !== cell); };
   if (t === 'win1') return lineOf(s, 1);
   if (t === 'block') { const th = pMoves(b, 2).find(r => pWins(b, r, 2)); return th == null ? [] : lineOf(th, 2); }
@@ -1434,11 +1492,33 @@ function puzCheck() {
   PUZ.forEach((L, k) => (L.mix || [L]).forEach((st, si) => {
     const b = puzBoard(st), e = [];
     if (st.b.split('/').length !== NR || st.b.split('/').some(r => r.length !== N)) e.push('size');
-    if (st.t === 'flip' && kind !== 'rv') e.push('flip needs 黑白棋');
+    if ((st.t === 'flip' || st.t === 'sweep') && kind !== 'rv') e.push(st.t + ' needs 黑白棋');
+    if ((puzReplyCell(st) >= 0) !== (st.t === 'block2')) e.push('p marker only (and always) in block2');
     if (kind === 'c4') for (let i = 0; i < N * (NR - 1); i++) if (b[i] && !b[i + N]) e.push('floating stone');
     const mw = kind === 'rv' ? 0 : pMoves(b, 1).filter(m => pWins(b, m, 1)).length;
     const ow = kind === 'rv' ? 0 : pMoves(b, 2).filter(m => pWins(b, m, 2)).length;
-    if (st.t === 'block' && (!ow || mw)) e.push(`block: they win ${ow}, you win ${mw}`);
+    if ((st.t === 'block' || st.t === 'block2') && (!ow || mw)) e.push(`block: they win ${ow}, you win ${mw}`);
+    if (st.t === 'block2') {
+      // 擋住以後，嘟嘟下在 p：p 要下得下去、不能直接贏、要做出新的「差一顆」，而且你那時候不能直接贏（只能再擋）
+      const s1 = puzSolve(b, 'block'), rp = puzReplyCell(st);
+      if (s1.length !== 1) e.push('block2: first block not unique');
+      else {
+        b[s1[0]] = 1;
+        const mine = pMoves(b, 1).filter(m => pWins(b, m, 1));
+        if (mine.length && !(mine.length === 1 && mine[0] === rp)) e.push('block2: 嘟嘟 has to block your threat first');
+        if (!pMoves(b, 2).includes(rp)) e.push('block2: p cannot be played');
+        else {
+          if (pWins(b, rp, 2)) e.push('block2: p wins');
+          b[rp] = 2;
+          if (!pMoves(b, 2).some(m => pWins(b, m, 2))) e.push('block2: p makes no threat');
+          if (pMoves(b, 1).some(m => pWins(b, m, 1))) e.push('block2: you could win instead');
+          if (!puzSolve(b, 'block').length) e.push('block2: second threat cannot be blocked');
+          b[rp] = 0;
+        }
+        b[s1[0]] = 0;
+      }
+    }
+    if (st.t === 'sweep' && puzSolve(b, 'sweep').length !== 1) e.push('sweep: answer not unique');
     if (st.t === 'win2' && mw) e.push(`win2: you can already win (${mw})`);   // 嘟嘟快贏的 win2 = 先擋住、同時做出兩個機會
     const sols = puzSolve(b, st.t), all = pMoves(b, 1).length;
     if (!sols.length) e.push('no answer');
@@ -1457,7 +1537,7 @@ function puzStart(lv) {
 function puzStage() {
   const st = puz.stages[puz.si];
   token++; think = null; result = null; winLine = null; anims.clear(); hist = []; moveNo = 0; last = -1; puffs = []; heroM.until = 0;
-  hint = null; ghost = -1; hover = -1; press = null; passNote = null; sayMsg = null; banner = null; lastFlipN = 0;
+  hint = null; ghost = -1; hover = -1; press = null; passNote = null; sayMsg = null; banner = null; lastFlipN = 0; turnKey = -1; kcur = -1;
   MG.fx.clear();
   board = puzBoard(st);
   Object.assign(puz, { st, phase: st.t, wrong: null, reply: null, t0: clock, solved: false });
@@ -1476,7 +1556,7 @@ function puzStage() {
   if (todo.length) {
     todo.forEach(k => MG.store.set('chess.seen.' + k, true));
     busyUntil = clock + 0.8;
-    MG.panel({ title: todo.map(k => `${PT[k].ic} ${PT[k].name}`).join('＋'), html: todo.map(k => `<p>${PT[k].intro}</p>`).join(''), buttons: [{ label: '開始', on: () => { MG.hide(); busyUntil = Math.max(busyUntil, clock + 0.4); lastInput = clock; } }] });
+    MG.panel({ title: todo.map(k => `${PT[k].ic} ${PT[k].name}`).join('＋'), html: todo.map(k => `<p>${PT[k].intro}</p>`).join(''), how: PT_HOW[todo.find(k => PT_HOW[k])] || null, buttons: [{ label: '開始', on: () => { MG.hide(); busyUntil = Math.max(busyUntil, clock + 0.4); lastInput = clock; } }] });
   }
 }
 function puzTap(i) {
@@ -1497,26 +1577,36 @@ function puzTap(i) {
     turn = 2; puz.phase = 'win1';
     const wins = pMoves(board, 1).filter(m => pWins(board, m, 1));
     const reply = wins.length ? MG.pick(wins) : pMoves(board, 2)[0];
-    puz.reply = { cell: reply, at: busyUntil + 0.9 };
+    puz.reply = { cell: reply, at: busyUntil + 0.9, then: 'win1' };
     roboMood('think', 3); MG.sfx('good');
     say('Nice! ✨', 1.2, 1);
+    return;
+  }
+  if (t === 'block2') {
+    // 擋住了！嘟嘟不放棄：下在 p，又做出一個「差一顆」
+    turn = 2; puz.phase = 'block';
+    puz.reply = { cell: puzReplyCell(puz.st), at: busyUntil + 1.0, then: 'block' };
+    roboMood('think', 3); MG.sfx('good'); heroMood('wink', 0.9);
+    say('Blocked! 🛡️', 1.3, 1);
     return;
   }
   if (result) { result.w = 1; return; }
   turn = 0; puz.solved = true;
   if (t === 'block') { roboMood('wow', 3); say('Blocked! 🛡️', 2, 1); }
-  else if (t === 'flip') roboMood('dizzy', 3);
+  else if (t === 'flip' || t === 'sweep') roboMood('dizzy', 3);
+  if (t === 'sweep') say('All green! 🧹✨', 2, 1);
   result = { w: 1, cel: false, at: busyUntil + 1.3, shown: false };
   hud();
 }
 function puzUpdate() {
   if (puz.reply && clock >= puz.reply.at && !isBusy()) {
-    const r = puz.reply.cell; puz.reply = null;
-    turn = 2; doMove(r); turn = 1;
-    puz.sols = new Set(puzSolve(board, 'win1'));
-    puz.rel = puzRelated(board, 'win1', [...puz.sols]);
+    const { cell: r, then } = puz.reply; puz.reply = null;
+    turn = 2; doMove(r); turn = 1; puz.phase = then;
+    puz.sols = new Set(puzSolve(board, then));
+    puz.rel = puzRelated(board, then, [...puz.sols]);
     puz.t0 = clock; lastInput = clock;
-    roboMood('happy', 0); say('Your turn! 🎯', 2.2, 1);
+    if (then === 'block') { roboMood('laugh', 1.6); heroMood('ouch', 1.2); say('Again! Block it! 🛡️', 2.4, 1); }
+    else { roboMood('happy', 0); say('Your turn! 🎯', 2.2, 1); }
   }
 }
 function puzCleared() {
@@ -1532,9 +1622,9 @@ function puzCleared() {
   MG.panel({
     title: lv === PUZ.length ? '全部破關！👑' : `第 ${lv} 關 過關！🎉`,
     html: `<div class="ch-score">${st}</div>` + (stars < 3 ? '<p>不用提示、一次就對，可以拿到三顆星喔！</p>' : '<p>一次就答對，好厲害！</p>') +
-      (next ? `<p>下一關：${PT[next].ic} ${PT[next].name}</p>` : '<p>36 關都完成了，你是下棋小高手！</p>') + `<p class="ch-small">已經過了 ${done} / ${PUZ.length} 關</p>`,
+      (next ? `<p>下一關：${PT[next].ic} ${PT[next].name}</p>` : `<p>${PUZ.length} 關都完成了，你是下棋小高手！</p>`) + `<p class="ch-small">已經過了 ${done} / ${PUZ.length} 關</p>`,
     buttons: [
-      ...(lv < PUZ.length ? [{ label: '下一關 ▶', on: () => puzStart(lv + 1) }] : []),
+      ...(lv < PUZ.length ? [{ label: '下一關 ▶', on: () => { MG.stamp('chess', 'L' + (lv + 1)); puzStart(lv + 1); } }] : []),
       { label: '再玩一次', alt: true, on: () => puzStart(lv) },
       { label: '選關卡', alt: true, on: menu },
     ],
@@ -1784,14 +1874,22 @@ function drawBoard() {
       emo('👆', clamp(c.x + r * 0.15, BRD.x + hs * 0.6, BRD.x + BRD.s - hs * 0.6), Math.min(c.y + r * 1.1 + bob, BRD.y + BRD.s - hs * 0.5), hs);
     }
   }
+  const hv = hover >= 0 ? hover : kcur >= 0 ? target(kcur) : -1;
+  // 鍵盤游標：橘色虛線框（四子棋是整個直排）
+  if (kcur >= 0 && myTurn) {
+    x.save(); x.strokeStyle = '#ff8a1c'; x.lineWidth = Math.max(3, cs * 0.07); x.setLineDash([cs * 0.16, cs * 0.1]); x.lineDashOffset = -t * 20;
+    if (kind === 'c4') rr(x, gx + (kcur % N) * cs + 2, gy + 1, cs - 4, NR * cs - 2, cs * 0.4);
+    else { const c = cellXY(kcur); rr(x, c.x - cs * 0.48, c.y - cs * 0.48, cs * 0.96, cs * 0.96, cs * 0.2); }
+    x.stroke(); x.restore();
+  }
   // 四子棋: a stone hovering over the column you point at, with a little arrow
-  if (kind === 'c4' && myTurn && hover >= 0 && legal(hover)) {
-    const col = hover % N, hx = gx + (col + 0.5) * cs, top = gy - cs * 0.1;
+  if (kind === 'c4' && myTurn && hv >= 0 && legal(hv)) {
+    const col = hv % N, hx = gx + (col + 0.5) * cs, top = gy - cs * 0.1;
     x.fillStyle = 'rgba(255,255,255,.18)'; rr(x, gx + col * cs + 3, gy, cs - 6, NR * cs, cs * 0.4); x.fill();
     if (top - r > BRD.y - 2) drawStone(hx, top - r * 0.35 - Math.abs(Math.sin(t * 5)) * r * 0.2, r * 0.75, turn, { a: 0.9 });
   }
   // preview (hover / finger down) and the ghost waiting for a second tap
-  const pv = myTurn ? (ghost >= 0 ? ghost : hover) : -1;
+  const pv = myTurn ? (ghost >= 0 ? ghost : hv) : -1;
   if (pv >= 0 && legal(pv)) {
     const c = cellXY(pv);
     drawStone(c.x, c.y, r, turn, { a: ghost === pv ? 0.7 + 0.15 * Math.sin(t * 6) : 0.55 });
@@ -1899,10 +1997,21 @@ function drawGoal() {
       x.fillStyle = '#ffd3e4'; rr(x, G.x + 14, by - 5, bw, 8, 4); x.fill();
       x.fillStyle = '#4fcf6c'; rr(x, G.x + 14, by - 5, bw * a / tot, 8, 4); x.fill();
     }
-  } else if (tp === 'block') {
+  } else if (tp === 'sweep') {
+    // G P P P · → 全部變綠色；右邊是棋盤上還剩幾顆粉紅
+    const on = cyc >= 0.4, cols = [1, on ? 1 : 2, on ? 1 : 2, on ? 1 : 2, cyc < 0.25 ? 0 : 1];
+    const ex = miniRow(G.x + G.w * 0.5 - size * 3.2, cy, 5, size, cols, { blinkAt: cyc < 0.25 ? 4 : -1, face: on ? 'joy' : 'happy' });
+    emo('🧹', ex + size * 0.3, cy, size * 1.5);
+    const left = LG.rvCount(board)[1], bx = ex + size * 2.1;
+    drawStone(bx + size * 0.9, cy, size * 0.8, 2, { face: left ? 'happy' : 'sad' });
+    txt(String(left), bx + size * 2.5, cy + 1, size * 1.5, PAL[2].line, 'center', 900);
+  } else if (tp === 'block' || tp === 'block2') {
     const n = Math.min(KW, 5), cols = Array(n).fill(2); cols[n - 1] = cyc < 0.5 ? 0 : 1;
-    const ex = miniRow(G.x + G.w * 0.5 - size * 1.4, cy, n, size, cols, { blinkAt: cyc < 0.5 ? -1 : n - 1, hop: cyc < 0.5 ? -1 : n - 1 });
+    const two = puz && puz.st.t === 'block2';
+    const ex = miniRow(G.x + G.w * 0.5 - size * (two ? 2.2 : 1.4), cy, n, size, cols, { blinkAt: cyc < 0.5 ? -1 : n - 1, hop: cyc < 0.5 ? -1 : n - 1 });
     emo('🛡️', ex + size * 0.4, cy, size * 1.6);
+    // 擋兩次：兩面盾牌，擋過的那一面亮起來
+    if (two) { x.save(); if (tp === 'block2') x.globalAlpha = 0.35; emo('🛡️', ex + size * 2.1, cy, size * 1.6); x.restore(); if (tp === 'block') emo('✅', ex + size * 0.9, cy + size * 0.7, size * 0.9); }
   } else if (tp === 'win2' || (puz && puz.st.t === 'win2')) {
     const n = Math.min(KW, 5), cols = Array(n).fill(1); cols[0] = 0; cols[n - 1] = 0;
     const ex = miniRow(G.x + G.w * 0.5 - size * 1.4, cy, n, size, cols);
@@ -2116,7 +2225,7 @@ function hud() {
 function newGame() {
   puz = null;
   token++; think = null; result = null; winLine = null; anims.clear(); hist = []; moveNo = 0; last = -1; puffs = []; heroM.until = 0;
-  hint = null; ghost = -1; hover = -1; press = null; passNote = null; sayMsg = null; banner = null; lastFlipN = 0; lastInput = clock;
+  hint = null; ghost = -1; hover = -1; press = null; passNote = null; sayMsg = null; banner = null; lastFlipN = 0; lastInput = clock; turnKey = -1; kcur = -1;
   MG.fx.clear(); roboMood('happy', 0);
   board = kind === 'rv' ? LG.rvInit(N) : new Int8Array(N * NR);
   turn = vsCpu ? 1 : firstColor;
@@ -2129,7 +2238,7 @@ function newGame() {
   const NEWS = { c4: ['🔵 四子棋', '點一個直排，棋子就會<b>掉到最下面</b>。橫的、直的或斜的，先連成<b>四個</b>一排就贏！'], tt: ['#️⃣ 井字遊戲', '輪流在格子裡放一顆，橫的、直的或斜的，先連成<b>三個</b>一排就贏！大井字遊戲是 4×4 的格子，一樣連成三個就贏。'] };
   if (NEWS[kind] && !MG.store.get('chess.seen.' + kind, false)) {
     MG.store.set('chess.seen.' + kind, true); busyUntil = clock + 0.8;
-    MG.panel({ title: NEWS[kind][0], html: `<p>${NEWS[kind][1]}</p>`, buttons: [{ label: '開始', on: () => { MG.hide(); busyUntil = Math.max(busyUntil, clock + 0.4); } }] });
+    MG.panel({ title: NEWS[kind][0], html: `<p>${NEWS[kind][1]}</p>`, how: NEWS_HOW[kind], buttons: [{ label: '開始', on: () => { MG.hide(); busyUntil = Math.max(busyUntil, clock + 0.4); } }] });
   }
 }
 function showOver() {
@@ -2153,15 +2262,193 @@ function showOver() {
     title, html: score + extra,
     buttons: [
       { label: '再下一盤', on: newGame },
-      { label: '換顏色先下', alt: true, on: () => { if (vsCpu) human = 3 - human; else firstColor = 3 - firstColor; MG.store.set('chess.pick.first', (vsCpu ? human === 1 : firstColor === 1) ? 'me' : 'cpu'); newGame(); } },
+      { label: '換顏色先下', alt: true, on: () => { if (vsCpu) human = 3 - human; else firstColor = 3 - firstColor; const f = (vsCpu ? human === 1 : firstColor === 1) ? 'me' : 'cpu'; MG.store.set('chess.pick.first', f); MG.stamp('chess', 'Pfirst=' + f); newGame(); } },
       { label: '選遊戲', alt: true, on: menu },
     ],
   });
 }
-const PZ_SHORT = { win1: '🎯', block: '🛡️', flip: '🔄', win2: '✌️', mix: '👑' };
+// ======================================================================
+// 圖解（給還不認字的孩子）：開始畫面、每種謎題和新的棋第一次的說明都有小圖，
+// 用遊戲裡同樣的果凍棋子和棋盤畫在 100×100 的小格子裡（見 mini.js 的 how）
+// ======================================================================
+const hS = (g, cx, cy, r, col, o = {}) => drawStone(cx, cy, r, col, { ...o, res: 2.6 / (cv._mgScale || 1) }, g);
+// 小棋盤：k = 'rv' 黑白棋絨布、'gk' 五子棋木頭、'tt' 沙堆、'c4' 太空棋架；回傳格子中心 at(c, r) 和棋子大小 r
+function hBoard(g, k, NC, NR, o = {}) {
+  const m = o.m ?? (k === 'tt' ? 14 : 9), cs = Math.min((100 - 2 * m) / NC, (100 - 2 * m) / NR), w = cs * NC, h = cs * NR, x0 = (100 - w) / 2, y0 = (100 - h) / 2 + (o.dy || 0);
+  const bg = { rv: ['#dff3ff', '#bfe8a6'], gk: ['#fff1d8', '#f3d9b0'], tt: ['#e0f6ff', '#ffe7b0'], c4: ['#2a2468', '#4a3a8a'] }[k];
+  const gr = g.createLinearGradient(0, 0, 0, 100); gr.addColorStop(0, bg[0]); gr.addColorStop(1, bg[1]); g.fillStyle = gr; g.fillRect(0, 0, 100, 100);
+  if (k === 'rv') {
+    g.fillStyle = '#cf8f4c'; rr(g, x0 - 5, y0 - 5, w + 10, h + 10, 6); g.fill(); g.strokeStyle = '#7a4a1c'; g.lineWidth = 1.5; g.stroke();
+    g.fillStyle = '#4c963c'; rr(g, x0 - 1.5, y0 - 1.5, w + 3, h + 3, 3); g.fill();
+    for (let r = 0; r < NR; r++) for (let c = 0; c < NC; c++) { g.fillStyle = (r + c) % 2 ? '#86cf66' : '#9be07c'; rr(g, x0 + c * cs + 0.8, y0 + r * cs + 0.8, cs - 1.6, cs - 1.6, cs * 0.17); g.fill(); }
+  } else if (k === 'gk') {
+    g.fillStyle = '#a8682e'; rr(g, x0 - 4, y0 - 4, w + 8, h + 8, 5); g.fill();
+    g.fillStyle = '#f7dc9c'; rr(g, x0 - 1.5, y0 - 1.5, w + 3, h + 3, 3); g.fill();
+    g.strokeStyle = '#9b6a2f'; g.lineWidth = 1.2; g.beginPath();
+    for (let c = 0; c < NC; c++) { g.moveTo(x0 + (c + 0.5) * cs, y0 + cs * 0.5); g.lineTo(x0 + (c + 0.5) * cs, y0 + h - cs * 0.5); }
+    for (let r = 0; r < NR; r++) { g.moveTo(x0 + cs * 0.5, y0 + (r + 0.5) * cs); g.lineTo(x0 + w - cs * 0.5, y0 + (r + 0.5) * cs); }
+    g.stroke();
+  } else if (k === 'tt') {
+    g.fillStyle = '#d99a5a'; rr(g, x0 - 5, y0 - 5, w + 10, h + 10, 7); g.fill();
+    g.fillStyle = '#fff1cc'; rr(g, x0 - 1.5, y0 - 1.5, w + 3, h + 3, 4); g.fill();
+    g.strokeStyle = '#5ec4ef'; g.lineWidth = 2.4; g.lineCap = 'round'; g.beginPath();
+    for (let c = 1; c < NC; c++) { g.moveTo(x0 + c * cs, y0 + 3); g.lineTo(x0 + c * cs, y0 + h - 3); }
+    for (let r = 1; r < NR; r++) { g.moveTo(x0 + 3, y0 + r * cs); g.lineTo(x0 + w - 3, y0 + r * cs); }
+    g.stroke();
+  } else {
+    const fg = g.createLinearGradient(0, y0, 0, y0 + h); fg.addColorStop(0, '#9c8cff'); fg.addColorStop(1, '#5a46c8');
+    g.fillStyle = fg; rr(g, x0 - 3, y0 - 3, w + 6, h + 6, 7); g.fill(); g.strokeStyle = '#3a2a8a'; g.lineWidth = 1.5; g.stroke();
+    for (let r = 0; r < NR; r++) for (let c = 0; c < NC; c++) { g.fillStyle = '#16143e'; dot(g, x0 + (c + 0.5) * cs, y0 + (r + 0.5) * cs, cs * 0.42); }
+  }
+  return { cs, x0, y0, w, h, r: cs * (k === 'rv' ? 0.4 : k === 'tt' ? 0.36 : k === 'c4' ? 0.42 : 0.45), at: (c, r) => [x0 + (c + 0.5) * cs, y0 + (r + 0.5) * cs] };
+}
+// 盤面字串（G 綠、P 粉紅）一次放好
+function hPut(g, B, rows, skip = []) { rows.split('/').forEach((row, r) => [...row].forEach((ch, c) => { if ((ch === 'G' || ch === 'P') && !skip.includes(c + ',' + r)) { const [cx, cy] = B.at(c, r); hS(g, cx, cy, B.r, ch === 'G' ? 1 : 2); } })); }
+// 落下來的一顆：k 0→1（0 = 還在上面、1 = 落地）
+function hDrop(g, B, c, r, col, k, from = 1.4) { if (k <= 0) return; const [cx, cy] = B.at(c, r); hS(g, cx, cy, B.r, col, { dy: -(1 - k) * (1 - k) * B.r * from * 2, face: k < 1 ? 'wow' : 'happy' }); }
+// 翻面的一顆：k 0→1 從 from 色翻成 to 色
+function hFlip(g, B, c, r, from, to, k) {
+  const [cx, cy] = B.at(c, r);
+  if (k <= 0) return hS(g, cx, cy, B.r, from);
+  if (k >= 1) return hS(g, cx, cy, B.r, to, { face: 'joy' });
+  hS(g, cx, cy, B.r, k < 0.5 ? from : to, { sx: Math.max(0.08, Math.abs(Math.cos(k * Math.PI))), dy: -Math.sin(k * Math.PI) * B.r * 0.7, face: 'wow' });
+}
+// 連成一排的金色光
+function hGlow(g, B, a, b2, al) { if (al <= 0) return; const [x0, y0] = B.at(...a), [x1, y1] = B.at(...b2); g.save(); g.globalAlpha = Math.min(1, al); g.lineCap = 'round'; g.strokeStyle = 'rgba(255,205,40,.85)'; g.lineWidth = B.cs * 0.62; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = B.cs * 0.16; g.stroke(); g.restore(); }
+// 「小心！」的紅圈＋❗（一閃一閃）
+function hDanger(g, H, B, c, r) { const [cx, cy] = B.at(c, r), pu = H.still ? 1 : 1 + 0.12 * Math.sin(H.p * Math.PI * 8); g.save(); g.fillStyle = 'rgba(255,80,80,.2)'; dot(g, cx, cy, B.r * 1.15 * pu); g.strokeStyle = '#e8403c'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, B.r * 1.05 * pu, 0, 7); g.stroke(); g.restore(); H.emoji('❗', cx, cy, B.r * 1.3); }
+// 「+幾」的小泡泡
+function hPlus(g, cx, cy, n) { const s = `+${n}`; g.save(); g.font = `900 11px ${FONT}`; const w = g.measureText(s).width + 8; g.fillStyle = '#fff'; rr(g, cx - w / 2, cy - 8, w, 15, 7.5); g.fill(); g.strokeStyle = PAL[1].line; g.lineWidth = 1.5; g.stroke(); txt(s, cx, cy, 11, PAL[1].line, 'center', 900, null, 4, g); g.restore(); }
+const hRing = (g, B, c, r, col = '#1f9a45') => { const [cx, cy] = B.at(c, r); g.strokeStyle = col; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, B.r * 1.08, 0, 7); g.stroke(); };
+const hPop = (g, H, emoji, cx, cy, k, size = 18) => { if (k <= 0) return; H.emoji(emoji, cx, cy - k * 4, size * (0.6 + 0.4 * Math.min(1, k * 2))); };
+
+// 黑白棋：點空格，夾在中間的粉紅就翻成綠色
+const howSandwich = (g, H) => {
+  const B = hBoard(g, 'rv', 4, 3);
+  hS(g, ...B.at(0, 1), B.r, 1); hS(g, ...B.at(1, 0), B.r, 2); hS(g, ...B.at(2, 2), B.r, 1);
+  hDrop(g, B, 3, 1, 1, H.k(0.3, 0.4));
+  hFlip(g, B, 2, 1, 2, 1, H.k(0.42, 0.54)); hFlip(g, B, 1, 1, 2, 1, H.k(0.54, 0.66));
+  if (H.k(0.66, 0.75) > 0) for (const c of [1, 2]) { const [cx, cy] = B.at(c, 1); H.spark(cx, cy - B.r * 1.25, 4, H.k(0.66, 0.75)); }
+  H.tap(...B.at(3, 1), { at: 0.3 });
+};
+// 連成一排就贏（五子棋、井字遊戲）
+const howLine = (g, H) => {
+  const B = hBoard(g, 'gk', 5, 5);
+  hPut(g, B, '...../.P.../...../..P.P/.....');
+  const won = H.k(0.45, 0.6);
+  hGlow(g, B, [0, 2], [4, 2], won);
+  for (let c = 0; c < 4; c++) { const [cx, cy] = B.at(c, 2); hS(g, cx, cy, B.r, 1, won > 0 ? { face: 'joy', dy: H.still ? 0 : -Math.abs(Math.sin(H.p * 18 + c)) * B.r * 0.3 } : {}); }
+  hDrop(g, B, 4, 2, 1, H.k(0.3, 0.4));
+  H.tap(...B.at(4, 2), { at: 0.3 });
+};
+// 四子棋：點一個直排，棋子掉到最下面
+const howDrop = (g, H) => {
+  const B = hBoard(g, 'c4', 4, 4, { dy: 5 });
+  hPut(g, B, '..../.G../PGP./PGPP');
+  hDrop(g, B, 1, 0, 1, H.k(0.32, 0.46), 2.2);
+  hGlow(g, B, [1, 0], [1, 3], H.k(0.55, 0.68));
+  const [ax] = B.at(1, 0);
+  H.arrow(ax, 4, ax, B.y0 - 2, { head: 5, width: 3 });
+  H.tap(ax + 4, 8, { at: 0.28 });
+};
+const START_HOW = { label: '黑白棋：點空格把粉紅夾在中間，就會翻成綠色；五子棋和井字遊戲：連成一排就贏；四子棋：點一個直排，棋子會掉到最下面', panels: [howSandwich, howLine, howDrop, '😀'] };
+
+// 每種謎題第一次出現時的說明圖
+const PT_HOW = {
+  win1: { label: '找到只差一顆的地方，下下去連成一排', panels: [(g, H) => {
+    const B = hBoard(g, 'tt', 3, 3); hPut(g, B, 'GG./.P./..P');
+    hDrop(g, B, 2, 0, 1, H.k(0.3, 0.4)); hGlow(g, B, [0, 0], [2, 0], H.k(0.5, 0.62));
+    H.tap(...B.at(2, 0), { at: 0.3 });
+  }, '⭐'] },
+  block: { label: '嘟嘟快連成一排了：放在它缺的那一格擋住它', panels: [(g, H) => {
+    const B = hBoard(g, 'tt', 3, 3); hPut(g, B, 'PP./.G./...');
+    if (H.k(0.3, 0.4) <= 0) hDanger(g, H, B, 2, 0);
+    hDrop(g, B, 2, 0, 1, H.k(0.3, 0.4)); hPop(g, H, '🛡️', ...B.at(2, 0), H.k(0.45, 0.6), 22);
+    H.tap(...B.at(2, 0), { at: 0.3 });
+  }, '😀'] },
+  flip: { label: '手指按著空格不放會看到能翻幾顆，找翻最多的地方', panels: [(g, H) => {
+    const B = hBoard(g, 'rv', 4, 2); hPut(g, B, 'GPP./GP..');
+    hRing(g, B, 1, 1); hPlus(g, ...B.at(3, 1), 1);
+    hS(g, ...B.at(2, 1), B.r, 1, { a: 0.55 });
+    H.hand(...B.at(2, 1), { press: 1 });
+  }, (g, H) => {
+    const B = hBoard(g, 'rv', 4, 2); hPut(g, B, 'G.../GP..'); 
+    const k = H.k(0.45, 0.7);
+    if (k <= 0) { hRing(g, B, 1, 0); hRing(g, B, 2, 0); hS(g, ...B.at(3, 0), B.r, 1, { a: 0.55 }); hPlus(g, ...B.at(2, 1), 2); }
+    else hS(g, ...B.at(3, 0), B.r, 1);
+    hFlip(g, B, 2, 0, 2, 1, k); hFlip(g, B, 1, 0, 2, 1, H.k(0.55, 0.8));
+    if (H.still) H.tap(...B.at(3, 0)); else H.hand(B.at(3, 0)[0] + (k > 0 ? 6 : 0), B.at(3, 0)[1] + (k > 0 ? 8 : 0), { press: k > 0 ? 0 : 1 });
+  }, '⭐'] },
+  win2: { label: '下一顆做出兩個「只差一顆」；嘟嘟只能擋一個，你下另一個就贏了', panels: [(g, H) => {
+    const B = hBoard(g, 'tt', 3, 3); hPut(g, B, 'G.P/.P./..G');
+    hDrop(g, B, 0, 2, 1, H.k(0.25, 0.35));
+    if (H.k(0.45, 0.55) > 0) for (const [c, r] of [[0, 1], [1, 2]]) { const [cx, cy] = B.at(c, r); H.spark(cx, cy, 7 + (H.still ? 0 : Math.sin(H.p * 20) * 1.5), H.k(0.45, 0.55)); }
+    H.tap(...B.at(0, 2), { at: 0.25 });
+  }, (g, H) => {
+    const B = hBoard(g, 'tt', 3, 3); hPut(g, B, 'G.P/.P./G.G');
+    hDrop(g, B, 0, 1, 2, H.k(0.2, 0.32));
+    const [cx, cy] = B.at(1, 2); H.spark(cx, cy, 7, 1);
+    hDrop(g, B, 1, 2, 1, H.k(0.6, 0.7)); hGlow(g, B, [0, 2], [2, 2], H.k(0.75, 0.85));
+    H.tap(cx, cy, { at: 0.6 });
+  }, '⭐'] },
+  mix: { label: '一關有好幾題，全部答對就過關', panels: [(g, H) => {
+    H.bg('#fff8e8', '#ffeccc');
+    const ks = ['tt', 'c4', 'rv'];
+    ks.forEach((k, i) => {
+      const cx = 18 + i * 32, cy = 42; g.save(); g.translate(cx - 14, cy - 14); g.scale(0.28, 0.28); hBoard(g, k, 3, 3, { m: 2 }); g.restore();
+      const done = H.k(0.2 + i * 0.22, 0.3 + i * 0.22) > 0;
+      g.fillStyle = done ? '#4cc96a' : '#ddd3c0'; dot(g, cx, 78, 6);
+      if (done) H.emoji('✅', cx, cy, 16);
+    });
+  }, '⭐'] },
+  sweep: { label: '找一個地方，一次把全部粉紅都翻成綠色', panels: [(g, H) => {
+    const B = hBoard(g, 'rv', 4, 4, { m: 15, dy: 5 });
+    hPut(g, B, '...G/.GP./.PG./.PPG');
+    const k0 = H.k(0.3, 0.4); hDrop(g, B, 0, 3, 1, k0);
+    const order = [[1, 3], [1, 2], [2, 3], [2, 1]];
+    order.forEach(([c, r], i) => hFlip(g, B, c, r, 2, 1, H.k(0.42 + i * 0.07, 0.52 + i * 0.07)));
+    const left = order.filter((_, i) => H.k(0.42 + i * 0.07, 0.52 + i * 0.07) < 0.5).length;
+    hS(g, 13, 10, 6.5, 2, { face: left ? 'happy' : 'sad' }); txt(String(left), 27, 10.5, 14, PAL[2].line, 'center', 900, null, 4, g);
+    if (!left) H.emoji('🧹', 84, 10, 15);
+    H.tap(...B.at(0, 3), { at: 0.3 });
+  }, '⭐'] },
+  block2: { label: '先擋住；嘟嘟再下一顆又快連成一排，再擋一次', panels: [(g, H) => {
+    const B = hBoard(g, 'tt', 3, 3); hPut(g, B, 'PP./.G./...');
+    if (H.k(0.3, 0.4) <= 0) hDanger(g, H, B, 2, 0);
+    hDrop(g, B, 2, 0, 1, H.k(0.3, 0.4)); hPop(g, H, '🛡️', ...B.at(2, 0), H.k(0.45, 0.6), 20);
+    H.tap(...B.at(2, 0), { at: 0.3 });
+  }, (g, H) => {
+    const B = hBoard(g, 'tt', 3, 3); hPut(g, B, 'PPG/.G./...');
+    hDrop(g, B, 0, 2, 2, H.k(0.12, 0.24));
+    if (H.k(0.3, 0.36) > 0 && H.k(0.55, 0.65) <= 0) hDanger(g, H, B, 0, 1);
+    hDrop(g, B, 0, 1, 1, H.k(0.55, 0.65)); hPop(g, H, '🛡️', ...B.at(0, 1), H.k(0.7, 0.85), 20);
+    H.tap(...B.at(0, 1), { at: 0.55 });
+  }, '😀'] },
+};
+// 新的棋第一次玩：四子棋、井字遊戲
+const NEWS_HOW = {
+  c4: { label: '點一個直排，棋子掉到最下面；連成四個一排就贏', panels: [howDrop, (g, H) => {
+    const B = hBoard(g, 'c4', 4, 4, { dy: 5 });
+    hPut(g, B, '..../..../.P../GGG.');
+    hDrop(g, B, 3, 3, 1, H.k(0.3, 0.45), 3);
+    hGlow(g, B, [0, 3], [3, 3], H.k(0.55, 0.68));
+    const [ax] = B.at(3, 0); H.tap(ax - 2, 8, { at: 0.27 });
+  }, '⭐'] },
+  tt: { label: '輪流放一顆，先連成三個一排就贏', panels: [(g, H) => {
+    const B = hBoard(g, 'tt', 3, 3); hPut(g, B, '.../.../...');
+    hDrop(g, B, 1, 1, 1, H.k(0.3, 0.4)); hDrop(g, B, 0, 0, 2, H.k(0.65, 0.75));
+    H.tap(...B.at(1, 1), { at: 0.3 });
+  }, (g, H) => {
+    const B = hBoard(g, 'tt', 3, 3); hPut(g, B, 'P.G/.G./P..');
+    hDrop(g, B, 0, 2, 1, H.k(0.3, 0.4)); hGlow(g, B, [0, 2], [2, 0], H.k(0.5, 0.62));
+    H.tap(...B.at(0, 2), { at: 0.3 });
+  }, '⭐'] },
+};
+
+const PZ_SHORT = { win1: '🎯', block: '🛡️', flip: '🔄', win2: '✌️', mix: '👑', sweep: '🧹', block2: '🧱' };
 const MENU = {
   id: 'chess', title: '噗噗下棋', menuLabel: '☰ 選單',
-  html: '<p>噗噗和機器人<b>嘟嘟</b>來下棋！<b>黑白棋</b>：把對方夾在中間就會翻成你的顏色，最後誰多誰贏。<b>五子棋</b>：輪流放一顆，先連成五個一排就贏！<b>四子棋</b>：棋子會掉到最下面，先連成四個就贏。<b>井字遊戲</b>：先連成三個就贏！<br>🧩 <b>下棋小謎題</b>：36 關，一步就贏、擋住它、翻最多、兩步就贏！</p>',
+  html: `<p>噗噗和機器人<b>嘟嘟</b>來下棋！<b>黑白棋</b>：把對方夾在中間就會翻成你的顏色，最後誰多誰贏。<b>五子棋</b>：輪流放一顆，先連成五個一排就贏！<b>四子棋</b>：棋子會掉到最下面，先連成四個就贏。<b>井字遊戲</b>：先連成三個就贏！<br>🧩 <b>下棋小謎題</b>：${PUZ.length} 關，一步就贏、擋住它、翻最多、兩步就贏、翻光光、擋兩次！</p>`,
   picks: [
     { key: 'game', title: '下什麼棋？', def: 'r8', options: [
       { id: 'r8', label: '⚫⚪ 黑白棋', sub: '8×8 花園野餐' }, { id: 'r6', label: '⚫⚪ 小黑白棋', sub: '6×6 很快下完' }, { id: 'r4', label: '⚫⚪ 迷你黑白棋', sub: '4×4 一下就下完' },
@@ -2170,6 +2457,7 @@ const MENU = {
     { key: 'first', title: '誰先下？', def: 'me', options: [{ id: 'me', label: '🟢 我先下', sub: '我是綠色' }, { id: 'cpu', label: '💗 對方先下', sub: '我是粉紅色' }] },
   ],
   modesTitle: '跟誰下？',
+  how: START_HOW,
   get modes() {
     const bl = MG.best('chess') || 0, done = Object.keys(puzStars()).length;
     return [
@@ -2177,7 +2465,7 @@ const MENU = {
       { id: 'cpu2', label: '⭐ 普通', sub: bl >= 2 ? '已打贏 ✓' : '嘟嘟會擋你', noLevels: true },
       { id: 'cpu3', label: '🔥 困難', sub: bl >= 3 ? '已打贏 ✓' : '嘟嘟很厲害', noLevels: true },
       { id: 'pvp', label: '👫 兩人對下', sub: '同一台輪流下', noLevels: true },
-      { id: 'puz', label: '🧩 下棋小謎題', sub: `36 關・已過 ${done} 關`, hide: ['game', 'first'], fresh: true },
+      { id: 'puz', label: '🧩 下棋小謎題', sub: `${PUZ.length} 關・已過 ${done} 關`, hide: ['game', 'first'], fresh: true },
     ];
   },
   levelsTitle: '第幾關？',
@@ -2185,9 +2473,10 @@ const MENU = {
     count: PUZ.length, max: PUZ.length,
     short: n => `${PZ_SHORT[puzType(n)]}${n}${puzStars()[n] ? '✓' : ''}`,
     label: n => `${PZ_SHORT[puzType(n)]} ${PT[puzType(n)].name}${puzStars()[n] ? ' ' + '⭐'.repeat(puzStars()[n]) : ''}`,
-    fresh: n => n > 1 && puzType(n) !== puzType(n - 1),
+    // 🆕：換新玩法的那一關，還有第 37 關起新加的關卡（玩過就不亮）
+    fresh: n => n >= 37 || (n > 1 && puzType(n) !== puzType(n - 1)),
   },
-  keys: '點格子就下棋；格子小的時候點一下會出現影子，再點一下確定　<kbd>U</kbd> 悔棋、<kbd>H</kbd> 提示',
+  keys: '點格子就下棋；格子小的時候點一下會出現影子，再點一下確定　<kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> 選格子、<kbd>Enter</kbd> 下棋、<kbd>U</kbd> 悔棋、<kbd>H</kbd> 提示',
   playing: () => state === 'play',
   start: (m, lv, pk) => {
     if (m === 'puz') { puzStart(lv); return; }
