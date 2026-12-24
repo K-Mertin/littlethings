@@ -13,8 +13,8 @@
 .mg-lvgrid .mg-lv{min-height:52px;line-height:1.15;padding:2px 2px;white-space:normal}
 .mg-lvgrid .mg-lv small{display:block;font-size:11px;font-weight:700;color:#e0a100;letter-spacing:.04em}
 .mg-lvgrid .mg-lv[aria-pressed=true] small{color:#fff}
-.mg-lvgrid .mg-lv[data-lv="41"]{grid-column:1/-1}
-.mg-lvgrid .mg-lv[data-lv="41"] small{color:#8a7a62;letter-spacing:0;font-weight:400;font-size:12px}
+.mg-lvgrid .mg-lv[data-lv="49"]{grid-column:1/-1}
+.mg-lvgrid .mg-lv[data-lv="49"] small{color:#8a7a62;letter-spacing:0;font-weight:400;font-size:12px}
 .rn-new{display:flex;gap:10px;align-items:center;text-align:left;margin:6px 0}
 .rn-new b.ic{font-size:40px;line-height:1;flex:none}
 </style>
@@ -25,7 +25,8 @@
 <script>
 'use strict';
 MG.init({ id: 'runner', title: '噗噗跑跑跑', stats: ['level', 'info'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d'), stageEl = document.getElementById('stage');
+const cv = document.getElementById('cv'), stageEl = document.getElementById('stage');
+let x = cv.getContext('2d');      // 平常畫在遊戲畫布上；畫圖解小格子時暫時換成格子的畫布
 const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif';
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -37,7 +38,7 @@ function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let q = Ma
 // =====================================================================
 const U = 40, STEP = 1 / 120, G = 2900, GH = 1300, V0 = 620, V2 = 560, HOLD = 0.24, VSPR = 1080, COY = 0.1, BUF = 0.12, MAXV = 1500;
 const BODY = 19, HIT_R = 13, GET_R = 26, INV = 1.2, REF = 240;
-const LEVELS = 40, ENDLESS = 41;
+const LEVELS = 48, ENDLESS = 49;   // 第 41–48 關（🛷 飛天雪橇）是後來加的；一直跑從 41 搬到 49
 const TAP = 5, MID = 15, HI = 29;                 // jump hold lengths in steps (used for the star arcs and the bot)
 // physics sets: normal and underwater (slow, floaty jumps)
 const PH0 = { id: 'n', G, GH, V0, V2, HOLD, VSPR, MAXV };
@@ -48,6 +49,8 @@ const TWH = 30, TWP = 110;                         // tumbleweed hop height / ho
 // space: light and floaty (but not as slow as the sea)
 const PHS = { id: 's', G: 2000, GH: 900, V0: 560, V2: 500, HOLD: 0.26, VSPR: 950, MAXV: 900 };
 const SLIDE_T = 0.7, RIDE = 1.2, RIDEJ = 1.16, WING_T = 9;   // slide time · riding speed / jump boost · wings time
+// 🛷 飛天雪橇：按住往上飛、放開慢慢往下飄（FLY_UP / FLY_DN 加速度，FLY_VU / FLY_VD 最快速度，CEIL 最高飛到多高，FLYF 飛的時候跑多快）
+const FLY_UP = 2100, FLY_DN = 1150, FLY_VU = 330, FLY_VD = 290, CEIL = 6.4 * 40, FLYF = 1.12;
 const rideOf = P => ({ id: P.id + 'r', G: P.G, GH: P.GH, V0: P.V0 * RIDEJ, V2: P.V2 * RIDEJ, HOLD: P.HOLD, VSPR: P.VSPR, MAXV: P.MAXV });
 
 const THEMES = [
@@ -65,9 +68,10 @@ const THEMES = [
 ];
 const MIDC = ['#4a9e40', '#e8cf90', '#f0a0cf', '#151a40', '#d6e8f8', '#eab46a', '#2f86ad', '#c8d8f6', '#2f8048', '#2c2f58', '#7a70b0'];
 // 25–28 jungle · 29–32 night city · 33–36 space · 37–40 the grand finales (candy, desert, meadow, space boss)
-const LV_TH = { 25: 8, 26: 8, 27: 8, 28: 8, 29: 9, 30: 9, 31: 9, 32: 9, 33: 10, 34: 10, 35: 10, 36: 10, 37: 2, 38: 5, 39: 0, 40: 10 };
+const LV_TH = { 25: 8, 26: 8, 27: 8, 28: 8, 29: 9, 30: 9, 31: 9, 32: 9, 33: 10, 34: 10, 35: 10, 36: 10, 37: 2, 38: 5, 39: 0, 40: 10,
+  41: 4, 42: 3, 43: 4, 44: 9, 45: 2, 46: 7, 47: 10, 48: 3 };   // 41–48 🛷 飛天雪橇：雪地、星空、城市、糖果、天空、太空，最後回到星空
 const themeOfLevel = n => n <= 24 ? Math.min(7, Math.floor((n - 1) / 3)) : (LV_TH[n] ?? 0);
-const spdFor = (lvl, mode) => (mode === 'slow' ? 0.74 : 1) * (lvl <= 12 ? 225 + 4 * (lvl - 1) : lvl <= 24 ? 236 + 3 * (lvl - 13) : 245 + 3 * (lvl - 25)) * (themeOfLevel(lvl) === 6 ? 0.86 : themeOfLevel(lvl) === 10 ? 0.92 : 1);
+const spdFor = (lvl, mode) => (mode === 'slow' ? 0.74 : 1) * (lvl <= 12 ? 225 + 4 * (lvl - 1) : lvl <= 24 ? 236 + 3 * (lvl - 13) : lvl <= 40 ? 245 + 3 * (lvl - 25) : 258 + 3 * (lvl - 41)) * (themeOfLevel(lvl) === 6 ? 0.86 : themeOfLevel(lvl) === 10 ? 0.92 : 1);
 const phOf = n => themeOfLevel(n) === 6 ? PHW : themeOfLevel(n) === 10 ? PHS : PH0;
 
 // =====================================================================
@@ -126,6 +130,15 @@ const LV_SRC = [
   '7 *4 2.5 T 2.5 Z 2.5 w 2.5 Q 2.5 K 3 M 2.5 W 2.5 W3 2.5 ww 2.5 K 3 Y 2.5 rr 2.5 w 2.5 R 2.5 ww 2.5 y 2.5 K 3 ZZ 2.5 QH 2.5 M 2.5 bb 2.5 K 3 T 2.5 Z 2.5 g3 2.5 ww 2.5 QP 2.5 dj 3 4 *6',
   '7 *4 2.5 rb 2.5 Z 2.5 Q 2.5 g3 2.5 K 2.5 Y 2.5 cc 2.5 R 2.5 rr 2.5 pp 2.5 y 2.5 K 2.5 W 2.5 W3 2.5 ZZ 2.5 QH 2.5 K 2.5 sP 2.5 bb 2.5 cl 2.5 Q 2.5 K 2.5 st 2.5 Z 2.5 rb 2.5 g3 2.5 F 2.5 K 2.5 cc 2.5 ZZ 2.5 QP 2.5 bb 2.5 dj 3 4 *6',
   '7 *4 3 H 3 X 3 Z 3 g2 3 K 3 H 3 XX 3 Q 3 W 3 W3 3 K 3 H 3 Y 3 X 3 R 3 cc 3 y 3 K 3 H 3 ZZ 3 X 3 g3 3 K 3 H 3 bb 3 X 3 sP 3 Q 3 dj 3 4 *6',
+  // ---- 🛷 飛天雪橇 (41–48)：V 坐上雪橇 … v 下雪橇（雪橇路段只用 f / fr / fb / fs / fS / fg 和數字）
+  '8 *4 4 r 4 *4 4 p 4 K 4 V 2 f:1.5:3 fr:1.5:3:4 f:3:3 fr:3:1:4 fb:1 f:1:2 fr:1:4:5 f:4:2 fb:4 fr:4:1.5:5 3 v 4 *4 4 K 4 r 4 c 4 *4 4 V 2 f:2:3 fr:2:4:4 fb:4 fr:4:2:4 f:2:3 fb:1 f:1:3 3 v 4 *4 4 r 4 *6',
+  '8 *4 4 r 4 c 4 K 4 V 2 f:2:3 fs:3.4 f:1.5:2 3 fS:2 f:3.5:3 3 fs:4 fb:2.5 f:2.5:2 3 v 4 K 3 b 3 rr 3 g2 4 *4 3 V 2 f:2:3 fS:2.6 fr:4:2:4 fs:3.6 fb:2 fS:1.6 f:3:2 3 v 4 *4 3 R 3 *6',
+  '8 *4 3 c 3 o 3 K 3 V 2 f:2:3 fg:3 f:3:2 fg:2.2 fr:2.2:4:4 fg:4 fb:4 fr:4:2:4 3 v 4 K 3 Ir 3 c 3 s 4 K 3 V 2 fr:1:3:3 fg:3 fs:3.6 f:2:2 fS:2.2 f:3.6:2 fb:3.6 fg:2.6 fr:2.6:1:3 3 v 4 *4 3 oo 3 *6',
+  '8 *4 3 Z 3 rr 3 K 3 V 2 f:2:3 fs:3.4 fb:2 fS:2.2 fr:3.6:4.6:3 fs:5.4 f:4:2 fg:3 f:3:2 3 v 4 K 3 W 3 W3 3 b 3 K 3 V 2 fr:1:4:5 fg:4 fb:4 fs:3.4 fS:1.8 fg:3 fr:3:1:4 3 v 4 K 3 Q 3 ZZ 3 *6',
+  '8 *4 3 c 3 L 3 s 3 K 3 V 2 fr:1:3:3 fS:2.2 fb:3.8 fs:4 fb:2.4 fS:2 fg:3.4 fr:3.4:2:3 3 v 4 K 3 cc 3 L 3 st 3 K 3 V 2 f:2.5:2 fg:2.5 fb:2.5 fg:3.8 fs:3.6 fS:2 f:3.5:2 fb:3.5 3 v 4 K 3 rr 3 L 3 *6',
+  '8 *4 3 bc 3 r 3 K 3 V 2 fr:1:4:5 fs:5.4 fb:4 fS:2.6 fg:4.4 fg:3 fg:1.8 fb:1.8 fr:1.8:3:3 3 v 4 K 3 ~ 3 bb 3 K 3 V 2 f:2.5:3 fS:3.2 fr:4.6:3:3 fs:4.2 fg:2.4 fb:2.4 fS:2 f:3.5:3 3 v 4 K 3 bl 3 *6',
+  '8 *4 3 r 3 g3 3 K 3 V 2 fr:1:3.5:4 fg:3.5 fs:4.2 fS:1.8 fb:3.2 fg:4.6 fr:4.6:2.4:3 fg:2.4 fb:2.4 3 v 4 K 3 Y 3 R 3 cc 3 y 3 K 3 V 2 fr:1.5:4:4 fs:5 fS:2.6 fs:3.8 fb:2.2 fS:1.8 fg:3.4 f:3.4:3 3 v 4 K 3 W 3 W3 3 *6',
+  '7 *4 3 cc 3 Z 3 g3 3 K 3 V 2 f:2:2 fs:3.4 fS:1.8 fg:3.6 fb:3.6 fs:4.4 fS:2.4 fg:2.6 fb:2.6 fr:2.6:4.6:3 fg:4.6 3 v 4 K 3 Y 3 rr 3 R 3 y 3 K 3 W 3 W3 3 bb 3 K 3 V 2 fr:1:3:3 fg:3 fs:3.4 fS:2.2 fg:4.2 fb:4.2 fs:4.6 fS:1.6 fg:2.6 fb:2.6 f:2.6:3 3 v 4 K 3 Q 3 ZZ 3 dj 3 4 *6',
 ];
 // per level extras: a word to spell with letters, a chaser behind 噗噗, a boss to chase
 const LV_META = { 15: { chase: 'snow' }, 18: { word: 'SUN' }, 21: { word: 'FISH' }, 24: { word: 'STAR', chase: 'cloud' }, 32: { word: 'CAR' }, 35: { word: 'MOON' }, 39: { chase: 'cloud' }, 40: { boss: 1 } };
@@ -150,9 +163,12 @@ const NEWS = {
   wings: ['🪽', '小翅膀', '撿到翅膀，在空中可以<b>再多跳一次</b>（一共三段跳），飛去撿高高的星星！'],
   space: ['🚀', '外太空', '太空裡身體輕輕的，跳起來會<b>飛得又高又遠</b>，再慢慢落下來。'],
   boss: ['👾', '追大搗蛋', '大搗蛋飛在前面丟球球！跳過球球，撿 <b>💥 能量星</b> 打它，把它變回好朋友！'],
+  sleigh: ['🛷', '飛天雪橇', '坐上小鹿拉的雪橇就能<b>飛上天</b>！<b>按住</b>畫面往上飛，<b>放開</b>就慢慢往下飄，去撿天上的星星！'],
+  storm: ['⛈️', '打雷的烏雲', '烏雲會打雷，<b>不要碰到</b>！從烏雲<b>上面</b>、<b>下面</b>或兩朵烏雲<b>中間的空隙</b>飛過去。'],
+  bells: ['🔔', '叮叮噹鈴鐺', '天上有金色的鈴鐺，撿到會<b>唱一句歌</b>，全部撿起來就是一首「叮叮噹」！'],
 };
 const TOK_NEWS = [[/^I/, 'ice'], [/^oo?$/, 'snowball'], [/^T$/, 'cactus'], [/^ww?$/, 'tumble'], [/^M$/, 'mover'], [/^LF?$/, 'letters'], [/^(j|J|JJ)$/, 'jelly'], [/^U$/, 'lift'], [/^bc$/, 'bounce'], [/^bl$/, 'balloon'], [/^~$/, 'wind'],
-  [/^ZZ?$/, 'slide'], [/^Q[HP]?$/, 'friend'], [/^Y$/, 'ride'], [/^W$/, 'wings'], [/^(H|XX?)$/, 'boss']];
+  [/^ZZ?$/, 'slide'], [/^Q[HP]?$/, 'friend'], [/^Y$/, 'ride'], [/^W$/, 'wings'], [/^(H|XX?)$/, 'boss'], [/^V$/, 'sleigh'], [/^f[sSg]:/, 'storm'], [/^fb:/, 'bells']];
 function newsOf(n) {
   if (n < 1 || n > LEVELS) return [];
   const out = new Set(), toks = LV_SRC[n - 1].trim().split(/\s+/);
@@ -163,7 +179,8 @@ function newsOf(n) {
   return Object.keys(NEWS).filter(k => out.has(k));
 }
 const LV_MARK = { 13: '🧊', 14: '⛄', 15: '🌨️', 16: '🌵', 17: '🪵', 18: '🔤', 19: '🫧', 20: '🫧', 21: '🔤', 22: '🎈', 23: '🌬️', 24: '🔤',
-  25: '🌿', 26: '🐣', 27: '🦌', 28: '🌴', 29: '🪽', 30: '🏙️', 31: '🐣', 32: '🔤', 33: '🚀', 34: '🦌', 35: '🔤', 36: '🪐', 37: '🏆', 38: '🏆', 39: '🏆', 40: '👾' };
+  25: '🌿', 26: '🐣', 27: '🦌', 28: '🌴', 29: '🪽', 30: '🏙️', 31: '🐣', 32: '🔤', 33: '🚀', 34: '🦌', 35: '🔤', 36: '🪐', 37: '🏆', 38: '🏆', 39: '🏆', 40: '👾',
+  41: '🛷', 42: '⛈️', 43: '🛷', 44: '🛷', 45: '🛷', 46: '🛷', 47: '🛷', 48: '🎄' };
 // endless mode: pieces unlock as you run further (second value = difficulty 0..1 needed, third = only in these sceneries)
 const POOL = [['r', 0], ['p', 0, [0, 1, 2, 3, 4, 5, 8, 9]], ['f', 0], ['*4', 0], ['r', 0], ['c', 0.08, [0, 1, 2, 3, 4, 8, 9]], ['g1', 0.1], ['R', 0.2], ['pp', 0.22, [0, 1, 2, 3, 4, 5, 8, 9]], ['b', 0.25], ['s', 0.18], ['P:2:4', 0.3],
   ['g2', 0.3], ['cc', 0.45, [0, 1, 2, 3, 4, 8, 9]], ['rr', 0.45], ['rb', 0.55], ['cl', 0.5], ['dj', 0.45], ['st', 0.4], ['g3', 0.55], ['sP', 0.6], ['bb', 0.65], ['F', 0.7],
@@ -187,13 +204,13 @@ const platY = (o, px) => o.mv ? o.y + o.mv * Math.cos(clamp((px - o.x) / o.w, -1
 function newState(LV, spd, slow) {
   return { n: 0, x: LV.start, px: LV.start, y: 0, py: 0, vy: 0, gnd: true, coy: 0, buf: 0, held: false, holdT: 9, jumps: 0, inv: 0, hearts: 3,
     streak: 0, got: 0, hits: 0, falls: 0, os: new Uint8Array(LV.ring), lo: 0, gi: 0, pitG: -1, done: false, dead: false, spd, slow: !!slow, flipT: 0, rel: -1, acts: null,
-    slide: false, wind: false, flt: 0, pl: -1, slT: 0, slB: 0, ride: false, wing: 0, fr: 0, pw: 0 };
+    slide: false, wind: false, flt: 0, pl: -1, slT: 0, slB: 0, ride: false, wing: 0, fr: 0, pw: 0, fly: false, bl: 0 };
 }
 function cloneS(S) { const c = Object.assign({}, S); c.os = S.os.slice(); return c; }
 function press(S) { S.buf = BUF; S.held = true; }
 function release(S) { S.held = false; }
 // ⬇ slide: lie flat and slide under low branches (in the air: dive down and slide on landing)
-function slideCmd(S) { if (S.ride) return; if (S.gnd) S.slT = SLIDE_T; else { S.slB = 0.35; if (S.vy < 600) S.vy = 600; } }
+function slideCmd(S) { if (S.ride || S.fly) return; if (S.gnd) S.slT = SLIDE_T; else { S.slB = 0.35; if (S.vy < 600) S.vy = 600; } }
 function circRect(cx, cy, r, x0, y0, x1, y1) { const nx = cx < x0 ? x0 : cx > x1 ? x1 : cx, ny = cy < y0 ? y0 : cy > y1 ? y1 : cy, dx = cx - nx, dy = cy - ny; return dx * dx + dy * dy < r * r; }
 function hazHit(o, S, px, bx, by) {
   switch (o.ty) {
@@ -204,6 +221,7 @@ function hazHit(o, S, px, bx, by) {
     case 'jel': { const dx = o.x - bx, dy = jelY(o, px) - by; return dx * dx + dy * dy < (HIT_R + 13) * (HIT_R + 13); }
     case 'bird': { const dx = birdX(o, px) - bx, dy = birdY(o, px) - by; return dx * dx + dy * dy < (HIT_R + 11) * (HIT_R + 11); }
     case 'low': return !(S.slT > 0 && S.gnd) && circRect(bx, by, HIT_R, o.x - o.w / 2 + 4, -900, o.x + o.w / 2 - 4, o.y);
+    case 'storm': return circRect(bx, by, HIT_R, o.x - o.w / 2 + 8, o.y0 + 8, o.x + o.w / 2 - 8, o.y1 - 6);   // ⛈️ 烏雲（飛的時候）
   }
   return false;
 }
@@ -214,17 +232,31 @@ function hurt(S, ev, o) {
   if (!S.slow) S.hearts--;
   if (S.hearts <= 0) { S.dead = true; ev && ev('dead'); }
 }
+// 🛷 飛的時候：按住往上、放開往下飄；最高到 CEIL，最低貼著地面滑（不會掉進洞裡，雪橇路段下面都是地）
+function flyStep(S, LV, ev, px) {
+  S.buf = 0; S.coy = 0; S.pl = -1; S.gnd = false; S.flt = 0; S.jumps = 0;
+  S.vy = clamp(S.vy + (S.held ? -FLY_UP : FLY_DN) * STEP, -FLY_VU, FLY_VD);
+  let ny = S.y + S.vy * STEP;
+  if (ny < -CEIL) { ny = -CEIL; if (S.vy < 0) S.vy = 0; }
+  if (ny > 0) { ny = 0; if (S.vy > 0) S.vy = 0; }
+  S.y = ny;
+  while (S.gi < LV.gaps.length && LV.gaps[S.gi][1] - 8 <= px) S.gi++;
+}
 function step(S, LV, ev) {
   const P0 = LV.ph || PH0, P = S.ride ? (LV.phR || P0) : P0;
   S.px = S.x; S.py = S.y; S.n++;
   if (LV.endless) S.spd = endlessSpd(S.x, S.slow);
-  S.x += S.spd * (S.slide ? ICE : 1) * (S.ride ? RIDE : 1) * STEP;
+  S.x += S.spd * (S.slide ? ICE : 1) * (S.ride ? RIDE : 1) * (S.fly ? FLYF : 1) * STEP;
   const px = S.x;
   if (S.inv > 0) S.inv -= STEP;
   if (S.flipT > 0) S.flipT -= STEP;
   if (S.wing > 0) S.wing -= STEP;
   if (S.slB > 0) S.slB -= STEP;
   if (S.slT > 0) { const was = S.slT; S.slT -= STEP; if (was === SLIDE_T) ev && ev('slide'); }
+  const objs = LV.objs, gs = LV.gaps;
+  while (S.lo < objs.length && objs[S.lo].k1 < px - 40) S.lo++;
+  if (S.fly) flyStep(S, LV, ev, px);
+  else {
   if (S.buf > 0) {
     if (S.gnd || S.coy > 0) { S.vy = -P.V0; S.gnd = false; S.coy = 0; S.jumps = 1; S.holdT = 0; S.buf = 0; S.pl = -1; S.slT = 0; ev && ev('jump'); }
     else if (S.jumps < (S.wing > 0 ? 3 : 2)) { S.vy = -P.V2; S.jumps = S.jumps < 2 ? 2 : S.jumps + 1; S.holdT = 0; S.buf = 0; S.flipT = 0.42; S.flt = 0; ev && ev(S.jumps === 3 ? 'tj' : 'dj'); }
@@ -236,8 +268,7 @@ function step(S, LV, ev) {
   if (S.flt > 0) { S.flt -= STEP; g = 0; S.vy += (-34 - S.vy) * 0.08; }
   S.vy = Math.min(P.MAXV, S.vy + g * STEP);
   if (S.wind && !S.gnd && S.vy > WINDV) S.vy = Math.max(WINDV, S.vy - 2600 * STEP);
-  const ny = S.y + S.vy * STEP, objs = LV.objs, gs = LV.gaps;
-  while (S.lo < objs.length && objs[S.lo].k1 < px - 40) S.lo++;
+  const ny = S.y + S.vy * STEP;
   while (S.gi < gs.length && gs[S.gi][1] - 8 <= px) { if (S.pitG !== S.gi) ev && ev('gap', gs[S.gi]); S.gi++; }
   const solid = !inGap(LV, S, px);
   let sup = null, supO = null;
@@ -263,6 +294,7 @@ function step(S, LV, ev) {
     ev && ev('pit');
     if (S.inv <= 0) { hurt(S, ev); if (S.dead) return; }
   }
+  }
   const bx = px, by = S.y - BODY;
   let onIce = false, inWind = false;
   for (let i = S.lo; i < objs.length; i++) {
@@ -277,6 +309,11 @@ function step(S, LV, ev) {
         break;
       case 'wing':
         if (!st) { const dx = o.x - bx, dy = o.y - by; if (dx * dx + dy * dy < (GET_R + 10) * (GET_R + 10)) { S.os[o.slot] = 1; S.wing = WING_T; ev && ev('wing', o); } }
+        break;
+      case 'fly': if (!st && px >= o.x - 10) { S.os[o.slot] = 1; S.fly = true; S.ride = false; S.slT = 0; S.slB = 0; S.slide = false; S.flt = 0; S.wing = 0; S.gnd = false; S.pl = -1; S.jumps = 0; S.buf = 0; S.vy = Math.min(S.vy, -240); ev && ev('fly', o); } break;
+      case 'flyEnd': if (!st && px >= o.x) { S.os[o.slot] = 1; S.fly = false; S.vy = Math.min(S.vy, -260); S.jumps = 1; S.holdT = 9; S.coy = 0; S.buf = 0; ev && ev('flyEnd', o); } break;
+      case 'bell':
+        if (!st) { const dx = o.x - bx, dy = o.y - by; if (dx * dx + dy * dy < (GET_R + 4) * (GET_R + 4)) { S.os[o.slot] = 1; S.got += o.val; S.streak++; S.bl++; ev && ev('bell', o); } }
         break;
       case 'ride': if (!st && px >= o.x - 10) { S.os[o.slot] = 1; S.ride = true; S.slT = 0; S.slide = false; ev && ev('ride', o); } break;
       case 'rideEnd': if (!st && px >= o.x) { S.os[o.slot] = 1; S.ride = false; ev && ev('rideEnd', o); } break;
@@ -306,6 +343,7 @@ function step(S, LV, ev) {
     }
   }
   if (S.gnd) { const was = S.slide; S.slide = onIce && S.pl < 0; if (S.slide && !was) ev && ev('ice'); }
+  else if (S.fly) S.slide = false;
   S.wind = inWind;
   if (!S.done && px >= LV.end) { S.done = true; ev && ev('finish'); }
 }
@@ -344,7 +382,7 @@ function trajG(spd, kind, hold, ph = PH0, y0 = 0) {
   return pts;
 }
 function mkBuilder(spd0, opts = {}) {
-  const B = { objs: [], gaps: [], c: opts.c || 0, spd: spd0, th: opts.th || 0, slow: !!opts.slow, ids: 0, ph: opts.ph || PH0, word: opts.word || '', wi: 0, ride: false };
+  const B = { objs: [], gaps: [], c: opts.c || 0, spd: spd0, th: opts.th || 0, slow: !!opts.slow, ids: 0, ph: opts.ph || PH0, word: opts.word || '', wi: 0, ride: false, fly: false };
   B.phR = rideOf(B.ph);
   const add = (ty, xw, yw, extra) => { const o = Object.assign({ ty, x: xw, y: yw, w: 0, h: 0, th: B.th, id: B.ids++, src: B.cur }, extra); B.objs.push(o); return o; };
   const star = (xw, yw) => add('star', xw, yw, { val: 1 });
@@ -370,12 +408,24 @@ function mkBuilder(spd0, opts = {}) {
   const gap = (x0, w) => { B.gaps.push([x0, x0 + w]); return x0 + w; };
   B.tok = (tok) => {
     B.cur = tok + '@' + Math.round(B.c / U);
-    const rf = B.ride ? RIDE : 1, f = B.spd * rf / REF, S = B.spd * rf, c = B.c, ph = B.ride ? B.phR : B.ph;
+    const rf = (B.ride ? RIDE : 1) * (B.fly ? FLYF : 1), f = B.spd * rf / REF, S = B.spd * rf, c = B.c, ph = B.ride ? B.phR : B.ph;
     const traj = (sp, kind, hold, y0) => trajG(sp, kind, hold, ph, y0);
     let m;
     if (/^\d+(\.\d+)?$/.test(tok)) { B.c += +tok * U; return; }
     if ((m = /^\*(\d+)$/.exec(tok))) { const n = +m[1]; for (let i = 0; i < n; i++) star(c + (i + 0.5) * U, -BODY); B.c += n * U; return; }
     if ((m = /^I:(\d+)$/.exec(tok))) { const n = +m[1], x0 = c + 0.5 * U; add('ice', x0, 0, { w: n * U }); for (let i = 0; i < n; i++) star(x0 + (i + 0.5) * U, -BODY); B.c = x0 + n * U + 1.5 * U * f; return; }
+    // ---------- 🛷 飛天雪橇（第 41 關起）：f:高:幾顆 一排星星 · fr:從:到:幾顆 斜斜一排 · fb:高 鈴鐺 · fs:高 上面的烏雲（從下面飛）· fS:高 下面的烏雲（從上面飛）· fg:高 上下烏雲中間的空隙 ----------
+    if ((m = /^f:([\d.]+):(\d+)$/.exec(tok))) { const h = +m[1], n = +m[2]; for (let i = 0; i < n; i++) star(c + (i + 0.5) * U, -h * U - BODY); B.c += n * U; return; }
+    if ((m = /^fr:([\d.]+):([\d.]+):(\d+)$/.exec(tok))) { const h0 = +m[1], h1 = +m[2], n = +m[3]; for (let i = 0; i < n; i++) star(c + (i + 0.5) * U, -(h0 + (h1 - h0) * (n > 1 ? i / (n - 1) : 0)) * U - BODY); B.c += n * U; return; }
+    if ((m = /^fb:([\d.]+)$/.exec(tok))) { add('bell', c + U, -+m[1] * U - BODY, { val: 3, w: 34, h: 34 }); B.c += 2 * U; return; }
+    if ((m = /^f([sSg]):([\d.]+)$/.exec(tok))) {
+      const h = +m[2], w = 2.6 * U, xs = c + 2.2 * U * f, kind = m[1];
+      const top = h0 => add('storm', xs, 0, { w, y0: -CEIL - 220, y1: -h0 * U, top: true }), low = h0 => add('storm', xs, 0, { w, y0: -h0 * U, y1: 0, top: false });
+      const hs = kind === 's' ? h - 1.45 : kind === 'S' ? h + 1.45 : h;      // 星星排在烏雲旁邊的空隙裡
+      if (kind === 's') top(h); else if (kind === 'S') low(h); else { top(h + 1.5); low(h - 1.5); }
+      for (let i = -1; i <= 1; i++) star(xs + i * 0.95 * U, -hs * U - BODY);
+      B.c = xs + w / 2 + 1.6 * U * f; return;
+    }
     if ((m = /^P:([\d.]+):([\d.]+)$/.exec(tok))) {
       const h = +m[1], w = +m[2], x0 = c + 1.2 * U * f; plat(x0, h, w);
       for (let i = 0; i < w - 1; i++) star(x0 + (i + 1) * U, -h * U - BODY);
@@ -527,6 +577,8 @@ function mkBuilder(spd0, opts = {}) {
         B.c = tx + pts[pts.length - 1][0] + 1.5 * U * f; return;
       }
       case 'Y': { add('ride', c + 1.5 * U * f, 0, { w: 50, h: 50 }); B.ride = true; B.c += 3 * U * f; return; }
+      case 'V': { add('fly', c + 1.5 * U * f, 0, { w: 90, h: 60 }); B.fly = true; B.c += 3 * U * f; return; }
+      case 'v': { add('flyEnd', c + U, 0, { w: 40, h: 60 }); B.fly = false; B.c += 4.5 * U * f; return; }
       case 'y': { add('rideEnd', c + U, 0, { w: 50, h: 50 }); B.ride = false; B.c += 3 * U * f; return; }
       case 'H': { const xm = c + 3 * U * f; arc(traj(S, 'j', MID), 3, { cx: xm, mid: (xw, yw) => add('pow', xw, yw, { val: 3 }) }); B.c += 6 * U * f; return; }
       case 'X': case 'XX': {
@@ -545,7 +597,9 @@ function keysFor(o) {
     case 'star': case 'fruit': case 'letter': o.k0 = o.x - 32; o.k1 = o.x + 32; break;
     case 'balloon': case 'wing': case 'friend': case 'pow': o.k0 = o.x - 44; o.k1 = o.x + 44; break;
     case 'low': o.k0 = o.x - o.w / 2 - 30; o.k1 = o.x + o.w / 2 + 40; break;
-    case 'ride': case 'rideEnd': o.k0 = o.x - 12; o.k1 = o.x + 12; break;
+    case 'ride': case 'rideEnd': case 'fly': case 'flyEnd': o.k0 = o.x - 12; o.k1 = o.x + 12; break;
+    case 'bell': o.k0 = o.x - 40; o.k1 = o.x + 40; break;
+    case 'storm': o.k0 = o.x - o.w / 2 - 22; o.k1 = o.x + o.w / 2 + 40; break;
     case 'ice': case 'wind': o.k0 = o.x - 10; o.k1 = o.x + o.w + 10; break;
     case 'lift': o.k0 = o.x - o.w / 2 - 10; o.k1 = o.x + o.w / 2 + 10; break;
     case 'jel': o.k0 = o.x - 50; o.k1 = o.x + 56; break;
@@ -558,9 +612,12 @@ function keysFor(o) {
   }
 }
 function buildLevel(n, mode) {
-  const spd = spdFor(n, mode), th = themeOfLevel(n), meta = LV_META[n] || {}, ph = phOf(n);
+  return buildSrc(LV_SRC[n - 1], { n, mode, spd: spdFor(n, mode), th: themeOfLevel(n), ph: phOf(n), meta: LV_META[n] || {} });
+}
+// 用一串積木做出一段路（關卡和圖解小格子共用）
+function buildSrc(src, { n = 0, mode = 'chal', spd, th = 0, ph = PH0, meta = {} }) {
   const B = mkBuilder(spd, { th, slow: mode === 'slow', ph, word: meta.word });
-  for (const tok of LV_SRC[n - 1].trim().split(/\s+/)) B.tok(tok);
+  for (const tok of src.trim().split(/\s+/)) B.tok(tok);
   const end = B.c + 1.5 * U;
   B.objs.forEach(keysFor);
   B.objs.sort((a, b) => a.k0 - b.k0 || a.id - b.id);
@@ -569,7 +626,7 @@ function buildLevel(n, mode) {
   const cnt = ty => B.objs.filter(o => o.ty === ty).length;
   return { n, mode, spd, th, objs: B.objs, gaps: B.gaps, end, start: 0, ring: Math.max(1, B.objs.length), total, endless: false, ph, phR: B.phR,
     word: meta.word || '', chase: meta.chase || '', cps: B.objs.filter(o => o.ty === 'check').map(o => o.x),
-    hasLow: cnt('low') > 0, friends: cnt('friend'), bossHP: meta.boss ? cnt('pow') : 0 };
+    hasLow: cnt('low') > 0, friends: cnt('friend'), bossHP: meta.boss ? cnt('pow') : 0, bells: cnt('bell'), hasFly: cnt('fly') > 0 };
 }
 function buildEndless(mode, seed) {
   const slow = mode === 'slow', B = mkBuilder(endlessSpd(0, slow), { slow });
@@ -604,7 +661,13 @@ function endlessCull(LV, S, behind) {
 // =====================================================================
 // bot: beam search over jump timings (used by the tests and by the endless test run)
 // =====================================================================
-function better(a, b) { return a.hits !== b.hits ? a.hits < b.hits : a.got !== b.got ? a.got > b.got : a.y < b.y; }
+function better(a, b) { return a.hits !== b.hits ? a.hits < b.hits : a.got !== b.got ? a.got > b.got : a.tg != null && b.tg != null ? a.tg < b.tg : a.y < b.y; }
+// 🛷 飛的時候：離下一顆還沒撿的星星（或鈴鐺）多遠，用來排順序（不然搜尋只會一直往高處飛）
+function flyTarget(LV, S) {
+  const objs = LV.objs, by = S.y - BODY;
+  for (let i = S.lo; i < objs.length && objs[i].k0 < S.x + 260; i++) { const o = objs[i]; if (o.val && !S.os[o.slot] && o.x > S.x - 10) return Math.abs(o.y - by) + Math.max(0, o.x - S.x) * 0.15; }
+  return Math.abs(-1.5 * U - S.y) * 0.3;
+}
 function plan(LV, S0, { beam = 260, horizon = Infinity } = {}) {
   let cur = [cloneS(S0)]; cur[0].acts = null; cur[0].rel = -1;
   const DI = 6, n0 = S0.n; let best = null;
@@ -612,7 +675,8 @@ function plan(LV, S0, { beam = 260, horizon = Infinity } = {}) {
     const nx = new Map();
     for (const s of cur) {
       const opts = [0];
-      if (!s.held) { if (s.gnd || s.coy > 0) opts.push(1, 6, 13, 20, HI); else if (s.jumps < (s.wing > 0 ? 3 : 2)) opts.push(-1, -12, -HI); }
+      if (s.fly) { if (!s.held) opts.push(3, 8, 14, 22, 34, 50); }      // 🛷 按住多久
+      else if (!s.held) { if (s.gnd || s.coy > 0) opts.push(1, 6, 13, 20, HI); else if (s.jumps < (s.wing > 0 ? 3 : 2)) opts.push(-1, -12, -HI); }
       if (LV.hasLow && s.gnd && !s.ride && s.slT < 0.2) opts.push('S');
       for (const a of opts) {
         const c = cloneS(s);
@@ -624,8 +688,9 @@ function plan(LV, S0, { beam = 260, horizon = Infinity } = {}) {
           if (c.dead || c.done) break;
         }
         if (c.dead) continue;
+        c.tg = c.fly ? flyTarget(LV, c) : null;
         if (c.done || c.n - n0 >= horizon) { if (!best || better(c, best)) best = c; continue; }
-        const key = (c.gnd ? 1 : 0) + c.jumps * 2 + (c.held ? 8 : 0) + '|' + Math.round(c.y / 3) + '|' + Math.round(c.vy / 40) + '|' + c.got + '|' + c.hits + (c.slide ? 's' : '') + (c.flt > 0 ? 'f' + Math.round(c.flt * 8) : '') + (c.pl >= 0 ? 'p' : '') + (c.slT > 0 ? 'l' + Math.round(c.slT * 6) : '') + (c.wing > 0 ? 'w' : '') + (c.ride ? 'r' : '');
+        const key = (c.gnd ? 1 : 0) + c.jumps * 2 + (c.held ? 8 : 0) + '|' + Math.round(c.y / 3) + '|' + Math.round(c.vy / 40) + '|' + c.got + '|' + c.hits + (c.slide ? 's' : '') + (c.flt > 0 ? 'f' + Math.round(c.flt * 8) : '') + (c.pl >= 0 ? 'p' : '') + (c.slT > 0 ? 'l' + Math.round(c.slT * 6) : '') + (c.wing > 0 ? 'w' : '') + (c.ride ? 'r' : '') + (c.fly ? 'F' : '');
         const ex = nx.get(key);
         if (!ex || better(c, ex)) nx.set(key, c);
       }
@@ -634,6 +699,8 @@ function plan(LV, S0, { beam = 260, horizon = Infinity } = {}) {
     cur = all.slice(0, beam);
     // keep a few patient runners on the ground too (high arcs need a late take-off; the ranking favours being up in the air)
     if (all.length > beam) { let kg = 0; for (let i = beam; i < all.length && kg < 6; i++) if (all[i].gnd) { cur.push(all[i]); kg++; } }
+    // 🛷 飛的時候：排名喜歡飛得高，所以每個高度帶也各留一台最好的雪橇（低低的星星要低低地飛才撿得到）
+    if (all.length > beam) { const bands = new Set(); for (const q of cur) if (q.fly) bands.add(Math.round(q.y / 12) + (q.held ? 'h' : '')); for (let i = beam; i < all.length; i++) { const q = all[i]; if (!q.fly) continue; const b = Math.round(q.y / 12) + (q.held ? 'h' : ''); if (!bands.has(b)) { bands.add(b); cur.push(q); } } }
   }
   if (!best) return null;
   const acts = []; for (let a = best.acts; a; a = a.prev) acts.push(a);
@@ -667,12 +734,20 @@ let floats = [], camX = 0, camY = 0, bestStars = [], frames = 0, firstJumpDone =
 const springAt = new Map(), cpAt = new Map(), kickAt = new Map();
 let friendsGot = [], shots = [], trail = [], bossFlash = 0, party = [], slidePress = 0;
 let landAt = -9, landX = 0, landY = 0;
-let chaseD = 230, chaseRoll = 0, introUp = false;
+let chaseD = 230, chaseRoll = 0, introUp = false, flyOff = null;
 // the old 一直跑 was level 13; it is level 25 now that there are 24 levels
 // …and it moved again to 41 when the game grew to 40 levels (levels 1–24 keep their numbers and stars)
 const hadV2 = MG.store.get('runner.v2', false);
 if (!hadV2) { if (MG.store.get('runner.pickLevel', 1) >= 13) MG.store.set('runner.pickLevel', ENDLESS); MG.store.set('runner.v2', true); }
-if (!MG.store.get('runner.v3', false)) { if (hadV2 && MG.store.get('runner.pickLevel', 1) === 25) MG.store.set('runner.pickLevel', ENDLESS); MG.store.set('runner.v3', true); }
+const hadV3 = MG.store.get('runner.v3', false);
+if (!hadV3) { if (hadV2 && MG.store.get('runner.pickLevel', 1) === 25) MG.store.set('runner.pickLevel', ENDLESS); MG.store.set('runner.v3', true); }
+// …🛷 第 41–48 關加進來以後又搬到 49（1–40 關的星星不動）；🎟️ 印章清單裡的一直跑也從 "L41" 改成 "L49"
+if (!MG.store.get('runner.v4', false)) {
+  if (hadV3 && MG.store.get('runner.pickLevel', 1) === 41) MG.store.set('runner.pickLevel', ENDLESS);
+  const tried = MG.store.get('tried.runner', []);
+  if (Array.isArray(tried) && tried.includes('L41')) MG.store.set('tried.runner', [...new Set(tried.map(k => k === 'L41' ? 'L' + ENDLESS : k))]);
+  MG.store.set('runner.v4', true);
+}
 const SND = {}; const snd = (n, a, gap = 60) => { const now = performance.now(); if (now - (SND[n] || 0) < gap) return; SND[n] = now; MG.sfx(n, a); };
 const isTouch = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || navigator.maxTouchPoints > 0;
 const loadBest = () => { const b = MG.store.get('runner.best', []); return Array.from({ length: LEVELS }, (_, i) => +b[i] || 0); };
@@ -1311,6 +1386,67 @@ function paintWing(g, s) {
   g.fillStyle = gr; g.fill(); g.strokeStyle = '#7fa0d8'; g.lineWidth = 1.6; g.stroke();
   g.strokeStyle = 'rgba(120,150,210,.55)'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(-6 * s, -2 * s); g.lineTo(-20 * s, -6 * s); g.moveTo(-6 * s, 1 * s); g.lineTo(-18 * s, 3 * s); g.stroke();
 }
+// ---------- 🛷 飛天雪橇（第 41 關起） ----------
+// 金色鈴鐺（上面有紅色蝴蝶結）
+function artBell(g) {
+  g.fillStyle = 'rgba(255,226,120,.35)'; dot(g, 0, 1, 19);
+  const gr = g.createLinearGradient(-12, 0, 12, 0); gr.addColorStop(0, '#ffe58a'); gr.addColorStop(0.45, '#ffc93a'); gr.addColorStop(1, '#d99a10');
+  g.fillStyle = gr; g.strokeStyle = '#a86e00'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(-3, -10); g.quadraticCurveTo(-10, -9, -10, 0); g.quadraticCurveTo(-10, 7, -14, 10); g.lineTo(14, 10); g.quadraticCurveTo(10, 7, 10, 0); g.quadraticCurveTo(10, -9, 3, -10); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#c98a00'; ell(g, 0, 10.5, 14, 2.6); g.fill(); g.fillStyle = '#8a5a00'; dot(g, 0, 13, 3.2);
+  g.fillStyle = 'rgba(255,255,255,.75)'; ell(g, -5, -2, 2, 5, 0.2); g.fill();
+  g.fillStyle = '#e8384f'; g.strokeStyle = '#9a1a30'; g.lineWidth = 1.4;
+  for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(0, -11); g.quadraticCurveTo(sd * 10, -20, sd * 9, -9); g.closePath(); g.fill(); g.stroke(); }
+  dot(g, 0, -11, 3); g.fillStyle = '#6a4200'; dot(g, -3, 2, 1.1); dot(g, 3, 2, 1.1);
+}
+// 打雷的烏雲：top = 從天上垂下來（下緣在 y1），不然就是從地上長起來（上緣在 y0）
+function drawStorm(o) {
+  const x0 = o.x - o.w / 2, x1 = o.x + o.w / 2, edge = o.top ? o.y1 : o.y0, dir = o.top ? 1 : -1, r = o.w * 0.24;
+  // 雲柱：一團一團往上（或往下）疊，看起來是一大朵烏雲
+  const far = o.top ? Math.max(o.y0, camY - 700) : o.y1 - r * 0.55, near = edge - dir * r * 0.6, n = Math.max(1, Math.ceil(Math.abs(near - far) / (r * 1.1)));
+  x.fillStyle = '#6a729c'; x.fillRect(x0 + 6, Math.min(far, near), o.w - 12, o.top ? Math.abs(near - far) : o.y1 - near);
+  const tower = []; for (let q = 0; q <= n; q++) { const yy = near + (far - near) * q / n; tower.push([x0 + r * 0.55, yy, r * 0.62], [x1 - r * 0.55, yy + r * 0.4, r * 0.62]); }
+  lumpPath(x, tower); x.fillStyle = '#6a729c'; x.fill();
+  const bump = Math.sin(t * 2 + o.x) * 1.5, lumps = [[-0.62, 0, 0.85], [0, dir * 0.18, 1.05], [0.62, 0, 0.85], [-0.3, -dir * 0.55, 0.9], [0.32, -dir * 0.6, 0.9]].map(([a, b, q]) => [o.x + a * o.w * 0.5, edge - dir * r * 0.55 + b * r + bump, q * r]);
+  lumpPath(x, lumps); x.fillStyle = '#7a83ad'; x.fill();
+  lumpPath(x, lumps.map(([a, b, q]) => [a - 2, b - 3, q * 0.82])); x.fillStyle = '#a3abd2'; x.fill();
+  // 生氣的小臉（看著噗噗來的方向）
+  const fy = edge - dir * r * 0.5 + bump;
+  x.strokeStyle = '#2c3358'; x.lineWidth = 2.2; x.lineCap = 'round';
+  x.beginPath(); x.moveTo(o.x - 12, fy - 9); x.lineTo(o.x - 4, fy - 6); x.moveTo(o.x + 12, fy - 9); x.lineTo(o.x + 4, fy - 6); x.stroke();
+  x.fillStyle = '#2c3358'; dot(x, o.x - 7, fy - 2, 2.8); dot(x, o.x + 7, fy - 2, 2.8);
+  x.beginPath(); x.arc(o.x, fy + 8, 5, Math.PI + 0.4, -0.4); x.stroke();
+  // 閃電：一閃一閃（往空隙那一邊打）
+  const fl = (t * 1.7 + o.x * 0.013) % 1;
+  if (fl < 0.55) {
+    const by = edge + dir * 2, s2 = dir * (fl < 0.12 || (fl > 0.3 && fl < 0.4) ? 1 : 0.8);
+    x.fillStyle = '#ffe14a'; x.strokeStyle = '#d98a00'; x.lineWidth = 1.6;
+    for (const dx of [-o.w * 0.26, o.w * 0.24]) { x.beginPath(); x.moveTo(o.x + dx - 4, by); x.lineTo(o.x + dx + 5, by); x.lineTo(o.x + dx + 1, by + 9 * s2); x.lineTo(o.x + dx + 7, by + 9 * s2); x.lineTo(o.x + dx - 5, by + 24 * s2); x.lineTo(o.x + dx - 1, by + 12 * s2); x.lineTo(o.x + dx - 6, by + 12 * s2); x.closePath(); x.fill(); x.stroke(); }
+  }
+}
+// 雪橇＋拉雪橇的紅鼻子小鹿（fx, fy = 雪橇底下的滑板；withPupu 時噗噗坐在裡面，由 drawPlayer 畫）
+function drawSleighBack(fx, fy) {
+  x.fillStyle = '#b8243c'; rr(x, fx - 30, fy - 40, 14, 30, [8, 8, 2, 2]); x.fill();
+  x.fillStyle = '#ffd23f'; dot(x, fx - 23, fy - 40, 3);
+}
+function drawSleighFront(fx, fy, ph, still, th) {
+  // 小鹿在前面跑（空中也在跑）
+  const dx = fx + 64, dy = fy - 4 + (still ? 0 : Math.sin(ph * 2) * 2.5);
+  x.strokeStyle = '#7a4a22'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(fx + 18, fy - 20); x.quadraticCurveTo(fx + 40, fy - 14, dx + 14, dy - 32); x.stroke();
+  drawDeer(dx, dy, ph, th, still);
+  x.fillStyle = '#ff3a4a'; dot(x, dx + 35, dy - 42 + (still ? Math.sin(t * 3) * 1.5 : Math.sin(ph * 2) * 1.5), 3.4);
+  x.fillStyle = 'rgba(255,255,255,.8)'; dot(x, dx + 34, dy - 43.5 + (still ? Math.sin(t * 3) * 1.5 : Math.sin(ph * 2) * 1.5), 1.1);
+  x.fillStyle = '#ffd23f'; x.strokeStyle = '#b07a00'; x.lineWidth = 1.2; dot(x, dx + 12, dy - 30, 3.2); x.beginPath(); x.arc(dx + 12, dy - 30, 3.2, 0, 7); x.stroke();
+  // 雪橇前面那片（蓋住噗噗的下半身）＋金色滑板
+  x.strokeStyle = '#d9a21a'; x.lineWidth = 3.4; x.lineCap = 'round';
+  x.beginPath(); x.moveTo(fx - 30, fy - 1); x.lineTo(fx + 20, fy - 1); x.quadraticCurveTo(fx + 32, fy - 1, fx + 30, fy - 11); x.quadraticCurveTo(fx + 28, fy - 17, fx + 23, fy - 13); x.stroke();
+  x.lineWidth = 2.4; x.beginPath(); x.moveTo(fx - 18, fy - 1); x.lineTo(fx - 16, fy - 9); x.moveTo(fx + 10, fy - 1); x.lineTo(fx + 8, fy - 9); x.stroke();
+  const sg = x.createLinearGradient(0, fy - 30, 0, fy - 8); sg.addColorStop(0, '#ff5a6e'); sg.addColorStop(1, '#c42a44');
+  x.fillStyle = sg; x.strokeStyle = '#8a1a2e'; x.lineWidth = 2;
+  x.beginPath(); x.moveTo(fx - 30, fy - 26); x.lineTo(fx + 12, fy - 26); x.quadraticCurveTo(fx + 26, fy - 26, fx + 24, fy - 14); x.quadraticCurveTo(fx + 22, fy - 8, fx + 12, fy - 8); x.lineTo(fx - 26, fy - 8); x.quadraticCurveTo(fx - 32, fy - 8, fx - 30, fy - 26); x.closePath(); x.fill(); x.stroke();
+  x.strokeStyle = '#ffd23f'; x.lineWidth = 2; x.beginPath(); x.moveTo(fx - 27, fy - 21); x.lineTo(fx + 14, fy - 21); x.stroke();
+  x.fillStyle = '#fff'; for (const q of [-18, -4, 10]) { star5(x, fx + q, fy - 14.5, 3.4, 1.5); x.fill(); }
+}
 function artWing(g) {
   g.fillStyle = 'rgba(255,248,190,.45)'; dot(g, 0, 0, 22);
   for (const sx of [-1, 1]) { g.save(); g.scale(sx, 1); g.translate(-2, 0); g.scale(-1, 1); g.rotate(-0.2); paintWing(g, 0.72); g.restore(); }
@@ -1723,6 +1859,8 @@ function bgSet(th) {
 // =====================================================================
 // game flow
 // =====================================================================
+// 結果畫面的「下一關／再玩一次」也要蓋 🎟️ 章（選單的「開始」由 MG.choose 蓋），不然 🆕 小紅點一直不會消失
+function playLevel(n) { MG.store.set('runner.pickLevel', n); MG.stamp('runner', ['L' + n, 'M' + mode]); startLevel(n); }
 function startLevel(n, m = mode) {
   mode = m; level = n;
   LV = n === ENDLESS ? buildEndless(mode, (Math.random() * 1e9) | 0) : buildLevel(n, mode);
@@ -1739,7 +1877,7 @@ function startLevel(n, m = mode) {
     fresh.forEach(k => MG.store.set('runner.seen.' + k, true));
     introUp = true;
     MG.panel({ title: fresh.map(k => NEWS[k][0] + ' ' + NEWS[k][1]).join('＋'),
-      html: fresh.map(k => `<div class="rn-new"><b class="ic">${NEWS[k][0]}</b><p>${NEWS[k][2]}</p></div>`).join(''),
+      html: fresh.map(k => `<div class="rn-new"><b class="ic">${NEWS[k][0]}</b><p>${NEWS[k][2]}</p></div>`).join(''), how: newsHow(fresh),
       buttons: [{ label: '開始跑！', on: () => { introUp = false; MG.hide(); readyT = 1.1; MG.toast(`第 ${n} 關　${T0.ic} ${T0.nm}`, 1600); } }] });
   } else MG.toast(n === ENDLESS ? `🏃 一直跑　Go!` : `第 ${n} 關　${THEMES[LV.th].ic} ${THEMES[LV.th].nm}`, 1800);
   hud(true);
@@ -1747,7 +1885,7 @@ function startLevel(n, m = mode) {
 function resetRun() {
   IQ = []; iqi = 0; acc = 0; floats = []; MG.fx.clear(); springAt.clear(); cpAt.clear(); kickAt.clear(); chaseD = 230; chaseRoll = 0; shots = []; trail = []; bossFlash = 0; party = []; slidePress = 0;
   camX = S.x - plX; camY = 0; sqv = 0; sqT = 9; moodT = 0; mood = 'happy'; doneT = 0; failT = 0; niceT = 0; cleanN = 0; hintN = 0; shake = 0; firstJumpDone = false; bot = null;
-  ptrs.clear(); keyHeld = false;
+  ptrs.clear(); keyHeld = false; flyOff = null;
 }
 function retryFromFlag() {
   if (!cpSnap) { startLevel(level); return; }
@@ -1788,12 +1926,22 @@ function onEv(type, o) {
     case 'wing': snd('sparkle'); snd('coin', 0, 200); MG.fx.burst(o.x, o.y, { n: 16, colors: ['#fff', '#ffe9a8', '#cfe9ff'], shape: 'star', speed: 150, up: 40, size: 5, life: 0.7 }); pop(o.x, o.y - 20, 'Wings! 🪽', '#e8f7ff', 1.2); mood = 'wow'; moodT = 0.8; break;
     case 'friend': coinSnd(S.streak, true); snd('yay', 0, 300); MG.fx.burst(o.x, o.y, { n: 18, colors: ['#bfe9ff', '#fff', '#ffe14a', '#ff9cc8'], shape: 'dot', speed: 160, up: 60, size: 5, life: 0.7 }); pop(o.x, o.y - 26, 'Saved! 🐣', '#ffe9a8', 1.3); combo(); mood = 'love'; moodT = 0.9; friendsGot.push({ kind: o.kind, at: t }); break;
     case 'pow': coinSnd(S.streak, true); snd('perfect', 0, 150); shots.push({ x: o.x, y: o.y, t0: t }); pop(o.x, o.y - 26, 'Power! 💥', '#ffe0b0', 1); combo(); mood = 'wow'; moodT = 0.6; break;
+    case 'fly': snd('yay', 0, 300); snd('whoosh', 0, 120); jingle(-1); pop(bx, by - 56, 'Fly! 🛷', '#ffe9a8', 1.3); mood = 'love'; moodT = 1.4; MG.fx.burst(bx + 20, by, { n: 16, colors: ['#ffffff', '#dff1ff', '#ffe14a'], shape: 'star', speed: 150, up: 80, size: 4, life: 0.7 }); break;
+    case 'flyEnd': snd('pop'); pop(bx, by - 50, 'Bye bye! 👋', '#e8f7ff', 1.2); kickAt.set(o, t); flyOff = { x: bx, y: S.y, t0: t, th: o.th }; break;
+    case 'bell': coinSnd(S.streak, true); jingle(S.bl - 1); MG.fx.burst(o.x, o.y, { n: 16, colors: ['#ffe14a', '#fff3a0', '#ff6f8a', '#fff'], shape: 'star', speed: 160, up: 50, size: 5, life: 0.7 }); pop(o.x, o.y - 18, 'Ding! 🔔', '#fff3a0', 1.1); combo(); mood = 'love'; moodT = 0.6; break;
     case 'ride': snd('yay', 0, 300); snd('boing', 0, 100); pop(bx, by - 50, 'Ride! 🦌', '#ffe9a8', 1.2); mood = 'love'; moodT = 1.2; MG.fx.burst(bx, by, { n: 12, colors: ['#ffe14a', '#fff', '#ffb3c0'], shape: 'star', speed: 140, up: 60, size: 4, life: 0.6 }); break;
     case 'rideEnd': snd('pop'); pop(bx, by - 50, 'Bye bye! 👋', '#e8f7ff', 1.2); kickAt.set(o, t); break;
     case 'kick': snd('boing', 0, 80); snd('hit', 0, 80); kickAt.set(o, t); pop(o.x, -70, 'Kick! 💥', '#ffe0b0', 0.8); MG.fx.burst(o.x, -16, { n: 10, colors: ['#ffe14a', '#fff', '#c9a070'], shape: 'star', speed: 170, up: 120, size: 4, life: 0.6 }); shake = 0.12; break;
   }
 }
-function nice() { niceT = t; pop(S.x, S.y - BODY - 40, 'Nice jump! ✨', '#e8f7ff', 1.1); snd('perfect', 0, 200); }
+function nice() { niceT = t; pop(S.x, S.y - BODY - 40, S.fly ? 'Nice! ✨' : 'Nice jump! ✨', '#e8f7ff', 1.1); snd('perfect', 0, 200); }
+// 🔔 叮叮噹：每撿到一個鈴鐺唱下一句（i = -1：坐上雪橇時的一小串鈴聲）
+const JINGLE = [[659, 659, 659], [659, 659, 659], [659, 784, 523, 587, 659], [698, 698, 698, 698], [698, 659, 659, 659], [659, 587, 587, 659, 587, 784]];
+function jingle(i) {
+  if (!acx()) return;
+  if (i < 0) { for (let q = 0; q < 6; q++) blip(1568 + (q % 2) * 330, 0.12, 'sine', 0.025, q * 0.05); return; }
+  JINGLE[i % JINGLE.length].forEach((f, q) => { blip(f, 0.24, 'triangle', 0.07, 0.05 + q * 0.15); blip(f * 2, 0.12, 'sine', 0.02, 0.05 + q * 0.15); });
+}
 function combo() { if (S.streak >= 5 && S.streak % 5 === 0) { pop(S.x, S.y - BODY - 56, MG.WORDS.combo(S.streak), '#ffe0b0', 1.2); snd('combo', Math.min(10, S.streak / 5 + 1), 150); if (S.streak % 10 === 0) snd('sparkle'); } }
 function pop(wx, wy, text, col, life = 0.9) { floats.push({ x: wx, y: wy, text, col, life, max: life }); if (floats.length > 14) floats.shift(); }
 function dustAt(wx, wy, n) { MG.fx.burst(wx - 6, wy - 3, { n, colors: ['rgba(255,255,255,.85)', 'rgba(230,220,200,.8)'], shape: 'dot', speed: 50, up: 25, size: 4, life: 0.45, grav: -40, angle: Math.PI, spread: 1.6 }); }
@@ -1823,11 +1971,12 @@ function finish() {
         (stars > old && old ? '<p class="new">這關新紀錄！</p>' : '') +
         (word ? (wordDone ? `<p>🔤 拼出 <b>${word}</b> 了！好棒！</p>` : `<p>🔤 字母還差一點點，就能拼出 <b>${word}</b> 了！</p>`) : '') +
         (LV.friends ? `<p>${'🐣'.repeat(Math.min(6, S.fr))} 救了 <b>${S.fr}</b> / ${LV.friends} 個小夥伴${S.fr === LV.friends ? '，全部都救到了！' : ''}</p>` : '') +
+        (LV.bells ? `<p>${'🔔'.repeat(Math.min(6, S.bl))} 撿到 <b>${S.bl}</b> / ${LV.bells} 個鈴鐺${S.bl === LV.bells ? '，叮叮噹唱完了！' : ''}</p>` : '') +
         (LV.bossHP ? (S.pw >= LV.bossHP ? '<p>👾💖 大搗蛋變成好朋友了！你是超級英雄！</p>' : `<p>👾 大搗蛋飛走了…再撿多一點 💥 能量星（${S.pw} / ${LV.bossHP}）就能把它變成好朋友！</p>`) : '') +
-        (nx ? `<p>下一關：${T.ic} ${T.nm}${newWorld ? '　新的地方！' : ''}</p>` : '<p>四十關全部跑完了！要不要試試看 🏃 一直跑？</p>'),
+        (nx ? `<p>下一關：${T.ic} ${T.nm}${newWorld ? '　新的地方！' : ''}</p>` : '<p>四十八關全部跑完了！要不要試試看 🏃 一直跑？</p>'),
       buttons: [
-        { label: nx ? '下一關' : '🏃 一直跑', on: () => startLevel(nx ? level + 1 : ENDLESS) },
-        { label: '再玩一次', alt: true, on: () => startLevel(level) },
+        { label: nx ? '下一關' : '🏃 一直跑', on: () => playLevel(nx ? level + 1 : ENDLESS) },
+        { label: '再玩一次', alt: true, on: () => playLevel(level) },
         { label: '選關卡', alt: true, on: menu },
       ],
     });
@@ -2009,6 +2158,10 @@ function drawWorld() {
     if (o.ty !== 'cone' && o.ty !== 'bird' && o.ty !== 'tw' && (o.x > vx1 + 40 || o.x + (o.w || 0) < vx0 - 40)) continue;
     drawObj(o, rpx);
   }
+  if (flyOff) {           // 下雪橇以後，空雪橇自己飛走
+    const q = t - flyOff.t0, fx = flyOff.x + 30 + q * (S.spd * 1.6 + 60), fy = Math.min(0, flyOff.y) - q * 70 - q * q * 90;
+    if (q > 3) flyOff = null; else { x.save(); x.translate(fx, fy); x.rotate(-0.12); x.translate(-fx, -fy); drawSleighBack(fx, fy); drawSleighFront(fx, fy, t * 13, false, flyOff.th); x.restore(); }
+  }
   if (LV.chase) drawChase(rpx);
   if (LV.bossHP) drawBoss();
   drawFollowers();
@@ -2043,6 +2196,10 @@ function drawObj(o, rpx) {
     case 'friend': if (st) return; blit(spr('frb' + o.kind, 52, 52, 26, 26, g => artFriend(g, o.kind, true)), o.x, o.y + Math.sin(t * 2.6 + o.x) * 3); return;
     case 'wing': if (st) return; blit(spr('wing', 64, 50, 32, 25, artWing), o.x, o.y + Math.sin(t * 3 + o.x) * 3, 1 + Math.sin(t * 6) * 0.05); return;
     case 'pow': if (st) return; x.save(); x.translate(o.x, o.y + Math.sin(t * 3 + o.x) * 3); x.rotate(Math.sin(t * 3) * 0.2); blit2(spr('pow', 56, 56, 28, 28, artPow), 1 + Math.sin(t * 7) * 0.07); x.restore(); return;
+    case 'fly': if (st) return; { drawSleighBack(o.x, 0); drawSleighFront(o.x, 0, 0, true, th); const hy = -78 + Math.sin(t * 3) * 4; x.fillStyle = '#fff'; x.strokeStyle = '#e8384f'; x.lineWidth = 2; ell(x, o.x - 4, hy, 15, 13); x.fill(); x.stroke(); emo('⬆', o.x - 4, hy + 1, 15); } return;
+    case 'flyEnd': { x.fillStyle = '#b07a48'; x.strokeStyle = '#6e4420'; x.lineWidth = 2; rr(x, o.x - 3, -50, 6, 50, 2); x.fill(); x.stroke(); x.fillStyle = '#fff6e0'; ell(x, o.x, -58, 17, 14); x.fill(); x.stroke(); emo('🎄', o.x, -58, 17); } return;
+    case 'bell': if (st) return; x.save(); x.translate(o.x, o.y + Math.sin(t * 3 + o.x) * 3); x.rotate(Math.sin(t * 5 + o.x) * 0.22); blit2(spr('bell', 44, 44, 22, 22, artBell), 1); x.restore(); return;
+    case 'storm': drawStorm(o); return;
     case 'ride': if (st) return; drawDeer(o.x, 0, 0, th, true); { const hy = -72 + Math.sin(t * 3) * 4; x.fillStyle = '#fff'; x.strokeStyle = '#ff8fb0'; x.lineWidth = 2; ell(x, o.x + 26, hy, 15, 12); x.fill(); x.stroke(); x.fillStyle = '#ff5a8a'; heart(x, o.x + 26, hy, 5.5); x.fill(); } return;
     case 'rideEnd':
       if (!st) { x.fillStyle = '#b07a48'; x.strokeStyle = '#6e4420'; x.lineWidth = 2; rr(x, o.x - 3, -52, 6, 52, 2); x.fill(); x.stroke(); x.fillStyle = '#fff6e0'; ell(x, o.x, -58, 16, 13); x.fill(); x.stroke(); x.fillStyle = '#ff6f8a'; heart(x, o.x, -58, 6); x.fill(); return; }
@@ -2121,8 +2278,14 @@ function drawPlayer(px, py) {
   if (air) { const hgt = Math.max(0, -py); x.fillStyle = `rgba(30,40,20,${0.16 * Math.max(0.25, 1 - hgt / 220)})`; ell(x, px, inGap(LV, S, px) ? 40 : 1, r * 0.9 * Math.max(0.4, 1 - hgt / 300), 4); x.fill(); }
   const sliding = S.slT > 0 && S.gnd && state !== 'fail';
   if (S.ride) { drawDeer(px, py, runPh * 1.2, LV.endless ? themeAtX(px) : LV.th, false); bob *= 0.4; }
+  // 🛷 坐在雪橇上：雪橇跟著上下飛微微傾斜，後面拖一串亮晶晶
+  const tilt = S.fly ? clamp(S.vy / 1500, -0.22, 0.2) : 0, rig = fn => { x.save(); x.translate(px, py); x.rotate(tilt); x.translate(-px, -py); fn(); x.restore(); };
+  if (S.fly) {
+    if (state === 'play' && frames % 4 === 0) MG.fx.burst(px - 32, py - 12, { n: 1, colors: ['#ffffff', '#ffe9a8', '#cfe9ff'], shape: 'star', speed: 30, up: 8, size: 3.6, life: 0.7, grav: 0, angle: Math.PI, spread: 0.5 });
+    rig(() => drawSleighBack(px, py));
+  }
   if (sliding) { sq = 0.42; x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 2.4; x.lineCap = 'round'; for (let i = 0; i < 3; i++) { const yy = py - 6 - i * 7, ln = 14 + ((t * 40 + i * 7) % 12); x.beginPath(); x.moveTo(px - r - 6, yy); x.lineTo(px - r - 6 - ln, yy); x.stroke(); } }
-  const cy = py - BODY - 2 - bob - (S.ride ? 33 : 0) + (sliding ? 8 : 0);
+  const cy = py - BODY - 2 - bob - (S.ride ? 33 : 0) - (S.fly ? 11 : 0) + (sliding ? 8 : 0);
   if (state === 'play' && !air && !sliding && !S.slide) { x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 2.2; x.lineCap = 'round'; for (let i = 0; i < 3; i++) { const q = (t * 2.6 + i * 0.37) % 1, yy = cy - 12 + i * 11, x0 = px - r - 8 - q * 26; x.globalAlpha = 1 - q; x.beginPath(); x.moveTo(x0, yy); x.lineTo(x0 - 12 + q * 6, yy); x.stroke(); } x.globalAlpha = 1; }
   if (state === 'done') { for (let i = 0; i < 5; i++) { const a = t * 2.2 + i * 1.257, rr2 = r * 1.9 + Math.sin(t * 5 + i) * 4; x.fillStyle = ['#ffe14a', '#fff', '#ff9cc8', '#9ff0ff', '#ffd23f'][i]; star4(x, px + Math.cos(a) * rr2, cy - 4 + Math.sin(a) * rr2 * 0.6, 5 + Math.sin(t * 8 + i) * 1.5); x.fill(); } }
   const blinkOff = S.inv > 0 && state === 'play' && Math.floor(t * 12) % 2 === 0;
@@ -2145,6 +2308,7 @@ function drawPlayer(px, py) {
   }
   MG.puPu(x, 0, 0, r, m, sq, { look: 0.7, arms: air ? 'up' : (state === 'done' ? 'up' : false) });
   x.restore();
+  if (S.fly) rig(() => drawSleighFront(px, py, t * 13, false, LV.endless ? themeAtX(px) : LV.th));
   x.globalAlpha = 1;
   if (state === 'fail') { for (let i = 0; i < 3; i++) { const a = t * 4 + i * 2.1; x.fillStyle = '#ffd23f'; star5(x, px + Math.cos(a) * 18, cy - 26 + Math.sin(a) * 5, 5, 2.2); x.fill(); } }
 }
@@ -2210,7 +2374,7 @@ function padBg(T, th) {      // the earth under the play strip (portrait), cache
 function drawPad() {
   const th = LV.endless ? themeAtX(S.x) : LV.th, T = THEMES[th];
   x.drawImage(padBg(T, th).c, 0, AH, W, padH);
-  const b = A.pad, two = !!LV.hasLow, press2 = padPress > 0 || ptrs.size > 0 || keyHeld;
+  const b = A.pad, two = !!LV.hasLow && !S.fly, press2 = padPress > 0 || ptrs.size > 0 || keyHeld;
   const jb = two ? { x: b.x + b.w * 0.36 + 6, y: b.y, w: b.w * 0.64 - 6, h: b.h } : b;
   A.slide = two ? { x: b.x, y: b.y, w: b.w * 0.36 - 6, h: b.h } : null;
   const button = (r, on, c0, c1, edge) => {
@@ -2228,8 +2392,8 @@ function drawPad() {
     x.fillStyle = '#4cc96a'; x.strokeStyle = '#1f6e35'; x.lineWidth = 3;
     x.beginPath(); x.moveTo(cx, ay - ab); x.lineTo(cx + ab, ay); x.lineTo(cx + ab * 0.42, ay); x.lineTo(cx + ab * 0.42, ay + ab * 0.6); x.lineTo(cx - ab * 0.42, ay + ab * 0.6); x.lineTo(cx - ab * 0.42, ay); x.lineTo(cx - ab, ay); x.closePath(); x.fill(); x.stroke();
   }
-  txt('跳！', cx, cy + (jb.h > 120 ? big * 0.2 : 0), Math.min(64, big * 1.15), '#2f8a3a', 'center', 900, '#fff', 6);
-  if (jb.h > 190 && !two) txt('點一下跳・按久跳更高・空中再點一下', cx, cy + big * 1.15, 16, '#5a8a50', 'center', 700);
+  txt(S.fly ? '飛！' : '跳！', cx, cy + (jb.h > 120 ? big * 0.2 : 0), Math.min(64, big * 1.15), '#2f8a3a', 'center', 900, '#fff', 6);
+  if (jb.h > 190 && !two) txt(S.fly ? '按住往上飛・放開往下飄' : '點一下跳・按久跳更高・空中再點一下', cx, cy + big * 1.15, 16, '#5a8a50', 'center', 700);
   if (state === 'play' && !press2 && !two) { const hy = cy + big * 0.35 + Math.sin(t * 5) * 6; emo('👆', cx + big * 1.35, hy + (jb.h > 120 ? big * 0.2 : 0), 32); }
   if (two) {
     const sb = A.slide, want = lowAhead(), pulse = want && state === 'play' ? 1 + Math.sin(t * 10) * 0.04 : 1;
@@ -2256,10 +2420,16 @@ function drawOverlay() {
     if (!need && firstJumpDone && S.gnd && hintNeed) hintN++;
     hintNeed = need;
   }
+  // 🛷 第一次飛（第 41 關或慢慢跑）：下一顆星星在上面、還沒按住的時候，噗噗上面出現「👆 按住 ⬆」
+  if (state === 'play' && S.fly && (level === 41 || mode === 'slow') && !(ptrs.size || keyHeld)) {
+    const objs = LV.objs; let up = false;
+    for (let i = S.lo; i < objs.length && objs[i].k0 < S.x + 200; i++) { const o = objs[i]; if (o.val && !S.os[o.slot] && o.x > S.x + 20) { up = o.y < S.y - BODY - 30; break; } }
+    if (up) { const sx2 = clamp((S.x - camX) * k + 70, 90, W - 90), sy2 = Math.max(70, gyS + (S.y - camY - 120) * k) + Math.sin(t * 8) * 5; x.globalAlpha = 0.95; pill(sx2 - 74, sy2 - 26, 148, 52); emo('👆', sx2 - 44, sy2, 28); txt('按住', sx2 + 6, sy2 + 2, 24, '#2f8a3a', 'center', 900); emo('⬆', sx2 + 52, sy2, 24); x.globalAlpha = 1; }
+  }
   if (flashT > 0) { x.fillStyle = `rgba(255,90,110,${flashT * 0.5})`; x.fillRect(0, 0, W, AH); }
   // ⬇ slide: a button bottom-left in landscape (portrait splits the big pad) + a nudge when a low branch comes
   if (land) A.slide = null;
-  if (LV && LV.hasLow && (state === 'play' || state === 'ready')) {
+  if (LV && LV.hasLow && !S.fly && (state === 'play' || state === 'ready')) {   // 坐雪橇的時候不用「滑」
     const want = lowAhead();
     if (land) {
       const bw = 128, bh = 100, bx = 14, by = AH - bh - 14, on = slidePress > 0 || S.slT > 0, pl = want ? 1 + Math.sin(t * 10) * 0.05 : 1;
@@ -2309,6 +2479,115 @@ function draw() {
 // =====================================================================
 // menu
 // =====================================================================
+// =====================================================================
+// 圖解（給還不認字的孩子）：用真的關卡積木做一小段路、用真的物理和搜尋跑一遍，再用遊戲自己的畫法畫成會動的小格子
+//   右下角的小手 = 現在有沒有按著（點一下、按住）；左下角的藍色 ⬇ = 按「滑」
+// =====================================================================
+function howRun(sp) {
+  if (sp.run) return sp.run;
+  const th = sp.th || 0, ph = th === 6 ? PHW : th === 10 ? PHS : PH0, spd = (sp.spd || 232) * (th === 6 ? 0.86 : th === 10 ? 0.92 : 1);
+  const L = buildSrc(sp.src, { th, spd, ph, meta: sp.meta || {} });
+  Object.assign(L, sp.lv || {});
+  const S0 = newState(L, L.spd, true), r = sp.evs ? { evs: sp.evs } : plan(L, S0, { beam: 90 });
+  let evs = r ? r.evs : [];
+  // 搜尋找到的按法常常是一小下一小下的；圖解裡把它們併成比較長的「按住」（結果一樣好才併），小孩看得比較清楚
+  const sim = ev => { const c = cloneS(S0); let k2 = 0; for (let n = 0; n < 1500 && !c.done; n++) { while (k2 < ev.length && ev[k2].t <= c.n * STEP + 1e-9) { const d = ev[k2].d; if (d === 2) slideCmd(c); else if (d) press(c); else release(c); k2++; } step(c, L, null); } return c; };
+  if (evs.length > 2 && !sp.evs) {
+    const base = sim(evs);
+    for (let j = 1; j + 1 < evs.length; ) {
+      if (evs[j].d === 0 && evs[j + 1].d === 1 && evs[j + 1].t - evs[j].t < (sp.merge || 0.3)) { const tryE = evs.slice(0, j).concat(evs.slice(j + 2)), c = sim(tryE); if (c.got >= base.got && c.hits <= base.hits) { evs = tryE; continue; } }
+      j++;
+    }
+  }
+  // 跑過最後一個東西一點點就停（最後一格還看得到剛剛跳過的石頭、穿過的烏雲）；有終點的跑到終點
+  const endX = sp.goal ? L.end + (sp.tail ?? 40) : Math.max(...L.objs.map(o => (o.meet ?? o.x) + (o.w || 0) / 2), 0) + (sp.tail ?? 50);   // 會滾、會飛過來的東西算碰面的地方
+  const S1 = cloneS(S0), fr = []; let ei = 0;
+  for (let n = 0; n < 1500; n++) {
+    while (ei < evs.length && evs[ei].t <= S1.n * STEP + 1e-9) { const d = evs[ei].d; if (d === 2) slideCmd(S1); else if (d) press(S1); else release(S1); ei++; }
+    step(S1, L, null);
+    if (n % 2 === 0) fr.push(cloneS(S1));
+    if (S1.x > endX && (S1.gnd || S1.fly)) break;
+  }
+  return (sp.run = { L, fr });
+}
+function howScene(sp) {
+  return (g, Hh) => {
+    const { L, fr } = howRun(sp), p = Hh.still ? (sp.still ?? 0.62) : Hh.p, q = clamp(p / 0.86, 0, 1);
+    const i = Math.min(fr.length - 1, Math.round(q * (fr.length - 1))), st = fr[i], T = THEMES[L.th];
+    const view = sp.view || 270, sc = 100 / view, gy = sp.gy || 80, cam = Math.max(sp.x0 ?? -40, st.x - view * (sp.at ?? 0.34));
+    // 天空＋遠遠的小山（跟著鏡頭慢慢動）
+    const sg = g.createLinearGradient(0, 0, 0, gy); sg.addColorStop(0, T.sky[0]); sg.addColorStop(1, T.sky[1]); g.fillStyle = sg; g.fillRect(0, 0, 100, 100);
+    if (L.th === 3 || L.th === 9 || L.th === 10) { g.fillStyle = 'rgba(255,255,230,.8)'; for (let k2 = 0; k2 < 14; k2++) dot(g, ((k2 * 37 - cam * sc * 0.1) % 104 + 104) % 104 - 2, (k2 * 23) % (gy - 20) + 4, k2 % 4 ? 0.6 : 1.1); }
+    for (const [yy, a, col, pf] of [[gy - 16, 7, T.far[0], 0.15], [gy - 7, 5, T.far[1], 0.3]]) { g.fillStyle = col; g.beginPath(); g.moveTo(0, 100); for (let xx = 0; xx <= 100; xx += 4) g.lineTo(xx, yy + Math.sin((xx + cam * sc * pf) * 0.09) * a); g.lineTo(100, 100); g.fill(); }
+    const keep = { x, S, LV, t, state, runPh, sqT, sqv, mood, moodT, landAt, frames, camX, camY, W, k, plX, chaseD, chaseRoll, friendsGot, trail, doneT };
+    x = g; S = st; LV = L; t = 20 + Hh.t; state = 'how'; runPh = st.x / 26; sqT = 9; sqv = 0; moodT = 0; landAt = -9; frames = 1; camX = cam; camY = 0; W = view; k = 1; plX = view * 0.3;
+    mood = fr.some((f, j) => j <= i && j > i - 18 && f.got > (fr[j - 1] || f).got) ? 'love' : 'happy';
+    chaseD = 150; chaseRoll = st.x; doneT = 0;
+    friendsGot = []; trail = [];
+    try {
+      g.save(); g.translate(0, gy); g.scale(sc, sc); g.translate(-cam, 0);
+      // 地面和洞
+      g.fillStyle = T.dirt; g.fillRect(cam - 20, 0, view + 40, 400);
+      g.fillStyle = T.dirtD; g.fillRect(cam - 20, 34, view + 40, 400);
+      g.fillStyle = T.grass; g.fillRect(cam - 20, -5, view + 40, 14); g.fillStyle = T.grassD; g.fillRect(cam - 20, 9, view + 40, 4);
+      for (const [a, b] of L.gaps) { const pg = g.createLinearGradient(0, 0, 0, 80); pg.addColorStop(0, 'rgba(20,15,40,.85)'); pg.addColorStop(1, T.dirtD); g.fillStyle = pg; g.fillRect(a, -5, b - a, 400); g.fillStyle = T.grass; ell(g, a - 1, -1, 7, 8); g.fill(); ell(g, b + 1, -1, 7, 8); g.fill(); }
+      if (sp.goal) drawFinish(L.end);
+      for (const o of L.objs) if (o.x < cam + view + 160 && o.x + (o.w || 0) > cam - 160) drawObj(o, st.x);
+      if (L.chase) drawChase(st.x);
+      if (L.bossHP) drawBoss();
+      if (st.fr) { friendsGot = Array.from({ length: st.fr }, (_, j) => ({ kind: j % 3 })); trail = fr.slice(0, i + 1).map(f => ({ x: f.x, y: f.y })); drawFollowers(); }
+      drawPlayer(st.x, st.y);
+      g.restore();
+    } finally { ({ x, S, LV, t, state, runPh, sqT, sqv, mood, moodT, landAt, frames, camX, camY, W, k, plX, chaseD, chaseRoll, friendsGot, trail, doneT } = keep); }
+    // 操作：右下角的小手（按著＝手指壓下去，剛按下去冒圈圈）；滑的時候左下角藍色 ⬇ 按鈕被按下去
+    let since = 99; for (let j = i; j >= 0 && j > i - 40; j--) if (fr[j].held && !(fr[j - 1] || {}).held) { since = i - j; break; }
+    const ref = Hh.still ? fr.find((f, j) => j >= i && f.held) || st : st, held = ref.held || since < 9;
+    if (L.hasLow) { const on = ref.slT > SLIDE_T - 0.25; g.fillStyle = on ? '#bfe4ff' : 'rgba(255,255,255,.92)'; g.strokeStyle = '#3a8ad0'; g.lineWidth = 1.6; rr(g, 3, 82 + (on ? 1 : 0), 18, 15, 5); g.fill(); g.stroke(); g.fillStyle = '#4ca8f0'; g.beginPath(); g.moveTo(12, 94 + (on ? 1 : 0)); g.lineTo(17, 88 + (on ? 1 : 0)); g.lineTo(7, 88 + (on ? 1 : 0)); g.closePath(); g.fill(); if (on) Hh.hand(12, 89, { press: 1, size: 0.7 }); }
+    if (!sp.noHand) {
+      const hx = 78, hy = 80;
+      if (!Hh.still && since < 14) { g.save(); g.strokeStyle = '#ff8a1c'; g.lineWidth = 2.4; g.globalAlpha = 1 - since / 14; g.beginPath(); g.arc(hx, hy, 4 + since * 0.9, 0, 7); g.stroke(); g.restore(); }
+      if (held && Hh.still) { g.save(); g.strokeStyle = '#ff8a1c'; g.lineWidth = 2.4; for (const r2 of [6, 11]) { g.globalAlpha = r2 === 6 ? 0.9 : 0.5; g.beginPath(); g.arc(hx, hy, r2, 0, 7); g.stroke(); } g.restore(); }
+      Hh.hand(held ? hx : hx + 5, held ? hy : hy + 7, { press: held ? 1 : 0, size: 0.72 });
+    }
+    if (sp.after) sp.after(g, Hh, st, i / Math.max(1, fr.length - 1));
+  };
+}
+// 開始畫面：點一下跳過石頭 → 空中再點一下跳去拿草莓 → 跑到終點 → ⭐
+const START_HOW = { label: '圖解：點一下畫面跳過石頭撿星星，在空中再點一下跳更高拿草莓，跑到終點', panels: [
+  howScene({ src: '1 r 3', th: 0, view: 250 }),
+  howScene({ src: '0.5 F 2', th: 0, view: 300 }),
+  howScene({ src: '1 *3 1', th: 0, goal: true, at: 0.2, tail: 70, noHand: true, view: 330 }),
+  '⭐'] };
+// 每種新玩法第一次出現時的說明小圖（一種玩法 1～2 格；同時有好幾種就輪流各拿一格）
+const NEWS_HOW = {
+  ice: [howScene({ src: '1 Ir 2', th: 4 })],
+  snowball: [howScene({ src: '1 o 2', th: 4 })],
+  chase: [howScene({ src: '2 r 3', th: 4, lv: { chase: 'snow' }, at: 0.5 })],
+  cactus: [howScene({ src: '1 T 2', th: 5 })],
+  tumble: [howScene({ src: '1 w 2', th: 5 })],
+  mover: [howScene({ src: '0.5 M 1', th: 5, view: 340 })],
+  letters: [howScene({ src: '1 L 1 LF 1', th: 5, meta: { word: 'SUN' } })],
+  water: [howScene({ src: '1 R 3', th: 6 })],
+  jelly: [howScene({ src: '1 j 2', th: 6 }), howScene({ src: '1 J 2', th: 6 })],
+  lift: [howScene({ src: '0.5 U 1', th: 6, view: 340, gy: 86 })],
+  bounce: [howScene({ src: '0.5 bc 1', th: 7, view: 360 })],
+  balloon: [howScene({ src: '0.5 bl 1', th: 7, view: 380 })],
+  wind: [howScene({ src: '0.5 ~ 1', th: 7, view: 340 })],
+  slide: [howScene({ src: '1 Z 2', th: 8, noHand: true })],
+  friend: [howScene({ src: '1 Q 1 QH 2', th: 8 })],
+  ride: [howScene({ src: '0.5 Y 1 r 1 c 1 y 1', th: 8, view: 340 })],
+  wings: [howScene({ src: '0.5 W 0.5 W3 1', th: 9, view: 360, gy: 88 })],
+  space: [howScene({ src: '1 R 3', th: 10 })],
+  boss: [howScene({ src: '1 H 1 X 2', th: 10, lv: { bossHP: 1 }, view: 340 })],
+  sleigh: [howScene({ src: '0.5 V 0.5 fr:1:4:5 f:4:2 fr:4:1.5:4', th: 4, view: 320, gy: 92, at: 0.3 })],
+  storm: [howScene({ src: '0.5 V 0.5 f:3:2 fS:2.2', th: 3, view: 320, gy: 92, at: 0.3 }), howScene({ src: '0.5 V 0.5 f:2.6:2 fg:2.6', th: 3, view: 320, gy: 92, at: 0.3 })],
+  bells: [howScene({ src: '0.5 V 0.5 f:2:2 fb:3.2 fb:1.6 fb:3', th: 3, view: 320, gy: 92, at: 0.3 })],
+};
+function newsHow(keys) {
+  const sets = keys.map(k2 => NEWS_HOW[k2]).filter(Boolean), pics = [];
+  for (let i = 0; pics.length < 3 && sets.some(a => a[i]); i++) for (const a of sets) if (a[i] && pics.length < 3) pics.push(a[i]);
+  return pics.length ? { label: keys.map(k2 => NEWS[k2][1]).join('、') + '的圖解', panels: [...pics, '⭐'] } : null;
+}
 function firstNews(n) { const before = new Set(); for (let m = 1; m < n; m++) newsOf(m).forEach(k => before.add(k)); return newsOf(n).filter(k => !before.has(k)); }
 function lvLabel(n) {
   if (n === ENDLESS) { const far = MG.store.get('runner.far', 0); return `🏃 一直跑（${far ? `最遠 ${far} 公尺` : '一直跑下去，看能跑多遠'}）`; }
@@ -2325,10 +2604,11 @@ const MENU = {
   html: '<p>噗噗自己會往前跑！<b>點一下畫面</b>就跳起來，<b>按久一點</b>跳得更高，在空中<b>再點一下</b>還能二段跳。</p>' +
     '<p>撿 ⭐ 星星和 🍓 草莓，跳過石頭、水坑和滾過來的松果；小鳥飛過來的時候<b>不要跳</b>，從下面跑過去就好。踩到 🍄 蘑菇會彈得好高 ^_^</p>' +
     '<p>11 個地方：草原、海邊、糖果森林、夜晚星空、❄️ 雪地、🌵 沙漠、🐠 海底、☁️ 天空、🌴 叢林、🌃 城市、🚀 外太空，每個地方都有新的玩法！</p>' +
-    '<p>後面還有：🌿 趴下來<b>滑過</b>低低的樹枝、🐣 救小夥伴、🦌 騎小鹿、🪽 翅膀三段跳，最後是 👾 追大搗蛋！</p>',
+    '<p>後面還有：🌿 趴下來<b>滑過</b>低低的樹枝、🐣 救小夥伴、🦌 騎小鹿、🪽 翅膀三段跳、👾 追大搗蛋，還有 🛷 坐雪橇<b>飛上天</b>（按住往上飛、放開往下飄）！</p>',
   modesTitle: '想怎麼跑？',
   modes: [{ id: 'slow', label: '🐢 慢慢跑', sub: '跑慢一點，撞到也沒關係' }, { id: 'chal', label: '⭐ 挑戰', sub: '3 顆愛心＋🚩 旗子' }],
-  levels: { count: ENDLESS, max: ENDLESS, label: lvLabel, short: lvShort },
+  levels: { count: ENDLESS, max: ENDLESS, label: lvLabel, short: lvShort, fresh: n => n > 40 && n <= LEVELS && !bestStars[n - 1] },   // 🆕 第 41 關起的新關卡（還沒玩過）
+  how: START_HOW,
   keys: '點畫面跳、按久跳更高、空中再點一下二段跳、⬇ 滑　電腦：<kbd>空白鍵</kbd> 或 <kbd>↑</kbd> 跳，<kbd>↓</kbd> 滑',
   playing: () => state === 'play' || state === 'ready',
   onPause: () => { ptrs.clear(); keyHeld = false; if (S) release(S); },
