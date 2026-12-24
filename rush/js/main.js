@@ -9,7 +9,12 @@ function show(id) {
   $('#pauseBtn').hidden = id !== null;
   $('#speedBtn').hidden = id !== null;
   syncSpeed();
+  syncHint();
+  if (window.HowStrip) HowStrip.wake();   // 圖解看得到才動
 }
+// 第一次玩第 1 關：一隻手示範左右拖，玩家自己拖過（或按過方向鍵）就收起來
+function syncHint() { $('#dragHint').hidden = !(UI.mode === 'play' && UI.needDrag); }
+function dragged() { if (!UI.needDrag) return; UI.needDrag = false; syncHint(); }
 // 遊戲速度
 const SPEEDS = [0.5, 0.75, 1, 1.5, 2];
 function syncSpeed() {
@@ -45,6 +50,7 @@ function startStage(s) {
   newGame(s, { up: Save.d.up, wpn: Save.d.wpn });
   G.badgeBump = 0; G.badgeRed = 0;
   UI.mode = 'play'; UI.banner = 0; UI.resultShown = false;
+  UI.needDrag = s === 1 && !Save.d.tips.move;
   show(null);
   AU.music(G.L.theme.bgm, false);
   Save.d.last = s; Save.save();
@@ -72,7 +78,7 @@ function startMode(mode) {
   const seed = mode === 'daily' ? todayKey() : (Date.now() % 100000) + 1;
   newGame(1, { mode, seed, up: Save.d.up, wpn: Save.d.wpn });
   G.badgeBump = 0; G.badgeRed = 0;
-  UI.mode = 'play'; UI.banner = 0; UI.resultShown = false;
+  UI.mode = 'play'; UI.banner = 0; UI.resultShown = false; UI.needDrag = false;
   show(null);
   AU.music(G.L.theme.bgm, false);
   showRule(G.rule, mode === 'daily' ? `每日挑戰 · ${String(G.L.daily).replace(/(\d{4})(\d\d)(\d\d)/, '$1/$2/$3')}` : mode === 'boss' ? `頭目連戰 · 第 1 戰 · ${BOSSES[BR_BOSSES[0]].name}` : '無盡模式 · 第 1 段');
@@ -175,6 +181,7 @@ function tutorial() {
     else if (o.t === 'en' && o.k === 'magma' && o.z < 30) tipOnce('magma', '熔岩怪倒下會留下一灘岩漿，別踩上去', 3);
   }
   if (G.s !== 1 && G.s !== 2) return;
+  if (UI.toastT > 0.3) { if (G.t > 3 && !UI.needDrag) Save.d.tips.move = 1; return; }   // 上一句還沒看完就等一下（不然開場好幾句會互相蓋掉）
   for (const o of G.objs) {
     if (o.t === 'gate' && o.z < 46 && !o.pair.used) {
       if (o.k === 'add' && o.v < 0) tipOnce('red', '紅色的門會讓部隊變少！對著門開槍，數字會慢慢變大', 3.6);
@@ -185,7 +192,7 @@ function tutorial() {
     if (o.t === 'en' && o.z < 40) tipOnce('enemy', '士兵只往正前方開槍：把部隊移到怪物前面打！撞到會少兵', 3.4);
     if (o.t === 'bar' && o.z < 40) tipOnce('barrel', '打爆油桶，旁邊的怪物一起炸飛！', 3);
   }
-  if (G.t > 3) Save.d.tips.move = 1;
+  if (G.t > 3 && !UI.needDrag) Save.d.tips.move = 1;   // 自己拖過了才算學會
 }
 
 // ---------- 結束 ----------
@@ -459,6 +466,7 @@ function setupInput() {
     if (!d || d.id !== e.pointerId || UI.mode !== 'play') return;
     const k = R.k0 * 0.65 / R.dpr; // 每公尺幾個 CSS 像素（考慮鏡頭跟隨）
     G.tx = clamp(d.tx + ((G.windDX || 0) - d.wdx) + (e.clientX - d.x) / k, -PX_MAX, PX_MAX);
+    if (Math.abs(e.clientX - d.x) > 8) dragged();
   });
   const end = e => { if (UI.drag && UI.drag.id === e.pointerId) UI.drag = null; };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
@@ -536,9 +544,10 @@ function frame(now) {
   if (UI.toastT > 0) { UI.toastT -= dt; if (UI.toastT <= 0) $('#toast').hidden = true; }
   if (UI.ruleT > 0) { UI.ruleT -= dt; if (UI.ruleT <= 0 || UI.mode !== 'play') { UI.ruleT = 0; $('#ruleBanner').hidden = true; } }
   if (!G) return;
+  if (!$('#help').hidden && !UI.pendResize) return;   // 看「怎麼玩」時背景停住，把力氣留給圖解
   if (UI.mode === 'play') {
     const ax = (UI.kbR || 0) - (UI.kbL || 0) + gamepadX();
-    if (ax) G.tx = clamp(G.tx + ax * 9 * dt, -PX_MAX, PX_MAX);
+    if (ax) { G.tx = clamp(G.tx + ax * 9 * dt, -PX_MAX, PX_MAX); dragged(); }
     // 依設定的速度推進（快的時候切成小步，避免東西穿過去）
     let rem = dt * (Save.d.speed || 1);
     for (let k = 0; k < 6 && rem > 1e-5; k++) {

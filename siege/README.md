@@ -53,11 +53,19 @@
 - 紅軍的量：`feed × 開場暖身 × 時間 × (1 + home·戰線位置²) + rb × 藍軍到達速度`（藍軍來越多，紅軍也派越多，才會拉鋸）。係數在 `CL_K`。
 - 模擬：`node siege/tools/clashsim.js [smart|smartu|cor|mid|unit|lazy|center] [次數] [關卡]`，`FEED='[…]'` 試每關紅軍量。第一版只粗調過：smart 機器人全過、站中間全輸，第 1 關亂走也會過。
 
+## 圖解（給還不認字的孩子）
+- 「❓ 怎麼玩」每條規則一排 2～3 格會動的小圖＋一行短字（中間 ➜ 是先後、直線是 ✔／✖ 對照），寬度 760px 以上排成兩欄。
+- 引擎在 `js/how.js`（`HowStrip.make`、`HowStrip.wake`；和砰砰小隊、反彈神射手是一樣的一份，每款自成一體）：只在看得到時跑、約 30fps，「減少動態」時畫靜止圖。
+- 每一格畫什麼在 `js/howto.js`：`howScene` 先把鏡頭 `R`、遊戲狀態 `G` 換成圖解用的，用遊戲自己的 `drawGate`、`drawUnit`、`drawCannon`、`drawBoss`… （大軍對決直接用 `renderClash`，`G.camX` 可以只看一邊走廊）畫一小塊跑道，畫完再換回來。所以改了造型圖解會跟著變，3D 模型烤好前後都畫得出來。加一排：在 `HOW_STRIPS` 加一筆，`index.html` 放 `<div data-how="名字">`。
+- 看「怎麼玩」時背景的展示部隊會停住（`main.js` 的 `frame`）。
+- 第一次玩守城第 1 關（`tips.dmove`）或大軍對決第 1 關（`tips.cmove`）：砲台下面有一隻手示範左右拖（`#dragHint`），玩家自己拖過或按過方向鍵就收起來；這次開遊戲一直沒拖過，重玩還會再示範。
+
 ## 檔案
 - `index.html`：版面、選單、強化卡畫面。
 - `js/defense.js`：遊戲邏輯（關卡表 `DSTAGES`、配置產生、怪物、強化卡、平衡係數 `DEF_K`、每關難度 `df`）。
 - `js/defdraw.js`：守城畫面（城堡、砲台、小兵、牆、HUD）。
 - `js/main.js`：選單、輸入、主迴圈。
+- `js/how.js`／`js/howto.js`：圖解引擎、圖解的每一格和第一次玩的手勢示範。
 - `js/clash.js`／`js/clashdraw.js`：大軍對決的邏輯和畫面（人海是預先畫好的一排排小兵圖，依戰線一段一段貼上去）。
 - 其他檔案（`core.js`、`levels.js`、`game.js`、`draw.js`、`scene.js`、`fx.js`、`audio.js`、3D 模型 `bake3d.js`／`models3d.js`／`scene3d.js`／`volcano*.js` …）是從 `rush/js/` 複製過來的，各自獨立發展。
 - `tools/defsim.js`：無頭平衡模擬器。`node siege/tools/defsim.js [smart|nocls|lazy|center] [次數] [關卡範圍] [強化等級]`；`GAME=1` 用遊戲裡的固定配置、`K='{"flow":1.1}'` 試係數；頭目關的 smart 會看頭目的弱點換邊，`nocls` 不管弱點。

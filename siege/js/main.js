@@ -13,7 +13,12 @@ function show(id) {
   $('#giantBtn').hidden = !playing;
   if (playing) $('#giantBtn span').textContent = G.mode === 'clash' ? '衝鋒' : '大兵';
   syncSpeed();
+  syncHint();
+  if (window.HowStrip) HowStrip.wake();   // 圖解看得到才動
 }
+// 第一次玩第 1 關：一隻手示範左右拖，玩家自己拖過（或按過方向鍵）就收起來
+function syncHint() { $('#dragHint').hidden = !(UI.mode === 'play' && UI.needDrag); }
+function dragged() { if (!UI.needDrag) return; UI.needDrag = false; syncHint(); }
 // 遊戲速度
 const SPEEDS = [0.5, 0.75, 1, 1.5, 2];
 function syncSpeed() {
@@ -49,6 +54,7 @@ function startClash(n) {
   UI.lastMode = 'clash';
   newClash(n, { up: Save.d.up });
   UI.mode = 'play'; UI.banner = 0; UI.resultShown = false;
+  UI.needDrag = n === 1 && (!Save.d.tips.cmove || !!UI.needDrag);   // 上次沒拖過就輸了：再示範一次
   show(null);
   AU.music(G.L.theme.bgm, false);
   Save.d.clast = n; Save.save();
@@ -101,6 +107,7 @@ function startStage(n) {
   UI.lastMode = 'def';
   newDefense(n, { up: Save.d.up });
   UI.mode = 'play'; UI.banner = 0; UI.resultShown = false;
+  UI.needDrag = n === 1 && (!Save.d.tips.dmove || !!UI.needDrag);   // 上次沒拖過就輸了：再示範一次
   show(null);
   AU.music(G.L.theme.bgm, false);
   Save.d.dlast = n; Save.save();
@@ -451,6 +458,7 @@ function setupInput() {
     if (!d || d.id !== e.pointerId || UI.mode !== 'play') return;
     const k = R.k0 * 0.85 / R.dpr; // 每公尺幾個 CSS 像素
     G.tx = clamp(d.tx + (e.clientX - d.x) / k, -PX_MAX, PX_MAX);
+    if (Math.abs(e.clientX - d.x) > 8) dragged();
   });
   const end = e => { if (UI.drag && UI.drag.id === e.pointerId) UI.drag = null; };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
@@ -518,9 +526,10 @@ function frame(now) {
   if (UI.toastT > 0) { UI.toastT -= dt; if (UI.toastT <= 0) $('#toast').hidden = true; }
   if (UI.ruleT > 0) { UI.ruleT -= dt; if (UI.ruleT <= 0 || UI.mode !== 'play') { UI.ruleT = 0; $('#ruleBanner').hidden = true; } }
   if (!G) return;
+  if (!$('#help').hidden && !UI.pendResize) return;   // 看「怎麼玩」時背景停住，把力氣留給圖解
   if (UI.mode === 'play') {
     const ax = (UI.kbR || 0) - (UI.kbL || 0) + gamepadX();
-    if (ax) G.tx = clamp(G.tx + ax * 9 * dt, -PX_MAX, PX_MAX);
+    if (ax) { G.tx = clamp(G.tx + ax * 9 * dt, -PX_MAX, PX_MAX); dragged(); }
     // 依設定的速度推進（快的時候切成小步）
     let rem = dt * (Save.d.speed || 1);
     for (let k = 0; k < 6 && rem > 1e-5; k++) {
