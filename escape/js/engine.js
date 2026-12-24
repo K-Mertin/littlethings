@@ -25,6 +25,7 @@ const ACH = [
   { id: 'arc2', n: '鐘塔又響了', d: '完成第二部「海港鐘塔之旅」。', ic: 'bell' },
   { id: 'train', n: '小小列車長', d: '在行李車用 20 步以內推開貨箱。', ic: 'train' },
   { id: 'c7', n: '燈塔守護者', d: '破解「港口燈塔的怪光」。', ic: 'tower' },
+  { id: 'c8', n: '禮物守護者', d: '破解「貼錯標籤的耶誕禮物」。', ic: 'xtree' },
   { id: 'ladder', n: '一口氣解到底', d: '完成一次「計時連關」。', ic: 'flag' },
   { id: 'ladderGold', n: '連關金牌', d: '在計時連關拿到金牌。', ic: 'medal', ia: 3 },
   { id: 'secret', n: '鐘樓的祕密', d: '在標題畫面發現爺爺藏的小機關。', ic: 'sparkle', hide: 1 },

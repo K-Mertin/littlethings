@@ -48,7 +48,7 @@ const Main = {
     const dp = Daily.pick(), dh = dp && Daily.rec().hist[dp.day];
     $('#bDaily').hidden = !dp;
     if (dp) $('#bDaily').innerHTML = `${ICO('cal', 'in')} 今日謎題${dh && dh.done ? ` <small>${ICO('medal', 'in', dh.medal)}${fmtTime(dh.time)}</small>` : `<small>${esc(dp.room.name)}</small>`}`;
-    $('#tStars').innerHTML = tot ? `★ ${tot} / ${(ROOMS.length + CASES.length) * 3}　♪ ${nn} / ${ROOMS.length}　${ICO('medal', 'in', 3)} ${na} / ${ACH.length}` : '一棟會唱歌的房子、一趟火車旅行、十四個房間、七件小鎮怪事。';
+    $('#tStars').innerHTML = tot ? `★ ${tot} / ${(ROOMS.length + CASES.length) * 3}　♪ ${nn} / ${ROOMS.length}　${ICO('medal', 'in', 3)} ${na} / ${ACH.length}` : '一棟會唱歌的房子、一趟火車旅行、十四個房間、八件小鎮怪事。';
   },
   quickStart() {
     const cur = Store.data.cur;
