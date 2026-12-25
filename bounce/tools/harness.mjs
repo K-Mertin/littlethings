@@ -1,5 +1,5 @@
 // 彈彈球大冒險 · 無頭測試用的小外殼
-// 用 node 內建的 vm 載入 levels.js＋game.js，給一個假的 DOM／Canvas（什麼都不畫），
+// 載入 levels.js＋game.js，給一個假的 DOM／Canvas（什麼都不畫），
 // 拿到遊戲自己的 window.__bounce 把手（start、step、snapshot、restore…）。不需要安裝任何套件。
 //
 //   import { loadGame } from './harness.mjs';
@@ -7,7 +7,6 @@
 //   g.api.start(12); g.api.step(120); // 第 13 關，跑 1 秒
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 export const BOUNCE_DIR = path.resolve(HERE, '..');
@@ -52,9 +51,10 @@ export function loadGame({ game = path.join(BOUNCE_DIR, 'game.js'), levels = pat
     console, Math, JSON, Map, Set, Uint8Array, Object, Array, Number, String, Date, Infinity, NaN, parseInt, parseFloat, isFinite, Promise, Symbol, Error,
   };
   win.window = win; win.self = win; win.globalThis = win;
-  const ctx = vm.createContext(win);
+  // 把假的 window 的每個欄位當成函式參數傳進去（用 vm 的話每次讀 Math 都要繞一圈，慢好幾倍）
+  const names = Object.keys(win);
   for (const f of [levels, game]) {
-    try { vm.runInContext(fs.readFileSync(f, 'utf8'), ctx, { filename: f }); }
+    try { new Function(...names, fs.readFileSync(f, 'utf8') + `\n//# sourceURL=${f}`)(...names.map(k => win[k])); }
     catch (e) { errors.push(`${path.basename(f)}: ${e.stack || e}`); throw e; }
   }
   const api = win.__bounce;
