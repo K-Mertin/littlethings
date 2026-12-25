@@ -291,8 +291,8 @@ function buildMenu() {
   $('muteBtn').style.opacity = Sound.muted ? 0.45 : 1;
   syncMenu(); animateCards();
 }
-// 關卡按鈕依「第一部／第二部」分組，一次只顯示一組（手機直拿時一整排八顆太長）
-const PART_NAMES = { 1: '第一部・台灣老街', 2: '第二部・環島大冒險' };
+// 關卡按鈕依「第一部／第二部／第三部」分組，一次只顯示一組（手機直拿時全部排出來太長）
+const PART_NAMES = { 1: '第一部・台灣老街', 2: '第二部・環島大冒險', 3: '第三部・山和大海' };
 const stagePart = i => (STAGES[i] && STAGES[i].part) || 1;
 function buildStageRow() {
   const r = $('stageRow'); if (!r) return;
@@ -335,7 +335,7 @@ function syncMenu() {
   press('partRow', b => +b.dataset.part === showPart);
   document.querySelectorAll('#partRow .opt').forEach(b => {
     const n = +b.dataset.part, open = STAGES.some((_, i) => stagePart(i) === n && stageUnlocked(i));
-    b.classList.toggle('locked', !open); b.title = open ? '' : '先打通第一部';
+    b.classList.toggle('locked', !open); b.title = open ? '' : `先打通第${'一二三四'[n - 2]}部`;
   });
   document.querySelectorAll('#stageRow .opt').forEach(b => b.hidden = !!$('partRow') && +b.dataset.part !== showPart);
   // 0 computer fighters only makes sense when two people fight each other
@@ -488,7 +488,7 @@ function drawStoryLine() {
   c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 180, 180);
   const custom = d.draw || (d.fly ? 'bat' : null);
   const fake = { def: d, look: d.look, clock: 10, state: 'idle', st: 0, face: 1, hold: null, vy: 0, inkT: 0, atk: null };
-  if (custom) { c.translate(90, 150); const k = 2.6 / Math.max(1, (d.size || 1) * 0.6); c.scale(k, k); if (d.fly) c.translate(0, -10); DRAWERS[custom](c, fake); }
+  if (custom) { c.translate(90, 150); const k = d.faceK || 2.6 / Math.max(1, (d.size || 1) * 0.6); c.scale(k, k); if (d.fly) c.translate(0, -10); DRAWERS[custom](c, fake); }
   else drawPortrait(c, d.look, 90, 98, 4.6);
 }
 function advanceStory() {
