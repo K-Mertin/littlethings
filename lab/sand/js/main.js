@@ -107,8 +107,8 @@ canvas.addEventListener('pointerdown', (e) => {
   if (ptr.down) return;
   canvas.setPointerCapture(e.pointerId);
   ptr.down = true; ptr.id = e.pointerId;
-  sound.start(); sound.pour(tool); hideHint();
-  [ptr.x, ptr.y] = toCell(e); ptr.lx = ptr.x; ptr.ly = ptr.y;
+  [ptr.x, ptr.y] = toCell(e); ptr.lx = ptr.x; ptr.ly = ptr.y;   // 先記位置再放聲音：聲音出錯也不會從上一筆的地方拉一條線過來
+  hideHint(); sound.start(); sound.pour(tool);
 });
 canvas.addEventListener('pointermove', (e) => { [ptr.x, ptr.y] = toCell(e); ptr.over = true; });
 canvas.addEventListener('pointerleave', () => { ptr.over = false; });
@@ -178,7 +178,7 @@ function startLevel(i) {
   $('goal').textContent = `第 ${i + 1} 關 ${level.icon} ${level.name}：${level.goal}`;
   $('hud').classList.remove('hidden');
   $('inkWrap').style.display = $('inkBar').style.display = level.ink ? '' : 'none';
-  $('progLbl').textContent = win.kind === 'survive' ? '小屋' : '目標';
+  $('progLbl').textContent = win.kind === 'survive' ? '小屋' : '目標'; L.starShown = -1;
   segMode('level'); buildTools(); hideOverlays(); paused = false; $('pauseBtn').textContent = '⏸';
 }
 
@@ -265,7 +265,7 @@ function finish(ok) {
     save.stars[lv.id] = Math.max(save.stars[lv.id] || 0, s); persist();
     $('resTitle').textContent = '過關！🎉';
     $('resStars').textContent = '★'.repeat(s) + '☆'.repeat(3 - s);
-    $('resText').textContent = L.win.kind === 'survive' ? `小屋保住了 ${Math.round(L.best * 100)}%。` : L.inkMax ? `用了 ${Math.round(L.ink / L.inkMax * 100)}% 的石牆。用越少星星越多。` : `花了 ${Math.round(simTime)} 秒。`;
+    $('resText').textContent = L.win.kind === 'survive' ? `小屋保住了 ${Math.round(L.best * 100)}%。` : L.inkMax ? `用了 ${Math.round(L.ink / L.inkMax * 100)}% 的石牆。用不到一半就有 3 顆星，75% 以內 2 顆。` : `花了 ${Math.round(simTime)} 秒。`;
     $('resNext').style.display = L.i < LEVELS.length - 1 ? '' : 'none';
     sound.win(); confetti();
   } else {
@@ -325,6 +325,8 @@ function updateHud() {
   $('prog').style.width = Math.round(L.prog * 100) + '%';
   $('prog').style.background = L.win.kind === 'survive' ? (L.prog < 0.92 ? 'var(--bad)' : 'var(--good)') : 'var(--good)';
   if (L.inkMax) $('ink').style.width = Math.max(0, 100 - L.ink / L.inkMax * 100) + '%';
+  // 現在過關會拿幾顆星（跟 starsFor 同一把尺）
+  const s = starsFor(); if (!L.done && s !== L.starShown) { L.starShown = s; $('starNow').innerHTML = '★'.repeat(s) + '<i>★</i>'.repeat(3 - s); }
   $('timer').textContent = L.win.kind === 'survive' ? `${Math.max(0, Math.ceil(L.win.time - simTime))} 秒` : '';
 }
 

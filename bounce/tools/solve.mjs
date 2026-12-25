@@ -5,7 +5,7 @@
 //   node bounce/tools/solve.mjs 13 14 15        只解指定關卡（關卡 id）
 //   node bounce/tools/solve.mjs 13 --stars      連 3 顆星星一起拿
 //   node bounce/tools/solve.mjs 13 --without belt    把輸送帶換成普通地面，看還解不解得開
-//                                     （belt｜magnet｜timer｜lightning｜grow；解不開＝這個機關是必經的）
+//                                     （belt｜magnet｜timer｜lightning｜grow｜jelly｜bubble；解不開＝這個機關是必經的）
 //   --from 52,11      從某一格開始（把球放在那裡；拿掉機關的測試用來單獨測一段）
 //   --route '[{"at":[34,11]}]'   自訂路線（JSON）
 //   --budget 40000    每一段最多展開幾個節點（預設 60000）
@@ -75,7 +75,7 @@ function runAction(api, act, held, onStep) {
 // 地圖上的 BFS 距離（格），實心格不能走；柵欄、計時橋、會掉的磚當作能走
 function distField(L, tc, tr) {
   const w = L.w, h = L.h, d = new Float32Array(w * h).fill(1e9);
-  const solid = (c, r) => { const ch = L.grid[r][c]; return '#BIRQ<>M'.includes(ch) && ch !== '.'; };
+  const solid = (c, r) => { const ch = L.grid[r][c]; return '#BIRQ<>MJ'.includes(ch) && ch !== '.'; };
   const q = [[tc, tr]]; if (tc < 0 || tc >= w || tr < 0 || tr >= h) return d;
   d[tr * w + tc] = 0;
   for (let qi = 0; qi < q.length; qi++) {
@@ -97,6 +97,7 @@ function keyOf(api, held) {
     L.rings.map(r => r.got ? 1 : 0).join(''), L.stars.map(s => s.got ? 1 : 0).join(''),
     Object.values(L.switchOn).map(v => v ? 1 : 0).join(''), Object.values(L.gateSolid).map(v => v ? 1 : 0).join(''),
     L.timer ? Math.ceil(L.timer * 4) : 0,
+    B.bub, L.bubs.map(b => b.state).join(''),
     L.boxes.map(b => `${Math.round(b.x / 8)},${Math.round(b.y / 8)}`).join(';'),
     L.plats.map(p => `${Math.round(p.x / 16)},${Math.round(p.y / 16)}`).join(';'),
     L.enemies.map(e => e.alive ? Math.round(e.x / 24) : 'x').join(','),
@@ -217,6 +218,8 @@ const WITHOUT = {
   timer: m => m.map(r => r.replace(/T/g, '.')),
   lightning: m => m.map(r => r.replace(/z/g, '.')),
   grow: m => m.map(r => r.replace(/\+/g, '.')),   // 拿掉變大道具：只能用普通大小的球
+  jelly: m => m.map(r => r.replace(/J/g, '#')),
+  bubble: m => m.map(r => r.replace(/@/g, '.')),
 };
 
 export function solveLevel(g, idx, { stars = false, budget = 60000, route = null, tries = 4, from = null, log = () => {} } = {}) {

@@ -561,7 +561,7 @@
       if (e.jT < 0.6 && e.jt) return `${e.jt}　🥁 ${e.score} 分`;
       return `🥁 ${e.score} 分`;
     }
-    padLayout() { return Party.state === 'play' ? TAP : null; }
+    padLayout() { return TAP; }
     ready() { return true; }
     acc(e) { const n = e.cnt[0] + e.cnt[1] + e.cnt[2] + e.cnt[3]; return n ? Math.round((e.cnt[0] + e.cnt[1] * 0.7 + e.cnt[2] * 0.4) / n * 100) : 0; }
     results() {

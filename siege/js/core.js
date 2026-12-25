@@ -51,6 +51,11 @@ const ENEMIES = {
   magma:  { name: '熔岩怪', r: 0.62, h: 1.5, spd: 1.5, home: 0.8, hpK: 2.4, mass: 1.0 },
   eagle:  { name: '疾風鷹', r: 0.5, h: 1.1, spd: 4.4, home: 0.7, hpK: 0.6, mass: 1.0, fly: 1 },
   bomber: { name: '氣球炸彈兵', r: 0.55, h: 1.6, spd: 1.6, home: 0.4, hpK: 1.4, mass: 0.8, fly: 1 },
+  // 海底王國（守城第 25–27 關）
+  puffer: { name: '河豚', r: 0.5, h: 1.1, spd: 2.3, home: 0.9, hpK: 1.4, mass: 1.0 },
+  puffbig: { name: '鼓起來的河豚', r: 0.95, h: 1.95, spd: 1.2, home: 0.6, hpK: 1.4, mass: 1.5 },   // 河豚被打痛了變成這樣（只用它的大小和圖）
+  jelly:  { name: '水母', r: 0.5, h: 1.5, spd: 3.4, home: 0, hpK: 0.8, mass: 0.8, fly: 1 },
+  crab:   { name: '螃蟹', r: 0.62, h: 1.0, spd: 1.5, home: 0, hpK: 2.0, mass: 0.9 },
 };
 
 // 兵種（穿過紫色的兵種門就會加入，整關都有效）

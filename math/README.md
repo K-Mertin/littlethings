@@ -84,6 +84,7 @@
 
 - 貼紙從 40 種加到 80 種
 - 手機橫放（很矮的螢幕）答案按鈕縮小一點，三個直排放得下
+- 答案是分數的按鈕（`.num.frn`）在手機上按鈕加高、分數縮小，上下的數字才不會跑出框外；手機橫拿的開始畫面小白和標題縮小。
 
 ### 新的台詞
 第 5 段新增 417 句（都列在 `data.js` 的 `allLines()`，`node tools/lines.js > audio/phrases.tsv` 會列出來）。這次先用 `tools/record.py`（edge-tts 雲哲 +5%）錄好了。這 417 句另外列在 `audio/new-1028.tsv`，想用正式 Azure 重錄就只重錄這些：`python3 tools/record_azure.py audio/new-1028.tsv audio --redo`。還沒有音檔的句子會自動改用 `/api/tts`，再不行才用瀏覽器語音。

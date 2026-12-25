@@ -102,6 +102,8 @@
   .seg button{font-size:13px;padding:5px 11px;border-radius:10px;background:#fff;color:var(--ink);box-shadow:0 2px 0 rgba(67,39,95,.18)}
   .seg button.cur{background:var(--mint);color:#1f5b45}
   @media (max-width:520px){.keyshelp{font-size:12px}.card{padding:18px} #ov{padding-top:calc(66px + env(safe-area-inset-top,0px))}}
+  /* laptops and tablets held sideways: the numbers go in two columns so the title and the buttons fit without scrolling */
+  @media (max-height:680px) and (min-width:560px){.stats{grid-template-columns:repeat(4,auto);gap:4px 20px}.card{gap:9px;padding:18px 24px}}
   @media (max-height:460px){.stats{grid-template-columns:repeat(4,auto);font-size:14px;gap:2px 18px}.card{gap:8px;padding:14px}.card h1{font-size:36px}.note,.intro,.tdesc,.keyshelp{display:none}.sub{font-size:14px}.stages button{font-size:12px;padding:4px 9px}.tset{font-size:13px;gap:4px 10px}.seg button{padding:3px 8px}}
   /* ---------- touch controls ---------- */
   body.touch, body.touch #game, #touch{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -1074,9 +1076,14 @@ function heartShape(s) { const sh = new THREE.Shape(); sh.moveTo(0, -s * .9); sh
 function starShape(R1, r1) { const sh = new THREE.Shape(); for (let i = 0; i < 10; i++) { const r = i & 1 ? r1 : R1, a = Math.PI / 2 + i * Math.PI / 5; i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); } sh.closePath(); return sh; }
 const extrude = (sh, d, bev) => { const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 4, curveSegments: 16 }); g.center(); return g; };
 const HEART = extrude(heartShape(1), .35, .18), STAR = extrude(starShape(1, .45), .3, .12);
+// one soft-glow picture per colour, shared by every sprite (each sprite used to paint its own and never let go of it)
+function glowMap(color, edge) {
+  const maps = glowMap.made || (glowMap.made = {}), key = color + edge; if (maps[key]) return maps[key];
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, color); gr.addColorStop(1, edge); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return maps[key] = new THREE.CanvasTexture(c);
+}
 function glowSprite(color, size) {
-  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, color); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); s.scale.setScalar(size); return s;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(color, 'rgba(255,255,255,0)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })); s.scale.setScalar(size); return s;
 }
 // cute face: glossy eyes with a highlight, blush and a little mouth (faces +z)
 function face(gp, y, z, sp, s, mode) {
@@ -1121,7 +1128,7 @@ const G = { sph: new THREE.SphereGeometry(1, 40, 30), cyl: new THREE.CylinderGeo
 function m(geo, mt, sx, sy = sx, sz = sx, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { const o = new THREE.Mesh(geo, mt); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; o.receiveShadow = true; return o; }
 const lathe = (pts, seg = 40) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg);
 const tube = (pts, r, seg = 48) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), seg, r, 12, false);
-function glowSprite(color, size, op = 1) { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, color); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: op })); s.scale.setScalar(size); return s; }
+function glowSprite(color, size, op = 1) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(color, 'rgba(0,0,0,0)'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: op })); s.scale.setScalar(size); return s; }
 
 /* ================= sculpting helpers ================= */
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -2099,9 +2106,12 @@ const cloudTex = (() => { const c = document.createElement('canvas'); c.width = 
 function disposeLevel() {
   if (!level) return;
   scene.remove(level);
-  level.traverse(o => { if (o.isMesh && o.geometry && o.userData.own) o.geometry.dispose(); });
+  freeModel(level);
   level = null;
 }
+// let the graphics card forget a model: without this every stage left its shapes and bone textures behind, and tablets ran
+// out of memory after a few stages. Shapes shared with other models are simply sent again the next time they are drawn.
+function freeModel(m) { m.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); if (o.isSkinnedMesh && o.skeleton) o.skeleton.dispose(); }); }
 function quadsToMesh(quads, mat, cast, receive) {
   const pos = [], nor = [], uv = [], idx = [];
   for (const q of quads) { const b = pos.length / 3; for (const v of q.v) pos.push(...v); for (let i = 0; i < 4; i++) nor.push(...q.n); uv.push(...q.uv); idx.push(b, b + 1, b + 2, b, b + 2, b + 3); }
@@ -2205,7 +2215,7 @@ function loadStage(i, A) {
   wall = new Uint8Array(MW * MH); floorCh = new Array(MW * MH); hazard = new Uint8Array(MW * MH); seen = new Uint8Array(MW * MH); doors = new Map();
   ents = []; pickups = []; decor = []; projs = []; props = []; chests = []; traps = []; pillars = []; marks = []; boss = null; goalMesh = null;
   stats = { kills: 0, killsT: 0, items: 0, itemsT: 0, secrets: 0, secretsT: 0, time: 0, dmg: 0, pillars: 0 };
-  exitUsed = false;
+  exitUsed = false; ending = null;
   const at = (x, y) => (M_[y] || '')[x] || M_[0][0];
   const floorOf = (x, y) => { for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { const c = at(x + dx, y + dy); if (FLOORCH.includes(c)) return c; } return '.'; };
   let start = null;
@@ -2398,7 +2408,7 @@ addEventListener('keydown', e => {
   if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (keys[e.code]) return; keys[e.code] = true;
   if (state === 'story') { if (storyRun && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyE')) storyRun.next(); if (storyRun && e.code === 'Escape') storyRun.close(); return; }
-  if (state !== 'play') { if (e.code === 'Enter') primaryAction(); return; }
+  if (state !== 'play') { if (e.code === 'Enter') { e.preventDefault(); primaryAction(); } return; }   // preventDefault: the focused button would run the same action a second time
   if (e.code === 'KeyE' || e.code === 'Space') use();
   if (e.code === 'Digit1') selectW(0); if (e.code === 'Digit2') selectW(1); if (e.code === 'Digit3') selectW(2); if (e.code === 'Digit4') selectW(3); if (e.code === 'Digit5') selectW(4);
   if (e.code === 'Tab' || e.code === 'KeyM') showMap = !showMap;
@@ -2511,7 +2521,7 @@ function use() {
       if (boss && boss.state !== 'dead') { say(t('bossFirst', { b: bossName(boss.T) })); SFX.deny(); return; }
       if (stats.pillars < pillars.length) { say(t('obeliskNeed', { n: stats.pillars, t: pillars.length })); SFX.deny(); return; }
       exitUsed = true; const T = texture('goalOn'); goalMesh.material.userData.want = 'goalOn'; goalMesh.material.map = T.map; goalMesh.material.emissiveMap = T.map; goalMesh.material.emissiveIntensity = 1; goalMesh.material.normalMap = null; goalMesh.material.needsUpdate = true; SURF.swap(goalMesh.material, 'goalOn', { glow: 2 });
-      SFX.win(); burst(cx + .5 - dx * .6, cy + .5 - dy * .6, .6, null, 60, 2); setTimeout(() => stageClear(), 1000); return;
+      SFX.win(); burst(cx + .5 - dx * .6, cy + .5 - dy * .6, .6, null, 60, 2); endSoon(1, stageClear); return;
     }
     return;
   }
@@ -2668,12 +2678,17 @@ function updateTraps(dt) {
   }
   for (const c of chests) if (c.open && c.lidA < 1.9 && c.lid) { c.lidA = Math.min(1.9, c.lidA + dt * 4); c.lid.rotation.x = -c.lidA; }
 }
+// the short wait before a stage ends (won or lost) runs on game time, not on a timer: pausing in that moment
+// used to swallow it, which left a fallen hero (or a rung seal) stuck in the stage for good
+let ending = null;
+function endSoon(sec, fn) { ending = { t: sec, fn }; }
+function tickEnding(dt) { if (ending && (ending.t -= dt) <= 0) { const fn = ending.fn; ending = null; fn(); } }
 function hurtPlayer(dmg) {
-  const p = player; if (p.dead || state !== 'play') return;
+  const p = player; if (p.dead || exitUsed || state !== 'play') return;   // once the seal has rung the stage is won
   dmg = Math.max(1, Math.round(dmg * DIFFS[diff].dmg));
   if (p.armor > 0) { const a = Math.min(p.armor, Math.floor(dmg / 2)); p.armor -= a; dmg -= a; }
   p.hp -= dmg; p.hurtT = .45; SFX.phurt(); shake = Math.max(shake, .1); stats.dmg += dmg;
-  if (p.hp <= 0) { p.hp = 0; p.dead = true; setTimeout(() => stageFail(), 1300); }
+  if (p.hp <= 0) { p.hp = 0; p.dead = true; endSoon(1.3, stageFail); }
 }
 function pickup(it) {
   const p = player; let ok = true, msg = '', snd = SFX.pick;
@@ -3063,6 +3078,8 @@ function updateDoors(dt) { for (const d of doors.values()) if (d.opening && d.op
 
 /* ================= SYNC 3D SCENE ================= */
 let time = 0;
+// the haze is solid from 36 tiles on: anything past it can't be seen, so it isn't posed or drawn
+const inFog = (x, y) => (x - player.x) ** 2 + (y - player.y) ** 2 < 37 * 37;
 function syncScene(dt) {
   const p = player;
   // camera
@@ -3073,11 +3090,12 @@ function syncScene(dt) {
   // enemies
   for (const e of ents) {
     const m = e.model; if (!m) continue;
-    if (e.state === 'dead') { if (m.parent) { e.pop += dt; const k = e.pop / .14; m.scale.setScalar(e.sz * (1 + k * .5)); if (k >= 1) level.remove(m); } continue; }
+    if (e.state === 'dead') { if (m.parent) { e.pop += dt; const k = e.pop / .14; m.scale.setScalar(e.sz * (1 + k * .5)); if (k >= 1) { level.remove(m); m.traverse(o => { if (o.isSkinnedMesh) o.skeleton.dispose(); }); } } continue; }
     const hover = (e.T.fly ? (e.T.boss ? .55 : .45) + Math.sin(time * 3 + e.phase) * .06 : 0) + (e.lift || 0);
     m.position.set(e.x, hover, e.y);
     m.rotation.y = Math.atan2(p.x - e.x, p.y - e.y);
     if (e.grow !== undefined && e.grow < 1) { e.grow = Math.min(1, e.grow + dt * 3); m.scale.setScalar(e.sz * e.grow); }
+    m.visible = inFog(e.x, e.y); if (!m.visible) continue;
     const U = m.userData;
     if (U.sculpt) {
       // far away or behind the player: skip the bone pose this frame (the hit flash still updates)
@@ -3089,7 +3107,7 @@ function syncScene(dt) {
     if (U.healRune) { U.healRune.rotation.y = time * 2; U.healRune.position.y = 1.05 + Math.sin(time * 2.5 + e.phase) * .04; }
   }
   // pickups & projectiles
-  for (const it of pickups) if (it.model) { it.model.position.set(it.x, .3 + Math.sin(time * 3 + it.x) * .05, it.y); it.model.rotation.y = time * 1.8 + it.x; }
+  for (const it of pickups) if (it.model) { if (!(it.model.visible = inFog(it.x, it.y))) continue; it.model.position.set(it.x, .3 + Math.sin(time * 3 + it.x) * .05, it.y); it.model.rotation.y = time * 1.8 + it.x; }
   for (const pr of projs) animProj(pr, dt);
   for (const map of hazardMats) { map.offset.x = time * .05; map.offset.y = Math.sin(time * .7) * .05; }
   if (goalMesh) goalMesh.userData.glow.material.opacity = .6 + Math.sin(time * 3) * .3;
@@ -3289,7 +3307,7 @@ const STORY = {
 
 /* ---------- story illustrations: layered silhouettes drawn as SVG ---------- */
 function sceneSVG(key) {
-  let seed = [...key].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 11); const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let seed = ([...key].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 11) & 0x7fffffff) || 1; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const W = 400, Hh = 225;
   const ridge = (y, amp, step, jag) => { let d = `M0 ${Hh} L0 ${y}`; for (let x = 0; x <= W; x += step) d += ` L${x} ${y - amp * (.4 + R() * .6) * (jag ? (x / step % 2 ? 1 : .35) : 1)}`; return d + ` L${W} ${Hh}Z`; };
   const hills = (y, amp, col) => { let d = `M0 ${Hh} L0 ${y}`; for (let x = 0; x <= W; x += 50) d += ` Q${x + 25} ${y - amp * (.5 + R() * .5)} ${x + 50} ${y - amp * .2 * R()}`; return `<path d="${d} L${W} ${Hh}Z" fill="${col}"/>`; };
@@ -3744,7 +3762,7 @@ function frame(now) {
     time += dt; stats.time += dt;
     updatePlayer(dt); updateDoors(dt); updateEnemies(dt); updateProjs(dt); updateTraps(dt); updatePillars(dt); if (MODE === 'horde') updateHorde(dt);
     muzzle = Math.max(0, muzzle - dt * 9); shake = Math.max(0, shake - dt);
-    tickMsgs(dt); tickBanner(dt); markSeen(); updateHUD(); checkPerf(dt);
+    tickMsgs(dt); tickBanner(dt); markSeen(); updateHUD(); checkPerf(dt); tickEnding(dt);
   } else if (state === 'title' || state === 'story') { time += dt; player.a += dt * .12; }
   updateParticles(state === 'play' || state === 'title' || state === 'story' ? dt : 0);
   syncScene(dt);
@@ -3769,7 +3787,7 @@ Object.defineProperty(window.CK, 'decor', { get: () => decor });
 window.CK.texture = texture; window.CK.PAINT = PAINT;
 window.CK.q = { solid, canStand, los, opaque, get hazard() { return hazard; }, get MH() { return MH; }, get wall() { return wall; }, get SI() { return SI; }, get CUR() { return CUR; }, get time() { return time; }, get exitUsed() { return exitUsed; } };
 // test hook: run the game logic for a while without drawing (bots, balance runs)
-window.CK.sim = (sec, dt = 1 / 30) => { let n = 0; for (let t0 = 0; t0 < sec && state === 'play'; t0 += dt, n++) { time += dt; stats.time += dt; updatePlayer(dt); updateDoors(dt); updateEnemies(dt); updateProjs(dt); updateTraps(dt); updatePillars(dt); if (MODE === 'horde') updateHorde(dt); tickMsgs(dt); markSeen(); updateParticles(dt); for (const e of ents) if (e.grow !== undefined && e.grow < 1) e.grow = 1; } return n; };
+window.CK.sim = (sec, dt = 1 / 30) => { let n = 0; for (let t0 = 0; t0 < sec && state === 'play'; t0 += dt, n++) { time += dt; stats.time += dt; updatePlayer(dt); updateDoors(dt); updateEnemies(dt); updateProjs(dt); updateTraps(dt); updatePillars(dt); if (MODE === 'horde') updateHorde(dt); tickMsgs(dt); tickEnding(dt); markSeen(); updateParticles(dt); for (const e of ents) if (e.grow !== undefined && e.grow < 1) e.grow = 1; } return n; };
 window.CK.render = () => { syncScene(0); renderer.clear(); renderer.render(scene, camera); renderer.clearDepth(); renderer.render(wscene, wcam); };
 </script>
 </html>

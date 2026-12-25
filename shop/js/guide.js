@@ -552,7 +552,8 @@ const Guide = {
     let h;
     if (Prefs.d.trk) h = `<button class="gpill" data-g="body">目標 ▸</button>`;
     else {
-      h = `<div class="gh"><b>${act ? (mid ? '完成！' : '目前目標') : G.h}</b>${act ? `<small>${G.h}</small>` : ''}<span><button data-g="help" aria-label="怎麼玩">?</button><button data-g="min" aria-label="縮小">–</button></span></div><ul>`;
+      const [no, name] = act ? G.h.split('・') : [G.h];   // 「第 9 課・擴建成小吃店」拆成上下兩行，課名才不會被切掉
+      h = `<div class="gh"><p><b>${mid ? '完成！' : no}</b>${act ? `<small>${name}</small>` : ''}</p><span><button data-g="help" aria-label="怎麼玩">?</button><button data-g="min" aria-label="縮小">–</button></span></div><ul>`;
       for (const it of G.items) h += `<li class="${it.d ? 'ok' : ''} ${it.hot ? 'hot' : ''}"><i></i><span>${esc(it.t)}${it.em ? `<small class="ge">${it.em}</small>` : it.p && !it.d ? `<em>${fmt(Math.min(it.p[0], it.p[1]), it.m)} / ${fmt(it.p[1], it.m)}</em>` : ''}${it.sub && !it.p ? `<small>${esc(it.sub)}</small>` : ''}</span>${it.p && !it.d ? `<u><b style="width:${pct(it.p)}%"></b></u>` : ''}</li>`;
       h += '</ul>';
       if (G.r) h += `<small class="gr">獎勵 ${Game.rewardText(G.r)}</small>`;
@@ -566,6 +567,7 @@ const Guide = {
     const el = this.gel, hr = $('#hud').getBoundingClientRect(), ev = $('#hudEv'), eb = ev && ev.textContent ? ev.getBoundingClientRect().bottom : 0;
     el.style.top = Math.max(hr.bottom + 2, eb + 4) + 'px';
     el.style.left = (R.left + 8) + 'px';
+    if (UI.toasts.childElementCount) UI.placeToasts();   // 目標卡變高、變矮時，正在顯示的提示跟著讓開
   },
 };
 

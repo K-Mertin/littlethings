@@ -861,9 +861,9 @@
 
     /* ------------------------------ phones ------------------------------ */
     padLayout(p) {
-      if (!this.started) return null;   // the intro screen: the normal pad with the 🔔 button
       const e = this.by.get(p), Q = this.cur, ph = this.phase;
       const blank = (prompt) => ({ type: 'choices', prompt, options: (Q ? Q.opts : OPT).map((_, i) => ({ id: 'w' + i, label: '', icon: OPT[i].sh, col: OPT[i].c })), locked: true });
+      if (!this.started) return blank('看大螢幕，馬上開始！');   // 說明畫面：先看到等一下要點的四個按鈕，不要出現用不到的搖桿
       if (ph === 'end' || !Q) return blank('比賽結束！看大螢幕 🏆');
       if (ph === 'pre') return blank(`第 ${this.qi + 1} 題，準備…`);
       const rev = ph === 'reveal';
@@ -926,6 +926,7 @@
       '🏆'
     ],
     btn: { label: '搶答', icon: '🔔' },
+    padNote: '👆 直接點手機上的答案',
     rules: kid => kid
       ? ['看大螢幕的圖：數一數、猜影子、誰在叫…', '手機會變成彩色按鈕，按跟答案一樣的那一個', '答對得 100 分，越快答對加越多分', '答錯不扣分！一共 8 題，分數最多的人贏']
       : ['大螢幕出題，手機上選答案（顏色和形狀跟電視一樣）', '每題 12 秒，只能選一次，選了就不能改', '答對 100 分＋速度加分（最多 100）', '答錯扣 30 分（不會扣到負的）；10 題後分數最高的贏'],

@@ -227,6 +227,9 @@ function respawn(f) {
   addPart('text', f.x, 100, f.z, { txt: f.human ? (f.slot + 1) + 'P' : '', col: SLOT_COL[f.slot || 0], life: 60 });
 }
 
+/* 一個人用觸控玩、橫拿的時候，右下角那堆按鈕會蓋住畫面：走到一區的最右邊，鏡頭再多讓出一塊，主角才不會躲在按鈕底下 */
+function padRoom() { return isTouch && !portrait && Touch.pads.length === 1 ? 236 / scale : 0; }
+
 /* --------------------------- one simulation step --------------------------- */
 function step() {
   W.t++;
@@ -260,7 +263,7 @@ function step() {
   if (!W.arena) W.arena = 1400;
   if (W.mode === 'stage') {
     const A = W.stage.areas, camMin = W.areaIdx > 0 ? A[W.areaIdx - 1].to - Wv * 0.5 : 0;
-    W.camX = Math.max(camMin, Math.min(lerp(W.camX, tgt, 0.1), W.maxX - Wv));
+    W.camX = Math.max(camMin, Math.min(lerp(W.camX, tgt, 0.1), W.maxX - Wv + padRoom()));
     W.minX = W.camX; W.maxX = W.go ? A[Math.min(W.areaIdx + 1, A.length - 1)].to : A[W.areaIdx].to;
   } else {
     W.camX = clamp(lerp(W.camX, tgt, 0.1), 0, Math.max(0, W.arena - Wv)); W.minX = 0; W.maxX = W.arena;
