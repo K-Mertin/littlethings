@@ -22,7 +22,7 @@ Object.assign(CHARS, {
   serow: { name: '長鬃山羊王', hp: 1800, spd: 0.98, pow: 1.12, size: 1.5, heavy: true, enemy: true, boss: true,
     look: mkLook({ style: 'serow', animal: true, build: 'big', skin: '#e9d6b4', hair: '#33261f', shirt: '#7a5a42', pants: '#6a4c38', shoe: '#2b2320', glove: '#2b2320', sleeve: 'none', tail: 'stub', belly: '#a5815f', angry: true, eyeRing: true }),
     combo: ['jab', 'butt', 'upper'], skills: ['ramcharge', 'hornspin', 'cliffjump'], skillsB: ['stonekick', 'hornspin', 'cliffjump'] },
-  turtle: { name: '綠蠵龜爺爺', hp: 2100, spd: 0.72, pow: 1.15, size: 1.6, heavy: true, enemy: true, boss: true, draw: 'turtle', faceK: 1.9,
+  turtle: { name: '綠蠵龜爺爺', hp: 2100, spd: 0.72, pow: 1.15, size: 1.6, heavy: true, enemy: true, boss: true, draw: 'turtle', faceK: 1.7,
     look: mkLook({ style: 'turtle', animal: true, shirt: '#5f7f3a', skin: '#a9c77a', pants: '#8a6a3a', belly: '#f6e6b0' }),
     combo: ['butt', 'sweep1'], skills: ['shellspin', 'sandfling', 'shellslam'], skillsB: ['geyser', 'sandfling', 'shellslam'] }
 });
@@ -94,10 +94,10 @@ Object.assign(SKILLS, {
     },
     pose(P, t) { if (t < 20) { P.by = 10; P.lean = 0.5; P.ll = [-0.6, 1.2]; P.lr = [0.9, 1.5]; } else if (t < 124) { P.ll = [-0.3, 0.8]; P.lr = [0.6, 1.0]; P.ar = [2.4, 0.4]; P.al = [2.2, 0.4]; } else { P.by = 10; P.lean = 0.6; P.ar = [1.0, 0.1]; P.al = [0.8, 0.1]; P.ll = [-0.6, 1.0]; P.lr = [0.9, 1.5]; } } },
   /* ---- 綠蠵龜爺爺 ---- */
-  shellspin: { name: '龜殼陀螺', cost: 100, dur: 420, start(f) { f.superT = 400; f.hitSet.clear(); f.vz = 0; f.turns = f.hp < f.maxHp * 0.5 ? 2 : 1; Sound.play('power', 0.6); },
+  shellspin: { name: '龜殼陀螺', cost: 100, dur: 420, start(f) { f.superT = 400; f.hitSet.clear(); f.vz = 0; f.turns = f.hp < f.maxHp * 0.5 ? 1 : 0; Sound.play('power', 0.6); },
     tick(f, t) {
       if (t < 34) { f.shakeT = 2; return; }                                        // tucks in and shakes first
-      f.vx = f.face * 8.2; const g = nearestFoe(f, 900); if (g) f.z += clamp(g.z - f.z, -0.45, 0.45);
+      f.vx = f.face * 9; const g = nearestFoe(f, 900); if (g) f.z += clamp(g.z - f.z, -0.45, 0.45);
       if (t % 3 === 0) addPart('sandP', f.x - f.face * 30, rnd(4, 14), f.z, { vx: -f.face * rnd(0.5, 2), vy: rnd(1, 3), life: 22 }); if (t % 14 === 0) Sound.play('whiff', 0.8);
       f.meleeHit({ rx: [-30, 30], hy: [0, 21], dz: 18, dmg: 34, kb: 5, kbY: 6, launch: true, sfx: 'heavy' });
       if (f.face > 0 ? f.x >= viewR() - 16 : f.x <= viewL() + 16) {
@@ -158,7 +158,7 @@ Object.assign(SKILLS, {
     const f = this.f;
     if (CHARS[f.id].skillsB && f.canAct()) {
       const g = nearestFoe(f), id = f.def.skills[0], far = f.clock - (f.farAt === undefined ? (f.farAt = f.clock) : f.farAt);
-      if (g && f.mp >= SKILLS[id].cost && far > 200) {
+      if (g && f.mp >= SKILLS[id].cost && far > 260) {
         const dx = g.x - f.x, ok = id === 'geyser' || Math.abs(g.z - f.z) < 12;
         if (ok && (far > 540 || (Math.abs(dx) > 110 && Math.random() < W.D.skill)) && this.ready(g, true)) { this.tgt = g; this.face(dx); this.inp.skill = 1; this.claim(g, 30); f.farAt = f.clock; return; }
       }
