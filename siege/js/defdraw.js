@@ -137,13 +137,16 @@ function renderDef(G, t) {
   drawClouds(g, th, t);
   drawGround(g, th, 0);
   drawGroundDetail(g, th, 0);
-  for (const o of G.objs) if (o.t === 'geyser') drawGeyserGround(g, o, t); else if (o.t === 'pool') drawPool(g, o, t); else if (o.t === 'lob') drawLobWarn(g, o, t); else if (o.t === 'dgap') drawGap(g, o, t); else if (o.t === 'bolt') drawBoltGround(g, o, t); else if (o.t === 'boss') drawBossWarn(g, o, t);
+  if (th.wet) drawCaustics(g, t, 0);
+  for (const o of G.objs) if (o.t === 'geyser') drawGeyserGround(g, o, t); else if (o.t === 'pool' && !o.ink) drawPool(g, o, t); else if (o.t === 'lob') drawLobWarn(g, o, t); else if (o.t === 'dgap') drawGap(g, o, t); else if (o.t === 'bolt') drawBoltGround(g, o, t); else if (o.t === 'boss') drawBossWarn(g, o, t);
+  if (th.wet) for (const o of G.objs) drawSeaGround(g, o, t);
   // 自己這邊的城牆線
   const a = P(-ROAD, 0.2, 0), b = P(ROAD, 0.2, 0);
   g.strokeStyle = 'rgba(80,170,255,.75)'; g.lineWidth = Math.max(3, 0.12 * a.s);
   g.setLineDash([14 * R.dpr, 10 * R.dpr]); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
   for (const e of G.fx) if (e.k === 'ring') drawRing(g, e);
 
+  const tr = G.trench = th.wet ? G.objs.find(o => o.t === 'dtrench') : null;
   const items = R.items || (R.items = []);
   items.length = 0;
   const SP = 4.2;
@@ -151,14 +154,15 @@ function renderDef(G, t) {
     const h = hash(k * 2 + (side > 0 ? 1 : 0) + th.id.length * 1000 + 55);
     if (h % 10 < 3) continue;
     const kind = th.decor[(h >>> 4) % th.decor.length];
-    const far = kind === 'building' || kind === 'mesa' || kind === 'windmill';
+    const far = kind === 'building' || kind === 'mesa' || kind === 'windmill' || kind === 'wreck';
     const x = side * (ROAD + (far ? 5.5 : 1.9) + ((h >>> 9) % 70) / 10);
     const z = k * SP + ((h >>> 3) % 20) / 10;
-    if (z < -Z0 + 1 || z > DEF_Z_BASE + 6) continue;
+    if (z < -Z0 + 1 || z > DEF_Z_BASE + 6 || tr && z > tr.z - 0.8 && z < tr.z + tr.len + 0.3) continue;   // 海溝上不放擺設
     items.push({ z, kind, x, v: (h >>> 12) % 3, sc: 0.8 + ((h >>> 15) % 50) / 100 });
   }
   fenceItems(items, th, 0);
   for (const o of G.objs) items.push({ z: o.z, o });
+  if (th.wet) for (const o of G.objs) seaItems(items, o);
   for (const e of G.fx) if (e.k !== 'ring' && !(e.k === 'die' && e.boss)) items.push({ z: e.z - 0.05, e });
   // 小兵一批一批排序（太多的時候每個都排很慢）
   for (const u of G.units) items.push({ z: u.z, u });
@@ -172,6 +176,7 @@ function renderDef(G, t) {
     else if (it.u) drawUnit(g, it.u);
     else if (it.base) drawBase(g, G, t);
     else if (it.cannon) drawCannon(g, G, t);
+    else if (it.sea) drawSeaItem(g, it, t);
     else {
       const o = it.o;
       if (o.t === 'gate') drawGate(g, o, t);
@@ -185,6 +190,7 @@ function renderDef(G, t) {
   drawParts(g, G);
   drawFloats(g, G);
   drawSkyTop(g, G, t);
+  if (th.wet) drawRays(g, t);
   if (G.freeze > 0) { g.fillStyle = `rgba(150,220,255,${Math.min(0.18, G.freeze * 0.1)})`; g.fillRect(-20, -20, R.W + 40, R.H + 40); }
   drawWeather(g, th, t);
   if (th.dark) { g.fillStyle = 'rgba(30,10,60,.12)'; g.fillRect(-20, -20, R.W + 40, R.H + 40); }
@@ -210,9 +216,10 @@ function drawDefWall(g, o) {
 }
 
 function drawUnit(g, u) {
-  const p = P(u.x, u.z, 0);
+  const p = P(u.x, u.z, u.fh || 0), wet = G.L.theme.wet;
   if (u.giant) {
-    const spr = ART.def.giant[Math.floor(u.ph / (Math.PI / 2)) & 3];
+    let spr = ART.def.giant[Math.floor(u.ph / (Math.PI / 2)) & 3];
+    if (wet) spr = seaHelm(spr);
     const h = (spr.wh ? spr.wh * 2.06 : 2.1) * p.s, w = h * spr.width / spr.height;
     drawShadow(g, p.x, p.y, 1.3 * p.s);
     g.drawImage(spr, p.x - w / 2, p.y - h * (1 - (spr.foot || 0)), w, h);
@@ -221,7 +228,8 @@ function drawUnit(g, u) {
     g.fillStyle = '#ffd34d'; g.fillRect(p.x - hb / 2, p.y - h - 0.15 * p.s, hb * clamp(u.hp / (24 * G.pow), 0, 1), Math.max(3, 0.08 * p.s));
     return;
   }
-  const spr = (u.c && ART.def.cls ? ART.def.cls[u.c][u.v] : u.pw && ART.def.giant ? ART.def.giant : ART.soldierV[u.v])[Math.floor(u.ph / (Math.PI / 2)) & 3];
+  let spr = (u.c && ART.def.cls ? ART.def.cls[u.c][u.v] : u.pw && ART.def.giant ? ART.def.giant : ART.soldierV[u.v])[Math.floor(u.ph / (Math.PI / 2)) & 3];
+  if (wet) spr = seaHelm(spr);   // 海底：每個小兵戴一頂泡泡頭盔
   const k = (1 + u.pop * 0.5) * (u.pw ? 1.15 : 1);
   const h = (spr.wh ? spr.wh * 0.765 : 0.78) * p.s * k, w = h * spr.width / spr.height;
   g.drawImage(spr, p.x - w / 2, p.y - h * (1 - (spr.foot || 0)), w, h);
@@ -272,11 +280,11 @@ function drawDefHud(G) {
   if (k > 0) { rr(g, cx - BW / 2 + 3 * u, by + 3 * u, Math.max(6 * u, (BW - 6 * u) * k), 20 * u, 7 * u); g.fill(); }
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 ${13 * u}px "Noto Sans TC",system-ui,sans-serif`;
   g.fillText(bs ? `${BOSSES[bs.k].name}${bs.stun > 0 ? '・暈倒' : rage ? '・狂暴' : ''} ${Math.ceil(k * 100)}%` : `敵方基地 ${fmtNum(Math.max(0, b.hp))}`, cx, by + 13.5 * u);
-  // 頭目的弱點：血條右邊的牌子
+  // 頭目的弱點：血條右邊的牌子（右邊會被暫停鍵蓋住的時候，像直拿的手機，改放左邊）
   if (bs && !bs.dead) {
     const warn = G.L.swap && bs.swapT <= 3, show = warn && Math.sin(G.t * 16) > 0 ? (bs.weak === 'ham' ? 'bow' : 'ham') : bs.weak;
-    const col = GATE_COL[show], wx = cx + BW / 2 + 6 * u, ww = 52 * u, wh = 26 * u;
-    if (wx + ww < R.W - 4 * u) {
+    const col = GATE_COL[show], ww = 52 * u, wh = 26 * u, wr = cx + BW / 2 + 6 * u, wx = wr + ww > R.W - 58 * R.dpr ? cx - BW / 2 - 6 * u - ww : wr;
+    if (wx > 2 * R.dpr) {
       g.fillStyle = col[0]; rr(g, wx, by, ww, wh, 9 * u); g.fill();
       g.strokeStyle = warn ? '#fff' : col[1]; g.lineWidth = 2 * u; rr(g, wx, by, ww, wh, 9 * u); g.stroke();
       drawClsIcon(g, show, wx + 14 * u, by + wh / 2, 16 * u, col[2]);

@@ -50,11 +50,12 @@ function howRender(g, G, t) {
   const th = G.L.theme, items = [];
   drawGround(g, th, 0);
   for (const o of G.objs) if (o.t === 'lob') drawLobWarn(g, o, t); else if (o.t === 'dgap') drawGap(g, o, t); else if (o.t === 'boss') drawBossWarn(g, o, t);
+  if (th.wet) for (const o of G.objs) drawSeaGround(g, o, t);
   const a = P(-ROAD, 0.2, 0), b = P(ROAD, 0.2, 0);
   g.strokeStyle = 'rgba(80,170,255,.75)'; g.lineWidth = Math.max(2, 0.12 * a.s);
   g.setLineDash([7 * R.dpr, 5 * R.dpr]); g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
   for (const e of G.fx) if (e.k === 'ring') drawRing(g, e);
-  for (const o of G.objs) items.push({ z: o.z, o });
+  for (const o of G.objs) { items.push({ z: o.z, o }); if (th.wet) seaItems(items, o); }
   for (const e of G.fx) if (e.k !== 'ring') items.push({ z: e.z - 0.05, e });
   for (const u of G.units) items.push({ z: u.z, u });
   if (G.baseZ) items.push({ z: G.baseZ, base: 1 });
@@ -65,6 +66,7 @@ function howRender(g, G, t) {
     if (it.u) drawUnit(g, it.u);
     else if (it.e) drawFxItem(g, it.e);
     else if (it.cannon) drawCannon(g, G, t);
+    else if (it.sea) drawSeaItem(g, it, t);
     else if (it.base) howBase(g, it.z);
     else if (o.t === 'gate') drawGate(g, o, t);
     else if (o.t === 'en') drawEnemy(g, o);
@@ -229,7 +231,40 @@ function howBaseNext(g, H) {
   const p = howP(H);
   howScene(g, H, { px: 0, cam: HOW_FAR, L: { theme: THEMES[1] }, baseZ: 8.2, objs: [howEn('grunt', -1.3, 6.4 - p * 2), howEn('brute', 1.2, 6.8 - p * 2, { id: 2, big: 1 })], units: howSquad(0, 0.2 + (p * 1.4 % 1) * 4, 3, H.t) });
 }
-// ---- 9. 大軍對決 ----
+// ---- 9. 海底：大氣泡、漩渦、墨汁、觸手 ----
+const HOW_SEA = () => ({ theme: THEMES[6] });
+const HOW_SEACAM = { hw: 3.5, th: 44, h: 12, d: 8, y0: 0.86 };   // 海溝、漩渦在前面一點，鏡頭拉高拉遠
+// 對準大氣泡 → 小兵進去 → 飛過海溝；另一邊沒有氣泡，會掉下去
+function howBubble(ok) {
+  return (g, H) => {
+    const p = howP(H), X = 1.6, z = 3.6, px = ok ? lerp(-X, X, H.k(0.06, 0.28)) : -X, dock = (x, o) => Object.assign({ x, on: false, fly: false, grow: 1, q: 0 }, o);
+    const T0 = 0.52, q = clamp((p - T0) / 0.3, 0, 1), fly = ok && q > 0 && q < 1, done = ok && q >= 1;
+    const tr = { t: 'dtrench', id: 3, x: 0, z, len: 2.4, ph: 0, docks: [dock(-X), dock(X, { on: !fly && !done, fly, q })] };
+    const cz = z - 1.1 + q * 4.8, w = clamp((p - 0.28) / 0.2, 0, 1), uz = 0.2 + w * (cz - 0.2 + (ok ? 0 : 1.5));
+    const us = ok ? p > 0.28 ? howSquad(X, (w < 1 ? uz : cz + (done ? (p - T0 - 0.3) * 8 : 0)) + 0.35, 4, H.t, { fh: fly ? 0.7 + 0.8 * Math.sin(q * Math.PI) : w >= 1 && !done ? 0.35 : 0, pop: 1.1 }) : [] : p < 0.62 ? howSquad(-X, 0.2 + p / 0.62 * 4, 3, H.t) : [];
+    howScene(g, H, { px, cam: HOW_SEACAM, L: HOW_SEA(), objs: [tr], units: us, fx: !ok && p >= 0.62 ? howBoomFx(-X, z + 1, H.still ? 0.3 : (p - 0.62) / 0.38, 0.45).filter(e => e.k === 'ring') : [] }, pt => { if (ok) howFinger(H, pt, -X, X, 0.06, 0.28); (ok ? H.ok : H.no)(86, 15, (p - (ok ? 0.78 : 0.62)) * 5); });
+  };
+}
+function howWhirl(g, H) {
+  const p = howP(H), X = 1.3, z = 3.6, us = [];
+  for (let k = 0; k < 4; k++) { const q = (p * 1.6 + k / 4) % 1; if (q < 0.5) us.push(...howSquad(X, q / 0.5 * 2.4, 1, H.t)); else { const u = (q - 0.5) * 2, a = u * 7 - 1.57, r = 1.4 * (1 - u); us.push(...howSquad(X + Math.cos(a) * r, z + Math.sin(a) * r, 1, H.t, { pop: lerp(1.9, -1.75, u) })); } }
+  howScene(g, H, { px: X, cam: HOW_SEACAM, L: HOW_SEA(), objs: [{ t: 'dwhirl', id: 1, x: X, z, r: 1.7, warn: 0, life: 2 }], units: us, fireAcc: (p * 6) % 1 }, () => H.no(86, 15, (p - 0.35) * 5));
+}
+function howInk(g, H) {
+  const p = howP(H), X = 1.3, z = 3.6, T = 0.32, land = p > T, q = Math.min(1, p / T);
+  const uz = k => { const v = p * 13 - k * 2.2; return v < 2.4 ? v : 2.4 + (v - 2.4) * 0.22; }, us = [];
+  for (let k = 0; k < 4; k++) if (uz(k) > -0.4) us.push(...howSquad(X, uz(k), 2, land && uz(k) > 2.4 ? H.t * 0.3 : H.t, { pop: 1.1 }));
+  howScene(g, H, { px: X, cam: HOW_SEACAM, L: HOW_SEA(), objs: land || H.still ? [{ t: 'pool', ink: 1, id: 1, x: X, z, r: 2.1, life: 5 }] : [{ t: 'lob', id: 1, kind: 'ink', x: X, z: lerp(12, z, q), h: (1 - q) * 5 + 6 * q * (1 - q), tx: X, tz: z, T: 1, age: q, rad: 2.1 }], units: us }, () => H.no(86, 15, (p - 0.5) * 5));
+}
+// 觸手要壓下來：從紅色那半邊換到有箭頭的那半邊
+function howTent(g, H) {
+  const p = howP(H), px = lerp(1.7, -1.7, H.k(0.12, 0.42)), T = 0.6, us = [];
+  const tent = { side: 1, x: 2.1, t: H.still ? 0.4 : Math.max(0, (T - p) / T * 1.6), T: 1.6, down: 1.7 - Math.max(0, p - T) * 2.4, z0: 2, z1: 8.5 };
+  for (let k = 0; k < 2; k++) { const z = (p - 0.42) * 14 - k * 2.4; if (z > 0) us.push(...howSquad(-1.7, z, 3, H.t)); }
+  const boss = { t: 'boss', id: 1, k: 'kraken', x: 0, z: 9.6, r: 1.8, h: BOSSES.kraken.h * 0.7, hp: 1, max: 1, phase: 1, hit: 0, ph: H.t * 3, intro: 0, dead: 0, atk: p < T ? 0.24 : 0, weak: 'bow', swapT: 9, stun: 0, tent };
+  howScene(g, H, { px, cam: HOW_FAR, L: HOW_SEA(), objs: [boss], units: us }, pt => { howFinger(H, pt, 1.7, -1.7, 0.12, 0.42); H.ok(86, 15, (p - 0.68) * 5); });
+}
+// ---- 10. 大軍對決 ----
 // 戰線位置 f：每一路都一樣；兩邊的人數決定藍色有多厚
 function howFront(f, b) { return { f: new Array(CL_NC).fill(f), b: new Array(CL_NC).fill(b), r: new Array(CL_NC).fill(40) }; }
 function howTile(k, v, x, z, o) { return Object.assign({ t: 'gate', id: 1, k, v, x, w: CL_CORW + 0.2, z, fade: 0, bump: 0, look: k === 'add' ? 'wpn' : undefined }, o); }
@@ -288,6 +323,11 @@ const HOW_STRIPS = {
   tricks: [[howShell, '|', howGap, '|', howPow], '圖解：紅圈要炸下來，快移開；雲海只能走木板橋；黃色的門讓小兵變金色、兩倍強'],
   boss: [[howWeak(true), '|', howWeak(false)], '圖解：頭目頭上的圖示是它的弱點，從一樣圖示的門射過去，打得最痛'],
   endless: [[howBaseDown, howBaseNext], '圖解：打爆一座基地，就換下一座'],
+  sea: [[howBubble(true), '|', howWhirl, '|', howTent], '圖解：對準大氣泡，小兵坐著飛過海溝；漩渦會把小兵捲走；觸手要壓下來，換到有箭頭的那一邊'],
+  // 第 25–27 關開場的牌子上也放一排（startStage）
+  sea1: [[howBubble(true), '|', howBubble(false)], '圖解：對準大氣泡，小兵坐著飛過海溝；沒有氣泡的那邊會掉下去'],
+  sea2: [[howWhirl, '|', howInk], '圖解：漩渦會把小兵捲走；墨汁黏黏的，小兵變很慢'],
+  sea3: [[howTent], '圖解：觸手要壓下來，換到有箭頭的那一邊'],
   line: [[howLineUp, '|', howLineDown], '圖解：藍軍人多，戰線往前推；紅軍推到城牆就會扣血'],
   lane: [[howCorridor(false), howCorridor(true)], '圖解：把砲台拖到旁邊的走廊，小兵一路穿過很多門，變成一大隊去推戰線'],
   unit: [[howUnit('arch'), '|', howUnit('cav'), '|', howUnit('shield')], '圖解：弓箭門的小兵在後面一直射箭，馬的門變騎兵撞倒一片，盾牌門變盾兵頂住'],
