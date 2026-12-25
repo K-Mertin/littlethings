@@ -38,6 +38,9 @@ function padRoom() {
 function camTarget() {
   const g = G(), P = g.P, R = g.W.rooms[g.roomIdx], [ml, mr, mb] = padRoom(), vh = VH - mb;
   let tx = P.x - VW / 2 + P.face * 40, ty = P.y - 20 - vh / 2;
+  // 頭目出場時站在畫面外面（空殼之王離入口很遠）：先看牠一眼，再回到主角身上
+  const b = g.fight && g.fight.boss;
+  if (b && b.st === 'intro' && b.t < 1.25 && !P.dead && Math.abs(b.x + b.w / 2 - P.x) > VW / 2 - 2 * T) { tx = b.x + b.w / 2 - VW / 2; ty = b.y + b.h - 20 - vh / 2; }
   const rx = R.x * T, ry = R.y * T, rw = R.w * T, rh = R.h * T;
   const lo = rx - ml, hi = rx + rw - VW + mr;
   tx = hi <= lo ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, tx));
@@ -537,6 +540,11 @@ function drawBoss(b, t) {
     const king = b.type === 'king';
     const h = b.h, w = b.w;
     const wind = b.st === 'dashwind' || (b.st === 'swipe' && ((b.t % (0.36)) / 0.36) < 0.45) || b.st === 'pillars' || b.st === 'rain';
+    if (king && !flash) {   // 王座很暗：背後一圈暗紫色的光，黑色的身體才看得出來
+      const gl = ctx.createRadialGradient(cx, by - h * 0.5, 6, cx, by - h * 0.5, h * 0.95);
+      gl.addColorStop(0, 'rgba(150,96,220,.42)'); gl.addColorStop(0.55, 'rgba(110,64,180,.2)'); gl.addColorStop(1, 'rgba(90,50,160,0)');
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, by - h * 0.5, h * 0.95, 0, 7); ctx.fill();
+    }
     // 披風
     ctx.fillStyle = king ? (flash ? '#fff' : '#2a1240') : (flash ? '#fff' : '#1a1f2e');
     ctx.beginPath(); ctx.moveTo(cx - w * 0.35, by - h * 0.78); ctx.lineTo(cx - f * w * 0.8 + Math.sin(t * 3) * 3, by); ctx.lineTo(cx + f * w * 0.2, by); ctx.closePath(); ctx.fill();
@@ -700,8 +708,8 @@ function drawHint(text, x, y) {
 EM.hintKeys = () => {
   const g = G(), P = g.P, out = new Set();
   for (const h of g.W.hints) {
-    if (h.room !== g.roomIdx || Math.abs(P.x - h.x) > 200 || Math.abs(P.y - h.y) > 260) continue;
-    if ((h.need && g.save.abil[h.need]) || (h.have && !g.save.abil[h.have])) continue;
+    if (h.room !== g.roomIdx || Math.abs(P.x - h.x) > (h.r || 200) || Math.abs(P.y - h.y) > 260) continue;
+    if ((h.need && g.save.abil[h.need]) || (h.have && !g.save.abil[h.have]) || (h.sigil && !g.sigilOpen)) continue;
     for (const m of h.text.matchAll(/\{(\w+)\}/g)) out.add(m[1]);
   }
   return out;
@@ -880,11 +888,11 @@ EM.render = function (dt) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const h of Wd.hints) {
     if (h.room !== g.roomIdx || !vis(h.x, h.y, 0)) continue;
-    if ((h.need && g.save.abil[h.need]) || (h.have && !g.save.abil[h.have])) continue;
+    if ((h.need && g.save.abil[h.need]) || (h.have && !g.save.abil[h.have]) || (h.sigil && !g.sigilOpen)) continue;
     const d = Math.abs(P.x - h.x);
-    if (d > 260) continue;
+    if (d > (h.r || 260)) continue;
     if (P.interact && Math.abs(P.interact.ref.x - h.x) < 150 && Math.abs(P.interact.ref.y - h.y - 60) < 20) continue;   // 站到篝火、石碑旁邊時只留那顆按鍵的小牌子，不要疊在一起
-    ctx.globalAlpha = Math.max(0, 1 - d / 260) * 0.9;
+    ctx.globalAlpha = Math.max(0, 1 - d / (h.r || 260)) * 0.9;
     drawHint(h.text, h.x, h.y);
   }
   ctx.globalAlpha = 1;

@@ -69,7 +69,7 @@ EM.buildWorld = function () {
     R.bench = (x, y) => E.benches.push({ id: `bench_${id}`, x: px(x), y: py(y), room: R.idx });
     R.item = (kind, iid, x, y) => E.items.push({ kind, id: iid, x: px(x), y: py(y) - 18, room: R.idx });
     R.tablet = (x, y, text) => E.tablets.push({ x: px(x), y: py(y), text, room: R.idx });
-    R.hint = (x, y, text, opt = {}) => E.hints.push({ x: px(x), y: py(y) - 60, text, room: R.idx, need: opt.need, have: opt.have });   // 字裡的 {jump}、{up} 會畫成現在這種裝置的按鍵； need：還沒有這個能力才顯示；have：有了才顯示
+    R.hint = (x, y, text, opt = {}) => E.hints.push({ x: px(x), y: py(y) - 60, text, room: R.idx, need: opt.need, have: opt.have, sigil: opt.sigil, r: opt.r });   // 字裡的 {jump}、{up} 會畫成現在這種裝置的按鍵； need：還沒有這個能力才顯示；have：有了才顯示；sigil：王座之門開了才顯示；r：多近才顯示
     R.mover = (x0p, y0p, x1p, y1p, wt, speed = 70) => E.plats.push({ x0: ax(x0p) * T, y0: ay(y0p) * T, x1: ax(x1p) * T, y1: ay(y1p) * T, w: wt * T, h: 12, speed, room: R.idx });
     R.crusher = (x, yTop, yBot, wt, delay = 0) => E.crushers.push({ x: ax(x) * T, yTop: ay(yTop) * T, yBot: ay(yBot + 1) * T, w: wt * T, h: 2 * T, delay, room: R.idx });
     R.jet = (x, y, period = 2.4, offset = 0) => E.jets.push({ x: ax(x) * T, y: ay(y) * T, period, offset, room: R.idx });
@@ -345,6 +345,7 @@ EM.buildWorld = function () {
     R.bench(26, 11);
     moonBell(R, 49, 55, 1, 6, 3, 11, 'moon_D2');
     R.door('S', 30, 3, TL.SIGIL);
+    R.hint(31, 10, '{down} ＋ {jump} 往下', { sigil: true, r: 130 });   // 門開了，底下是薄平台：再說一次怎麼穿下去
     R.enemy('spitter', 12, 11); R.enemy('moth', 46, 5); R.enemy('moth', 60, 4);
     R.tablet(20, 11, '空殼之王仍坐在王座上。\n他守著那團火，就像守著自己最後一口氣。\n三個印記能打開王座之門。');
     R.decor('furnace', 6, 11); R.decor('chain', 40, 2); R.decor('gear', 52, 2);

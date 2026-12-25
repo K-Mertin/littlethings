@@ -228,7 +228,12 @@ function step(dt) {
   if (g.banner) { g.banner.t += dt; if (g.banner.t > 3.4) g.banner = null; }
   g.shake = Math.max(0, g.shake - dt * 1.5); g.flash = Math.max(0, g.flash - dt * 2);
   if (g.P.dead && g.P.deadT > 2.2) respawn();
-  if (g.ending) { g.ending.t += dt; if (g.ending.t > 3.5 && mode === 'play' && !EM.FAST) showEnding(); }
+  if (g.ending) {
+    g.ending.t += dt;
+    // 王倒下以後，地上的燼一點一點往上飄，等結局出來
+    if (!EM.FAST && g.ending.t > 0.6 && Math.random() < dt * 34) g.fx.push({ k: 'spark', x: g.P.x + (Math.random() - 0.5) * 900, y: g.P.y - Math.random() * 40, vx: (Math.random() - 0.5) * 24, vy: -40 - Math.random() * 70, t: 0, life: 1.6 + Math.random() * 1.4, c: Math.random() < 0.5 ? '#ffd27a' : '#ff9a4a' });
+    if (g.ending.t > 3.5 && mode === 'play' && !EM.FAST) showEnding();
+  }
 }
 
 // ───────────── 畫面 ─────────────
@@ -246,6 +251,7 @@ function buildTitle() {
   showScreen('title'); mode = 'title'; document.body.classList.remove('playing');
   syncAssist();
 }
+let endingT = 0;
 function showEnding() {
   const g = EM.G, s = g.save;
   s.done = true; EM.persist();
@@ -253,7 +259,7 @@ function showEnding() {
   $('eStats').innerHTML = `<span>時間 ${fmt(s.time)}</span><span>倒下 ${s.deaths} 次</span><span>收集 ${s.items.length} / ${EM.totalItems()}</span><span>探索 ${Math.round(s.visited.length / rooms * 100)}%</span>`;
   // 還沒去過月風高塔：給一點線索；打倒望月者的話，結局多一句
   $('eMore').textContent = s.bosses.includes('owl') ? '風把灰吹走了。三百年來第一次，月光照進了城裡。' : '聽說在沉沒水道最高的瀑布頂端，有風吹進來⋯⋯\n（可以「繼續旅程」回去看看）';
-  showScreen('ending'); mode = 'ending'; stopMusic();
+  showScreen('ending'); mode = 'ending'; endingT = 0; stopMusic();
 }
 function setPause(on) {
   if (on && mode === 'play') { mode = 'pause'; showScreen('pause'); $('pInfo').textContent = `${EM.AREAS[EM.G.W.rooms[EM.G.roomIdx].area].name}・收集 ${EM.G.save.items.length} / ${EM.totalItems()}・印記 ${EM.G.save.sigils} / 3・${fmt(EM.G.save.time)}`; syncMute(); syncAssist(); }
@@ -383,6 +389,9 @@ function frame(now) {
     if (dialogT > 0.25 && (IN.pressed.jump || IN.pressed.attack || IN.pressed.up || IN.pressed.ok)) nextDialog();
   } else if (mode === 'pause') {
     if (IN.pressed.pause) setPause(false);
+  } else if (mode === 'ending') {   // 鍵盤、手把也能離開結局；剛出現的一秒內不算，免得還在按跳就跳過
+    endingT += dt;
+    if (endingT > 1 && (IN.pressed.ok || IN.pressed.jump)) $('eTitle').click();
   } else if (mode === 'title') {
     if (IN.pressed.ok || IN.pressed.jump) { if (!$('tContinue').hidden) $('tContinue').click(); else $('tNew').click(); }
   }
