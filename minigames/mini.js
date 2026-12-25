@@ -2,7 +2,7 @@
 'use strict';
 const MG = (() => {
   // 版號：每次合併更新時一起改（修正 → 第三碼 +1；新遊戲／新功能 → 第二碼 +1）
-  const VERSION = '1.154.1', BUILT = '2026/12/25';
+  const VERSION = '1.155.0', BUILT = '2026/12/25';
   const LS = 'puputown.';
   const store = {
     get(k, d) { try { const v = localStorage.getItem(LS + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -148,7 +148,7 @@ const MG = (() => {
     H.k = (a, b) => still ? 1 : ease(clamp01((p - a) / (b - a)));
     H.bg = (top, bottom) => { if (bottom) { const gr = g.createLinearGradient(0, 0, 0, 100); gr.addColorStop(0, top); gr.addColorStop(1, bottom); g.fillStyle = gr; } else g.fillStyle = top; g.fillRect(0, 0, 100, 100); };
     H.pupu = (x, y, r, mood = 'happy', o = {}) => puPu(g, x, y, r, mood, o.squash || 0, o);
-    H.emoji = (ch, x, y, size = 20) => { g.save(); g.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, x, y); g.restore(); };
+    H.emoji = (ch, x, y, size = 20) => { g.save(); g.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText(ch, x, y); g.restore(); };
     H.star = (x, y, r, col = '#ffc83d') => {
       g.save(); g.translate(x, y); g.beginPath();
       for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.48 : r; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
