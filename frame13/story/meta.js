@@ -1,0 +1,50 @@
+// 第十三格底片：人物、線索、會記住的事、章節、結局。大綱在 tools/OUTLINE.md（有雷）
+window.STORY = { texts: {}, art: null, meta: {
+  slug: 'frame13', title: '第十三格底片', tagline: '底片只有十二格。阿公拍了十三張。', cover: 'cover',
+  ui: { flow: 'page', size: 1, voice: false, bookName: '筆記本', clueWord: '記下', clueHead: '線索', itemWord: '手上的東西', chapterSfx: 'shutter', askGo: '就是這一條', askPass: '我說不上來', askKind: 'clue.' },
+  tobe: '第二章還在寫。你記下的線索、那晚做的決定，都會跟著你走進去。',
+  cast: {
+    ho: { name: '何伯', color: '#8fb0c4', voice: { pitch: .62, rate: .92 }, about: '何志遠。霧尾車站的最後一任站長。車站關了三十年，他還是每天早上八點去替大鐘上發條。' },
+    man: { name: '阿滿姨', color: '#d98f6a', voice: { pitch: 1.05, rate: 1.1 }, about: '站前麵店的老闆。鎮上的事，她知道八成，另外兩成是她傳出去的。' },
+    wei: { name: '杜家瑋', color: '#c9ab62', voice: { pitch: .9, rate: 1.05 }, about: '霧尾大旅社的小老闆。想在照相館這塊地上蓋一間新的旅店。' },
+    lawyer: { name: '代書', color: '#a59880' },
+  },
+  items: {
+    contract: { name: '收購約', icon: 'paper', text: '照相館連地，十月二十四日中午十二點以前簽。過期不候。' },
+    film: { name: '那捲底片', icon: 'film', text: '120 底片，標籤上是阿公的字：*不要洗*。76.10.24。' },
+  },
+  clues: {
+    clock: { name: '站前大鐘', icon: 'clock', text: '何伯每天早上八點上發條、對時。他說三十年來沒有差過一分鐘。' },
+    lasttrain: { name: '末班車', icon: 'train', text: '林秋月搭晚上九點四十分的末班車離開霧尾。何站長親眼看見的。' },
+    timetable: { name: '最後的時刻表', icon: 'paper', text: '民國七十六年十月二十四日。末班車二十一點四十分開。之後，這條線再也沒有車。' },
+    money: { name: '三百四十萬', icon: 'money', text: '互助會的錢，封坑祭那一晚不見的。會計林秋月也是。' },
+    log12: { name: '阿公的拍攝簿', icon: 'book', text: '封坑祭那天記了十二張，最後寫「十二張，全」。沒有第十三張。' },
+    oldfilm: { name: '放久的底片', icon: 'note', text: '阿公的筆記：拍過沒洗、放久的底片，時間要拉長，不然影子出不來。進罐之前，一點光都不行。' },
+    f09: { name: '第九格', icon: 'photo', text: '末班車。穿紅大衣的女人正要上車，只拍到背影。何站長在旁邊舉旗。' },
+    f13: { name: '第十三格', icon: 'photo', text: '一個年輕女人站在照相館門口，提著皮箱，對著鏡頭笑。她後面的站前大鐘，指著十點十分。' },
+    ring: { name: '她的左手', icon: 'photo', text: '第十三格放大以後，提皮箱的那隻手上有一枚戒指。鎮上的人都說林秋月沒有對象。' },
+    slip: { name: '門縫的紙條', icon: 'note', text: '「把它放回去。」鉛筆寫的，紙是舊的車站公文紙。' },
+    cane: { name: '霧裡的人', icon: 'cane', text: '塞紙條的人往車站方向走，左腳拖著，拄一根拐杖。' },
+  },
+  vars: {
+    neg: { min: 0, max: 2 }, visits: { min: 0, max: 2 },
+    trust_he: { min: 0, max: 5 }, trust_du: { min: 0, max: 5 }, trust_qing: { min: 0, max: 5 },
+    told_ho: { min: 0, max: 1, toast: '何伯知道底片的事了', icon: 'film' }, told_man: { min: 0, max: 1, toast: '明天早上，全鎮都會知道', icon: 'film' }, told_du: { min: 0, max: 1, toast: '杜家瑋知道底片的事了', icon: 'film' },
+    hid_film: { min: 0, max: 1 }, chased: { min: 0, max: 1 }, redlight: { min: 0, max: 1 }, slow: { min: 0, max: 1 }, sharp: { min: 0, max: 1 },
+    'met.ho': { min: 0, max: 1 }, 'met.man': { min: 0, max: 1 }, 'met.wei': { min: 0, max: 1 },
+  },
+  chapters: [
+    { id: 'c1', title: '不要洗', cover: 'cover' }, { id: 'c2', title: '十點十分' }, { id: 'c3', title: '紅大衣' }, { id: 'c4', title: '八十二個人' }, { id: 'c5', title: '旅社的窗' },
+    { id: 'c6', title: '站長的帳' }, { id: 'c7', title: '封死的隧道' }, { id: 'c8', title: '寄不出去的信' }, { id: 'c9', title: '顯影' }, { id: 'c10', title: '第十三格' },
+  ],
+  endings: {
+    unseen: { name: '未沖洗', art: 'street', text: '你簽了名，搭末班公車下山。三個月後，拆房子的工人在水槽底下撿到一捲底片。他看了看標籤，照著上面寫的做了。', hint: '有些東西，標籤寫得很清楚。' },
+    fire: { name: '只剩記憶', art: 'nightstreet', text: '底片燒了。你是最後一個看過第十三格的人。', hint: '你把這件事告訴了誰？' },
+    wrong: { name: '曝光過度', art: 'station', text: '你說得很有道理，只是說錯了人。', hint: '光太強，也會什麼都看不見。' },
+    fixed: { name: '定影', art: 'street', text: '真相釘在牆上，沒有人敢看。', hint: '不問當事人，就把照片貼出去。' },
+    silent: { name: '安全燈', art: 'darkroom', text: '你把底片放回水槽底下，在標籤上多寫了一個日期。', hint: '知道，但是不說。' },
+    owner: { name: '底片的主人', art: 'studio', text: '這從來就不是你的照片。', hint: '該決定的人不是你。' },
+    reveal: { name: '顯影', art: 'cover', text: '三十年，影子終於浮上來了。', hint: '找到她，然後先問她。' },
+    fourteen: { name: '第十四格', art: 'studio', text: '「來，看這裡。」你按下快門。', hint: '每一個人都願意自己開口。' },
+  },
+} };
