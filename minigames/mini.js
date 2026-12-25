@@ -2,7 +2,7 @@
 'use strict';
 const MG = (() => {
   // 版號：每次合併更新時一起改（修正 → 第三碼 +1；新遊戲／新功能 → 第二碼 +1）
-  const VERSION = '1.154.1', BUILT = '2026/12/25';
+  const VERSION = '1.155.0', BUILT = '2026/12/25';
   const LS = 'puputown.';
   const store = {
     get(k, d) { try { const v = localStorage.getItem(LS + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -18,7 +18,12 @@ const MG = (() => {
     bar.innerHTML = `<a class="back" href="index.html" aria-label="回遊戲小屋" title="回遊戲小屋"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3.5 11.2 12 4l8.5 7.2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10v9.2c0 .5.4.8.8.8H10v-5.2h4V20h3.2c.4 0 .8-.3.8-.8V10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg></a><h1></h1>` +
       list.map(s => `<span class="stat" data-s="${s}"></span>`).join('') +
       `<button type="button" class="bigb" aria-label="大字模式" title="👓 大字模式">👓</button><button type="button" class="mute" aria-label="音效開關"></button>`;
-    bar.querySelector('h1').textContent = heroText(title);
+    // 遊戲名字放在 h1 裡的小 span：上面那條擠的時候先換成兩行、再慢慢變小（mini.css），不會整個不見
+    // --m = 換成兩行時一行要放多寬（以字為單位：中文字、emoji 算 1 個字寬，英文數字算 0.6）
+    { const h1 = bar.querySelector('h1'), tt = document.createElement('span'), name = heroText(title);
+      tt.className = 'mg-tt'; tt.textContent = name; h1.append(tt);
+      const w = [...name].reduce((a, ch) => a + (ch.codePointAt(0) > 255 ? 1.04 : 0.6), 0);
+      h1.style.setProperty('--m', Math.max(1.2, w / 2 + 0.55).toFixed(2)); }
     document.body.prepend(bar);
     list.forEach(s => stats[s] = bar.querySelector(`[data-s="${s}"]`));
     const mb = bar.querySelector('.mute');
@@ -143,7 +148,7 @@ const MG = (() => {
     H.k = (a, b) => still ? 1 : ease(clamp01((p - a) / (b - a)));
     H.bg = (top, bottom) => { if (bottom) { const gr = g.createLinearGradient(0, 0, 0, 100); gr.addColorStop(0, top); gr.addColorStop(1, bottom); g.fillStyle = gr; } else g.fillStyle = top; g.fillRect(0, 0, 100, 100); };
     H.pupu = (x, y, r, mood = 'happy', o = {}) => puPu(g, x, y, r, mood, o.squash || 0, o);
-    H.emoji = (ch, x, y, size = 20) => { g.save(); g.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, x, y); g.restore(); };
+    H.emoji = (ch, x, y, size = 20) => { g.save(); g.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText(ch, x, y); g.restore(); };
     H.star = (x, y, r, col = '#ffc83d') => {
       g.save(); g.translate(x, y); g.beginPath();
       for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.48 : r; g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
@@ -322,6 +327,33 @@ const MG = (() => {
     synth = null;
   }, true);
 
+  // ---------- 👻 視窗被手指關掉後，晚到的 click 不能落到底下 ----------
+  // 手指點視窗裡的按鈕（「好！」、選圖、畫廊的畫…），上面在放開時就先按了它，視窗跟著關掉（或換成別的內容）；
+  // 接著瀏覽器自己的 mousedown／mouseup／click 才到，這時手指底下已經是遊戲的工具按鈕或畫布，於是被誤按。
+  // 記下這一下手指從哪顆視窗按鈕開始：它被拿掉或藏起來以後 400ms 內，落在別處的這三種事件都吃掉。
+  // 只管手指／觸控筆（滑鼠的 click 本來就落在按鈕上）；鍵盤的 click（detail 0）不管；手指一按下新的一下就放行，連點也不會被吃。
+  let ghost = null;
+  const ghostGone = el => {
+    if (!el.isConnected || !el.getClientRects().length) return true;
+    const cs = getComputedStyle(el);
+    return cs.visibility === 'hidden' || cs.pointerEvents === 'none';
+  };
+  addEventListener('pointerdown', e => {
+    ghost = null;
+    if (e.pointerType === 'mouse') return;
+    const o = e.target.closest && e.target.closest('.mg-over');
+    if (o && !o.hidden) ghost = { el: tapTarget(e.target) || e.target, id: e.pointerId, t: 0 };
+  }, true);
+  addEventListener('pointerup', e => { if (ghost && ghost.id === e.pointerId) ghost.t = performance.now(); }, true);
+  addEventListener('pointercancel', e => { if (ghost && ghost.id === e.pointerId) ghost = null; }, true);
+  for (const type of ['mousedown', 'mouseup', 'click']) addEventListener(type, e => {
+    if (!ghost || !ghost.t || !e.isTrusted || e.detail === 0) return;
+    if (performance.now() - ghost.t > 400) { ghost = null; return; }
+    if (!ghostGone(ghost.el) || ghost.el.contains(e.target)) return;   // 視窗還在：照常
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (type === 'click') ghost = null;
+  }, true);
+
   // ---------- best scores ----------
   function best(id) { return store.get('best.' + id, null); }
   function record(id, score, lowerIsBetter = false) {
@@ -402,11 +434,23 @@ const MG = (() => {
   function praise(level = 1) { if (HERO === 'niu' && level >= 3 && Math.random() < 0.3) return 'Moo! 🐮'; return PRAISE[Math.max(0, Math.min(PRAISE.length - 1, level - 1))]; }
   const WORDS = { perfect: 'Perfect! 🌟', great: 'Great! ✨', good: 'Good! 👍', miss: 'Miss 💨', oops: 'Oops! 🙈', tryAgain: 'Try again! 🔁', yes: 'Yes! ✅', no: 'No ❌', combo: n => `Combo ×${n} 🔥`, chain: n => `Chain ×${n} ⚡`, bonus: n => `+${n} ⭐`, levelUp: 'Level up! 🚀', clear: 'Clear! 🎉', wait: 'Wait… ⏳', full: 'Full! 🈵', hint: '💡', stuck: 'No moves 🔄' };
 
+  // 上面那條（不算 iPhone 瀏海的安全區）正中間：要放進去的 el 的 top 要設多少（沒有上面那條就是 null）
+  // sized = 先套上放在上面那條時的樣式再量高度
+  function barMid(el, sized) {
+    const bar = document.querySelector('.mg-bar'); if (!bar) return null;
+    if (sized) el.classList.add('mg-stamp-bar');
+    const r = bar.getBoundingClientRect(), pt = parseFloat(getComputedStyle(bar).paddingTop) || 0, h = el.offsetHeight;
+    return Math.round(r.top + pt + (r.height - pt - h) / 2);
+  }
   // ---------- toast ----------
   let toastEl, toastT;
   function toast(text, ms = 1200) {
     if (!toastEl) { toastEl = document.createElement('div'); toastEl.className = 'mg-toast'; document.body.append(toastEl); }
-    toastEl.textContent = heroText(text); toastEl.classList.add('on');
+    toastEl.textContent = heroText(text);
+    // 開始／過關視窗開著時：小提示放進上面那條（不要蓋住視窗的標題）；遊戲中照舊在上面那條下面
+    const bt = panelOpen() && barMid(toastEl);
+    toastEl.style.top = bt == null ? '' : bt + 'px';
+    toastEl.classList.add('on');
     clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), ms);
   }
 
@@ -761,7 +805,12 @@ const MG = (() => {
     const modeOf = id => (o.modes || []).find(m => m.id === id) || {};
     const modesFirst = o.modesFirst || (o.modes || []).some(m => m.noLevels || m.hide);
     const picksHtml = (o.picks || []).map(pk => `<div class="mg-pkwrap" data-pkwrap="${pk.key}"><p class="mg-pick-h">${pk.title}</p><div class="mg-pick">${pk.options.map(q => `<button type="button" class="mg-opt${nw(q.fresh && !triedSet.has('P' + pk.key + '=' + q.id))}" data-pk="${pk.key}" data-pv="${q.id}">${q.label}<small>${q.sub || ''}</small></button>`).join('')}</div></div>`).join('');
-    const modesHtml = o.modes ? `${o.picks ? `<p class="mg-pick-h">${o.modesTitle || '要不要計時？'}</p>` : ''}<div class="mg-pick">${o.modes.map(m => `<button type="button" class="mg-opt${nw(m.fresh && !triedSet.has('M' + m.id))}" data-mode="${m.id}">${m.label}<small>${m.sub || ''}</small></button>`).join('')}</div>` : '';
+    // 有「不用選關」的玩法（自由蓋、自由模式…）時，選到它關卡列表會藏起來、看不到新關卡的小紅點：
+    // 有關卡的那個玩法只要還有沒玩過的新關卡，也點上小紅點（例如上次玩「自由蓋」的人也看得到「照著蓋」有新圖案）
+    const lvFresh = !!(o.levels && o.levels.fresh) && (o.modes || []).some(m => m.noLevels) &&
+      Array.from({ length: Math.min(o.levels.count, o.levels.max) }, (_, i) => i + 1).some(isFresh);
+    const modeNew = m => (m.fresh && !triedSet.has('M' + m.id)) || (lvFresh && !m.noLevels);
+    const modesHtml = o.modes ? `${o.picks ? `<p class="mg-pick-h">${o.modesTitle || '要不要計時？'}</p>` : ''}<div class="mg-pick">${o.modes.map(m => `<button type="button" class="mg-opt${nw(modeNew(m))}" data-mode="${m.id}">${m.label}<small>${m.sub || ''}</small></button>`).join('')}</div>` : '';
     const html = (o.html || '') + (modesFirst ? modesHtml + picksHtml : picksHtml + modesHtml) +
       (o.levels ? `<div class="mg-lvwrap"><p class="mg-pick-h">${o.levelsTitle || '從哪一關開始？'}</p>` + lvGrid() + '</div>' : '');
     panel({ title: o.title, html, how: o.how, keys: o.keys, buttons: [{ label: isPause ? '重新開始' : '開始', alt: !!isPause, on: () => { store.set(o.id + '.pickMode', mode); store.set(o.id + '.pickLevel', lvl); for (const k in picks) store.set(o.id + '.pick.' + k, picks[k]); stampTry(o, mode, lvl, picks); o.start(mode, lvl, picks); } }, ...(o.extra || [])] });
@@ -800,7 +849,17 @@ const MG = (() => {
     const log = store.get('stampLog', []); log.unshift({ g: id, t: Date.now(), k: fresh.length }); store.set('stampLog', log.slice(0, 30));
     setTimeout(() => {
       if (!stampEl) { stampEl = document.createElement('div'); stampEl.className = 'mg-stamp'; stampEl.setAttribute('aria-live', 'polite'); document.body.append(stampEl); }
-      stampEl.innerHTML = `<b>🎟️</b><span>New! +${fresh.length}</span><small>${n}</small>`;
+      const full = `<b>🎟️</b><span>New! +${fresh.length}</span><small>${n}</small>`;
+      stampEl.innerHTML = full;
+      // 印章蓋在上面那條的遊戲名字上（小小的、斜斜的），不會蓋住遊戲右上角的計分、或說明視窗的標題和圖；
+      // 名字的位置太窄（手機直拿）就先拿掉總數、再拿掉「New!」，盡量不蓋到旁邊的計分
+      const h1 = document.querySelector('.mg-bar h1'), top = h1 && barMid(stampEl, true);
+      stampEl.classList.toggle('mg-stamp-bar', top != null);
+      if (top != null) {
+        const hr = h1.getBoundingClientRect(), room = hr.width + 12;
+        for (const v of [`<b>🎟️</b><span>New! +${fresh.length}</span>`, `<b>🎟️</b><span>+${fresh.length}</span>`]) { if (stampEl.offsetWidth <= room) break; stampEl.innerHTML = v; }
+        stampEl.style.top = barMid(stampEl, true) + 'px'; stampEl.style.left = Math.max(4, Math.round(hr.left) - 4) + 'px';
+      } else stampEl.style.top = stampEl.style.left = '';
       stampEl.classList.remove('on'); void stampEl.offsetWidth; stampEl.classList.add('on');
       bell(1319, 0.25, 0.05); bell(1760, 0.35, 0.05, 0.09);
       clearTimeout(stampT); stampT = setTimeout(() => stampEl.classList.remove('on'), 2200);
