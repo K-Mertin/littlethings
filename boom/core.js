@@ -28,8 +28,11 @@ const WORLDS = [
   { key: 'snow', name: '雪花谷', kit: { b: 2, f: 2 }, sp: 1.08 },
   { key: 'lava', name: '火山口', kit: { b: 2, f: 3 }, sp: 1.16 },
   { key: 'castle', name: '月光古堡', kit: { b: 2, f: 3 }, sp: 1.2 },
+  { key: 'toy', name: '玩具工廠', kit: { b: 2, f: 3 }, sp: 1.15 },
 ];
+const LOOP_WORLDS = 4;      // 無盡迷宮輪流換的是前四個世界（之後再加世界也不變，每日挑戰以前的地圖才會一樣）
 // m：怪物（s 史萊姆、b 蝙蝠、g 幽靈、c 小惡魔、K 大王）；d：木箱密度；it：藏在木箱裡的道具；lay：場地樣式
+// 玩具工廠才有：belts 輸送帶（TOY_BELTS 的名字）、btn 轉向鈕的位置 [[x, y], …]
 const STAGES = [
   // 青草原
   { m: 'ss', d: .42, it: 'BF', lay: 0 },
@@ -67,7 +70,27 @@ const STAGES = [
   { m: 'xxxggc', d: .62, it: 'BFSKH', lay: 3 },
   { m: 'SSxxbccg', d: .64, it: 'BBFFSHL', lay: 2 },
   { m: 'KxSc', d: .3, it: 'BBFFSHL', lay: 1, boss: 5 },
+  // 玩具工廠（w 發條機器人、j 驚喜盒）：第 1 關認識輸送帶和機器人、第 3 關認識驚喜盒、第 4 關起有轉向鈕
+  { m: 'wws', d: .46, it: 'BFS', lay: 0, belts: 'line' },
+  { m: 'wwsb', d: .5, it: 'BFH', lay: 2, belts: 'pair' },
+  { m: 'jjsb', d: .5, it: 'BFSK', lay: 0, belts: 'ring' },
+  { m: 'wjjc', d: .54, it: 'BFFH', lay: 1, belts: 'snake', btn: [[5, 5]] },
+  { m: 'wwwjbS', d: .56, it: 'BBFSL', lay: 0, belts: 'cols', btn: [[6, 5]] },
+  { m: 'jjjxcb', d: .58, it: 'BFFSH', lay: 2, belts: 'twins', btn: [[1, 9], [11, 1]] },
+  { m: 'wwjjxc', d: .6, it: 'BBFFSHL', lay: 3, belts: 'big', btn: [[6, 5]] },
+  { m: 'Kwj', d: .3, it: 'BBFFSHL', lay: 1, belts: 'ring', btn: [[6, 5]], boss: 5 },
 ];
+// 輸送帶的路線：每條是一串轉彎點 [x, y, x, y, …]，頭尾相同就是一圈；最後一格會往前送出去
+const TOY_BELTS = {
+  line: [[2, 5, 10, 5]],
+  pair: [[3, 3, 10, 3], [9, 7, 2, 7]],
+  ring: [[3, 3, 9, 3, 9, 7, 3, 7, 3, 3]],
+  snake: [[3, 3, 9, 3, 9, 7, 3, 7]],
+  cols: [[3, 2, 3, 8], [9, 8, 9, 2]],
+  twins: [[3, 3, 5, 3, 5, 5, 3, 5, 3, 3], [7, 5, 7, 7, 9, 7, 9, 5, 7, 5]],
+  big: [[3, 1, 11, 1, 11, 9, 3, 9, 3, 1]],
+};
+const BELT_SP = 1.4, BELT_KID = 1.1;      // 輸送帶一秒送幾格（小朋友模式慢一點）
 const PER_WORLD = 8;
 const MON = {
   s: { type: 'slime', sp: 1.5, hp: 1 },
@@ -77,6 +100,8 @@ const MON = {
   K: { type: 'boss', sp: 1.35, hp: 3 },
   S: { type: 'split', sp: 1.3, hp: 1 },
   x: { type: 'bomber', sp: 1.5, hp: 1 },
+  w: { type: 'windup', sp: 2.7, hp: 1 },
+  j: { type: 'hopper', sp: 1.5, hp: 1 },
 };
 
 // ───────── 場地產生 ─────────
@@ -126,9 +151,68 @@ function mkState(mode) {
     bombs: [], bombAt: new Array(N).fill(null), players: [], mons: [], ev: [],
     time: 0, freezeT: 0, timeLeft: Infinity, over: null, endT: 0, kid: false, doorI: -1, doorOpen: false, doorShown: false,
     sd: null, rnd: Math.random, portalAt: new Int16Array(N).fill(-1), portals: [], vents: [],
+    belt: null, beltSp: BELT_SP, beltRev: false, btns: [], flipT: 0,
   };
 }
 function addPortal(G, a, b, safe) { G.portalAt[a] = b; G.portalAt[b] = a; G.portals.push([a, b]); if (safe) for (const i of [a, b]) { safe.add(i); safe.add(i + (i % W < W - 2 ? 1 : -1)); } }   // 門旁邊留一格空地，傳過去才不會被木箱關住
+// ───────── 玩具工廠：輸送帶與轉向鈕 ─────────
+function addBelts(G, name, btn, safe) {
+  G.belt = new Int8Array(N); G.beltIn = new Int8Array(N);      // belt：這一格往哪送（DIRS 的編號＋1）；beltIn：從哪個方向送進來（轉彎和倒著轉要用）
+  for (const q of TOY_BELTS[name]) {
+    const cells = [];
+    for (let k = 0; k + 3 < q.length; k += 2) {
+      const dx = Math.sign(q[k + 2] - q[k]), dy = Math.sign(q[k + 3] - q[k + 1]), d = DIRS.findIndex(v => v[0] === dx && v[1] === dy) + 1;
+      for (let x = q[k], y = q[k + 1]; x !== q[k + 2] || y !== q[k + 3]; x += dx, y += dy) cells.push([y * W + x, d]);
+    }
+    const n = q.length, loop = q[0] === q[n - 2] && q[1] === q[n - 1];
+    if (!loop) cells.push([q[n - 1] * W + q[n - 2], cells[cells.length - 1][1]]);
+    cells.forEach(([i, d], k) => { G.belt[i] = d; G.beltIn[i] = k ? cells[k - 1][1] : loop ? cells[cells.length - 1][1] : d; safe.add(i); });
+  }
+  for (const [x, y] of btn || []) { G.btns.push({ i: y * W + x, on: false }); safe.add(y * W + x); }
+}
+// 這一格的輸送帶現在往哪送（按過轉向鈕就倒過來）；不是輸送帶回傳 null
+function beltDir(G, i) {
+  if (!G.belt || !G.belt[i]) return null;
+  if (!G.beltRev) return DIRS[G.belt[i] - 1];
+  const d = DIRS[G.beltIn[i] - 1]; return [-d[0], -d[1]];
+}
+function flipBelts(G, i) { G.beltRev = !G.beltRev; G.flipT = .5; G.ev.push({ t: 'flip', x: i % W, y: (i / W) | 0 }); }
+// 送人：站著或順著、逆著輸送帶走都會被帶動；橫著穿過去不會被帶走。送到底會送到格子正中央
+function beltPush(G, p, dt) {
+  const x = Math.round(p.x), y = Math.round(p.y), d = beltDir(G, y * W + x), m = G.beltSp * dt;
+  if (d) { if (p.moving && (d[0] ? p.iy && !p.ix : p.ix)) return; moveEnt(G, p, d[0], d[1], m); return; }
+  if (p.ix || p.iy) return;
+  const ox = p.x - x, oy = p.y - y, sx = Math.abs(ox) > 1e-3 ? Math.sign(ox) : 0, sy = sx ? 0 : Math.abs(oy) > 1e-3 ? Math.sign(oy) : 0;
+  if (!sx && !sy) return;
+  const e = beltDir(G, (y + sy) * W + x + sx);
+  if (e && e[0] === -sx && e[1] === -sy) moveEnt(G, p, e[0], e[1], Math.min(m, Math.abs(ox) + Math.abs(oy)));
+}
+// 送炸彈：一格一格往前滑，前面有東西擋住就停在格子上
+function beltBomb(G, b, dt) {
+  const d = beltDir(G, b.ty * W + b.tx), m = G.beltSp * dt, to0 = v => Math.abs(v) <= m ? 0 : v - Math.sign(v) * m;
+  if (!d) { b.ox = to0(b.ox); b.oy = to0(b.oy); return; }
+  if (d[0] ? b.oy : b.ox) { if (d[0]) b.oy = to0(b.oy); else b.ox = to0(b.ox); return; }
+  let o = d[0] ? b.ox * d[0] : b.oy * d[1];
+  if (o < 0) o = Math.min(0, o + m);
+  else {
+    const nx = b.tx + d[0], ny = b.ty + d[1], ni = ny * W + nx;
+    let ok = G.grid[ni] === FLOOR && !G.bombAt[ni] && G.flameT[ni] <= 0;
+    if (ok) for (const e of G.players) if (e.alive && !b.pass.has(e) && Math.round(e.x) === nx && Math.round(e.y) === ny) { ok = false; break; }
+    if (ok) for (const q of G.mons) if (q.alive && !q.air && Math.round(q.x) === nx && Math.round(q.y) === ny) { ok = false; break; }
+    if (!ok) o = Math.max(0, o - m);
+    else if ((o += m) >= .5) { G.bombAt[b.ty * W + b.tx] = null; b.tx = nx; b.ty = ny; G.bombAt[ni] = b; o -= 1; }
+  }
+  if (d[0]) b.ox = o * d[0]; else b.oy = o * d[1];
+}
+// 轉向鈕：人踩上去，全部輸送帶一起倒過來；要先離開再踩才會再轉
+function stepBtns(G, dt) {
+  if (G.flipT > 0) G.flipT -= dt;
+  for (const b of G.btns) {
+    const on = G.players.some(p => p.alive && Math.abs(p.x - b.i % W) < .4 && Math.abs(p.y - ((b.i / W) | 0)) < .4);
+    if (on && !b.on) flipBelts(G, b.i);
+    b.on = on;
+  }
+}
 function mkPlayer(id, x, y, kit) {
   return {
     id, x, y, fx: 0, fy: 1, alive: true, bombsMax: kit.b, range: kit.f, speed: 3.4, shoes: 0, kick: false, shield: false,
@@ -143,11 +227,13 @@ function newAdventure(stage, opts) {
   const G = mkState('adv'); G.rnd = mulberry(1234567 + stage * 31 + (opts.seed || 0) + ((Math.random() * 1e9) | 0));
   G.stage = stage; G.world = world.key; G.kid = !!opts.kid;
   const safe = new Set(safeZone(1, 1));
+  if (def.belts) { addBelts(G, def.belts, def.btn, safe); G.beltSp = G.kid ? BELT_KID : BELT_SP; }
+  const taken = i => !!G.belt && (G.belt[i] > 0 || G.btns.some(b => b.i === i));      // 輸送帶和轉向鈕上不放怪物
   // 怪物出生點：離起點遠、不是柱子
   const spots = [];
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     if (x % 2 === 0 && y % 2 === 0) continue;
-    if (x + y - 2 >= 7 && (x % 2 === 1 && y % 2 === 1)) spots.push(y * W + x);
+    if (x + y - 2 >= 7 && (x % 2 === 1 && y % 2 === 1) && !taken(y * W + x)) spots.push(y * W + x);
   }
   for (let i = spots.length - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; [spots[i], spots[j]] = [spots[j], spots[i]]; }
   const mdefs = def.m.split('');
@@ -164,9 +250,10 @@ function newAdventure(stage, opts) {
     G.mons.push({
       id: k, type: d.type, x: i % W, y: (i / W) | 0, tx: i % W, ty: (i / W) | 0, px: i % W, py: (i / W) | 0, dx: 0, dy: 0,
       speed: d.sp * world.sp, hp: c === 'K' ? (def.boss || 3) : d.hp, maxHp: c === 'K' ? (def.boss || 3) : d.hp, inv: 0, alive: true, deadT: 0, wait: .6 + r() * .8, bombT: 3 + r() * 3,
-      boss: c === 'K' ? ['summon', 'dash', 'bomb', 'blink'][((stage / PER_WORLD) | 0) % 4] : null, skillT: 4 + r() * 2, tele: 0, dashing: false, base: d.sp * world.sp,
+      boss: c === 'K' ? world.key === 'toy' ? 'stomp' : ['summon', 'dash', 'bomb', 'blink'][((stage / PER_WORLD) | 0) % 4] : null, skillT: 4 + r() * 2, tele: 0, dashing: false, base: d.sp * world.sp,
     });
   });
+  if (G.kid && world.key === 'toy') for (const m of G.mons) { m.speed *= .85; m.base *= .85; if (m.boss) m.hp = m.maxHp = Math.max(3, m.hp - 1); }      // 小朋友模式：工廠的怪物慢一點、大王少一格血
   // 門和道具藏在木箱下
   const crates = [];
   for (let i = 0; i < N; i++) if (G.grid[i] === SOFT) crates.push(i);
@@ -184,13 +271,15 @@ function newAdventure(stage, opts) {
 function newEndless(floor, carry, opts) {
   opts = opts || {};
   const r = mulberry(opts.seed != null ? opts.seed : (Math.random() * 1e9) | 0);
-  const world = WORLDS[(((floor - 1) / 3) | 0) % WORLDS.length], boss = floor % 5 === 0;
-  const pool = floor < 3 ? 'ssb' : floor < 6 ? 'ssbbgc' : floor < 10 ? 'sbbgccSx' : 'bgccSSxx';
+  const world = opts.toy ? WORLDS[4] : WORLDS[(((floor - 1) / 3) | 0) % LOOP_WORLDS], boss = floor % 5 === 0;
+  const pool = opts.toy ? 'wwjjscb' : floor < 3 ? 'ssb' : floor < 6 ? 'ssbbgc' : floor < 10 ? 'sbbgccSx' : 'bgccSSxx';
   let m = boss ? 'K' : ''; const n = Math.min(8, 2 + (floor >> 1)) - (boss ? 2 : 0);
   for (let k = 0; k < n; k++) m += pool[(r() * pool.length) | 0];
   const bag = 'BBFFSHKPZL'; let it = '';
   for (let k = 0; k < 3 + (floor % 2); k++) it += bag[(r() * bag.length) | 0];
-  const G = newAdventure(floor - 1, { def: { m, d: .42 + Math.min(.22, floor * .02), it, lay: (r() * 4) | 0, boss: Math.min(6, 3 + ((floor / 10) | 0)) }, world, seed: (r() * 1e9) | 0, kid: opts.kid });
+  const def = { m, d: .42 + Math.min(.22, floor * .02), it, lay: (r() * 4) | 0, boss: Math.min(6, 3 + ((floor / 10) | 0)) };
+  if (opts.toy) { const keys = boss ? ['ring', 'snake'] : Object.keys(TOY_BELTS); def.belts = keys[(r() * keys.length) | 0]; def.btn = def.belts === 'twins' ? [[1, 9], [11, 1]] : def.belts === 'line' ? [[6, 3]] : [[6, 5]]; }
+  const G = newAdventure(floor - 1, { def, world, seed: (r() * 1e9) | 0, kid: opts.kid });
   G.endless = floor;
   const k = 1 + Math.min(.45, (floor - 1) * .03);
   for (const q of G.mons) { q.speed *= k; q.base *= k; }
@@ -199,6 +288,12 @@ function newEndless(floor, carry, opts) {
   else { p.bombsMax = 1; p.range = 2; }
   G.timeLeft = G.kid ? Infinity : 240;
   return G;
+}
+// 每日挑戰：n = 日期 YYYYMMDD，同一天每個人都是同一張地圖。玩具工廠 2026-12-28 起每三天出現一次，之前的每一天和其他日子都照舊
+const TOY_FROM = 20261228;
+function newDaily(n, opts) {
+  const kid = !!(opts && opts.kid);
+  return newEndless(4 + n % 5, { bombsMax: 2, range: 2, shoes: 0, kick: false, pierce: false, hearts: kid ? 5 : 3 }, { seed: n, kid, toy: n >= TOY_FROM && n % 3 === 2 });
 }
 const SPAWN = [[1, 1], [W - 2, H - 2], [W - 2, 1], [1, H - 2]];
 function newBattle(opts) {
@@ -348,7 +443,7 @@ function stepBombs(G, dt) {
         if (ok) { G.bombAt[b.ty * W + b.tx] = null; b.tx = nx; b.ty = ny; G.bombAt[ni] = b; b.ox = -b.vx; b.oy = -b.vy; b.pass.clear(); }
         else { b.vx = 0; b.vy = 0; }
       }
-    }
+    } else if (G.belt) beltBomb(G, b, dt);
     b.t -= dt;
   }
   // 火焰碰到的炸彈馬上爆
@@ -430,6 +525,10 @@ function bossSkill(G, m) {
     G.mons.push({ id: G.mons.length, type, x, y, tx: nx, ty: ny, px: x, py: y, dx: o[0], dy: o[1], speed: d.sp * 1.1, hp: 1, maxHp: 1, inv: .6, alive: true, deadT: 0, wait: .3, bombT: 0, minion: true });
     G.ev.push({ t: 'summon', x, y });
   };
+  if (m.boss === 'stomp') {      // 跳起來踩你剛剛站的地方：地上先畫出紅圈
+    const tx = Math.round(pl.x), ty = Math.round(pl.y); if (G.grid[ty * W + tx] !== FLOOR) return false;
+    leap(G, m, tx, ty, G.kid ? 1.9 : 1.4); G.ev.push({ t: 'leap', x, y }); return true;
+  }
   if (m.boss === 'summon') { m.skillT = 6.5; if (minions < 3) spawn('slime'); return false; }
   if (m.boss === 'dash') {
     const px = Math.round(pl.x), py = Math.round(pl.y);
@@ -452,8 +551,51 @@ function monBomb(G, m, range) {
   for (const e of G.players) if (e.alive && Math.abs(e.x - b.tx) < 1 && Math.abs(e.y - b.ty) < 1) b.pass.add(e);
   G.bombs.push(b); G.bombAt[i] = b; G.ev.push({ t: 'place', x: b.tx, y: b.ty });
 }
+// 發條機器人：一直往前衝，撞到東西就停下來上發條（這時候最好炸），決定好方向再衝
+function windChoose(G, m) {
+  const x = m.tx, y = m.ty, r = G.rnd, go = () => { m.px = x; m.py = y; m.tx = x + m.dx; m.ty = y + m.dy; };
+  if ((m.dx || m.dy) && monOk(G, m, x + m.dx, y + m.dy)) { m.wind = 0; go(); return; }
+  const pl = G.players.find(p => p.alive); let best = null, bs = 0;
+  for (const d of DIRS) {
+    let n = 0, see = false;
+    while (n < 12 && monOk(G, m, x + d[0] * (n + 1), y + d[1] * (n + 1))) { n++; if (pl && Math.round(pl.x) === x + d[0] * n && Math.round(pl.y) === y + d[1] * n) see = true; }
+    if (!n) continue;
+    const sc = Math.min(n, 5) + r() * 3 + (see ? 5 : 0); if (sc > bs) { bs = sc; best = d; }
+  }
+  if (!best) { m.dx = m.dy = 0; m.wait = .4; return; }
+  m.dx = best[0]; m.dy = best[1]; m.wait = m.wind = G.kid ? 1.5 : 1.1; G.ev.push({ t: 'wind', x, y });
+}
+// 跳起來（驚喜盒、發條大王）：飛在半空中炸不到、也碰不到人，落地的地方先畫出來
+function leap(G, m, x1, y1, T) { m.jump = { t: 0, T, x0: m.x, y0: m.y, x1, y1 }; m.air = true; m.dx = Math.sign(x1 - m.x); m.dy = Math.sign(y1 - m.y); }
+function hopChoose(G, m) {      // 驚喜盒：一次跳兩格，木箱、柱子、炸彈都跳得過去，但不會直接跳到人頭上；旁邊都不能落地就等一下
+  const x = m.tx, y = m.ty, r = G.rnd, pl = G.players.find(p => p.alive), can = [];
+  for (const [dx, dy] of DIRS) for (const n of [2, 1]) {
+    const X = x + dx * n, Y = y + dy * n; if (X < 1 || Y < 1 || X > W - 2 || Y > H - 2) continue;
+    if (G.grid[Y * W + X] === FLOOR && !G.bombAt[Y * W + X] && !(G.belt && G.belt[Y * W + X]) && !(pl && Math.round(pl.x) === X && Math.round(pl.y) === Y)) { can.push([X, Y]); break; }
+  }
+  if (!can.length) for (const [dx, dy] of DIRS) if (monOk(G, m, x + dx, y + dy)) can.push([x + dx, y + dy]);
+  if (!can.length) { m.wait = .5; return; }
+  let q = can[(r() * can.length) | 0];
+  if (pl && r() < .5) { let bd = 1e9; for (const o of can) { const d = Math.abs(o[0] - pl.x) + Math.abs(o[1] - pl.y); if (d < bd) { bd = d; q = o; } } }
+  leap(G, m, q[0], q[1], G.kid ? .8 : .65); G.ev.push({ t: 'hop', x, y });
+}
+function stepJump(G, m, dt) {
+  const J = m.jump; J.t += dt; const k = Math.min(1, J.t / J.T);
+  m.x = J.x0 + (J.x1 - J.x0) * k; m.y = J.y0 + (J.y1 - J.y0) * k;
+  if (k < 1) return;
+  m.x = m.tx = m.px = J.x1; m.y = m.ty = m.py = J.y1; m.jump = null; m.air = false;
+  if (m.type !== 'boss') { m.wait = (G.kid ? 1.5 : 1.05) + G.rnd() * .4; return; }
+  // 發條大王落地：旁邊一格都會震到，輸送帶也被震得倒過來；自己會頭暈一下。踩到炸彈就馬上爆
+  G.ev.push({ t: 'stomp', x: m.x, y: m.y });
+  for (const p of G.players) { const ax = Math.abs(p.x - m.x), ay = Math.abs(p.y - m.y); if (p.alive && (ax < .6 && ay < 1.5 || ay < .6 && ax < 1.5)) hurtPlayer(G, p, null); }
+  const b = G.bombAt[m.ty * W + m.tx]; if (b) b.t = Math.min(b.t, .05);
+  if (G.belt) flipBelts(G, m.ty * W + m.tx);
+  m.dx = m.dy = 0; m.wait = m.dizzy = G.kid ? 2.6 : 1.9; m.skillT = m.hp * 2 <= m.maxHp ? 3 : 4.5;
+}
 function monChoose(G, m) {
   const x = m.tx, y = m.ty, r = G.rnd;
+  if (m.type === 'windup') { windChoose(G, m); return; }
+  if (m.type === 'hopper') { hopChoose(G, m); return; }
   if (m.type === 'boss' && bossSkill(G, m)) return;
   if (m.type === 'bomber' || m.boss === 'bomb') {
     if (m.bombT <= 0) { m.bombT = 4 + r() * 2.5; monBomb(G, m, m.boss ? 3 : 2); }
@@ -490,11 +632,14 @@ function stepMons(G, dt) {
     if (!m.alive) { m.deadT += dt; continue; }
     if (m.inv > 0) m.inv -= dt;
     if (m.tele > 0) m.tele -= dt;
+    if (m.dizzy > 0) m.dizzy -= dt;
     if (m.wait > 0) { m.wait -= dt; continue; }
     if (G.freezeT > 0) continue;
     if (m.bombT > 0) m.bombT -= dt;
     if (m.skillT > 0) m.skillT -= dt;
+    if (m.jump) { stepJump(G, m, dt); continue; }
     let dist = m.speed * dt, guard = 0;
+    if (G.belt && (m.dx || m.dy)) { const d = beltDir(G, Math.round(m.y) * W + Math.round(m.x)); if (d) dist *= d[0] === m.dx && d[1] === m.dy ? 1.3 : d[0] === -m.dx && d[1] === -m.dy ? .65 : 1; }      // 順著輸送帶走比較快、逆著比較慢
     while (dist > 1e-6 && guard++ < 4) {
       const rx = m.tx - m.x, ry = m.ty - m.y, rem = Math.abs(rx) + Math.abs(ry);
       if (rem < 1e-6) {
@@ -505,7 +650,7 @@ function stepMons(G, dt) {
           m.x = m.tx = pj % W; m.y = m.ty = (pj / W) | 0; m.tpLock = true; m.wait = .25; break;
         } else if (pj < 0) m.tpLock = false;
         monChoose(G, m);
-        if ((!m.dx && !m.dy) || m.wait > 0) break;
+        if ((!m.dx && !m.dy) || m.wait > 0 || m.jump) break;
         continue;
       }
       // 路上被炸彈擋住就掉頭
@@ -562,7 +707,10 @@ function dangerMap(G, extra, me, noMons) {
     }
   }
   for (const v of G.vents) if (v.t < 2.6 && G.grid[v.i] === FLOOR) for (const i of blast(G, v.i % W, (v.i / W) | 0, 1, set, [])) if (v.t < D[i]) D[i] = Math.max(.01, v.t);
-  if (!noMons) for (const m of G.mons) if (m.alive) {
+  if (!noMons) for (const m of G.mons) if (m.alive && m.jump) {      // 跳在半空中：危險的是落地的地方
+    const t = Math.max(.01, m.jump.T - m.jump.t), j = m.jump.y1 * W + m.jump.x1; D[j] = Math.min(D[j], t);
+    if (m.type === 'boss') for (const [dx, dy] of DIRS) if (G.grid[j + dy * W + dx] === FLOOR) D[j + dy * W + dx] = Math.min(D[j + dy * W + dx], t);
+  } else if (m.alive) {
     const mx = Math.round(m.x), my = Math.round(m.y);
     D[my * W + mx] = Math.min(D[my * W + mx], .2);
     for (const [dx, dy] of DIRS) { const j = (my + dy) * W + mx + dx; D[j] = Math.min(D[j], .3); }
@@ -715,10 +863,12 @@ function step(G, dt) {
       p.fx = dx; p.fy = dy;
       p.moving = moveEnt(G, p, dx, dy, sp * dt);
     }
+    if (G.belt) beltPush(G, p, dt);
     if (p.wantBomb) { p.wantBomb = false; placeBomb(G, p); }
     pickup(G, p);
     if (G.portals.length) teleport(G, p);
   }
+  if (G.btns.length || G.flipT > 0) stepBtns(G, dt);
   stepBombs(G, dt);
   if (G.vents.length) stepVents(G, dt);
   stepFlames(G, dt);
@@ -730,14 +880,14 @@ function step(G, dt) {
       if (G.kid && owner === p.id) continue;
       hurtPlayer(G, p, owner);
     }
-    for (const m of G.mons) if (m.alive && Math.abs(m.x - fx) < .6 && Math.abs(m.y - fy) < .6) {
+    for (const m of G.mons) if (m.alive && !(m.air && G.freezeT <= 0) && Math.abs(m.x - fx) < .6 && Math.abs(m.y - fy) < .6) {
       if (owner === -2 || (m.type === 'boss' && owner < 0)) continue;       // 怪物放的炸彈（-2）炸不到怪物；大王也不怕地洞的火（-1）
       const was = m.alive; hurtMon(G, m);
       if (was && !m.alive && G.players[owner]) G.players[owner].kills++;
     }
   }
   // 怪物碰到人
-  if (!(G.freezeT > 0)) for (const m of G.mons) if (m.alive) for (const p of G.players)
+  if (!(G.freezeT > 0)) for (const m of G.mons) if (m.alive && !m.air) for (const p of G.players)
     if (p.alive && Math.abs(p.x - m.x) < .62 && Math.abs(p.y - m.y) < .62) hurtPlayer(G, p, null);
 
   if (G.mode === 'adv') {
@@ -779,5 +929,5 @@ function step(G, dt) {
   }
 }
 
-return { W, H, N, FLOOR, HARD, SOFT, FUSE, FLAME_T, BURN_T, IT, WORLDS, STAGES, PER_WORLD, newAdventure, newEndless, newBattle, step, mkBot, dangerMap, connected, placeBomb };
+return { W, H, N, FLOOR, HARD, SOFT, FUSE, FLAME_T, BURN_T, IT, WORLDS, STAGES, PER_WORLD, TOY_BELTS, newAdventure, newEndless, newDaily, newBattle, beltDir, step, mkBot, dangerMap, connected, placeBomb };
 });
