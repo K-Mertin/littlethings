@@ -47,6 +47,8 @@ The phone and the computer find each other through a free public pairing service
 ## Phones and tablets
 Touch controls turn on automatically. The car accelerates by itself. Steer with ◀ ▶ on the left, hold **DRIFT** while turning and let go for a boost, and hold **BRAKE** to slow down or reverse. **II** pauses; the pause menu has **Back on track** if you get turned around. Both orientations work; landscape plays best.
 
+On a phone held upright the **← Game Hall** button hides while the menu is scrolled down, so it never covers Race!. On a phone held sideways the pause buttons sit in two columns, so Quit is visible without scrolling. Small buttons have a tap area bigger than they look (`::after`).
+
 **Picture guides** (for children who can't read yet): the first race started with a finger waits before the countdown and shows what to press. A ring lights up the real buttons, a big hand shows the move and a small animated picture shows what the car does: ◀ ▶ to steer, hold **DRIFT** and let go, **BRAKE**. Doing it ticks the step off; a step nobody tries moves on by itself after a few seconds, and ▶▶ skips the rest. It is saved as `sunnycircuit.how` (`{ n: times shown, ok: steps done }`) and stops appearing once all three steps are done, it was skipped, or it has been shown twice. Saves that already earned prize money don't see it, and neither do mouse, keyboard or phone-controller players. The same pictures sit under the start button in the menu and in the pause screen on touch devices.
 - `how.js`: the picture-strip engine (a copy of `boom/how.js`; every game keeps its own)
 - `lesson.js`: the ring, the hand and the step-by-step logic (the same file is in `cobblekeep/` and `outpost/`)
