@@ -1,5 +1,5 @@
 // 關卡：用比例座標畫，格子大小不同（WebGPU／相容模式）也一樣
-// emit：水龍頭／出沙口（每一格都在那裡倒材料）；drain：排水孔（吃掉流到那裡的東西，免得畫面被灌滿）
+// emit：水龍頭／出沙口（每一格都在那裡倒材料；from 幾秒後才開始、until 幾秒後停）；drain：排水孔（吃掉流到那裡的東西，免得畫面被灌滿）
 // win：fill ＝ 區域裡某種材料達到 need（區域面積的比例）並維持 1 秒；survive ＝ 撐過 time 秒，區域裡的材料剩 keep 以上
 import { M, Builder } from './mats.js';
 
@@ -114,7 +114,8 @@ export const LEVELS = [
       this.bed = { x0: B.X(0.2), y0: B.Y(0.15), x1: B.X(0.8), y1: B.Y(0.9) };
     },
     emit: [], drain: [{ x0: 0, y0: 0.9, x1: 0.18, y1: 0.95 }, { x0: 0.82, y0: 0.9, x1: 1, y1: 0.95 }],
-    win(L) { return { kind: 'fill', region: L.bed, mats: [M.FLOWER], need: 0.012 }; },
+    // 種子撒很多、水澆很多時植物會擠滿，花大約停在 0.006～0.009，門檻要比這個低
+    win(L) { return { kind: 'fill', region: L.bed, mats: [M.FLOWER], need: 0.005 }; },
   },
   {
     id: 'oilfire', name: '油槽大火', icon: '🛢️',
@@ -165,8 +166,8 @@ export const LEVELS = [
   },
   {
     id: 'flood', name: '大雨防洪', icon: '☔',
-    goal: '大雨一直下，下面的小地下室快要淹水了！用石牆擋雨、用黑洞把水吸掉，撐過 35 秒，不要讓地下室進水。',
-    tools: ['wall', 'void', 'erase'], ink: 0.7, time: 35, keep: 0.85, fail: '地下室淹水了 😢',
+    goal: '快要下大雨了！趁 8 秒倒數趕快在小地下室上面用石牆蓋屋頂，也可以放黑洞把水吸掉。雨下 35 秒，不要讓地下室進水。',
+    tools: ['wall', 'void', 'erase'], ink: 0.7, time: 43, warn: 8, keep: 0.85, what: '地下室', fail: '地下室淹水了 😢',
     hint: '石牆可以當屋頂，但額度不多；黑洞會一直把碰到的水吃掉，放在水流的路上最有用。',
     build(B) {
       ground(B, 0.93);
@@ -174,9 +175,10 @@ export const LEVELS = [
       const c = B.cup(0.36, 0.7, 0.64, 0.93);
       this.room = { ...c, y0: B.Y(0.74) };
     },
-    emit: [{ x: 0.4, y: 0.06, r: 0.012, mat: M.WATER, prob: 0.35 }, { x: 0.5, y: 0.06, r: 0.012, mat: M.WATER, prob: 0.35 }, { x: 0.6, y: 0.06, r: 0.012, mat: M.WATER, prob: 0.35 }],
+    // 雨一下來 1 秒就灌滿地下室，所以先給 8 秒準備（warn 也用來顯示倒數）
+    emit: [0.4, 0.5, 0.6].map((x) => ({ x, y: 0.06, r: 0.012, mat: M.WATER, prob: 0.35, from: 8 })),
     drain: [{ x0: 0, y0: 0.88, x1: 0.32, y1: 0.93 }, { x0: 0.68, y0: 0.88, x1: 1, y1: 0.93 }],
-    win(L) { return { kind: 'survive', region: L.room, mats: [M.EMPTY], keep: 0.85, time: 35 }; },
+    win(L) { return { kind: 'survive', region: L.room, mats: [M.EMPTY], keep: 0.85, time: 43 }; },
   },
   {
     id: 'oil', name: '油水分離', icon: '🫗',
