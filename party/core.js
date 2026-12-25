@@ -832,9 +832,10 @@ function renderResult() {
   $('reSub').textContent = r.sub || '';
   $('reStars').textContent = r.team ? '⭐'.repeat(r.stars) + '☆'.repeat(3 - r.stars) : '';
   $('reStars').hidden = !r.team;
+  // lost：一個人玩、輸給電腦（拔河的大熊隊），名次雖然是 1 也不給金牌
   const medal = k => k === 1 ? '🥇' : k === 2 ? '🥈' : k === 3 ? '🥉' : k + '';
   const N = Party.night;
-  $('reRows').innerHTML = r.rows.map(row => `<li style="--pc:${PARTY_COLORS[row.p.col].c}"><span class="rk">${r.team ? (row.mvp ? '⭐' : '🐾') : medal(row.rank)}</span><img src="${critterURL(row.p.col, row.p.animal, 72)}" alt=""><b>${esc(row.p.name)}</b><span class="ln">${esc(row.line)}</span>${N ? `<em class="np">+${N.last[row.p.uid] || 0}</em>` : row.p.trophies ? `<i>🏆${row.p.trophies}</i>` : ''}</li>`).join('');
+  $('reRows').innerHTML = r.rows.map(row => `<li style="--pc:${PARTY_COLORS[row.p.col].c}"><span class="rk">${r.team ? (row.mvp ? '⭐' : '🐾') : row.lost ? '👏' : medal(row.rank)}</span><img src="${critterURL(row.p.col, row.p.animal, 72)}" alt=""><b>${esc(row.p.name)}</b><span class="ln">${esc(row.line)}</span>${N ? `<em class="np">+${N.last[row.p.uid] || 0}</em>` : row.p.trophies ? `<i>🏆${row.p.trophies}</i>` : ''}</li>`).join('');
   $('reNight').hidden = !N;
   if (N) {
     const st = Night.standings(), last = N.i + 1 >= N.n, nx = last ? null : Party.def_(N.list[N.i + 1]);
