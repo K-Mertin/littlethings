@@ -275,7 +275,7 @@
       const line = e => `拉了 ${e.taps} 下` + (this.kid ? '' : `・嘿咻 ${e.beats} 次・最多連擊 ${e.best}`);
       if (this.solo) {
         const won = this.wins[0] > this.wins[1];
-        return { title: won ? '🎉 你贏了大熊隊！' : '🐻 大熊隊贏了，再挑戰一次！', rows: humans.map(e => ({ p: e.p, key: e.taps, line: `回合 ${this.wins[0]} : ${this.wins[1]}・` + line(e) })) };
+        return { title: won ? '🎉 你贏了大熊隊！' : '🐻 大熊隊贏了，再挑戰一次！', rows: humans.map(e => ({ p: e.p, key: e.taps, lost: !won, line: `回合 ${this.wins[0]} : ${this.wins[1]}・` + line(e) })) };
       }
       return { teamScores: this.wins.slice(), teamText: t => this.wins[t] + ' 勝', rows: humans.slice().sort((a, b) => b.taps - a.taps).map(e => ({ p: e.p, key: e.taps, line: line(e) })) };
     }

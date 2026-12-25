@@ -5,7 +5,7 @@ const EM = window.EM;
 const { T } = EM;
 const $ = id => document.getElementById(id);
 const STEP = 1 / 120;
-let mode = 'title';   // title | play | map | travel | pause | dialog | ending
+let mode = 'title';   // title | play | map | travel | pause | dialog | finale | ending
 let save = EM.loadSave();
 
 // ───────────── 音效（WebAudio 合成） ─────────────
@@ -54,6 +54,10 @@ const SFX = {
   glide: () => { noise(0.22, 0.035, 1800); tone(520, 0.16, 'sine', 0.025, 700); }, moon: () => { tone(980, 0.16, 'triangle', 0.035, 1500); noise(0.08, 0.03, 4000); },
   kite: () => tone(1300, 0.16, 'triangle', 0.035, 1700), chime: () => [1568, 1760, 1568, 1976].forEach((f, i) => tone(f, 0.16, 'sine', 0.03, null, i * 0.18)), ring: () => { tone(880, 0.7, 'sine', 0.07); tone(1320, 0.5, 'sine', 0.035); },
   screech: () => { tone(900, 0.32, 'sawtooth', 0.035, 1500); tone(700, 0.3, 'triangle', 0.04, 1200, 0.05); }, feather: () => noise(0.1, 0.05, 3200), gust: () => { noise(1.6, 0.1, 500); noise(1.2, 0.05, 1500, 0.3); },
+  heart: () => { tone(58, 0.3, 'sine', 0.2, 40); tone(52, 0.34, 'sine', 0.15, 36, 0.24); },
+  lampin: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, 1.4, 'sine', 0.05, null, i * 0.12)); noise(0.9, 0.04, 2500); },
+  bloom: () => { [131, 196, 262, 330, 392, 523, 659, 784].forEach((f, i) => tone(f, 2.6, i < 2 ? 'triangle' : 'sine', 0.05, null, i * 0.55)); },
+  souls: () => [784, 988, 1175, 1568, 1976].forEach((f, i) => tone(f, 2, 'sine', 0.025, null, i * 0.34)),
   warp: () => { [784, 659, 523, 392].forEach((f, i) => tone(f, 0.4, 'sine', 0.05, null, i * 0.07)); noise(0.5, 0.04, 2500); },
 };
 EM.sfx = k => { const f = SFX[k]; if (f) f(); };
@@ -232,7 +236,7 @@ function step(dt) {
     g.ending.t += dt;
     // 王倒下以後，地上的燼一點一點往上飄，等結局出來
     if (!EM.FAST && g.ending.t > 0.6 && Math.random() < dt * 34) g.fx.push({ k: 'spark', x: g.P.x + (Math.random() - 0.5) * 900, y: g.P.y - Math.random() * 40, vx: (Math.random() - 0.5) * 24, vy: -40 - Math.random() * 70, t: 0, life: 1.6 + Math.random() * 1.4, c: Math.random() < 0.5 ? '#ffd27a' : '#ff9a4a' });
-    if (g.ending.t > 3.5 && mode === 'play' && !EM.FAST) showEnding();
+    if (g.ending.t > 3.5 && mode === 'play' && !EM.FAST) startFinale();
   }
 }
 
@@ -252,6 +256,18 @@ function buildTitle() {
   syncAssist();
 }
 let endingT = 0;
+// 結局：先演「把燈放進爐心」（finale.js），演完或跳過才出文字。replay＝通關後走回爐心再看一次，看完可以留在王座
+let finaleT = 0, replay = false;
+function startFinale(again = false) {
+  replay = again;
+  mode = 'finale'; finaleT = 0; showScreen(null); stopMusic();
+  document.body.classList.add('finale');
+  $('fSkip').hidden = false;
+  EM.finale.start();
+}
+EM.replayFinale = () => { if (mode === 'play' && !EM.FAST) startFinale(true); };
+function endFinale() { $('fSkip').hidden = true; EM.finale.skip(); showEnding(); }
+function leaveFinale() { document.body.classList.remove('finale'); EM.finale.stop(); }
 function showEnding() {
   const g = EM.G, s = g.save;
   s.done = true; EM.persist();
@@ -259,7 +275,8 @@ function showEnding() {
   $('eStats').innerHTML = `<span>時間 ${fmt(s.time)}</span><span>倒下 ${s.deaths} 次</span><span>收集 ${s.items.length} / ${EM.totalItems()}</span><span>探索 ${Math.round(s.visited.length / rooms * 100)}%</span>`;
   // 還沒去過月風高塔：給一點線索；打倒望月者的話，結局多一句
   $('eMore').textContent = s.bosses.includes('owl') ? '風把灰吹走了。三百年來第一次，月光照進了城裡。' : '聽說在沉沒水道最高的瀑布頂端，有風吹進來⋯⋯\n（可以「繼續旅程」回去看看）';
-  showScreen('ending'); mode = 'ending'; endingT = 0; stopMusic();
+  $('eBack').hidden = !replay;
+  showScreen('ending'); $('ending').scrollTop = 0; mode = 'ending'; endingT = 0; stopMusic();
 }
 function setPause(on) {
   if (on && mode === 'play') { mode = 'pause'; showScreen('pause'); $('pInfo').textContent = `${EM.AREAS[EM.G.W.rooms[EM.G.roomIdx].area].name}・收集 ${EM.G.save.items.length} / ${EM.totalItems()}・印記 ${EM.G.save.sigils} / 3・${fmt(EM.G.save.time)}`; syncMute(); syncAssist(); }
@@ -295,7 +312,10 @@ $('pHelp').onclick = () => { showScreen('help'); helpFrom = 'pause'; };
 $('pMute').onclick = () => { const s = EM.G.save; s.mute = !s.mute; EM.persist(); syncMute(); if (s.mute) stopMusic(); else { curMusic = ''; EM.music('area'); } };
 $('pTitle').onclick = () => { stopMusic(); buildTitle(); };
 $('hBack').onclick = () => { if (helpFrom === 'title') showScreen('title'); else showScreen('pause'); };
-$('eTitle').onclick = () => buildTitle();
+$('eTitle').onclick = () => { leaveFinale(); buildTitle(); };
+$('eBack').onclick = () => { leaveFinale(); showScreen(null); mode = 'play'; EM.music('area'); };
+$('eAgain').onclick = () => startFinale(replay);
+$('fSkip').onclick = () => { if (mode === 'finale') { EM.sfx('ui'); endFinale(); } };
 $('dialog').addEventListener('pointerdown', e => { e.preventDefault(); if (dialogT > 0.25) nextDialog(); });
 let helpFrom = 'title';
 
@@ -347,7 +367,7 @@ function syncPad(dt) {
   for (const k of used) want.delete(k);
   if (mode === 'travel') { want.add('left'); want.add('right'); want.add('jump'); }   // 選篝火：左右選、跳出發
   else if (mode !== 'play') want.clear();
-  else if (P.interact && P.restedAt !== P.interact.ref.id) want.add('up');             // 站在篝火、石碑旁邊
+  else if (P.interact && P.restedAt !== P.interact.ref.id) want.add('up');             // 站在篝火、石碑、爐心旁邊
   if (mode === 'play' && P.hp < s.maxHp && P.energy >= 33 && P.grounded && !g.fight && !used.has('heal')) want.add('heal');   // 受傷了、燼也夠：可以回復
   for (const k in padBtn) padBtn[k].classList.toggle('hot', want.has(k) && !P.dead);
   padBtn.dash.classList.toggle('off', !s.abil.dash);
@@ -389,15 +409,19 @@ function frame(now) {
     if (dialogT > 0.25 && (IN.pressed.jump || IN.pressed.attack || IN.pressed.up || IN.pressed.ok)) nextDialog();
   } else if (mode === 'pause') {
     if (IN.pressed.pause) setPause(false);
+  } else if (mode === 'finale') {   // 剛開始的一秒內不算，免得打完王還在按跳就跳過
+    finaleT += dt;
+    if (EM.finale.step(dt) || finaleT > 1 && (IN.pressed.ok || IN.pressed.jump || IN.pressed.pause)) endFinale();
   } else if (mode === 'ending') {   // 鍵盤、手把也能離開結局；剛出現的一秒內不算，免得還在按跳就跳過
     endingT += dt;
-    if (endingT > 1 && (IN.pressed.ok || IN.pressed.jump)) $('eTitle').click();
+    if (endingT > 1 && (IN.pressed.ok || IN.pressed.jump)) $(replay ? 'eBack' : 'eTitle').click();
+    EM.finale.rest(dt);
   } else if (mode === 'title') {
     if (IN.pressed.ok || IN.pressed.jump) { if (!$('tContinue').hidden) $('tContinue').click(); else $('tNew').click(); }
   }
   if (EM.G && mode !== 'title') {
     syncPad(dt);
-    EM.render(dt);
+    if (EM.finale.on) EM.finale.draw(); else EM.render(dt);
     if (mode === 'map') EM.drawMap();
     else if (mode === 'travel') EM.drawMap(travel);
   } else EM.renderTitle(dt);

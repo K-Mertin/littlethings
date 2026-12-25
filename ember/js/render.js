@@ -415,12 +415,14 @@ function drawPlayer(P, t) {
   const blink = (Math.floor(t * 0.7) % 5 === 0 && (t * 0.7 % 1) < 0.08) ? 0.2 : 1;
   ctx.fillStyle = '#ffe9b0';
   ctx.beginPath(); ctx.ellipse(f * 2 - 2, -24, 1.4, 2 * blink, 0, 0, 7); ctx.ellipse(f * 2 + 2.6, -24, 1.4, 2 * blink, 0, 0, 7); ctx.fill();
-  // 燈籠（拿在後面那隻手）
+  // 燈籠（拿在後面那隻手；結局把燈送出去以後就沒有了）
+  if (!P.noLamp) {
   const lx = -f * 9, ly = -11 + Math.sin(t * 4) * 1.2 + (run ? Math.sin(P.anim * 14) * 1.5 : 0);
   ctx.strokeStyle = '#4a3a2a'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-f * 5, -14); ctx.lineTo(lx, ly - 5); ctx.stroke();
   ctx.fillStyle = '#3a2c1e'; ctx.fillRect(lx - 3.5, ly - 5, 7, 2); ctx.fillRect(lx - 3.5, ly + 5, 7, 2);
   const lg = ctx.createRadialGradient(lx, ly + 1, 0.5, lx, ly + 1, 6); lg.addColorStop(0, '#fff6d0'); lg.addColorStop(0.5, '#ffb84a'); lg.addColorStop(1, 'rgba(255,140,40,.2)');
   ctx.fillStyle = lg; ctx.fillRect(lx - 3, ly - 3, 6, 8);
+  }
   // 劍
   if (P.atkT <= 0) { ctx.strokeStyle = '#a9b0c8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(f * 6, -12); ctx.lineTo(f * 10, 2); ctx.stroke(); }
   // 回復中
@@ -729,7 +731,7 @@ function drawHp(x, y, full, k = 1) {
   ctx.restore();
 }
 // 圖解用：把畫法借給一塊小畫布
-EM.withCtx = (g, fn) => { const keep = ctx, km = mk; ctx = g; mk = 1; try { fn({ player: drawPlayer, enemy: drawEnemy, fire: drawFire, wind: drawWind, item: mapItem, blade: drawBlade, tile: tileSprite, cap: drawCap, hp: drawHp, mapFlame, mapYou, mapBoss, mapItem }); } finally { ctx = keep; mk = km; } };
+EM.withCtx = (g, fn) => { const keep = ctx, km = mk; ctx = g; mk = 1; try { fn({ player: drawPlayer, enemy: drawEnemy, fire: drawFire, wind: drawWind, item: mapItem, blade: drawBlade, tile: tileSprite, mask: maskAt, decor: drawDecor, cap: drawCap, hp: drawHp, mapFlame, mapYou, mapBoss, mapItem }); } finally { ctx = keep; mk = km; } };
 
 // ───────────── 主繪圖 ─────────────
 EM.render = function (dt) {
@@ -830,6 +832,8 @@ EM.render = function (dt) {
     if (!vis(bn.x, bn.y)) continue;
     drawFire(bn, g.save.bench === bn.id, t);
   }
+  // 通關以後，爐心在王座上安靜地燒著（站過去按 ↑ 可以再看一次結局）
+  if (Wd.heart && g.save.done && vis(Wd.heart.x, Wd.heart.y)) EM.drawHeart(ctx, Wd.heart.x, Wd.heart.y - 96, 17, 1, t);
   // 石碑
   for (const tb of Wd.tablets) {
     if (!vis(tb.x, tb.y)) continue;
@@ -897,7 +901,7 @@ EM.render = function (dt) {
   }
   ctx.globalAlpha = 1;
   if (P.interact && !P.dead && !g.dialog) {
-    const it = P.interact.ref, label = P.interact.kind === 'bench' ? (P.restedAt === it.id && EM.canTravel() ? '傳送' : '休息') : '閱讀';
+    const it = P.interact.ref, label = P.interact.kind === 'bench' ? (P.restedAt === it.id && EM.canTravel() ? '傳送' : '休息') : P.interact.kind === 'heart' ? '再看一次結局' : '閱讀';
     ctx.font = `700 13px ${FONT}`; const w = ctx.measureText(label).width + 44, up = Math.sin(t * 5) * 1.5;
     ctx.fillStyle = 'rgba(10,8,18,.8)'; rr(ctx, it.x - w / 2, it.y - 68, w, 28, 14); ctx.fill();
     drawCap('up', it.x - w / 2 + 16, it.y - 54 + up, 10, true);
@@ -933,6 +937,7 @@ function drawLighting(g, A, cx, cy, s, t, vis) {
   for (const it of Wd.items) if (vis(it.x, it.y, 200)) light(it.x, it.y, it.kind === 'ability' ? 220 : 110, 0.9);
   for (const d of Wd.decor) if ((d.kind === 'fungus' || d.kind === 'furnace' || d.kind === 'waterfall' || d.kind === 'throne') && vis(d.x, d.y, 200)) light(d.x, d.y - 20, d.kind === 'furnace' ? 200 : d.kind === 'waterfall' ? 150 : 110, 0.7);
   for (const d of Wd.decor) if ((d.kind === 'crystal' || d.kind === 'moonbeam') && vis(d.x, d.y, 300)) { if (d.kind === 'crystal') light(d.x, d.y - 16, 105, 0.7); else for (let k = 0; k < (d.len || 8); k += 3) light(d.x, d.y - k * T, 90, 0.5); }
+  if (Wd.heart && g.save.done && vis(Wd.heart.x, Wd.heart.y, 300)) light(Wd.heart.x, Wd.heart.y - 80, 260);
   for (const m of g.blades) light(m.x, m.y, 60, 0.7);
   for (const tb of Wd.tablets) if (vis(tb.x, tb.y, 100)) light(tb.x, tb.y - 18, 70, 0.6);
   for (const p of g.proj) if (p.t >= 0) light(p.x, p.y, p.kind === 'ring' ? 220 : p.kind === 'pillar' ? 140 : 60, 0.8);

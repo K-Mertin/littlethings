@@ -567,6 +567,7 @@ const Guide = {
     const el = this.gel, hr = $('#hud').getBoundingClientRect(), ev = $('#hudEv'), eb = ev && ev.textContent ? ev.getBoundingClientRect().bottom : 0;
     el.style.top = Math.max(hr.bottom + 2, eb + 4) + 'px';
     el.style.left = (R.left + 8) + 'px';
+    if (UI.toasts.childElementCount) UI.placeToasts();   // 目標卡變高、變矮時，正在顯示的提示跟著讓開
   },
 };
 

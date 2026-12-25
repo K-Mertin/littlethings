@@ -24,7 +24,7 @@ EM.buildWorld = function () {
   const grid = new Uint8Array(W * H).fill(TL.ROCK);
   const roomOf = new Int16Array(W * H).fill(-1);
   const rooms = [];
-  const E = { enemies: [], benches: [], items: [], tablets: [], plats: [], crushers: [], jets: [], bosses: [], gates: [], decor: [], hints: [], winds: [], spawn: null };
+  const E = { enemies: [], benches: [], items: [], tablets: [], plats: [], crushers: [], jets: [], bosses: [], gates: [], decor: [], hints: [], winds: [], spawn: null, heart: null };
   const set = (x, y, t) => { if (x >= 0 && y >= 0 && x < W && y < H) grid[y * W + x] = t; };
   const fillA = (x0, y0, x1, y1, t) => { for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) set(x, y, t); };
 
@@ -78,6 +78,7 @@ EM.buildWorld = function () {
     R.openSky = () => { fillA(ax(1), ay(0), ax(w - 2), ay(0), TL.SKY); R.outdoor = true; };
     R.boss = (type, x, y, opt = {}) => E.bosses.push({ type, x: px(x), y: py(y), room: R.idx, ...opt });
     R.decor = (kind, x, y, opt = {}) => E.decor.push({ kind, x: px(x), y: py(y), room: R.idx, ...opt });
+    R.heart = (x, y) => { E.heart = { id: 'heart', x: px(x), y: py(y), room: R.idx }; };   // 爐心（王座上）
     R.spawn = (x, y) => { E.spawn = { x: px(x), y: py(y), room: R.idx }; };
     build(R);
     return R;
@@ -355,6 +356,7 @@ EM.buildWorld = function () {
     R.ladder(6, 8, 0, 10);
     R.gateLine(16, 1, 11, 'entry');
     R.boss('king', 52, 11);
+    R.heart(66, 11);
     R.decor('throne', 66, 11); R.decor('banner', 26, 3); R.decor('banner', 46, 3); R.decor('pillar', 20, 11); R.decor('pillar', 60, 11);
   });
 
