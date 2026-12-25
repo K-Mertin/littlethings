@@ -16,7 +16,7 @@ MG.init({ id: 'spot', title: '大家來找碴', stats: ['level', 'time'] });
 const SW = 320, SH = 240, HINTS = 3;
 // EX = extra sky/wall added above the classic 320×240 picture so the pictures fill tall screens (scene y runs from -EX to 240)
 let stageBg = null, stageKey = '';
-let EX = 0, EXP = 0, PH = 240, SINGLE = false, ANIM = false, LVF = {};
+let EX = 0, EXP = 0, PH = 240, SINGLE = false, ANIM = false, LVF = {}, FLIP = false;
 let NDIFF = 5, KIND = '', look = 0, lookMax = 0, peek = 0, torch = { x: SW / 2, y: SH / 2 };
 const cv = document.getElementById('cv'); let x = cv.getContext('2d');
 let land = false, U = 1, HH = 48, TWO = false, PL = [[10, 50, 1], [340, 50, 1]];
@@ -136,6 +136,7 @@ const THEMES = [
 // 🪞 mirror: the right picture is a mirror image · 🔦 torch: the pictures are dark, your finger is a torch · 📸 magic: look at one picture, it changes, tap what changed
 // 🎬 anim: things move — some differences are in HOW they move · 👥 crowd: one big crowd, find the ones that are not the same
 // 😉 blink: the picture blinks and ONE thing changes each time · 🎵 sound: tap the ♪ friends in both pictures and listen
+// 🙃 flip：右邊（下面）的圖倒過來 · 🧽 wipe：玻璃起霧了，用手指擦乾淨（兩張圖一起變清楚）
 // levels are append-only (saved ✓ progress keeps its meaning); f = extra flags for the grand finales
 const LEVELS = [
   ['meadow', 3], ['beach', 3], ['farm', 4], ['play', 4], ['sea', 4], ['meadow', 3, 'magic'], ['space', 4], ['snow', 5], ['farm', 4, 'mirror'], ['night', 5],
@@ -145,10 +146,14 @@ const LEVELS = [
   ['toys', 3], ['dino', 3, 'anim'], ['bakery', 4], ['farm', 3, 'crowd'], ['undercity', 4], ['rain', 3, 'blink'], ['school', 5], ['meadow', 4, 'sound'],
   ['fest', 5, 'anim'], ['haunt', 4, 'crowd'], ['market', 6], ['airport', 4, 'blink'], ['dino', 5, 'sound'],
   ['undercity', 7, 'mirror', { anim: 1 }], ['mix', 8, 'sound', { anim: 1 }],
+  // 46–53：🙃 倒過來的圖、🧽 起霧的玻璃（擦一擦才看得清楚）；第 53 關兩種一起來
+  ['meadow', 3, 'flip'], ['bakery', 3, 'wipe'], ['beach', 4, 'flip'], ['snow', 4, 'wipe'], ['toys', 5, 'flip'], ['rain', 5, 'wipe'],
+  ['fest', 5, 'flip', { anim: 1 }], ['mix', 6, 'wipe', { flip: 1, boss: 1 }],
 ].map(([th, n, k, f]) => ({ th, n, k: k || '', f: f || {} }));
+const OLD_N = 45;   // 第 1–45 關是以前就有的；46 關以後是新的（有 🆕 小紅點）
 const LV = n => LEVELS[n - 1] || { th: 'mix', n: 7, k: ['', '', 'mirror', 'dark', 'magic'][n % 5], f: {} };
-const KNAME = { '': '', mirror: '🪞 鏡子', dark: '🔦 手電筒', magic: '📸 變魔術', anim: '🎬 會動的圖', crowd: '👥 一大群', blink: '😉 眨眨眼', sound: '🎵 聽聲音' };
-const KICON = { mirror: '🪞', dark: '🔦', magic: '📸', anim: '🎬', crowd: '👥', blink: '😉', sound: '🎵' };
+const KNAME = { '': '', mirror: '🪞 鏡子', dark: '🔦 手電筒', magic: '📸 變魔術', anim: '🎬 會動的圖', crowd: '👥 一大群', blink: '😉 眨眨眼', sound: '🎵 聽聲音', flip: '🙃 倒過來', wipe: '🧽 擦玻璃' };
+const KICON = { mirror: '🪞', dark: '🔦', magic: '📸', anim: '🎬', crowd: '👥', blink: '😉', sound: '🎵', flip: '🙃', wipe: '🧽' };
 const NEWS = {
   mirror: ['🪞 鏡子圖', '右邊（或下面）的圖是<b>照鏡子</b>的樣子，左右顛倒了！一樣要找出不一樣的地方喔。'],
   dark: ['🔦 手電筒', '天黑了，圖片暗暗的。手指點一點或滑一滑，<b>手電筒</b>就會照亮那裡，慢慢找出不一樣的地方！'],
@@ -157,6 +162,8 @@ const NEWS = {
   crowd: ['👥 一大群', '這裡有<b>一大群</b>長得一樣的朋友，可是有幾個<b>偷偷不一樣</b>（顏色、大小、歪歪的、少了東西…）。把它們都找出來！'],
   blink: ['😉 眨眨眼', '先看清楚這張圖。圖會<b>眨一下眼睛</b>，每眨一次就有<b>一個東西變了</b>，點出是哪一個！想再看一次變之前的樣子可以按 💡。'],
   sound: ['🎵 聽聲音', '有 ♪ 的朋友點一下會<b>唱歌</b>。左右兩張圖都點點看、<b>仔細聽</b>：唱得不一樣的就是不一樣的地方！圖上也還有看得見的不一樣喔。'],
+  flip: ['🙃 倒過來的圖', '右邊（或下面）的圖<b>倒過來</b>了，天空跑到下面去！歪歪頭、或把平板轉過來看看，一樣要找出不一樣的地方喔。'],
+  wipe: ['🧽 起霧的玻璃', '玻璃起霧了，看不清楚！手指在圖上<b>擦一擦</b>，霧就會不見（兩張圖會一起變清楚），再點出不一樣的地方。'],
 };
 let theme = 'meadow', lastTheme = '', themePick = MG.store.get('spot.pick.theme', MG.store.get('spot.theme', 'mix'));
 if (themePick !== 'mix' && !THEMES.some(t => t.id === themePick)) themePick = 'mix';
@@ -1691,14 +1698,15 @@ function bgBand(g, rnd, kind) {
 
 const ORDER = ['sun', 'moon', 'cloud', 'flake', 'heart', 'firework', 'planet', 'balloon', 'kite', 'bird', 'star', 'ufo', 'rocket', 'jelly', 'bubbles', 'fish', 'boat', 'building', 'barn', 'house', 'pine', 'tree', 'coral', 'weed', 'chest', 'umbrella', 'castle', 'snowman',
   'slide', 'swing', 'seesaw', 'sandbox', 'hay', 'tractor', 'lamp', 'flag', 'mrock', 'cow', 'sheep', 'alien', 'cupcake', 'lolly', 'icecream', 'crab', 'ball', 'gift', 'car', 'cat', 'chicken', 'pumpkin', 'gem', 'shell', 'starfish', 'donut', 'flower', 'pupu'];
-function drawScene(els, ox, oy, ps, mirror = false) {
+function drawScene(els, ox, oy, ps, tf = '') {   // tf: 'mirror' 照鏡子（左右顛倒）、'flip' 🙃 倒過來（轉半圈）
   x.save(); x.translate(ox, oy); x.scale(ps, ps);
   x.beginPath(); x.roundRect(0, 0, SW, SH + EX, 8); x.clip();
   x.translate(0, EX);
-  if (mirror) { x.translate(SW, 0); x.scale(-1, 1); }
+  if (tf === 'mirror') { x.translate(SW, 0); x.scale(-1, 1); }
+  else if (tf === 'flip') { x.translate(SW, SH - EX); x.scale(-1, -1); }
   x.drawImage(sceneImg(els), 0, -EX, SW, SH + EX);
   for (const e of liveOf(els)) e.type === 'pupu' ? drawEl(e, t) : drawSprite(e);   // the moving things, same timing in both pictures
-  ambient(mirror);
+  ambient();
   x.restore();
 }
 const LIVE = new WeakMap();
@@ -3055,6 +3063,8 @@ function heroSay() {
   if (KIND === 'sound') return 'Listen! 🎵';
   if (KIND === 'blink') return blinkT > 0 ? 'Blink! 😉' : 'What changed? 🤔';
   if (KIND === 'crowd') return 'Who is different? 🔍';
+  if (KIND === 'wipe' && !nf && WP.length < 10) return 'Wipe! 🧽';
+  if (FLIP && !nf) return 'Upside down! 🙃';
   return nf ? `${nf} / ${NDIFF} ⭐` : 'Find them! 🔍';
 }
 // 🔍 a golden magnifying glass (the hero's, and the hint's)
@@ -3198,17 +3208,17 @@ function draw(dt = 0) {
   const ps = panels();
   ps.forEach(([ox, oy, sc], i) => {
     const pw = SW * sc, ph = (SH + EX) * sc;
-    const mir = KIND === 'mirror' && i === 1, showA = (KIND === 'magic' && (state === 'look' || peek > 0));
+    const mir = KIND === 'mirror' && i === 1, flp = FLIP && i === 1, showA = (KIND === 'magic' && (state === 'look' || peek > 0));
     // 🎉 on a win the finished pictures do a happy little dance
     const party = celeb > 0 && state === 'between';
     if (party) { const q = 2.2 - celeb, k = Math.min(1, celeb / 0.6) * Math.min(1, q * 5), bcx = ox + pw / 2, bcy = oy + ph; x.save(); x.translate(bcx, bcy); x.rotate(Math.sin(q * 8 + i * 1.3) * 0.012 * k); x.scale(1 + Math.sin(q * 16 + i) * 0.008 * k, 1 - Math.sin(q * 16 + i) * 0.012 * k); x.translate(-bcx, -bcy - Math.abs(Math.sin(q * 8 + i * 1.3)) * 6 * k); }
     // picture frame
     x.fillStyle = 'rgba(60,40,30,.22)'; x.beginPath(); x.roundRect(ox - 5, oy - 2, pw + 12, ph + 10, 14); x.fill();
-    x.fillStyle = vgradX(oy - 6, oy + ph + 6, mir ? '#b8d8f0' : '#ffe2a8', mir ? '#7fa8d0' : '#d9a85a'); x.beginPath(); x.roundRect(ox - 6, oy - 6, pw + 12, ph + 12, 14); x.fill();
-    x.strokeStyle = mir ? '#5a88b8' : '#b07a3a'; x.lineWidth = 1.5; x.stroke();
+    x.fillStyle = vgradX(oy - 6, oy + ph + 6, mir ? '#b8d8f0' : flp ? '#e2d4ff' : '#ffe2a8', mir ? '#7fa8d0' : flp ? '#a98ae6' : '#d9a85a'); x.beginPath(); x.roundRect(ox - 6, oy - 6, pw + 12, ph + 12, 14); x.fill();
+    x.strokeStyle = mir ? '#5a88b8' : flp ? '#7f62c4' : '#b07a3a'; x.lineWidth = 1.5; x.stroke();
     x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = 1.5; x.beginPath(); x.roundRect(ox - 3.5, oy - 3.5, pw + 7, ph + 7, 11); x.stroke();
     const els = KIND === 'magic' ? scene[showA ? 0 : 1] : KIND === 'blink' ? bStates[Math.max(0, peek > 0 ? bstep - 1 : bstep)] : KIND === 'crowd' ? scene[0] : scene[i];
-    drawScene(els, ox, oy, sc, mir);
+    drawScene(els, ox, oy, sc, mir ? 'mirror' : flp ? 'flip' : '');
     x.save(); x.translate(ox, oy); x.scale(sc, sc); x.translate(0, EX);
     if (KIND === 'dark' && state !== 'over') {   // 🔦 darkness with a soft round torch light
       x.save(); x.beginPath(); x.roundRect(0, -EX, SW, SH + EX, 8); x.clip();
@@ -3219,6 +3229,10 @@ function draw(dt = 0) {
     }
     if (state === 'look') { x.restore(); return; }
     if (mir) { x.translate(SW, 0); x.scale(-1, 1); }
+    if (flp) { x.translate(SW, SH - EX); x.scale(-1, -1); }
+    // 🧽 玻璃上的霧（兩張圖擦掉的地方一樣）；過關時霧慢慢散掉
+    if (KIND === 'wipe' && fogC && state !== 'over') { const a = state === 'between' ? Math.max(0, 1 - fogOut / 0.8) : 1;
+      if (a > 0) { x.save(); x.beginPath(); x.roundRect(0, -EX, SW, SH + EX, 8); x.clip(); x.globalAlpha = a; x.drawImage(fogC, 0, -EX, SW, SH + EX); x.restore(); } }
     // ⭕ a found difference is stamped with a ring on BOTH pictures: it drops in, lands with a little bounce and throws sparkles
     diffs.forEach((d, k) => { if (!found[k]) return;
       const el = state === 'over' ? 9 : t - foundAt[k], a = Math.min(1, el / 0.26), r0 = d.r + 3, sc2 = 1 + 0.9 * (1 - a) * (1 - a) - 0.1 * Math.sin(a * Math.PI);
@@ -3297,10 +3311,40 @@ function drawFloats() {
 function addFloat(text, fx, fy, col = '#ff5a2e', size = 22, life = 1) { floats.push({ text, x: fx, y: fy, col, size: Math.round(size * U), life, max: life }); }
 let hintBtn = { x: 0, y: 0, w: 0, h: 0 };
 
+// ---------- 🧽 起霧的玻璃 ----------
+// 霧畫在一張半解析度的小畫布上（場景座標，兩張圖共用），擦過的地方挖掉；WP 記住擦過的點，用來判斷那裡清楚了沒
+let fogC = null, WP = [], fogOut = 0, wipeLast = null, wipeSnd = 0;
+const WR = 24;
+function fogInit() {
+  WP = []; fogOut = 0; wipeLast = null;
+  const H2 = SH + EX; fogC = document.createElement('canvas'); fogC.width = SW / 2; fogC.height = Math.ceil(H2 / 2);
+  const f = fogC.getContext('2d'); f.setTransform(0.5, 0, 0, 0.5, 0, EX * 0.5);
+  const gr = f.createLinearGradient(0, -EX, 0, SH); gr.addColorStop(0, 'rgba(240,246,252,.97)'); gr.addColorStop(1, 'rgba(212,226,240,.97)'); f.fillStyle = gr; f.fillRect(0, -EX, SW, H2);
+  // 水珠和流下來的水痕，看起來像玻璃
+  const rnd = srnd(sceneSeed + 7);
+  for (let i = 0; i < 30; i++) { const dx = rnd() * SW, dy = -EX + rnd() * H2, r = 1.5 + rnd() * 3.5; f.fillStyle = 'rgba(255,255,255,.8)'; f.beginPath(); f.arc(dx, dy, r, 0, 7); f.fill(); f.fillStyle = 'rgba(150,178,206,.35)'; f.beginPath(); f.arc(dx + r * 0.25, dy + r * 0.3, r * 0.75, 0.1, Math.PI - 0.1); f.fill(); }
+  for (let i = 0; i < 6; i++) { const dx = rnd() * SW, dy = -EX + rnd() * H2 * 0.7, len = 24 + rnd() * 50; f.strokeStyle = 'rgba(175,198,222,.5)'; f.lineWidth = 2.4; f.lineCap = 'round'; f.beginPath(); f.moveTo(dx, dy); f.quadraticCurveTo(dx + 3, dy + len / 2, dx - 1, dy + len); f.stroke(); f.fillStyle = 'rgba(175,198,222,.6)'; f.beginPath(); f.arc(dx - 1, dy + len, 2.6, 0, 7); f.fill(); }
+}
+function fogAt(sx, sy) { return KIND === 'wipe' && !!fogC && state !== 'over' && !WP.some(q => Math.hypot(q[0] - sx, q[1] - sy) < q[2] * 0.7); }
+function wipeAt(sx, sy, r = WR) {
+  if (!fogC) return;
+  const f = fogC.getContext('2d'); f.save(); f.setTransform(0.5, 0, 0, 0.5, 0, EX * 0.5); f.globalCompositeOperation = 'destination-out';
+  const gr = f.createRadialGradient(sx, sy, r * 0.5, sx, sy, r); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); f.fillStyle = gr; f.beginPath(); f.arc(sx, sy, r, 0, 7); f.fill(); f.restore();
+  WP.push([sx, sy, r]);
+}
+// 手指擦過去：跟上一點之間補幾個點，擦出一條連起來的路（換到另一張圖就重新開始）
+function wipeStroke(pi, sx, sy) {
+  const L = wipeLast && wipeLast.pi === pi ? wipeLast : null, fresh = fogAt(sx, sy);
+  if (L) { const d = Math.hypot(sx - L.x, sy - L.y); if (d < WR * 0.3) return; for (let k = 1, n = Math.ceil(d / (WR * 0.4)); k < n; k++) wipeAt(L.x + (sx - L.x) * k / n, L.y + (sy - L.y) * k / n); }
+  wipeAt(sx, sy); wipeLast = { pi, x: sx, y: sy };
+  if (fresh && t - wipeSnd > 0.22) { wipeSnd = t; MG.sfx('tick'); }
+}
+const wipeEnd = () => { wipeLast = null; };
+
 // ---------- input ----------
 const inR = (p, [rx, ry, rw, rh]) => p.x >= rx && p.x <= rx + rw && p.y >= ry && p.y <= ry + rh;
 // 🎵 tiny synth for the singers (respects the 🔇 button)
-let sac = null, songs = [], heard = [new Set(), new Set()];
+let sac = null, songs = [], heard = [new Set(), new Set()], pendSnd = null;
 function sing(e) {
   if (MG.store.get('muted', false)) return;
   try { if (!sac) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; sac = new AC(); } if (sac.state === 'suspended') sac.resume(); } catch (err) { return; }
@@ -3317,15 +3361,16 @@ function sing(e) {
 }
 function tapPicture(p) {
   for (const [pi, [ox, oy, sc]] of panels().entries()) {
-    let sx = (p.x - ox) / sc; const sy = (p.y - oy) / sc - EX;
+    let sx = (p.x - ox) / sc, sy = (p.y - oy) / sc - EX;
     if (sx < 0 || sy < -EX || sx > SW || sy > SH) continue;
     if (KIND === 'mirror' && pi === 1) sx = SW - sx;
+    if (FLIP && pi === 1) { sx = SW - sx; sy = SH - EX - sy; }   // 🙃 倒過來的圖：轉回來變成場景座標
     return { pi, sx, sy };
   }
   return null;
 }
 function foundIt(hit, p) {
-  found[hit] = true; foundAt[hit] = t; cheerT = 0.9; worryT = 0; if (hintD === diffs[hit]) { hintD = null; hintT = 0; }
+  found[hit] = true; foundAt[hit] = t; cheerT = 0.9; if (KIND === 'wipe') wipeAt(diffs[hit].x, diffs[hit].y, diffs[hit].r + 10); worryT = 0; if (hintD === diffs[hit]) { hintD = null; hintT = 0; }
   const nf = found.filter(Boolean).length;
   // layered find sound: rises with how many you've found; a sparkle on top
   MG.sfx('match', nf); MG.sfx('sparkle');
@@ -3345,6 +3390,7 @@ cv.addEventListener('pointerdown', e => {
   const tp = tapPicture(p); if (!tp) return;
   const { pi, sx, sy } = tp;
   if (KIND === 'dark') { const lit = Math.hypot(sx - torch.x, sy - torch.y) < 50; torch = { x: sx, y: sy }; if (!lit) { MG.sfx('tick'); return; } }   // the first tap only shines the torch
+  if (KIND === 'wipe') { wipeLast = null; if (fogAt(sx, sy)) { wipeStroke(pi, sx, sy); return; } wipeLast = { pi, x: sx, y: sy }; }   // 🧽 點在霧上只會擦掉那裡
   if ((KIND === 'magic' || KIND === 'blink') && peek > 0) return;
   if (KIND === 'blink' && (blinkT > 0 || bstep === 0)) return;
   let hit = -1, bd = 1e9;
@@ -3361,7 +3407,7 @@ cv.addEventListener('pointerdown', e => {
       sing(best); songs = songs.filter(s => !(s.pi === pi)); songs.push({ e: best, pi, life: 1.4 });
       heard[pi].add(best.id);
       const k = diffs.findIndex(d => d.snd && d.id === best.id);
-      if (k >= 0 && !found[k] && heard[0].has(best.id) && heard[1].has(best.id)) setTimeout(() => { if (state === 'play' && !found[k]) { MG.sfx('boing'); foundIt(k, p); addFloat('Different! 🎵', p.x, p.y - 46, '#8a63ff', 20, 1.1); } }, 420);
+      if (k >= 0 && !found[k] && heard[0].has(best.id) && heard[1].has(best.id)) { const lv = level; setTimeout(() => { if (state === 'play' && level === lv) pendSnd = [k, p]; }, 420); }
       else if (k < 0 && heard[0].has(best.id) && heard[1].has(best.id)) addFloat('Same 🎵', p.x, p.y - 20, '#8a63ff', 18, 0.8);
       else if (!heard[1 - pi].has(best.id)) addFloat(pi ? '👈 ♪ ?' : '♪ ? 👉', p.x, p.y - 20, '#8a63ff', 18, 0.8);
       return;
@@ -3371,11 +3417,16 @@ cv.addEventListener('pointerdown', e => {
 });
 // 🔦 the torch follows a finger (or the mouse) over either picture
 cv.addEventListener('pointermove', e => {
+  if (KIND === 'wipe') {   // 🧽 按著手指（或滑鼠）擦過去
+    if (state !== 'play' || !(e.buttons || (e.pointerType !== 'mouse' && e.pressure > 0))) { wipeEnd(); return; }
+    const tp = tapPicture(cv.logical(e)); if (tp) wipeStroke(tp.pi, tp.sx, tp.sy); else wipeEnd(); return;
+  }
   if (KIND !== 'dark' || state !== 'play') return;
   if (e.pointerType !== 'mouse' && !e.buttons && e.pressure === 0) return;
   const p = cv.logical(e);
   for (const [pi, [ox, oy, sc]] of panels().entries()) { let sx = (p.x - ox) / sc; const sy = (p.y - oy) / sc - EX; if (sx < -10 || sy < -EX - 10 || sx > SW + 10 || sy > SH + 10) continue; if (KIND === 'mirror' && pi === 1) sx = SW - sx; torch = { x: clamp(sx, 0, SW), y: clamp(sy, -EX, SH) }; }
 });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) cv.addEventListener(ev, wipeEnd);
 addEventListener('keydown', e => { if ((e.key === 'h' || e.key === 'H') && state === 'play') useHint(); if (state === 'look' && (e.key === ' ' || e.key === 'Enter')) endLook(); });
 function useHint() {
   if (mode === 'timed' && hints <= 0) { MG.toast('No more 💡'); MG.sfx('miss'); return; }
@@ -3383,8 +3434,9 @@ function useHint() {
   const k = KIND === 'blink' ? bstep - 1 : found.findIndex(f => !f); if (k < 0 || found[k]) return;
   if (mode === 'timed') hints--; hintD = diffs[k]; hintT = 2.2; MG.sfx('flip'); MG.sfx('sparkle');
   if (KIND === 'dark') torch = { x: hintD.x, y: hintD.y };
+  if (KIND === 'wipe') { wipeAt(hintD.x, hintD.y, hintD.r + 26); wipeLast = null; }   // 🧽 提示會把那個地方擦乾淨
   if (KIND === 'magic' || KIND === 'blink') peek = 2.2;   // 📸😉 show the picture before the change for a moment
-  if (hintD.snd) { const a = scene[0].find(e => e.id === hintD.id), b = scene[1].find(e => e.id === hintD.id); if (a) { sing(a); songs.push({ e: a, pi: 0, life: 1.4 }); } if (b) setTimeout(() => { sing(b); songs.push({ e: b, pi: 1, life: 1.4 }); }, 800); }
+  if (hintD.snd) { const a = scene[0].find(e => e.id === hintD.id), b = scene[1].find(e => e.id === hintD.id); if (a) { sing(a); songs.push({ e: a, pi: 0, life: 1.4 }); } if (b) setTimeout(() => { if (state === 'play' && !MG.panelOpen()) { sing(b); songs.push({ e: b, pi: 1, life: 1.4 }); } }, 800); }
 }
 function endLook() {
   if (state !== 'look') return; state = 'play'; look = 0; MG.sfx('whoosh'); MG.sfx('sparkle');
@@ -3396,20 +3448,21 @@ function blinkMid() { bstep = Math.min(diffs.length, bstep + 1); MG.sfx('boing')
 
 // ---------- flow ----------
 // timed: 150 s for the first picture, 10 s less each level, never under 75 s (extra for the new ways to play)
-const levelTime = () => Math.round(Math.max(75, 150 - (Math.min(level, 30) - 1) * 10) * (0.6 + NDIFF * 0.08) + (KIND === 'dark' ? 30 : 0) + (KIND === 'sound' ? 40 : KIND === 'blink' ? 15 * NDIFF : KIND === 'crowd' ? 20 : 0) + (ANIM ? 15 : 0));
+const levelTime = () => Math.round(Math.max(75, 150 - (Math.min(level, 30) - 1) * 10) * (0.6 + NDIFF * 0.08) + (KIND === 'dark' ? 30 : 0) + (KIND === 'sound' ? 40 : KIND === 'blink' ? 15 * NDIFF : KIND === 'crowd' ? 20 : 0) + (ANIM ? 15 : 0) + (KIND === 'wipe' ? 20 : 0) + (FLIP ? 10 : 0));
 const mmss = v => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, '0')}`;
 function newGame(m, lv = 1) { if (m) { mode = m; MG.store.set('spot.mode', m); } level = lv; total = 0; hints = HINTS; startLevel(); }
 function startLevel() {
-  const L = LV(level); NDIFF = L.n; KIND = L.k; LVF = L.f || {}; ANIM = KIND === 'anim' || !!LVF.anim;
+  const L = LV(level); NDIFF = L.n; KIND = L.k; LVF = L.f || {}; ANIM = KIND === 'anim' || !!LVF.anim; FLIP = KIND === 'flip' || !!LVF.flip;
+  pendSnd = null; fogC = null; WP = []; wipeLast = null;
   peek = 0; torch = { x: SW / 2, y: SH / 2 }; celeb = 0; cheerT = 0; worryT = 0; hintT = 0; blinkT = 0; nextBlink = 0; bstep = 0; songs = []; heard = [new Set(), new Set()];
   layout(); EX = EXP; layout();
-  makeLevel(); left = mode === 'timed' ? levelTime() : 0; MG.hide(); hud();
+  makeLevel(); if (KIND === 'wipe') fogInit(); left = mode === 'timed' ? levelTime() : 0; MG.hide(); hud();
   const look0 = () => { state = 'look'; lookMax = look = KIND === 'blink' ? 2.5 + NDIFF * 0.3 : 3 + NDIFF * 0.8; };
   const go = () => { MG.hide(); if (KIND === 'magic' || KIND === 'blink') look0(); else state = 'play'; };
-  const intro = [KIND, ANIM && KIND !== 'anim' ? 'anim' : ''].filter(k => k && NEWS[k] && !MG.store.get('spot.seen.' + k, false));
+  const intro = [KIND, ANIM && KIND !== 'anim' ? 'anim' : '', FLIP && KIND !== 'flip' ? 'flip' : ''].filter(k => k && NEWS[k] && !MG.store.get('spot.seen.' + k, false));
   if (intro.length) {
     intro.forEach(k => MG.store.set('spot.seen.' + k, true)); state = 'intro';
-    MG.panel({ title: intro.map(k => NEWS[k][0]).join(' ＋ '), html: intro.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: go }] });
+    MG.panel({ title: intro.map(k => NEWS[k][0]).join(' ＋ '), html: intro.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: newsHow(intro), buttons: [{ label: '開始', on: go }] });
   } else go();
 }
 function makeLevel() {
@@ -3424,6 +3477,8 @@ function hud() { MG.stat('level', `第 ${level} 關`); MG.stat('time', mode === 
 function levelDone() {
   state = 'between'; MG.sfx('win'); setTimeout(() => MG.sfx('yay'), 250); total = level; startCeleb();
   const done = MG.store.get('spot.done', []); if (!done.includes(level)) { done.push(level); MG.store.set('spot.done', done); }
+  // 第 46 關以後是新加的關卡：舊版本在這裡是「無限關」，所以 ✓ 另外記，不跟以前玩過的無限關混在一起
+  if (level > OLD_N && level <= LEVELS.length) { const d2 = MG.store.get('spot.done46', []); if (!d2.includes(level)) { d2.push(level); MG.store.set('spot.done46', d2); } }
   let html;
   if (mode === 'timed') {
     const quick = left > levelTime() * 0.5;
@@ -3438,7 +3493,7 @@ function levelDone() {
   if (level < LEVELS.length && nextK && KICON[nextK]) html += `<p>下一關：${KNAME[nextK]}</p>`;
   setTimeout(() => state === 'between' && level === lv && MG.panel({
     title: `第 ${level} 關完成！`, html,
-    buttons: [{ label: '下一關', on: () => { level++; MG.store.set('spot.pickLevel', Math.min(level, LEVELS.length)); startLevel(); } }, { label: '再玩這關', alt: true, on: () => startLevel() }, { label: '選關卡', alt: true, on: menu }],
+    buttons: [{ label: '下一關', on: () => { level++; MG.store.set('spot.pickLevel', Math.min(level, LEVELS.length)); if (level <= LEVELS.length) MG.stamp('spot', 'L' + level); startLevel(); } }, { label: '再玩這關', alt: true, on: () => startLevel() }, { label: '選關卡', alt: true, on: menu }],
   }), 1300);
 }
 function timeUp() {
@@ -3446,26 +3501,38 @@ function timeUp() {
   found = found.map(() => true); // reveal
   if (KIND === 'blink') bstep = diffs.length;
   const rec = MG.record('spot', total);
-  setTimeout(() => overPanel(rec), 900);
+  setTimeout(() => { if (state === 'over' && !MG.panelOpen()) overPanel(rec); }, 900);   // 不要蓋在 ☰ 選單或新的一局上面
 }
 function overPanel(rec) {
   MG.panel({
     title: '時間到！',
     html: `<p>紅圈是剛剛沒找到的地方。這次過了</p><div class="big">${total} 關</div>` + (rec.isNew && total > 0 ? `<p class="new">新紀錄！^_^</p>` : `<p>最高紀錄：${rec.best ?? 0} 關</p>`) + `<p>覺得太趕的話，可以玩不限時的「慢慢找」</p>`,
-    buttons: [{ label: '再玩一次', on: () => newGame('timed', level) }, { label: '🐢 慢慢找', alt: true, on: () => newGame('relax', level) }, { label: '看一下答案', alt: true, on: () => { MG.hide(); MG.toast('Look 👀 then tap 👆', 2000); } }],
+    buttons: [{ label: '再玩一次', on: () => newGame('timed', level) }, { label: '🐢 慢慢找', alt: true, on: () => { MG.store.set('spot.pickMode', 'relax'); MG.stamp('spot', 'Mrelax'); newGame('relax', level); } }, { label: '看一下答案', alt: true, on: () => { MG.hide(); MG.toast('Look 👀 then tap 👆', 2000); } }],
   });
 }
 cv.addEventListener('pointerdown', () => { if (state === 'over' && !MG.panelOpen()) overPanel({ isNew: false, best: MG.best('spot') }); });
 // 圖解（開始畫面最上面）：兩張圖找不一樣 → 點一下（左右都可以）→ 兩張圖都蓋上紅圈 → ⭐
-function howPic(g, x0, sun, flower) {   // 一張小風景（左右各一張，差別：太陽、花的顏色）
+function howPic(g, x0, sun, flower, o = {}) {   // 一張小風景（左右各一張，差別：太陽、花的顏色）；o.tf：'mirror' 照鏡子、o.rot 轉幾度、o.bird ♪ 小鳥、o.balloon 氣球
+  const cx = x0 + 22, cy = 50;
+  g.save();
+  if (o.rot) { const z = 1 - 0.2 * Math.abs(Math.sin(o.rot)); g.translate(cx, cy); g.rotate(o.rot); g.scale(z, z); g.translate(-cx, -cy); }
+  if (o.sx != null && o.sx !== 1) { g.translate(cx, 0); g.scale(o.sx, 1); g.translate(-cx, 0); }
   g.save(); g.beginPath(); g.roundRect(x0, 22, 44, 56, 5); g.clip();
   const sk = g.createLinearGradient(0, 22, 0, 62); sk.addColorStop(0, '#8fd3ff'); sk.addColorStop(1, '#e8f7ff'); g.fillStyle = sk; g.fillRect(x0, 22, 44, 56);
   g.fillStyle = '#7fd06a'; g.fillRect(x0, 60, 44, 18); g.fillStyle = '#5fae46'; g.fillRect(x0, 60, 44, 1.5);
   if (sun) { g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(x0 + 34, 32, 5.5, 0, 7); g.fill(); g.strokeStyle = '#ffb000'; g.lineWidth = 1.2; g.stroke(); }
   g.fillStyle = '#9a6a3a'; g.fillRect(x0 + 9, 48, 4, 13); g.fillStyle = '#4cb04a'; g.beginPath(); g.arc(x0 + 11, 45, 8, 0, 7); g.fill(); g.fillStyle = '#ff6b6b'; for (const [a, b] of [[-3, -2], [3, 1], [0, 3]]) { g.beginPath(); g.arc(x0 + 11 + a, 45 + b, 1.3, 0, 7); g.fill(); }
   g.fillStyle = '#fff3dc'; g.strokeStyle = '#a9773b'; g.lineWidth = 1; g.beginPath(); g.rect(x0 + 22, 50, 14, 11); g.fill(); g.stroke(); g.fillStyle = '#ff5a4e'; g.beginPath(); g.moveTo(x0 + 20, 51); g.lineTo(x0 + 29, 43); g.lineTo(x0 + 38, 51); g.closePath(); g.fill();
-  g.fillStyle = flower; for (let i = 0; i < 5; i++) { const a = i * 1.2566; g.beginPath(); g.arc(x0 + 16 + Math.cos(a) * 2.2, 69 + Math.sin(a) * 2.2, 1.9, 0, 7); g.fill(); } g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(x0 + 16, 69, 1.3, 0, 7); g.fill();
-  g.restore(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.roundRect(x0, 22, 44, 56, 5); g.stroke();
+  if (flower) { g.fillStyle = flower; for (let i = 0; i < 5; i++) { const a = i * 1.2566; g.beginPath(); g.arc(x0 + 16 + Math.cos(a) * 2.2, 69 + Math.sin(a) * 2.2, 1.9, 0, 7); g.fill(); } g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(x0 + 16, 69, 1.3, 0, 7); g.fill(); }
+  if (o.balloon) { const by = 31 + (o.bob || 0); g.strokeStyle = '#7a6a5a'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(x0 + 34, by + 5.5); g.quadraticCurveTo(x0 + 32, by + 10, x0 + 34, by + 14); g.stroke(); g.fillStyle = o.balloon; g.beginPath(); g.ellipse(x0 + 34, by, 4.6, 5.6, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.6)'; g.beginPath(); g.ellipse(x0 + 32.6, by - 2, 1.2, 1.8, -0.4, 0, 7); g.fill(); }
+  if (o.bird) {   // ♪ 小鳥（會唱歌的朋友）
+    g.fillStyle = '#ffd23f'; g.beginPath(); g.ellipse(x0 + 33, 33, 6, 5, 0, 0, 7); g.fill(); g.strokeStyle = '#d89a00'; g.lineWidth = 0.9; g.stroke();
+    g.fillStyle = '#ffb000'; g.beginPath(); g.ellipse(x0 + 31, 34.5, 2.6, 1.8, 0.4, 0, 7); g.fill();
+    g.fillStyle = '#ff8a1c'; g.beginPath(); g.moveTo(x0 + 38.5, 32); g.lineTo(x0 + 41.5, 33.2); g.lineTo(x0 + 38.5, 34.4); g.closePath(); g.fill();
+    g.fillStyle = '#2b2020'; g.beginPath(); g.arc(x0 + 35.6, 31.6, 0.9, 0, 7); g.fill();
+  }
+  g.restore(); g.strokeStyle = o.frame || '#fff'; g.lineWidth = 2; g.beginPath(); g.roundRect(x0, 22, 44, 56, 5); g.stroke();
+  g.restore();
 }
 function howRing(g, cx, cy, r, a) { if (a <= 0) return; const sc = 1 + 0.9 * (1 - a) * (1 - a); g.save(); g.translate(cx, cy); g.scale(sc, sc); g.rotate(-0.2); g.globalAlpha = Math.min(1, a * 2); g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineWidth = 3.6; g.beginPath(); g.ellipse(0, 0, r + 0.6, r - 0.6, 0, 0, 7); g.stroke(); g.strokeStyle = '#ff3b3b'; g.lineWidth = 2; g.stroke(); g.restore(); }
 function howSpot(g, H, k1, k2, tapAt) {
@@ -3479,18 +3546,139 @@ const HOW = [
   (g, H) => howSpot(g, H, 1, H.still || H.p > 0.32 ? Math.min(1, H.still ? 1 : (H.p - 0.32) / 0.12) : 0, [20, 69]),    // 花的顏色不一樣：點左邊也可以
   '⭐',
 ];
+// 每種新玩法第一次出現的說明圖（跟開始畫面一樣的小風景；差別一律是「花的顏色」或「太陽」，點下去兩張都蓋紅圈）
+const PINK = '#ff8ac2', VIOLET = '#b48cff';
+const ringAt = (H, at) => H.still ? 1 : H.p > at ? Math.min(1, (H.p - at) / 0.12) : 0;
+const howBg = g => { g.fillStyle = '#fff3dc'; g.fillRect(0, 0, 100, 100); };
+function howBig(g, fn) { g.save(); g.translate(50, 56); g.scale(1.3, 1.3); g.translate(-50, -50); fn(); g.restore(); }   // 只有一張圖的玩法：中間一張大一點的圖
+function howLabel(H, ch, x0 = 50, y0 = 10, sz = 14) { H.emoji(ch, x0, y0, sz); }
+// 起霧的玻璃：一張小畫布畫霧，手指擦過的地方挖掉
+let howFogC = null;
+function howFog(g, xs, wipes, wr = 9) {
+  if (!howFogC) { howFogC = document.createElement('canvas'); howFogC.width = howFogC.height = 200; }
+  const f = howFogC.getContext('2d'); f.setTransform(2, 0, 0, 2, 0, 0); f.clearRect(0, 0, 100, 100);
+  for (const x0 of xs) {
+    const gr = f.createLinearGradient(0, 22, 0, 78); gr.addColorStop(0, 'rgba(236,244,250,.95)'); gr.addColorStop(1, 'rgba(214,228,240,.96)');
+    f.fillStyle = gr; f.beginPath(); f.roundRect(x0, 22, 44, 56, 5); f.fill();
+    f.fillStyle = 'rgba(255,255,255,.7)'; for (const [a, b, r] of [[8, 30, 1.6], [30, 40, 1.2], [18, 58, 1.8], [38, 66, 1.3], [12, 72, 1]]) { f.beginPath(); f.arc(x0 + a, b, r, 0, 7); f.fill(); }
+  }
+  f.globalCompositeOperation = 'destination-out';
+  for (const [wx, wy] of wipes) for (const x0 of xs) { const gr = f.createRadialGradient(x0 + wx, wy, wr * 0.4, x0 + wx, wy, wr); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); f.fillStyle = gr; f.beginPath(); f.arc(x0 + wx, wy, wr, 0, 7); f.fill(); }
+  f.globalCompositeOperation = 'source-over';
+  g.drawImage(howFogC, 0, 0, 100, 100);
+}
+function howAlong(pts, k) {   // 折線上 0→1 的點（擦過的路線）
+  const seg = []; let L = 0; for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); seg.push(d); L += d; }
+  const out = [pts[0]]; let want = L * k;
+  for (let i = 1; i < pts.length && want > 0; i++) { const d = seg[i - 1], q = Math.min(1, want / d), n = Math.max(1, Math.ceil(d * q / 3)); for (let j = 1; j <= n; j++) { const u = q * j / n; out.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * u, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * u]); } want -= d; }
+  return out;
+}
+// 🔦 黑黑的圖，只有手電筒照到的圓圈看得見（兩張圖照在同一個地方）
+function howDark(g, xs, tx, ty) {
+  for (const x0 of xs) {
+    g.save(); g.beginPath(); g.roundRect(x0, 22, 44, 56, 5); g.clip();
+    const gr = g.createRadialGradient(x0 + tx, ty, 0, x0 + tx, ty, 13); gr.addColorStop(0, 'rgba(8,10,30,0)'); gr.addColorStop(0.65, 'rgba(8,10,30,0)'); gr.addColorStop(1, 'rgba(8,10,30,.9)');
+    g.fillStyle = gr; g.fillRect(x0, 22, 44, 56);
+    g.fillStyle = 'rgba(8,10,30,.9)'; g.beginPath(); g.rect(x0, 22, 44, 56); g.moveTo(x0 + tx + 13, ty); g.arc(x0 + tx, ty, 13, 0, Math.PI * 2, true); g.closePath(); g.fill('evenodd');
+    g.strokeStyle = 'rgba(255,240,170,.75)'; g.lineWidth = 1.3; g.beginPath(); g.arc(x0 + tx, ty, 11, 0, 7); g.stroke(); g.restore();
+  }
+}
+function howChicks(g, H, odd, tapK) {   // 👥 一大群小雞，有一隻偷偷不一樣（粉紅色）
+  g.fillStyle = '#bfe8a8'; g.fillRect(0, 0, 100, 100); g.fillStyle = '#a6db8a'; for (let i = 0; i < 6; i++) { g.beginPath(); g.ellipse(10 + i * 17, 92, 12, 5, 0, 0, 7); g.fill(); }
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    const cx = 22 + c * 28, cy = 24 + r * 27, me = r * 3 + c === odd, hop = H.still ? 0 : Math.abs(Math.sin(H.t * 3 + r + c * 1.7)) * 1.5;
+    g.fillStyle = 'rgba(60,90,40,.2)'; g.beginPath(); g.ellipse(cx, cy + 10, 8, 2.2, 0, 0, 7); g.fill();
+    g.fillStyle = me ? '#ff9fd0' : '#ffd84a'; g.beginPath(); g.ellipse(cx, cy + 2 - hop, 8.5, 8, 0, 0, 7); g.fill(); g.strokeStyle = me ? '#e0609e' : '#d8a400'; g.lineWidth = 1; g.stroke();
+    g.fillStyle = me ? '#ff7ab8' : '#ffc21f'; g.beginPath(); g.ellipse(cx - 4, cy + 4 - hop, 3.5, 2.4, 0.5, 0, 7); g.fill();
+    g.fillStyle = '#ff8a1c'; g.beginPath(); g.moveTo(cx + 7, cy - hop); g.lineTo(cx + 11, cy + 1.5 - hop); g.lineTo(cx + 7, cy + 3 - hop); g.closePath(); g.fill();
+    g.fillStyle = '#2b2020'; g.beginPath(); g.arc(cx + 3.4, cy - 1.6 - hop, 1.1, 0, 7); g.fill();
+    if (me) howRing(g, cx, cy + 2, 11, tapK);
+  }
+}
+function howLids(g, k) {   // 😉 眼皮閉起來又張開（k：0 張開 → 1 閉緊）
+  if (k <= 0) return; const hh = 26 * k;
+  g.save(); g.beginPath(); g.roundRect(21.4, 19.6, 57.2, 72.8, 6); g.clip(); g.fillStyle = '#5a3a6a';
+  g.beginPath(); g.moveTo(21, 19.6); g.lineTo(79, 19.6); g.lineTo(79, 19.6 + hh * 0.8); g.quadraticCurveTo(50, 19.6 + hh * 1.4, 21, 19.6 + hh * 0.8); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(21, 92.4); g.lineTo(79, 92.4); g.lineTo(79, 92.4 - hh * 0.8); g.quadraticCurveTo(50, 92.4 - hh * 1.4, 21, 92.4 - hh * 0.8); g.closePath(); g.fill(); g.restore();
+}
+function howTimer(g, k) {   // 👀 看一看的時間條：慢慢變短
+  g.fillStyle = 'rgba(40,140,60,.18)'; g.beginPath(); g.roundRect(22, 94.5, 56, 4, 2); g.fill();
+  g.fillStyle = '#5ccf72'; g.beginPath(); g.roundRect(22, 94.5, 56 * Math.max(0.04, 1 - k), 4, 2); g.fill();
+}
+function howNotes(g, x0, y0, n, k) {   // 🎵 唱歌：音符往上飄（n 個）
+  if (k <= 0 || k >= 1) return; g.save(); g.globalAlpha = Math.min(1, (1 - k) * 3); g.fillStyle = '#8a63ff'; g.font = '900 9px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < n; i++) g.fillText('♪', x0 - (n - 1) * 4 + i * 8, y0 - 6 - k * 12 - (i % 2) * 3); g.restore();
+}
+const NEWS_HOW = {
+  // 🪞 右邊的圖翻過去變成照鏡子 → 點不一樣的花（照鏡子後在另一邊）
+  mirror: [
+    (g, H) => { howBg(g); howLabel(H, '🪞'); const k = H.k(0.15, 0.6); howPic(g, 4, true, PINK); howPic(g, 52, true, VIOLET, { sx: 1 - 2 * k, frame: '#9fd0ff' }); H.arrow(60, 88, 88, 88, { width: 2.6, head: 5, bend: 4 }); H.arrow(88, 88, 60, 88, { width: 2.6, head: 5, bend: -4 }); },
+    (g, H) => { howBg(g); howLabel(H, '🪞'); const k = ringAt(H, 0.32); howPic(g, 4, true, PINK); howPic(g, 52, true, VIOLET, { sx: -1, frame: '#9fd0ff' }); howRing(g, 20, 69, 6, k); howRing(g, 80, 69, 6, k); H.tap(80, 69, { at: 0.3, size: 0.75 }); },
+    '⭐'],
+  // 🔦 手指當手電筒，照到哪裡亮哪裡 → 照到太陽：右邊沒有，點一下
+  dark: [
+    (g, H) => { howBg(g); howLabel(H, '🔦'); const pts = [[10, 66], [16, 44], [34, 32]], q = howAlong(pts, H.k(0.12, 0.7)).pop(); howPic(g, 4, true, PINK); howPic(g, 52, false, PINK); howDark(g, [4, 52], q[0], q[1]); H.drag(pts.map(([a, b]) => [a + 4, b]), { a: 0.12, b: 0.7 }); },
+    (g, H) => { howBg(g); howLabel(H, '🔦'); const k = ringAt(H, 0.32); howPic(g, 4, true, PINK); howPic(g, 52, false, PINK); howDark(g, [4, 52], 34, 34); howRing(g, 38, 32, 7.5, k); howRing(g, 86, 32, 7.5, k); H.tap(86, 32, { at: 0.3, size: 0.75 }); },
+    '⭐'],
+  // 📸 先看一張圖（時間條變短）→ 變魔術 ✨ → 點變了的地方
+  magic: [
+    (g, H) => { howBg(g); howLabel(H, '👀'); howBig(g, () => howPic(g, 28, true, PINK)); howTimer(g, H.k(0.05, 0.95)); },
+    (g, H) => { howBg(g); howLabel(H, '✨'); const k = H.k(0.25, 0.5); howBig(g, () => howPic(g, 28, k < 0.5, k < 0.5 ? PINK : VIOLET)); if (!H.still && H.p > 0.2 && H.p < 0.7) for (let i = 0; i < 6; i++) { const a = i * 1.047 + H.p * 4; H.spark(50 + Math.cos(a) * 24, 56 + Math.sin(a) * 28, 5, Math.sin((H.p - 0.2) / 0.5 * Math.PI)); } },
+    (g, H) => { howBg(g); howLabel(H, '📸'); howBig(g, () => { howPic(g, 28, false, VIOLET); howRing(g, 62, 32, 7.5, ringAt(H, 0.32)); howRing(g, 44, 69, 6, ringAt(H, 0.72)); }); H.tap(65.6, 32.6, { at: 0.3, size: 0.75 }); H.tap(42.2, 80.7, { at: 0.7, size: 0.75 }); },
+    '⭐'],
+  // 🎬 左邊的氣球飄來飄去、右邊的不動 → 點不動的那個
+  anim: [
+    (g, H) => { howBg(g); howLabel(H, '🎬'); const bob = H.still ? -3 : Math.sin(H.t * 5) * 3.5; howPic(g, 4, false, PINK, { balloon: '#ff5a4e', bob }); howPic(g, 52, false, PINK, { balloon: '#ff5a4e' }); g.strokeStyle = '#ff8a1c'; g.lineWidth = 1.4; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(31, 31 + s * 7 + bob * 0.3); g.lineTo(29, 31 + s * 9 + bob * 0.3); g.stroke(); } },
+    (g, H) => { howBg(g); howLabel(H, '🎬'); const bob = H.still ? -3 : Math.sin(H.t * 5) * 3.5, k = ringAt(H, 0.32); howPic(g, 4, false, PINK, { balloon: '#ff5a4e', bob }); howPic(g, 52, false, PINK, { balloon: '#ff5a4e' }); howRing(g, 38, 31, 8, k); howRing(g, 86, 31, 8, k); H.tap(86, 33, { at: 0.3, size: 0.75 }); },
+    '⭐'],
+  // 👥 一大群一樣的小雞，點偷偷不一樣的那隻
+  crowd: [
+    (g, H) => howChicks(g, H, 5, 0),
+    (g, H) => { howChicks(g, H, 5, ringAt(H, 0.32)); H.tap(78, 53, { at: 0.3, size: 0.75 }); },
+    '⭐'],
+  // 😉 看清楚 → 眨一下眼睛，有一個東西變了 → 點它
+  blink: [
+    (g, H) => { howBg(g); howLabel(H, '👀'); howBig(g, () => howPic(g, 28, true, PINK)); howTimer(g, H.k(0.05, 0.95)); },
+    (g, H) => { howBg(g); howLabel(H, '😉'); const c = H.still ? 1 : H.p < 0.45 ? 0 : 1, lid = H.still ? 0 : Math.max(0, 1 - Math.abs(H.p - 0.45) / 0.2); howBig(g, () => howPic(g, 28, true, c ? VIOLET : PINK)); howLids(g, lid); },
+    (g, H) => { howBg(g); howLabel(H, '😉'); howBig(g, () => { howPic(g, 28, true, VIOLET); howRing(g, 44, 69, 6, ringAt(H, 0.32)); }); H.tap(42.2, 80.7, { at: 0.3, size: 0.75 }); },
+    '⭐'],
+  // 🎵 點左邊的小鳥：♪ → 點右邊的小鳥：♪♪♪（唱得不一樣）→ 兩隻都蓋紅圈
+  sound: [
+    (g, H) => { howBg(g); howLabel(H, '🎵'); howPic(g, 4, false, PINK, { bird: true }); howPic(g, 52, false, PINK, { bird: true }); howNotes(g, 37, 30, 1, H.still ? 0.4 : (H.p - 0.35) / 0.5); H.tap(37, 34, { at: 0.3, size: 0.75 }); },
+    (g, H) => { howBg(g); howLabel(H, '🎵'); const k = ringAt(H, 0.7); howPic(g, 4, false, PINK, { bird: true }); howPic(g, 52, false, PINK, { bird: true }); howNotes(g, 85, 30, 3, H.still ? 0.4 : (H.p - 0.35) / 0.45); howRing(g, 37, 33, 8, k); howRing(g, 85, 33, 8, k); H.tap(85, 34, { at: 0.3, size: 0.75 }); },
+    '⭐'],
+  // 🙃 右邊的圖轉過來倒立 → 點不一樣的花（倒過來在上面）
+  flip: [
+    (g, H) => { howBg(g); howLabel(H, '🙃'); const k = H.k(0.15, 0.65); howPic(g, 4, true, PINK); howPic(g, 52, true, VIOLET, { rot: Math.PI * k, frame: '#d4c2ff' }); H.arrow(62, 88, 90, 88, { width: 2.6, head: 5, bend: 6 }); },
+    (g, H) => { howBg(g); howLabel(H, '🙃'); const k = ringAt(H, 0.32); howPic(g, 4, true, PINK); howPic(g, 52, true, VIOLET, { rot: Math.PI, frame: '#d4c2ff' }); howRing(g, 20, 69, 6, k); howRing(g, 80, 31, 6, k); H.tap(80, 31, { at: 0.3, size: 0.75 }); },
+    '⭐'],
+  // 🧽 玻璃起霧：手指擦一擦，兩張圖一起變清楚 → 點不一樣的地方
+  wipe: [
+    (g, H) => { howBg(g); howLabel(H, '🧽'); const pts = [[6, 28], [40, 30], [8, 44], [40, 46], [8, 62], [40, 70]]; howPic(g, 4, true, PINK); howPic(g, 52, false, PINK); howFog(g, [4, 52], H.still ? howAlong(pts, 0.6) : howAlong(pts, H.k(0.1, 0.8))); H.drag(pts.map(([a, b]) => [a + 4, b]), { a: 0.1, b: 0.8 }); },
+    (g, H) => { howBg(g); howLabel(H, '🧽'); const k = ringAt(H, 0.32); howPic(g, 4, true, PINK); howPic(g, 52, false, PINK); howFog(g, [4, 52], howAlong([[6, 28], [40, 30], [8, 44], [40, 46], [8, 62], [40, 70]], 1)); howRing(g, 38, 32, 7.5, k); howRing(g, 86, 32, 7.5, k); H.tap(86, 32, { at: 0.3, size: 0.75 }); },
+    '⭐'],
+};
+// 好幾種新玩法一起來時（例如 🧽＋🙃），每種畫一格，最後是 ⭐
+function newsHow(keys) {
+  const ks = keys.filter(k => NEWS_HOW[k]); if (!ks.length) return null;
+  const panels = ks.length === 1 ? NEWS_HOW[ks[0]] : [...ks.slice(0, 3).map(k => NEWS_HOW[k][NEWS_HOW[k].length > 3 ? 2 : 1]), '⭐'];
+  return { panels, label: ks.map(k => NEWS[k][0]).join('、') + '的玩法圖解' };
+}
 function menu() {
   if (state !== 'play' && state !== 'look') state = 'ready';
   if (MG.store.get('spot.pickMode', null) == null) MG.store.set('spot.pickMode', mode);
   if (MG.store.get('spot.pick.theme', null) == null) MG.store.set('spot.pick.theme', themePick);
-  const best = Math.max(MG.store.get('spot.relax', 0), MG.best('spot') || 0), done = new Set(MG.store.get('spot.done', []));
+  const best = Math.max(MG.store.get('spot.relax', 0), MG.best('spot') || 0), done = new Set(MG.store.get('spot.done', [])), done46 = new Set(MG.store.get('spot.done46', []));
+  const tick = n => n <= OLD_N ? n <= best || done.has(n) : done46.has(n);   // 新關卡只看新的紀錄（舊版本 46 關以後是無限關）
+  const plus = L => `${L.f && L.f.anim && L.k !== 'anim' ? '＋🎬' : ''}${L.f && L.f.flip && L.k !== 'flip' ? '＋🙃' : ''}`;
   MG.choose({
     id: 'spot', title: '大家來找碴', how: HOW,
-    html: `<p>兩張圖有幾個地方不一樣，點左邊或右邊都可以！💡 提示會閃出其中一個。每關都是新畫的圖，玩不完 ^_^</p><p>${LEVELS.length} 關有 ${THEMES.length} 種圖，玩法有 🪞 鏡子、🔦 手電筒、📸 變魔術，還有新的 🎬 會動的圖、👥 一大群、😉 眨眨眼、🎵 聽聲音！</p>`,
+    html: `<p>兩張圖有幾個地方不一樣，點左邊或右邊都可以！💡 提示會閃出其中一個。每關都是新畫的圖，玩不完 ^_^</p><p>${LEVELS.length} 關有 ${THEMES.length} 種圖，玩法有 🪞 鏡子、🔦 手電筒、📸 變魔術、🎬 會動的圖、👥 一大群、😉 眨眨眼、🎵 聽聲音，還有新的 🙃 倒過來、🧽 擦玻璃！</p>`,
     picks: [{ key: 'theme', title: '要找哪一種圖？', options: [{ id: 'mix', label: '🎲 跟著關卡' }, ...THEMES.map(t => ({ id: t.id, label: t.name }))] }],
     modes: [{ id: 'relax', label: '🐢 慢慢找', sub: '不限時間・提示用不完' }, { id: 'timed', label: '⏱ 限時挑戰', sub: '點錯扣 2 秒・提示 3 個' }],
-    levels: { count: LEVELS.length, max: LEVELS.length, label: n => { const L = LV(n); return `${n}　${L.th === 'mix' ? '🎲 大混合' : THEMES.find(t => t.id === L.th).name}・${L.n} 個${L.k ? '・' + KNAME[L.k] : ''}${L.f && L.f.anim && L.k !== 'anim' ? '＋🎬' : ''}${n >= 44 ? '・🏆 大挑戰' : ''}${n <= best || done.has(n) ? ' ✓' : ''}`; },
-      short: n => { const L = LV(n); return `${n}${KICON[L.k] || ''}${L.f && L.f.anim && L.k !== 'anim' ? '🎬' : ''}`; } },
+    levels: { count: LEVELS.length, max: LEVELS.length, fresh: n => n > OLD_N,
+      label: n => { const L = LV(n); return `${n}　${L.th === 'mix' ? '🎲 大混合' : THEMES.find(t => t.id === L.th).name}・${L.n} 個${L.k ? '・' + KNAME[L.k] : ''}${plus(L)}${n === 44 || n === 45 || L.f.boss ? '・🏆 大挑戰' : ''}${tick(n) ? ' ✓' : ''}`; },
+      short: n => { const L = LV(n); return `${n}${KICON[L.k] || ''}`; } },   // 格子裡只放一個圖示（大字模式放不下兩個）；第二種玩法寫在下面那一行
     keys: '滑鼠點或手指點　<kbd>H</kbd> 用提示',
     playing: () => state === 'play' || state === 'look',
     start: (m, lv, pk) => { themePick = pk.theme; MG.store.set('spot.theme', themePick); newGame(m, lv); },
@@ -3501,9 +3689,11 @@ menu();
 window.SPT = { get state() { return state; }, get level() { return level; }, get kind() { return KIND; }, get anim() { return ANIM; }, get n() { return NDIFF; }, get theme() { return theme; }, get ex() { return EX; }, get bstep() { return bstep; }, get blinking() { return blinkT > 0 || nextBlink > 0; }, get mood() { return heroMood(); }, get hh() { return HH; },
   start: (lv, m = 'relax') => newGame(m, lv), go: () => { if (state === 'intro') { MG.hide(); if (KIND === 'magic' || KIND === 'blink') { state = 'look'; lookMax = look = 3; } else state = 'play'; } }, endLook: () => endLook(),
   // where (in CSS px) to tap so difference k is hit on panel pi
-  tapAt(k, pi = 0) { const d = diffs[k], [ox, oy, sc] = PL[Math.min(pi, PL.length - 1)]; const sx = KIND === 'mirror' && pi === 1 ? SW - d.x : d.x; return this.toClient(ox + sx * sc, oy + (d.y + EX) * sc); },
+  tapAt(k, pi = 0) { const d = diffs[k]; return this.sceneAt(d.x, d.y, pi); },
+  sceneAt(sx, sy, pi = 0) { const [ox, oy, sc] = PL[Math.min(pi, PL.length - 1)]; if (pi === 1 && KIND === 'mirror') sx = SW - sx; if (pi === 1 && FLIP) { sx = SW - sx; sy = SH - EX - sy; } return this.toClient(ox + sx * sc, oy + (sy + EX) * sc); },
+  get flip() { return FLIP; }, fogAt: (sx, sy) => fogAt(sx, sy), get wiped() { return WP.length; }, fogCanvas: () => fogC,
   hintAt() { return this.toClient(UI.hint[0] + UI.hint[2] / 2, UI.hint[1] + UI.hint[3] / 2); },
-  count: LEVELS.length, gen: lv => { const L = LV(lv); NDIFF = L.n; KIND = L.k; LVF = L.f || {}; ANIM = KIND === 'anim' || !!LVF.anim; level = lv; makeLevel(); return diffs.length; },
+  count: LEVELS.length, gen: lv => { const L = LV(lv); NDIFF = L.n; KIND = L.k; LVF = L.f || {}; ANIM = KIND === 'anim' || !!LVF.anim; FLIP = KIND === 'flip' || !!LVF.flip; level = lv; makeLevel(); return diffs.length; },
   get found() { return found.slice(); }, floats: () => floats.map(f => f.text), diffs: () => diffs.map(d => ({ x: d.x, y: d.y, r: d.r, snd: !!d.snd, motion: !!d.motion })), panels: () => panels(), ui: () => UI,
   // a fairness check: every difference circle on screen, in CSS px (for tests)
   sizes: () => diffs.map(d => d.r * PL[0][2]),
@@ -3517,6 +3707,9 @@ MG.loop(dt => {
   if (blinkT > 0) { const was = blinkT; blinkT = Math.max(0, blinkT - dt); if (was > 0.25 && blinkT <= 0.25) blinkMid(); }
   if (nextBlink > 0 && state === 'play') { nextBlink -= dt; if (nextBlink <= 0) { nextBlink = 0; startBlink(); } }
   peek = Math.max(0, peek - dt);
+  if (state === 'between') fogOut += dt;
+  // 🎵 「唱得不一樣」晚一點才算找到（等歌唱完）；暫停時等繼續玩再算
+  if (pendSnd && state === 'play' && !MG.panelOpen()) { const [k, p] = pendSnd; pendSnd = null; if (!found[k]) { MG.sfx('boing'); foundIt(k, p); addFloat('Different! 🎵', p.x, p.y - 46, '#8a63ff', 20, 1.1); } }
   if (state === 'play') { if (mode === 'timed') { left -= dt; if (left <= 0) { left = 0; timeUp(); } } else left += dt; hud(); }
   draw(dt);
 });
