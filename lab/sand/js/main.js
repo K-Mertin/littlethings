@@ -141,7 +141,7 @@ function stampsNow() {
   }
   if (mode === 'level') {
     for (const em of level.emit) {
-      if ((em.until && simTime > em.until) || (em.from && simTime < em.from)) continue;
+      if (em.until && simTime > em.until) continue;
       const x = em.x * sim.w, y = em.y * sim.h;
       out.push({ x0: x, y0: y, x1: x, y1: y, r: em.r * sim.w, mat: em.mat, prob: em.prob, mode: em.mode || 0 });
     }
@@ -172,13 +172,13 @@ function startLevel(i) {
   sim.load(buildLevel(level, w, h));
   const win = level.win(level);
   L = { i, win, ink: 0, inkMax: level.ink * 1, held: 0, start: null, best: 1, done: false, inkWarned: false, prog: 0, inkBase: null };
-  // 關卡一開始就有的石牆不算玩家的用量：先數一次當基準（只數石牆：木頭會燒掉，算進去會變成免費的石牆）
-  if (L.inkMax) { const L0 = L; const tryBase = () => { const q = sim.count([{ x0: 0, y0: 0, x1: sim.w, y1: sim.h, mats: [M.WALL] }]); if (!q) { setTimeout(tryBase, 30); return; } q.then((n) => { if (L === L0 && n) L0.inkBase = n[0]; else if (L === L0) setTimeout(tryBase, 30); }); }; tryBase(); }
+  // 關卡一開始就有的石牆、木頭不算玩家的用量：先數一次當基準
+  if (L.inkMax) { const L0 = L; const tryBase = () => { const q = sim.count([{ x0: 0, y0: 0, x1: sim.w, y1: sim.h, mats: [M.WALL, M.WOOD] }]); if (!q) { setTimeout(tryBase, 30); return; } q.then((n) => { if (L === L0 && n) L0.inkBase = n[0]; else if (L === L0) setTimeout(tryBase, 30); }); }; tryBase(); }
   simTime = 0; frames = 0; lastCount = 0;
   $('goal').textContent = `第 ${i + 1} 關 ${level.icon} ${level.name}：${level.goal}`;
   $('hud').classList.remove('hidden');
   $('inkWrap').style.display = $('inkBar').style.display = level.ink ? '' : 'none';
-  $('progLbl').textContent = win.kind === 'survive' ? level.what || '小屋' : '目標'; L.starShown = -1;
+  $('progLbl').textContent = win.kind === 'survive' ? '小屋' : '目標'; L.starShown = -1;
   segMode('level'); buildTools(); hideOverlays(); paused = false; $('pauseBtn').textContent = '⏸';
 }
 
@@ -222,8 +222,8 @@ function checkLevel() {
   const w = L.win;
   const regs = [{ ...w.region, mats: w.mats }];
   if (w.region2) regs.push({ ...w.region2, mats: w.mats });
-  // 有石牆額度的關卡：順便數整張圖有幾格石牆，用「實際還在畫面上的」算用量 → 擦掉會還回來
-  const inkIdx = L.inkMax ? regs.push({ x0: 0, y0: 0, x1: sim.w, y1: sim.h, mats: [M.WALL] }) - 1 : -1;
+  // 有石牆額度的關卡：順便數整張圖有幾格石牆＋木頭，用「實際還在畫面上的」算用量 → 擦掉、燒掉都會還回來
+  const inkIdx = L.inkMax ? regs.push({ x0: 0, y0: 0, x1: sim.w, y1: sim.h, mats: [M.WALL, M.WOOD] }) - 1 : -1;
   const p = sim.count(regs);
   if (!p) return;
   const t0 = simTime;
@@ -265,7 +265,7 @@ function finish(ok) {
     save.stars[lv.id] = Math.max(save.stars[lv.id] || 0, s); persist();
     $('resTitle').textContent = '過關！🎉';
     $('resStars').textContent = '★'.repeat(s) + '☆'.repeat(3 - s);
-    $('resText').textContent = L.win.kind === 'survive' ? lv.what ? `${lv.what}還有 ${Math.round(L.best * 100)}% 是乾的。` : `小屋保住了 ${Math.round(L.best * 100)}%。` : L.inkMax ? `用了 ${Math.round(L.ink / L.inkMax * 100)}% 的石牆。用不到一半就有 3 顆星，75% 以內 2 顆。` : `花了 ${Math.round(simTime)} 秒。`;
+    $('resText').textContent = L.win.kind === 'survive' ? `小屋保住了 ${Math.round(L.best * 100)}%。` : L.inkMax ? `用了 ${Math.round(L.ink / L.inkMax * 100)}% 的石牆。用不到一半就有 3 顆星，75% 以內 2 顆。` : `花了 ${Math.round(simTime)} 秒。`;
     $('resNext').style.display = L.i < LEVELS.length - 1 ? '' : 'none';
     sound.win(); confetti();
   } else {
@@ -327,7 +327,7 @@ function updateHud() {
   if (L.inkMax) $('ink').style.width = Math.max(0, 100 - L.ink / L.inkMax * 100) + '%';
   // 現在過關會拿幾顆星（跟 starsFor 同一把尺）
   const s = starsFor(); if (!L.done && s !== L.starShown) { L.starShown = s; $('starNow').innerHTML = '★'.repeat(s) + '<i>★</i>'.repeat(3 - s); }
-  $('timer').textContent = level.warn > simTime ? `☔ ${Math.ceil(level.warn - simTime)}` : L.win.kind === 'survive' ? `${Math.max(0, Math.ceil(L.win.time - simTime))} 秒` : '';
+  $('timer').textContent = L.win.kind === 'survive' ? `${Math.max(0, Math.ceil(L.win.time - simTime))} 秒` : '';
 }
 
 // ---------------------------------------------------------------- 筆刷游標
