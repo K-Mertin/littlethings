@@ -14,6 +14,7 @@
 'use strict';
 MG.init({ id: 'maze', title: '噗噗走迷宮', stats: ['level', 'info'] });
 const cv = document.getElementById('cv'), x = cv.getContext('2d'), stageEl = document.getElementById('stage');
+const CTX = x;   // 遊戲畫布；有些畫小動物的函式也畫在說明小圖上（傳別的畫布進去）
 const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif';
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 
@@ -30,22 +31,29 @@ const THEMES = [
   { id: 'space', nm: '外太空', ic: '🚀', goal: '火箭', friend: 'purple', floor: '#3b4185', floor2: 'rgba(255,255,255,.05)', route: '#6dffc8', old: 'rgba(200,220,255,.42)', ink: '#2b2f6e', card: '#7a86ff', dark: 1 },
 ];
 // theme of each level from 25 on (0 garden 1 sea 2 snow 3 candy 4 night 5 hedge 6 castle 7 space)
-const LTH = [6, 0, 3, 5, 4, 0, 6, 1, 7, 2, 5, 0, 6, 2, 3, 7, 1, 5, 6, 7, 0];
+const LTH = [6, 0, 3, 5, 4, 0, 6, 1, 7, 2, 5, 0, 6, 2, 3, 7, 1, 5, 6, 7, 0,
+  0, 1, 6, 7, 3, 2, 5, 4];   // 第 46–53 關（🔢 數字小路）
 // [long side, short side] per level (landscape: long = columns; portrait: long = rows)
 const SIZES = [[5, 5], [6, 5], [7, 6], [8, 6], [9, 7], [10, 8], [11, 8], [12, 9], [13, 10], [15, 11], [16, 12], [18, 14],
   [7, 6], [8, 6], [9, 7], [8, 7], [8, 7], [10, 8], [12, 8], [11, 8], [12, 9], [13, 10], [13, 10], [16, 12],
   [8, 6], [8, 6], [11, 10], [9, 7], [9, 7], [9, 7], [10, 7], [12, 8], [9, 7], [10, 8], [11, 10],
-  [10, 8], [12, 8], [10, 8], [11, 10], [10, 8], [11, 8], [10, 8], [12, 8], [11, 11], [12, 9]];
+  [10, 8], [12, 8], [10, 8], [11, 10], [10, 8], [11, 8], [10, 8], [12, 8], [11, 11], [12, 9],
+  [8, 6], [9, 7], [10, 8], [10, 8], [11, 10], [10, 8], [11, 8], [12, 8]];
 const STARS = [1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 3, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4,
-  2, 0, 2, 2, 3, 2, 2, 2, 2, 0, 3, 2, 2, 2, 3, 3, 0, 2, 0, 3, 3];
+  2, 0, 2, 2, 3, 2, 2, 2, 2, 0, 3, 2, 2, 2, 3, 3, 0, 2, 0, 3, 3,
+  3, 4, 3, 3, 4, 3, 4, 5];   // 第 46–53 關：數字星星的個數（和 FEAT 的 order 一樣）
 const LEVELS = SIZES.length, MIN_CSS = 26, PAD_FROM = 7;
 // levels 13–24: new ways to play (each one is explained once by a little panel the first time it shows up)
 const FEAT = { 13: { all: 1 }, 14: { keys: 1 }, 15: { tele: 1 }, 16: { ow: 1 }, 17: { ice: 1 }, 18: { keys: 2 }, 19: { tele: 2 }, 20: { ice: 2 }, 21: { ow: 1, all: 1 }, 22: { keys: 3 }, 23: { ice: 1, keys: 1 }, 24: { tele: 1, keys: 2 },
   // levels 25–45: more new ways to play, then a few big ones that mix them
   25: { btn: 1 }, 26: { pets: 2 }, 27: { shape: 'heart' }, 28: { snail: 1 }, 29: { lamp: 1 }, 30: { moo: 1 }, 31: { stairs: 2 }, 32: { shape: 'fish' },
   33: { flip: 1 }, 34: { pets: 3 }, 35: { shape: 'round' }, 36: { moo: 2, keys: 1 }, 37: { stairs: 2, keys: 1 }, 38: { snail: 1, ice: 1 }, 39: { shape: 'cat', all: 1 },
-  40: { lamp: 1, keys: 2 }, 41: { pets: 2, tele: 1 }, 42: { flip: 1, moo: 1 }, 43: { stairs: 3, pets: 2, name: '大冒險' }, 44: { shape: 'star', lamp: 1, name: '星星夜遊' }, 45: { keys: 2, all: 1, snail: 1, moo: 1, name: '大結局' } };
+  40: { lamp: 1, keys: 2 }, 41: { pets: 2, tele: 1 }, 42: { flip: 1, moo: 1 }, 43: { stairs: 3, pets: 2, name: '大冒險' }, 44: { shape: 'star', lamp: 1, name: '星星夜遊' }, 45: { keys: 2, all: 1, snail: 1, moo: 1, name: '大結局' },
+  // 第 46–53 關：🔢 數字小路（星星上有 1、2、3…，要照順序撿，撿完終點才打開），再和以前的玩法混在一起
+  46: { order: 3 }, 47: { order: 4 }, 48: { order: 3, keys: 1 }, 49: { order: 3, tele: 1 }, 50: { order: 4, shape: 'heart' }, 51: { order: 3, ice: 1 }, 52: { order: 4, moo: 1 }, 53: { order: 5, stairs: 2, name: '數字大冒險' } };
+const NEW_FROM = 46;   // 這一輪新加的關卡（選關畫面有 🆕 小紅點）
 const NEWS = {
+  order: ['🔢 數字小路', '星星上有 <b>1、2、3</b>！要<b>照順序</b>撿：先撿 1，再撿 2、3……還沒輪到的星星撿不起來。全部撿完，終點才會打開喔！'],
   btn: ['🔘 大按鈕', '藍色的柵欄把路擋住了。去找地上的 <b>🔘 大按鈕</b>，噗噗踩上去，柵欄就會打開！'],
   pets: ['🐣 送朋友回家', '小果凍朋友迷路了！走到朋友身邊，牠就會<b>跟著噗噗走</b>。把每個朋友帶到<b>一樣顏色的小房子</b>，大家都到家了，噗噗才能回自己的家。'],
   shape: ['🖼️ 圖案迷宮', '這次的迷宮是一個<b>圖案</b>！看看它像什麼？愛心、小魚、圓圓、小貓、星星……走到終點就完成囉。'],
@@ -61,9 +69,9 @@ const NEWS = {
   ice: ['🧊 滑溜溜的冰', '踩到藍色的冰會<b>一直滑</b>，撞到牆才停下來。想一想要從哪一邊滑進去喔！'],
 };
 const SHAPEIC = { heart: '💗', fish: '🐟', round: '⭕', cat: '🐱', star: '🌠' }, SHAPENM = { heart: '愛心迷宮', fish: '小魚迷宮', round: '圓圓迷宮', cat: '小貓迷宮', star: '星星迷宮' };
-const FMARK = f => !f ? '' : f.name === '大結局' ? '👑' : f.shape ? SHAPEIC[f.shape] : f.stairs ? '🪜' : f.snail ? '🐌' : f.lamp ? '🏮' : f.moo ? '🐑' : f.pets ? '🐣' : f.flip ? '🚦' : f.btn ? '🔘' :
+const FMARK = f => !f ? '' : f.name === '大結局' ? '👑' : f.order ? '🔢' : f.shape ? SHAPEIC[f.shape] : f.stairs ? '🪜' : f.snail ? '🐌' : f.lamp ? '🏮' : f.moo ? '🐑' : f.pets ? '🐣' : f.flip ? '🚦' : f.btn ? '🔘' :
   f.tele ? '🌀' : f.ice ? '🧊' : f.ow ? '➡️' : f.keys ? '🔑' : f.all ? '🌟' : '';
-const FNAME = f => !f ? '' : f.name || [f.shape && SHAPENM[f.shape], f.stairs && '上樓下樓', f.snail && '蝸牛賽跑', f.lamp && '提燈夜遊', f.moo && (f.moo > 1 ? '小動物散步' : '小綿羊散步'), f.pets && `送 ${f.pets} 個朋友回家`,
+const FNAME = f => !f ? '' : f.name || [f.order && `數字 1～${f.order}`, f.shape && SHAPENM[f.shape], f.stairs && '上樓下樓', f.snail && '蝸牛賽跑', f.lamp && '提燈夜遊', f.moo && (f.moo > 1 ? '小動物散步' : '小綿羊散步'), f.pets && `送 ${f.pets} 個朋友回家`,
   f.flip && '紅藍柵欄', f.btn && '大按鈕', f.all && '星星門', f.keys && (f.keys > 1 ? `${f.keys} 把鑰匙` : '鑰匙門'), f.tele && '傳送洞', f.ow && '單行道', f.ice && '溜冰場'].filter(Boolean).join('＋');
 // what a level's name spells out in the level list (the special names also list what is inside)
 const FLONG = f => !f ? '' : f.name ? `${f.name}（${FNAME({ ...f, name: '' })}）` : FNAME(f);
@@ -108,7 +116,7 @@ function genMaze(Lw, Sh, sd, lvl) {
 // every maze as one object: walls (ps) plus the new things (all empty for levels 1–12)
 function blankM(Lw, Sh) {
   const n = Lw * Sh;
-  return { L: Lw, S: Sh, ps: new Uint8Array(n), start: 0, goal: n - 1, stars: [], keys: [], all: false,
+  return { L: Lw, S: Sh, ps: new Uint8Array(n), start: 0, goal: n - 1, stars: [], keys: [], all: false, order: false,
     door: new Int8Array(n * 4).fill(-1), block: new Uint8Array(n * 4), ice: new Uint8Array(n), tele: new Int16Array(n).fill(-1), tcol: new Int8Array(n).fill(-1),
     // levels 25+: cells inside the picture (act), stairs, gates + buttons, lost friends and their houses, walking animals
     act: new Uint8Array(n).fill(1), shaped: false, eyes: [], stair: new Uint8Array(n), floors: 1,
@@ -217,7 +225,7 @@ function shapeMask(M, nm) {
 }
 function tryGen(Lw, Sh, sd, lvl, F) {
   const n = Lw * Sh, rnd = mulberry(sd), M = blankM(Lw, Sh), busy = new Uint8Array(n);
-  M.all = !!F.all; M.flip = !!F.flip;
+  M.all = !!(F.all || F.order); M.order = !!F.order; M.flip = !!F.flip;
   if (F.shape && !shapeMask(M, F.shape)) return null;
   const st = M.start, gl = M.goal, act = i => !!M.act[i];
   busy[st] = busy[gl] = 1;
@@ -385,6 +393,20 @@ function tryGen(Lw, Sh, sd, lvl, F) {
     if (best < 0) break;
     M.stars.push(best); taken.push(best);
   }
+  // 🔢 數字星星：個數要剛好，再把順序打亂（M.stars[0] 是 1 號、[1] 是 2 號…）
+  // 順序不要讓小朋友走太多冤枉路：所有排法裡挑「總路程不超過最短的 1.2 倍」的其中一種
+  if (F.order) {
+    if (M.stars.length < F.order) return null;
+    const pts = [st, ...M.stars], D = pts.map(p => plainDist(M, p).dist), perms = [];
+    const walk = (left, path) => {
+      if (!left.length) { let len = 0, at = 0; for (const j of path) { const dd = D[at][pts[j]]; if (dd < 0) return; len += dd; at = j; } const dg = D[at][gl]; if (dg >= 0) perms.push({ path, len: len + dg }); return; }
+      left.forEach((j, q) => walk(left.filter((_, r) => r !== q), path.concat(j)));
+    };
+    walk(M.stars.map((_, j) => j + 1), []);
+    if (!perms.length) return null;
+    const best = Math.min(...perms.map(p => p.len)), good = perms.filter(p => p.len <= best * 1.2);
+    M.stars = good[(rnd() * good.length) | 0].path.map(j => pts[j]);
+  }
   // 🐑 walking animals: each one strolls up and down a short piece of the way to the goal
   if (F.moo) {
     const path = plainPath(M, st, gl);
@@ -431,7 +453,7 @@ function mkSim(M) {
     let j = nbOf(M.L, M.S, c, k), via = -1;
     if (M.tele[j] >= 0) { via = j; j = M.tele[j]; }
     if (grow && keyAt[j] >= 0) km |= 1 << keyAt[j];
-    if (grow && starAt[j] >= 0) sm |= 1 << starAt[j];
+    if (grow && starAt[j] >= 0 && (!M.order || sm === (1 << starAt[j]) - 1)) sm |= 1 << starAt[j];   // 🔢 只撿得起下一個號碼
     if (homeAt[j] >= 0 && sm >> homeAt[j] & 1) xm |= 1 << (homeAt[j] + swb);
     if (swAt[j]) xm = M.flip ? xm ^ 1 : xm | 1;
     const d = via < 0 && j !== M.goal && M.ice[j] && can(j, k, km, sm, xm) ? k : 4;
@@ -598,12 +620,20 @@ function mkPad(cx, cy, s) {
 function layoutAreas() {
   W = cv.lw; H = cv.lh; land = W > H; btns = []; padBtns = [];
   if (land) {
-    const PW = 216, px0 = W - PW;
+    // 手機橫拿的時候畫面被縮得很小：按鈕至少要有 46px 才按得到（以前只有 30px 左右）
+    const k = cssScale(), bs = clamp(Math.ceil(46 / k), 58, 92), roomy = bs <= 60;
+    const PW = roomy ? 216 : Math.max(216, 3 * bs + 40), px0 = W - PW;
     A.panel = { x: px0 + 2, y: 10, w: PW - 12, h: H - 20 }; A.strip = null;
     A.maze = { x: 12, y: 12, w: px0 - 22, h: H - 24 };
     const bx = px0 + 18, bw = PW - 44;
-    btns.push({ id: 'hint', x: bx, y: 196, w: bw, h: 58 }, { id: 'fresh', x: bx, y: 266, w: bw, h: 58 });
-    if (showPad) mkPad(px0 + PW / 2 - 4, H - 108, 58);
+    if (roomy) {
+      btns.push({ id: 'hint', x: bx, y: 196, w: bw, h: 58 }, { id: 'fresh', x: bx, y: 266, w: bw, h: 58 });
+      if (showPad) mkPad(px0 + PW / 2 - 4, H - 108, 58);
+    } else if (showPad) {          // 提示、換一個並排，下面是大大的方向盤
+      const hw = (bw - 10) / 2;
+      btns.push({ id: 'hint', x: bx, y: 194, w: hw, h: bs }, { id: 'fresh', x: bx + hw + 10, y: 194, w: hw, h: bs });
+      mkPad(px0 + PW / 2 - 4, H - 14 - bs * 1.5 - 4, bs);
+    } else btns.push({ id: 'hint', x: bx, y: 196, w: bw, h: bs }, { id: 'fresh', x: bx, y: 206 + bs, w: bw, h: bs });
   } else {
     const B = showPad ? 188 : 86;
     A.strip = { x: 8, y: H - B, w: W - 16, h: B - 8 }; A.panel = null;
@@ -667,14 +697,14 @@ function startLevel(n, how = 'new') {
   buildMaze(); placeMaze(); resetRun();
   state = 'play'; MG.hide();
   const th = TH(), F = FEAT[n];
-  MG.toast(`第 ${n} 關　Go! 🚀 ${F ? FMARK(F) : th.ic}`, 2200);
+  const go = () => MG.toast(`第 ${n} 關　Go! 🚀 ${F ? FMARK(F) : th.ic}`, 2200);
   hud(true);
-  // the first time a new way to play shows up, explain it once
+  // the first time a new way to play shows up, explain it once（「Go!」等說明關掉才跳出來，不然橫拿時會蓋住說明的標題）
   const fresh = F ? Object.keys(NEWS).filter(k => F[k] && !MG.store.get('maze.seen.' + k, false)) : [];
   if (fresh.length) {
     fresh.forEach(k => MG.store.set('maze.seen.' + k, true));
-    MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
-  }
+    MG.panel({ title: fresh.map(k => NEWS[k][0]).join('＋'), html: fresh.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: newsHow(fresh), buttons: [{ label: '開始', on: () => { MG.hide(); go(); } }] });
+  } else go();
 }
 function newMaze() { MG.sfx('flip'); startLevel(level, 'new'); }
 function win() {
@@ -688,14 +718,16 @@ function win() {
   if (mode === 'timed') { const k = 'maze.time.' + level, old = MG.store.get(k, null); newT = old == null || elapsed < old; if (newT) MG.store.set(k, elapsed); bestT = newT ? elapsed : old; }
   const at = mazeId, total = stars.length, F = FEAT[level] || {};
   if (snail && !snail.done) snail.won = true;          // 噗噗 got there first
-  setTimeout(() => {
-    if (state !== 'won' || mazeId !== at || MG.panelOpen()) return;
+  const showWin = () => {
+    if (state !== 'won' || mazeId !== at) return;
+    if (MG.panelOpen()) { setTimeout(showWin, 400); return; }   // ☰ 開著：等它關起來再出現（不然過關畫面永遠不會出來）
     const nx = level < LEVELS;
     MG.panel({
       title: `第 ${level} 關完成！`,
       html: (total ? `<div class="mz-stars">${'⭐'.repeat(got)}${'☆'.repeat(total - got)}</div>` : '') +
         (petS.length ? `<p>${petS.length} 個好朋友都送回家了，好溫暖！🏠</p>` : '') +
         (snail ? (snail.won ? '<p class="new">🏁 噗噗比蝸牛先到！贏了賽跑！</p>' : '<p>🐌 蝸牛先到了，牠在終點等噗噗一起慶祝 ^_^ 再比一次？</p>') : '') +
+        (F.order && got === total ? `<p>🔢 照 ${Array.from({ length: total }, (_, j) => j + 1).join('、')} 的順序撿好了！</p>` : '') +
         (F.shape ? `<p>${SHAPEIC[F.shape]} 走完了一個${SHAPENM[F.shape].replace('迷宮', '')}的圖案！</p>` : '') +
         `<p>噗噗找到${TH().goal}了！走了 ${steps} 步${mode === 'timed' ? `，用了 <b>${mmss(elapsed)}</b>` : `，花了 ${mmss(elapsed)}`} ^_^</p>` +
         (total ? (got === total ? '<p>星星全部撿到了，太厲害了！</p>' : `<p>撿到 ${got} 顆星星，死路裡還藏著 ${total - got} 顆喔</p>`) : '') +
@@ -703,13 +735,14 @@ function win() {
         (rec.isNew && level > 1 ? '<p class="new">走到新的一關了！</p>' : '') +
         (nx ? `<p>下一關：${thOf(level + 1).ic} ${thOf(level + 1).nm}${FEAT[level + 1] ? `・${FMARK(FEAT[level + 1])} ${FLONG(FEAT[level + 1])}` : '，迷宮更大一點'}</p>` : `<p>全部 ${LEVELS} 關都走完了，你是迷宮大師！👑</p>`),
       buttons: [
-        { label: nx ? '下一關' : '回到第 1 關', on: () => { const n = nx ? level + 1 : 1; MG.store.set('maze.pickLevel', n); startLevel(n); } },
+        { label: nx ? '下一關' : '回到第 1 關', on: () => { const n = nx ? level + 1 : 1; MG.store.set('maze.pickLevel', n); MG.stamp('maze', 'L' + n); startLevel(n); } },
         { label: '這關再玩', alt: true, on: () => startLevel(level, 'same') },
         { label: '換一個迷宮', alt: true, on: () => startLevel(level, 'new') },
         { label: '選關卡', alt: true, on: menu },
       ],
     });
-  }, 1500);
+  };
+  setTimeout(showWin, 1500);
 }
 let lastHud = '';
 function hud(force) {
@@ -858,12 +891,16 @@ function collect(i) {
     // the doors of that colour swing open with a sparkle
     for (const d of doorList()) if (d.col === ky.col) { const m = doorMid(d); MG.fx.burst(m.x, m.y, { n: 12, colors: [col.c, '#fff'], shape: 'star', speed: 120, up: 50, size: Math.max(3, cs * 0.09), life: 0.7 }); }
   }
-  const st = stars.find(s => s.i === i && !s.got);
+  let st = stars.find(s => s.i === i && !s.got);
+  if (st && MZ.order && stars.indexOf(st) !== got) {   // 🔢 還沒輪到這個號碼：撿不起來，告訴你要先找幾號
+    st = null;
+    if (lockMsgT <= 0) { lockMsgT = 1.2; const c = center(i); floats.push({ x: c.x, y: c.y - cs * 0.35, text: `👉 ${got + 1}`, life: 1.1 }); MG.sfx('tick'); }
+  }
   if (st) {
     st.got = true; got++; MG.sfx('coin'); snd('match', got); mood = 'wow'; moodT = 0.9;
     const c = center(i);
     MG.fx.burst(c.x, c.y, { n: 14, colors: ['#ffd23f', '#fff3a0', '#fff'], shape: 'star', speed: 170, up: 90, size: Math.max(3, cs * 0.1), life: 0.8 });
-    floats.push({ x: c.x, y: c.y - cs * 0.3, text: lampOn() ? '✨ Brighter!' : '+1 ⭐', life: 1 });
+    floats.push({ x: c.x, y: c.y - cs * 0.3, text: lampOn() ? '✨ Brighter!' : MZ.order ? `${got} ✓` : '+1 ⭐', life: 1 });
     if (got === stars.length && got > 1) { snd('sparkle'); floats.push({ x: c.x, y: c.y - cs * 0.3 - Math.max(16, cs * 0.45), text: `All ⭐ ${MG.praise(4)}`, life: 1.4 }); }
     if (needAll && got === stars.length) {        // 🌟 the star door at the goal opens
       const g = center(goalI); snd('yay');
@@ -876,15 +913,17 @@ function collect(i) {
 let padHold = null;
 function update(dt) {
   if (padHold) { if (state !== 'play' || MG.panelOpen()) padHold = null; else if ((padHold.t -= dt) <= 0) { padHold.t = 0.15; if (!queue.length) step1(padHold.d); } }
-  if (state === 'play' && !MG.panelOpen()) { elapsed += dt; idleT += dt; }
-  if (nxt < 0 && queue.length && state === 'play') { nxt = queue.shift(); tt = 0; }
-  updMoo(dt); updSnail();
+  const held = MG.panelOpen();       // ☰ 或說明視窗開著：噗噗不會自己繼續走（以前會在暫停底下走到終點）
+  if (state === 'play' && !held) { elapsed += dt; idleT += dt; }
+  if (nxt < 0 && queue.length && state === 'play' && !held) { nxt = queue.shift(); tt = 0; }
+  if (!held) updMoo(dt);
+  updSnail();
   if (nxt < 0) blockT = 0;
-  if (nxt >= 0 && tt <= 0 && mooOn(nxt) && blockT >= 0) {     // 🐑 an animal is in the way: wait a moment, then squeeze past
+  if (held) { /* 暫停中：什麼都不動 */ } else if (nxt >= 0 && tt <= 0 && mooOn(nxt) && blockT >= 0) {     // 🐑 an animal is in the way: wait a moment, then squeeze past
     blockT += dt; idleT = 0;
     if (blockT > 0.25 && sayT <= 0) { const a = moos.find(q => mooCell(q) === nxt), c = center(nxt); sayT = 2.2; if (a) { a.say = 1; floats.push({ x: c.x, y: c.y - cs * 0.45, text: { sheep: 'Baa! 🐑', pig: 'Oink! 🐷', duck: 'Quack! 🦆' }[a.kind], life: 1 }); MG.sfx('boing'); } }
     if (blockT > 0.9) blockT = -1;
-  } else if (nxt >= 0) {
+  } else if (nxt >= 0 && !held) {
     if (!stepOK(pos, nxt)) { nxt = -1; queue = []; }      // never through a wall (counted for the tests)
     else {
       const dur = slideDir >= 0 || (MZ.ice[nxt] && pos !== nxt) ? 0.085 : 0.13 / (1 + Math.min(queue.length, 6) * 0.14);
@@ -1622,8 +1661,9 @@ function drawTrail(th) {
 }
 function routeTree() { if (routeCache.id !== mazeId) routeCache = { id: mazeId, par: bfs(startI).par }; return routeCache; }
 function drawStars() {
-  for (const s of stars) {
+  for (const [j, s] of stars.entries()) {
     if (s.got) continue;
+    const ord = MZ.order, next = ord && j === got, later = ord && j > got;
     if (lampOn()) {                          // ✨ a firefly instead of a star
       const c = center(s.i), fx = c.x + Math.sin(t * 2 + s.i) * cs * 0.1, fy = c.y + Math.cos(t * 1.7 + s.i) * cs * 0.08, r = cs * 0.13, k = 0.6 + 0.4 * Math.sin(t * 5 + s.i);
       const gg = x.createRadialGradient(fx, fy + r * 0.5, 0, fx, fy + r * 0.5, r * 3.2); gg.addColorStop(0, `rgba(220,255,110,${0.7 * k})`); gg.addColorStop(1, 'rgba(220,255,110,0)'); x.fillStyle = gg; dot(x, fx, fy + r * 0.5, r * 3.2);
@@ -1633,13 +1673,23 @@ function drawStars() {
       continue;
     }
     // 大顆亮晶晶的星星：地上的影子、光暈、兩層金色、亮點，旁邊還有閃一下的小光芒
-    const c = center(s.i), k = Math.sin(t * 3 + s.i) * 0.07, r = cs * 0.3, by = c.y - cs * 0.04 + Math.sin(t * 2.4 + s.i) * cs * 0.03, rot = Math.sin(t * 2 + s.i) * 0.14;
+    const c = center(s.i), k = later ? 0 : Math.sin(t * (next ? 6 : 3) + s.i) * (next ? 0.1 : 0.07), r = cs * (later ? 0.27 : next ? 0.33 : 0.3), by = c.y - cs * 0.04 + (later ? 0 : Math.sin(t * 2.4 + s.i) * cs * 0.03), rot = later ? 0 : Math.sin(t * 2 + s.i) * 0.14;
+    if (next) {                              // 🔢 下一個要撿的：外面一圈會轉的虛線光圈
+      x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = Math.max(2, cs * 0.06); x.setLineDash([cs * 0.1, cs * 0.08]);
+      x.beginPath(); x.arc(c.x, by, r * 1.55, t * 1.5, t * 1.5 + 6.283); x.stroke(); x.setLineDash([]);
+    }
+    if (later) x.globalAlpha = 0.6;
     x.fillStyle = 'rgba(90,60,0,.16)'; x.beginPath(); x.ellipse(c.x, c.y + cs * 0.3, r * 0.7, r * 0.18, 0, 0, 7); x.fill();
     x.fillStyle = 'rgba(255,240,140,.32)'; dot(x, c.x, by, r * 1.42); x.fillStyle = 'rgba(255,250,200,.4)'; dot(x, c.x, by, r * 1.08);
     x.lineJoin = 'round'; x.fillStyle = '#ffb81f'; x.strokeStyle = '#b87a00'; x.lineWidth = Math.max(1.4, cs * 0.045);
     star5(x, c.x, by + r * 0.05, r * (1 + k), r * 0.5 * (1 + k), rot); x.stroke(); x.fill();
     x.fillStyle = '#ffe066'; star5(x, c.x - r * 0.05, by - r * 0.03, r * 0.68 * (1 + k), r * 0.36 * (1 + k), rot); x.fill();
     x.fillStyle = 'rgba(255,255,255,.9)'; x.beginPath(); x.ellipse(c.x - r * 0.24, by - r * 0.2, r * 0.17, r * 0.1, -0.6, 0, 7); x.fill();
+    if (ord) {                               // 🔢 號碼寫在星星正中間（白邊深字，小格子也看得清楚）
+      txt(String(j + 1), c.x, by + r * 0.12, Math.max(12, r * 1.05), later ? '#8a6a2a' : '#6a3a00', 'center', 900, '#fff', Math.max(3, r * 0.22));
+      x.globalAlpha = 1;
+      continue;
+    }
     const tw = Math.sin(t * 4 + s.i * 1.7); if (tw > 0) { x.fillStyle = '#fff'; star4(x, c.x + r * 0.78, by - r * 0.72, r * 0.3 * tw); } else star4(x, c.x - r * 0.9, by + r * 0.5, r * -0.22 * tw);
   }
 }
@@ -1661,7 +1711,8 @@ function drawHint() {
   x.globalAlpha = 1;
 }
 // 🐑🐷🦆 the walking animals, drawn in code (s ≈ body radius, face = which way they walk)
-function drawAnimal(kind, ax, ay, s, face, step, say) {
+function drawAnimal(kind, ax, ay, s, face, step, say, gx) {
+  const x = gx || CTX;
   x.save(); x.translate(ax, ay); x.scale(face < 0 ? -1 : 1, 1); x.lineJoin = 'round';
   const lg = Math.sin(step * Math.PI * 2) * s * 0.12, hop = say ? Math.abs(Math.sin(t * 14)) * s * 0.15 : 0;
   x.fillStyle = 'rgba(0,0,0,.16)'; x.beginPath(); x.ellipse(0, s * 0.85, s * 1.05, s * 0.22, 0, 0, 7); x.fill();
@@ -1699,7 +1750,8 @@ function drawAnimal(kind, ax, ay, s, face, step, say) {
   x.restore();
 }
 // 🐌 the racing snail
-function drawSnail(sx, sy, s, face, happy) {
+function drawSnail(sx, sy, s, face, happy, gx) {
+  const x = gx || CTX;
   x.save(); x.translate(sx, sy); x.scale(face < 0 ? -1 : 1, 1); x.lineJoin = 'round'; x.lineCap = 'round';
   const w = Math.sin(t * 6) * s * 0.05;
   x.fillStyle = 'rgba(0,0,0,.15)'; x.beginPath(); x.ellipse(0, s * 0.62, s * 1.1, s * 0.18, 0, 0, 7); x.fill();
@@ -1859,7 +1911,16 @@ function drawButton(b, label, colA, colB, edge, on = true) {
   const gr = x.createLinearGradient(0, b.y, 0, b.y + b.h); gr.addColorStop(0, on ? colA : '#f6f0e2'); gr.addColorStop(1, on ? colB : '#e8dfc8');
   x.fillStyle = gr; x.strokeStyle = on ? edge : '#cbbd9a'; x.lineWidth = 3; rr(x, b.x, b.y + (press ? 4 : 0), b.w, b.h, 18); x.fill(); x.stroke();
   x.fillStyle = 'rgba(255,255,255,.5)'; rr(x, b.x + 10, b.y + (press ? 4 : 0) + 5, b.w - 20, 6, 3); x.fill();
-  const [ic, ...rest] = label.split(' '), word = rest.join(' '), sz = b.w < 140 ? 19 : 21;
+  const [ic, ...rest] = label.split(' '), word = rest.join(' ');
+  if (b.h >= 72) {                   // 大按鈕（手機橫拿）：圖示在上、字在下，字也跟著變大
+    const cy = b.y + b.h / 2 + (press ? 4 : 0);
+    x.font = `900 ${Math.round(b.h * 0.27)}px ${FONT}`;
+    const fz = Math.min(Math.round(b.h * 0.27), Math.floor(b.h * 0.27 * (b.w - 12) / Math.max(1, x.measureText(word).width)));
+    emo(ic, b.x + b.w / 2, cy - b.h * 0.17, Math.round(b.h * 0.32));
+    txt(word, b.x + b.w / 2, cy + b.h * 0.22, fz, on ? '#4a3200' : '#a89770', 'center', 900);
+    return;
+  }
+  const sz = b.w < 140 ? 19 : 21;
   x.font = `900 ${sz}px ${FONT}`;
   const tw = x.measureText(word).width, tot = sz * 1.15 + 6 + tw, sx = b.x + b.w / 2 - tot / 2, cy = b.y + b.h / 2 + (press ? 4 : 0) + 1;
   emo(ic, sx + sz * 0.58, cy, sz);
@@ -1909,7 +1970,7 @@ function drawUI(th) {
       x.beginPath(); x.moveTo(cx - 9, by + bh - 2); x.lineTo(cx + 2, by + bh + 13); x.lineTo(cx + 11, by + bh - 2); x.fill(); x.stroke();
       rr(x, cx - bw / 2, by, bw, bh, 18); x.fill(); x.stroke(); x.fillRect(cx - 7.5, by + bh - 4, 17, 4);
       txt(say, cx, by + bh / 2 + 1, 18, th.ink, 'center', 900);
-    } else if (showPad) MG.puPu(x, cx, 364, 22, pm, Math.sin(t * 3) * 0.04, { look: Math.sin(t * 0.8) * 0.6 });
+    } else if (showPad && padBtns[0].h <= 60) MG.puPu(x, cx, 364, 22, pm, Math.sin(t * 3) * 0.04, { look: Math.sin(t * 0.8) * 0.6 });
   } else {
     const S0 = A.strip;
     if (showPad) {
@@ -1979,6 +2040,346 @@ const HOW = [
   },
   '⭐',
 ];
+// ---------- 新玩法的說明圖（每種玩法第一次出現時，說明視窗上面那排會動的小圖）：1～2 格，最後一格是 ⭐ ----------
+const hkey = (a, b) => [a, b].sort().join('|');
+// 小迷宮：cols×rows 格；open = 打開的格子邊 ['c,r|c,r', …]；o.mask(c,r) = 在圖案裡面的格子；o.tint(c,r) = 那一格的顏色
+function hmz(g, cols, rows, open, o = {}) {
+  const s = o.s || Math.min(88 / cols, 88 / rows, 28), x0 = o.x0 != null ? o.x0 : (100 - cols * s) / 2, y0 = o.y0 != null ? o.y0 : (100 - rows * s) / 2;
+  const inM = (c, r) => c >= 0 && r >= 0 && c < cols && r < rows && (!o.mask || o.mask(c, r)), op = new Set(open.map(e => hkey(...e.split('|'))));
+  if (!o.noBg) { g.fillStyle = o.bg || '#b5e68f'; g.fillRect(0, 0, 100, 100); }
+  for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) if (inM(c, r)) { g.fillStyle = (o.tint && o.tint(c, r)) || o.floor || '#fbefc9'; g.fillRect(x0 + c * s - 0.3, y0 + r * s - 0.3, s + 0.6, s + 0.6); }
+  const segs = [], X = c => x0 + c * s, Y = r => y0 + r * s;
+  for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+    if (!inM(c, r)) continue;
+    if (!inM(c + 1, r) || !op.has(hkey(`${c},${r}`, `${c + 1},${r}`))) segs.push([X(c + 1), Y(r), X(c + 1), Y(r + 1)]);
+    if (!inM(c, r + 1) || !op.has(hkey(`${c},${r}`, `${c},${r + 1}`))) segs.push([X(c), Y(r + 1), X(c + 1), Y(r + 1)]);
+    if (!inM(c - 1, r)) segs.push([X(c), Y(r), X(c), Y(r + 1)]);
+    if (!inM(c, r - 1)) segs.push([X(c), Y(r), X(c + 1), Y(r)]);
+  }
+  const k = Math.min(1, s / 24), wc = o.wall || ['rgba(30,70,20,.28)', '#1e6a2b', '#43a342'];
+  g.lineCap = 'round';
+  for (const [col, w, dy] of [[wc[0], 6 * k, 2 * k], [wc[1], 6.4 * k, 0.8 * k], [wc[2], 5.2 * k, -0.6 * k]]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); for (const [a, b, c, d] of segs) { g.moveTo(a, b + dy); g.lineTo(c, d + dy); } g.stroke(); }
+  return { s, x: c => x0 + (c + 0.5) * s, y: r => y0 + (r + 0.5) * s };
+}
+// 沿著格子路線走：k = 0→1 → [x, y, 走到第幾格（可以有小數）]
+function hwalk(Z, pts, k) {
+  const n = pts.length - 1, f = clamp(k, 0, 1) * n, i = Math.min(n - 1, Math.floor(f)), q = f - i, [c0, r0] = pts[i], [c1, r1] = pts[i + 1];
+  return [Z.x(c0 + (c1 - c0) * q), Z.y(r0 + (r1 - r0) * q), f];
+}
+// 走到好朋友那一格時停在旁邊（不要整個蓋住好朋友）
+const hby = pts => { const a = pts[pts.length - 2], b = pts[pts.length - 1]; return pts.slice(0, -1).concat([[b[0] + (a[0] - b[0]) * 0.55, b[1] + (a[1] - b[1]) * 0.55]]); };
+const hpu = (g, Z, px, py, mood = 'happy', o = {}) => MG.puPu(g, px, py, Z.s * 0.36, mood, 0, o);
+const hfriend = (g, Z, c, r, love) => { const j = love ? Math.abs(Math.sin(performance.now() / 160)) * Z.s * 0.12 : 0; MG.puPu(g, Z.x(c), Z.y(r) - j, Z.s * 0.32, love ? 'love' : 'happy', 0, { pal: MG.JELLY.pink, jelly: true, arms: love ? 'up' : undefined }); };
+function hstar(g, cx, cy, r, num, dim) {
+  g.save(); if (dim) g.globalAlpha = 0.6; g.lineJoin = 'round';
+  g.fillStyle = '#ffb81f'; g.strokeStyle = '#b87a00'; g.lineWidth = Math.max(1, r * 0.14); star5(g, cx, cy, r, r * 0.5); g.stroke(); g.fill();
+  g.fillStyle = '#ffe066'; star5(g, cx - r * 0.05, cy - r * 0.04, r * 0.66, r * 0.35); g.fill();
+  if (num) txt(String(num), cx, cy + r * 0.12, r * 1.05, '#6a3a00', 'center', 900, '#fff', r * 0.24, g);
+  g.restore();
+}
+// 撿到東西：一圈小星星往外散開（k = 0→1）
+function hpop(g, cx, cy, k, col = '#ffd23f') {
+  if (k <= 0 || k >= 1) return;
+  g.save(); g.globalAlpha = 1 - k; g.fillStyle = col;
+  for (let i = 0; i < 7; i++) { const a = i * 0.9, d = 4 + k * 14; star4(g, cx + Math.cos(a) * d, cy + Math.sin(a) * d, 3.2 * (1 - k * 0.5)); }
+  g.restore();
+}
+// 終點上的鎖：⭐ 星星門（或 🔢 數字）——還沒撿完時蓋在好朋友上面
+function hlock(g, Z, c, r) {
+  const x0 = Z.x(c), y0 = Z.y(r) - Z.s * 0.05, rr0 = Z.s * 0.36;
+  g.fillStyle = 'rgba(255,255,255,.85)'; dot(g, x0, y0, rr0);
+  g.strokeStyle = '#ffb21f'; g.lineWidth = 1.8; g.setLineDash([2.4, 1.8]); g.beginPath(); g.arc(x0, y0, rr0, 0, 7); g.stroke(); g.setLineDash([]);
+  hstar(g, x0, y0, rr0 * 0.6);
+}
+// 門／柵欄畫在兩格中間：(c,r) 和 (c2,r2) 是相鄰的兩格
+function hmid(Z, c, r, c2, r2) { return { x: (Z.x(c) + Z.x(c2)) / 2, y: (Z.y(r) + Z.y(r2)) / 2, vert: r === r2 }; }
+function hdoor(g, Z, m, col, open) {
+  const len = Z.s * 0.92, th2 = Z.s * 0.26;
+  g.save(); g.translate(m.x, m.y); if (!m.vert) g.rotate(Math.PI / 2); g.lineWidth = 1.4;
+  if (open) { g.globalAlpha = 0.6; g.fillStyle = col.c; g.strokeStyle = col.d; for (const sd of [-1, 1]) { rr(g, -th2 * 0.35, sd * len / 2 - (sd > 0 ? th2 * 0.9 : 0), th2 * 0.7, th2 * 0.9, 2); g.fill(); g.stroke(); } }
+  else {
+    g.fillStyle = col.c; g.strokeStyle = col.d; rr(g, -th2 / 2, -len / 2, th2, len, th2 * 0.4); g.fill(); g.stroke();
+    const lr = Z.s * 0.16; g.fillStyle = '#fff'; dot(g, 0, 0, lr); g.beginPath(); g.arc(0, 0, lr, 0, 7); g.stroke();
+    g.fillStyle = col.d; dot(g, 0, -lr * 0.2, lr * 0.32); g.fillRect(-lr * 0.12, -lr * 0.15, lr * 0.24, lr * 0.55);
+  }
+  g.restore();
+}
+function hfence(g, Z, m, col, open) {
+  const len = Z.s * 0.9, th2 = Z.s * 0.22;
+  g.save(); g.translate(m.x, m.y); if (!m.vert) g.rotate(Math.PI / 2);
+  if (open) { g.globalAlpha = 0.6; g.strokeStyle = col.c; g.lineWidth = 1.3; g.setLineDash([2, 1.6]); rr(g, -th2 * 0.3, -len / 2, th2 * 0.6, len, th2 * 0.3); g.stroke(); }
+  else {
+    g.fillStyle = col.c; g.strokeStyle = col.d; g.lineWidth = 1.2;
+    for (const q of [-0.42, 0, 0.42]) { rr(g, -th2 / 2, len * q - th2 * 0.32, th2, th2 * 0.64, th2 * 0.2); g.fill(); g.stroke(); }
+    g.fillStyle = col.l; for (const q of [-0.21, 0.21]) { g.fillRect(-th2 * 0.28, len * q - len * 0.14, th2 * 0.56, len * 0.28); g.strokeRect(-th2 * 0.28, len * q - len * 0.14, th2 * 0.56, len * 0.28); }
+  }
+  g.restore();
+}
+function hbutton(g, cx, cy, r, col, down) {
+  const dn = down ? r * 0.14 : 0;
+  g.fillStyle = '#e6e0d4'; g.strokeStyle = '#8a7f6c'; g.lineWidth = 1.2; g.beginPath(); g.ellipse(cx, cy + r * 0.3, r * 1.05, r * 0.55, 0, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = col.d; g.beginPath(); g.ellipse(cx, cy + r * 0.1 + dn, r * 0.78, r * 0.42, 0, 0, 7); g.fill();
+  g.fillStyle = col.c; g.beginPath(); g.ellipse(cx, cy - r * 0.05 + dn, r * 0.78, r * 0.42, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.65)'; g.beginPath(); g.ellipse(cx - r * 0.25, cy - r * 0.15 + dn, r * 0.25, r * 0.1, -0.2, 0, 7); g.fill();
+}
+function hswirl(g, cx, cy, r, col, p) {
+  const gr = g.createRadialGradient(cx, cy, r * 0.1, cx, cy, r); gr.addColorStop(0, '#1d1240'); gr.addColorStop(0.6, col); gr.addColorStop(1, 'rgba(255,255,255,.9)');
+  g.fillStyle = gr; dot(g, cx, cy, r);
+  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.4; g.lineCap = 'round';
+  for (let a = 0; a < 3; a++) { const a0 = p * 6.283 * 2 + a * 2.094; g.beginPath(); g.arc(cx, cy, r * 0.62, a0, a0 + 1.3); g.stroke(); }
+}
+function harrow(g, ax, ay, bx, by, s, glow) {      // 單行道的橘色箭頭：從 a 指向 b
+  g.save(); g.translate((ax + bx) / 2, (ay + by) / 2); g.rotate(Math.atan2(by - ay, bx - ax));
+  if (glow) { g.fillStyle = 'rgba(255,240,140,.7)'; dot(g, 0, 0, s * 1.2); }
+  g.fillStyle = '#ff8a1a'; g.strokeStyle = '#fff'; g.lineWidth = 1.4; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(s, 0); g.lineTo(-s * 0.6, -s * 0.9); g.lineTo(-s * 0.25, 0); g.lineTo(-s * 0.6, s * 0.9); g.closePath(); g.stroke(); g.fill();
+  g.restore();
+}
+function hhouse(g, cx, cy, sc, pal, home) {        // 好朋友的小房子（和遊戲裡一樣）
+  g.save(); g.translate(cx, cy); g.scale(sc, sc); g.lineJoin = 'round'; g.lineWidth = 4;
+  g.fillStyle = '#fff6e6'; g.strokeStyle = pal[4]; rr(g, -26, -6, 52, 38, 4); g.fill(); g.stroke();
+  g.fillStyle = pal[2]; g.beginPath(); g.moveTo(-34, -2); g.lineTo(0, -36); g.lineTo(34, -2); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = home ? '#ffe9a8' : pal[3]; rr(g, -10, 8, 20, 24, 8); g.fill(); g.stroke();
+  if (home) { g.fillStyle = '#ff4f7a'; g.beginPath(); g.moveTo(0, -48); g.bezierCurveTo(-10, -58, -16, -44, 0, -36); g.bezierCurveTo(16, -44, 10, -58, 0, -48); g.fill(); }
+  g.restore();
+}
+function hstairs(g, cx, cy, s, up) {               // 🪜 樓梯格子
+  const col = STAIRC[0], x0 = cx - s / 2, y0 = cy - s / 2;
+  g.fillStyle = col.d; rr(g, x0, y0, s, s, s * 0.16); g.fill();
+  for (let k = 0; k < 4; k++) { const yy = y0 + s * 0.1 + k * s * 0.2, ins = up ? (3 - k) * s * 0.05 : k * s * 0.05; g.fillStyle = k % 2 ? col.c : col.l; rr(g, x0 + s * 0.1 + ins, yy, s * 0.8 - ins * 2, s * 0.18, s * 0.04); g.fill(); }
+}
+// 愛心形狀的小迷宮（7×6 格）：用遊戲的 growing tree 挖一次就記住，再找出從左上到愛心尖尖的路
+const HEART_ROWS = ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...'];
+function heartMini() {
+  if (heartMini.v) return heartMini.v;
+  const W7 = 7, H6 = 6, inH = (c, r) => c >= 0 && r >= 0 && c < W7 && r < H6 && HEART_ROWS[r][c] === 'X', ps = new Uint8Array(W7 * H6);
+  carveIn(W7, H6, mulberry(11), ps, i => inH(i % W7, i / W7 | 0));
+  const open = [], par = new Int16Array(W7 * H6).fill(-1), q = [1], seen = new Uint8Array(W7 * H6); seen[1] = 1;
+  for (let i = 0; i < W7 * H6; i++) { const c = i % W7, r = i / W7 | 0; if (ps[i] & 1) open.push(`${c},${r}|${c + 1},${r}`); if (ps[i] & 2) open.push(`${c},${r}|${c},${r + 1}`); }
+  for (let h = 0; h < q.length; h++) for (let k = 0; k < 4; k++) if (ps[q[h]] & 1 << k) { const j = nbOf(W7, H6, q[h], k); if (!seen[j]) { seen[j] = 1; par[j] = q[h]; q.push(j); } }
+  const path = []; for (let i = 5 * W7 + 3; i >= 0; i = par[i]) path.unshift([i % W7, i / W7 | 0]);
+  return (heartMini.v = { open, in: inH, path });
+}
+const HRED = DOORC[0], HBLUE = GATEC[0], HREDG = GATEC[1];
+const HYEL = { c: '#ffc21a', d: '#a87400' }, HGRN = { c: '#4cc96a', d: '#1f6e35' };
+const NEWS_HOW = {
+  // 🔢 數字小路：先走過還沒輪到的 2（撿不起來）→ 撿 1 → 再撿 2、3，終點打開
+  order: (() => {
+    const OP = ['0,0|1,0', '1,0|2,0', '2,0|3,0', '3,0|3,1', '3,1|2,1', '2,1|1,1'];
+    return [
+      (g, H) => {
+        const Z = hmz(g, 4, 2, OP), k = H.k(0.1, 0.7), [px, py, f] = hwalk(Z, [[0, 0], [1, 0], [2, 0], [3, 0]], k), got1 = f >= 2.95;
+        hfriend(g, Z, 1, 1); hlock(g, Z, 1, 1);
+        const near2 = !H.still && f > 0.55 && f < 1.6, wig = near2 ? Math.sin(H.p * 60) * 0.25 : 0;
+        g.save(); g.translate(Z.x(1), Z.y(0)); g.rotate(wig); hstar(g, 0, 0, Z.s * 0.38, 2, true); g.restore();
+        if (near2) { g.fillStyle = '#fff'; g.strokeStyle = '#ffb21f'; g.lineWidth = 1.3; dot(g, Z.x(1), Z.y(0) - Z.s * 0.62, Z.s * 0.22); g.beginPath(); g.arc(Z.x(1), Z.y(0) - Z.s * 0.62, Z.s * 0.22, 0, 7); g.stroke(); txt('1', Z.x(1), Z.y(0) - Z.s * 0.6, Z.s * 0.3, '#b86a00', 'center', 900, null, 0, g); }
+        hstar(g, Z.x(2), Z.y(1), Z.s * 0.36, 3, true);
+        if (!got1) hstar(g, Z.x(3), Z.y(0), Z.s * 0.42 * (1 + Math.sin(H.p * 25) * 0.06), 1);
+        else hpop(g, Z.x(3), Z.y(0), (H.p - 0.7) / 0.3);
+        hpu(g, Z, px, py, got1 ? 'wow' : 'happy');
+      },
+      (g, H) => {
+        const Z = hmz(g, 4, 2, OP), pts = hby([[3, 0], [2, 0], [1, 0], [2, 0], [3, 0], [3, 1], [2, 1], [1, 1]]), k = H.k(0.08, 0.8), [px, py, f] = hwalk(Z, pts, k);
+        const got2 = f >= 1.95, got3 = f >= 4.95, end = f >= 6.9;
+        hfriend(g, Z, 1, 1, end); if (!got3) hlock(g, Z, 1, 1);
+        if (!got2) hstar(g, Z.x(1), Z.y(0), Z.s * 0.42, 2); else hpop(g, Z.x(1), Z.y(0), (k - 0.29) * 3);
+        if (!got3) hstar(g, Z.x(2), Z.y(1), Z.s * (got2 ? 0.42 : 0.36), 3, !got2); else hpop(g, Z.x(2), Z.y(1), (k - 0.71) * 3);
+        hpu(g, Z, px, py, end ? 'love' : 'happy');
+      },
+    ];
+  })(),
+  // 🌟 星星門：先去死路撿 ⭐，終點的星星鎖才會打開
+  all: [(g, H) => {
+    const Z = hmz(g, 3, 2, ['0,0|1,0', '1,0|2,0', '1,0|1,1', '2,0|2,1']), k = H.k(0.08, 0.82), [px, py, f] = hwalk(Z, hby([[0, 0], [1, 0], [1, 1], [1, 0], [2, 0], [2, 1]]), k);
+    const got = f >= 1.95, end = f >= 4.9;
+    hfriend(g, Z, 2, 1, end); if (!got) hlock(g, Z, 2, 1);
+    if (!got) hstar(g, Z.x(1), Z.y(1), Z.s * 0.32 * (1 + Math.sin(H.p * 20) * 0.05)); else hpop(g, Z.x(1), Z.y(1), (k - 0.4) * 3);
+    hpu(g, Z, px, py, end ? 'love' : got ? 'wow' : 'happy');
+  }],
+  // 🔑 鑰匙門：紅色的門過不去 → 去拿紅色鑰匙 → 門打開
+  keys: (() => {
+    const OP = ['0,0|1,0', '1,0|2,0', '0,0|0,1', '2,0|2,1'];
+    return [
+      (g, H) => {
+        const Z = hmz(g, 3, 2, OP), k = H.k(0.1, 0.75), [px, py, f] = hwalk(Z, [[0, 0], [1, 0], [1.24, 0], [1, 0]], k), m = hmid(Z, 1, 0, 2, 0);
+        hfriend(g, Z, 2, 1);
+        keyIcon(g, Z.x(0), Z.y(1), Z.s * 0.8, HRED);
+        const bump = !H.still && f > 1.7 && f < 2.6;
+        g.save(); if (bump) g.translate(Math.sin(H.p * 70) * 1.2, 0); hdoor(g, Z, m, HRED, false); g.restore();
+        if (bump || H.still) H.emoji('💫', m.x - Z.s * 0.25, m.y - Z.s * 0.55, Z.s * 0.4);
+        hpu(g, Z, px, py, bump ? 'ouch' : 'happy');
+      },
+      (g, H) => {
+        const Z = hmz(g, 3, 2, OP), k = H.k(0.06, 0.85), [px, py, f] = hwalk(Z, hby([[1, 0], [0, 0], [0, 1], [0, 0], [1, 0], [2, 0], [2, 1]]), k);
+        const got = f >= 1.95, open = f >= 3.5, end = f >= 5.9;
+        hfriend(g, Z, 2, 1, end); hdoor(g, Z, hmid(Z, 1, 0, 2, 0), HRED, open);
+        if (!got) keyIcon(g, Z.x(0), Z.y(1) + Math.sin(H.p * 12) * 1, Z.s * 0.8, HRED);
+        hpu(g, Z, px, py, end ? 'love' : got ? 'wow' : 'happy');
+        if (got && !open) keyIcon(g, px, py - Z.s * 0.55, Z.s * 0.6, HRED);
+        if (open) hpop(g, (Z.x(1) + Z.x(2)) / 2, Z.y(0), (k - 0.5) * 3, HRED.c);
+      },
+    ];
+  })(),
+  // 🌀 傳送洞：走進去「咻」一下，從另一邊同顏色的洞跑出來
+  tele: [(g, H) => {
+    const Z = hmz(g, 4, 2, ['0,0|1,0', '1,0|1,1', '0,0|0,1', '2,0|3,0', '3,0|3,1', '2,0|2,1']), col = TELEC[0];
+    const a = H.k(0.06, 0.4), b = H.k(0.6, 0.88), gone = H.k(0.4, 0.5), back = H.k(0.5, 0.6);
+    hswirl(g, Z.x(1), Z.y(1), Z.s * 0.38, col, H.p); hswirl(g, Z.x(2), Z.y(0), Z.s * 0.38, col, H.p);
+    const end = b >= 1; hfriend(g, Z, 3, 1, end);
+    if (H.still || b > 0) { const [px, py] = hwalk(Z, hby([[2, 0], [3, 0], [3, 1]]), b); hpu(g, Z, px, py, end ? 'love' : 'wow'); }
+    else if (back > 0) { MG.puPu(g, Z.x(2), Z.y(0), Z.s * 0.36 * back, 'wow', 0, {}); hpop(g, Z.x(2), Z.y(0), back, '#e8dcff'); }
+    else { const [px, py] = hwalk(Z, [[0, 0], [1, 0], [1, 1]], a); MG.puPu(g, px, py, Z.s * 0.36 * (1 - gone * 0.95), 'happy', 0, {}); if (gone > 0) hpop(g, Z.x(1), Z.y(1), gone, '#e8dcff'); }
+  }],
+  // ➡️ 單行道：逆著箭頭走會撞到 ⛔，照著箭頭走就過得去
+  ow: (() => {
+    const OP = ['0,0|1,0', '1,0|2,0', '2,0|2,1', '2,1|1,1', '1,1|0,1', '0,1|0,0'];
+    const arrows = (g, Z, glow) => {
+      harrow(g, Z.x(0), Z.y(0), Z.x(1), Z.y(0), Z.s * 0.24, glow); harrow(g, Z.x(1), Z.y(0), Z.x(2), Z.y(0), Z.s * 0.24, glow);
+      harrow(g, Z.x(1), Z.y(1), Z.x(0), Z.y(1), Z.s * 0.24); harrow(g, Z.x(2), Z.y(1), Z.x(1), Z.y(1), Z.s * 0.24);
+    };
+    return [
+      (g, H) => {
+        const Z = hmz(g, 3, 2, OP), k = H.k(0.15, 0.7), [px, py, f] = hwalk(Z, [[0, 1], [0.3, 1], [0, 1]], k), bump = H.still || (f > 0.6 && f < 1.6);
+        arrows(g, Z); hfriend(g, Z, 2, 0);
+        if (bump) H.emoji('⛔', Z.x(0.5), Z.y(1) - Z.s * 0.5, Z.s * 0.42);
+        hpu(g, Z, px, py, bump ? 'ouch' : 'happy');
+      },
+      (g, H) => {
+        const Z = hmz(g, 3, 2, OP), k = H.k(0.1, 0.75), [px, py, f] = hwalk(Z, hby([[0, 1], [0, 0], [1, 0], [2, 0]]), k), end = f >= 2.9;
+        arrows(g, Z, !H.still && f > 1); hfriend(g, Z, 2, 0, end);
+        hpu(g, Z, px, py, end ? 'love' : 'happy');
+      },
+    ];
+  })(),
+  // 🧊 滑溜溜的冰：滑一下，噗噗一路滑到牆邊才停
+  ice: [(g, H) => {
+    const ice = (c, r) => r === 0 && c >= 1 ? '#bfe6ff' : null;
+    const Z = hmz(g, 4, 2, ['0,0|1,0', '1,0|2,0', '2,0|3,0', '3,0|3,1', '0,0|0,1', '0,1|1,1'], { tint: ice });
+    g.fillStyle = 'rgba(255,255,255,.7)'; for (let c = 1; c < 4; c++) { g.beginPath(); g.ellipse(Z.x(c) - Z.s * 0.15, Z.y(0) - Z.s * 0.2, Z.s * 0.2, Z.s * 0.06, -0.5, 0, 7); g.fill(); }
+    const sl = H.k(0.3, 0.52), dn = H.k(0.62, 0.85), end = dn >= 1;
+    hfriend(g, Z, 3, 1, end);
+    let px, py; if (dn > 0) [px, py] = hwalk(Z, hby([[3, 0], [3, 1]]), dn); else[px, py] = hwalk(Z, [[0, 0], [3, 0]], sl);
+    if (!H.still && sl > 0 && sl < 1) { g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 1.6; g.lineCap = 'round'; for (const dy of [-3, 1, 5]) { g.beginPath(); g.moveTo(px - Z.s * 0.5, py + dy); g.lineTo(px - Z.s * 0.95, py + dy); g.stroke(); } }
+    hpu(g, Z, px, py, end ? 'love' : sl > 0 && sl < 1 ? 'wow' : 'happy');
+    if (H.still || H.p < 0.42) H.swipe(Z.x(0) + 4, Z.y(0) + 10, Z.x(1.6), Z.y(0) + 10, { a: 0.05, b: 0.3 });
+  }],
+  // 🔘 大按鈕：踩一下按鈕 → 藍色柵欄沉下去 → 走過去
+  btn: (() => {
+    const OP = ['0,0|1,0', '1,0|2,0', '0,0|0,1', '2,0|2,1'];
+    return [
+      (g, H) => {
+        const Z = hmz(g, 3, 2, OP), k = H.k(0.1, 0.5), [px, py] = hwalk(Z, [[0, 0], [0, 1]], k), on = k >= 1;
+        hfriend(g, Z, 2, 1); hfence(g, Z, hmid(Z, 1, 0, 2, 0), HBLUE, on);
+        hbutton(g, Z.x(0), Z.y(1) + Z.s * 0.12, Z.s * 0.3, on ? HGRN : HYEL, on);
+        if (on) hpop(g, (Z.x(1) + Z.x(2)) / 2, Z.y(0), (H.p - 0.5) * 2.5, HBLUE.c);
+        hpu(g, Z, px, py - (on ? 0 : Z.s * 0.05), on ? 'wow' : 'happy');
+      },
+      (g, H) => {
+        const Z = hmz(g, 3, 2, OP), k = H.k(0.08, 0.8), [px, py, f] = hwalk(Z, hby([[0, 1], [0, 0], [1, 0], [2, 0], [2, 1]]), k), end = f >= 3.9;
+        hfriend(g, Z, 2, 1, end); hfence(g, Z, hmid(Z, 1, 0, 2, 0), HBLUE, true);
+        hbutton(g, Z.x(0), Z.y(1) + Z.s * 0.12, Z.s * 0.3, HGRN, true);
+        hpu(g, Z, px, py, end ? 'love' : 'happy');
+      },
+    ];
+  })(),
+  // 🐣 送朋友回家：走到小朋友身邊 → 牠跟著走 → 送到一樣顏色的房子
+  pets: (() => {
+    const OP = ['0,0|1,0', '1,0|2,0', '2,0|2,1', '2,1|1,1', '1,1|0,1'], pal = MG.JELLY.orange;
+    return [
+      (g, H) => {
+        const Z = hmz(g, 3, 2, OP), k = H.k(0.1, 0.65), [px, py, f] = hwalk(Z, [[0, 0], [1, 0], [1.6, 0]], k), met = f >= 1.95;
+        hhouse(g, Z.x(0), Z.y(1) + Z.s * 0.05, Z.s / 100, pal, false);
+        const hop = Math.abs(Math.sin(H.p * (met ? 22 : 9))) * Z.s * 0.1;
+        MG.puPu(g, Z.x(2), Z.y(0) + Z.s * 0.06 - hop, Z.s * 0.24, met ? 'love' : 'ouch', 0, { pal, arms: met ? 'up' : undefined });
+        hpu(g, Z, px, py, met ? 'love' : 'happy');
+      },
+      (g, H) => {
+        const Z = hmz(g, 3, 2, OP), pts = [[2, 0], [2, 1], [1, 1], [0, 1]], k = H.k(0.06, 0.7), [px, py] = hwalk(Z, pts, k), [fx, fy] = hwalk(Z, [[2, 0]].concat(pts), Math.min(1, k * 0.88)), home = H.still || H.p > 0.82;
+        hhouse(g, Z.x(0), Z.y(1) + Z.s * 0.05, Z.s / 100, pal, home);
+        if (!home) { hpu(g, Z, px, py); MG.puPu(g, fx, fy + Z.s * 0.06, Z.s * 0.24, 'happy', 0, { pal }); }
+        else { hpu(g, Z, Z.x(1), Z.y(1), 'love'); MG.puPu(g, Z.x(0) + Z.s * 0.28, Z.y(1) + Z.s * 0.22, Z.s * 0.17, 'love', 0, { pal, arms: 'up' }); }
+      },
+    ];
+  })(),
+  // 🖼️ 圖案迷宮：整個迷宮是一個愛心
+  shape: [(g, H) => {
+    const HZ = heartMini(), Z = hmz(g, 7, 6, HZ.open, { mask: (c, r) => HZ.in(c, r), floor: '#ffe1ec', bg: '#ffc6dc', wall: ['rgba(150,40,90,.25)', '#c2457e', '#ff7fae'] });
+    const k = H.k(0.1, 0.8), [px, py, f] = hwalk(Z, hby(HZ.path), k), end = f >= HZ.path.length - 1.1;
+    hfriend(g, Z, 3, 5, end); hpu(g, Z, px, py, end ? 'love' : 'happy');
+  }],
+  // 🐌 和蝸牛賽跑：噗噗和蝸牛一起出發，看誰先到
+  snail: [(g, H) => {
+    const Z = hmz(g, 4, 2, ['0,0|1,0', '1,0|2,0', '2,0|3,0', '3,0|3,1', '3,1|2,1', '2,1|1,1', '1,1|0,1']), pts = [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1], [2, 1], [1, 1], [0, 1]];
+    const k = H.k(0.1, 0.75), [px, py, f] = hwalk(Z, hby(pts), k), [sx, sy, sf] = hwalk(Z, pts, H.k(0.1, 1) * 0.58), end = f >= 6.9;
+    hfriend(g, Z, 0, 1, end); H.emoji('🏁', Z.x(0) - Z.s * 0.3, Z.y(1) - Z.s * 0.4, Z.s * 0.35);
+    const sd = sf < 3 ? 1 : -1;
+    drawSnail(sx, sy + Z.s * 0.06, Z.s * 0.32, sd, end, g);
+    hpu(g, Z, px, py, end ? 'love' : 'happy');
+  }],
+  // 🏮 提燈夜遊：黑黑的只看得到身邊，撿到 ✨ 螢火蟲燈籠就變亮
+  lamp: [(g, H) => {
+    const Z = hmz(g, 3, 2, ['0,0|1,0', '1,0|2,0', '2,0|2,1', '2,1|1,1', '1,1|0,1'], { bg: '#1a2050', floor: '#525dae', wall: ['rgba(0,0,0,.3)', '#2a2468', '#7d74d8'] });
+    const k = H.k(0.1, 0.55), [px, py, f] = hwalk(Z, [[0, 0], [1, 0], [2, 0]], k), got = f >= 1.95, grow = H.k(0.55, 0.75), rad = Z.s * (0.95 + grow * 0.9);
+    hfriend(g, Z, 0, 1);
+    if (!got) { const fx = Z.x(2) + Math.sin(H.p * 12) * 1.5, fy = Z.y(0) + Math.cos(H.p * 10) * 1.2, gg = g.createRadialGradient(fx, fy, 0, fx, fy, Z.s * 0.5); gg.addColorStop(0, 'rgba(230,255,120,.9)'); gg.addColorStop(1, 'rgba(230,255,120,0)'); g.fillStyle = gg; dot(g, fx, fy, Z.s * 0.5); g.fillStyle = '#e8ff7a'; dot(g, fx, fy, Z.s * 0.1); }
+    hpu(g, Z, px, py, got ? 'wow' : 'happy');
+    g.fillStyle = 'rgba(6,8,34,.9)'; g.beginPath(); g.rect(0, 0, 100, 100); g.moveTo(px + rad, py); g.arc(px, py, rad, 0, 6.2832, true); g.fill('evenodd');
+    if (!got) { g.fillStyle = 'rgba(230,255,120,.8)'; dot(g, Z.x(2) + Math.sin(H.p * 12) * 1.5, Z.y(0), Z.s * 0.1); }
+    const bl = H.still ? 1 : 0.5 + 0.5 * Math.sin(H.p * 6.283 * 3);
+    g.strokeStyle = `rgba(255,225,74,${0.35 + 0.6 * bl})`; g.lineWidth = 2; g.beginPath(); g.arc(Z.x(0), Z.y(1), Z.s * 0.42, 0, 7); g.stroke();
+    if (got) hpop(g, Z.x(2), Z.y(0), (H.p - 0.55) * 2.5, '#e8ff7a');
+  }],
+  // 🐑 散步的小動物：小綿羊擋在路上，噗噗等一下，再從旁邊擠過去
+  moo: [(g, H) => {
+    const Z = hmz(g, 4, 2, ['0,0|1,0', '1,0|2,0', '2,0|3,0', '3,0|3,1', '3,1|2,1', '2,1|1,1', '1,1|0,1']);
+    const a = H.k(0.05, 0.28), b = H.k(0.58, 0.82), wait = !H.still && H.p > 0.28 && H.p < 0.58, end = b >= 1;
+    hfriend(g, Z, 3, 0, end);
+    const say = wait && H.p > 0.34;
+    drawAnimal('sheep', Z.x(2), Z.y(0) + Z.s * 0.04, Z.s * (b > 0 && b < 1 ? 0.3 : 0.37), -1, H.p * 3, say, g);
+    if (say) H.emoji('💬', Z.x(2) + Z.s * 0.2, Z.y(0) - Z.s * 0.62, Z.s * 0.36);
+    const [px, py] = b > 0 ? hwalk(Z, hby([[1, 0], [2, 0], [3, 0]]), b) : hwalk(Z, [[0, 0], [1, 0]], a);
+    hpu(g, Z, px, py - (b > 0 && b < 1 ? Math.sin(b * Math.PI) * Z.s * 0.3 : 0), end ? 'love' : 'happy');
+    if (wait) { g.fillStyle = '#fff'; for (let i = 0; i < 3; i++) { g.globalAlpha = (H.p * 8 + i * 0.3) % 1; dot(g, px - 4 + i * 4, py - Z.s * 0.6, 1.4); } g.globalAlpha = 1; }
+  }],
+  // 🪜 上樓下樓：左邊一樓、右邊二樓；走到樓梯，噗噗跑到另一層一樣的位置
+  stairs: [(g, H) => {
+    g.fillStyle = '#b5e68f'; g.fillRect(0, 0, 100, 100);
+    const s = 20, A = hmz(g, 2, 2, ['0,0|1,0', '1,0|1,1', '0,0|0,1'], { noBg: 1, s, x0: 4, y0: 34 }), B = hmz(g, 2, 2, ['1,1|0,1', '0,1|0,0', '1,0|1,1'], { noBg: 1, s, x0: 56, y0: 34, floor: '#e7dcff' });
+    for (const [Z, n, cx] of [[A, '1', 24], [B, '2', 76]]) { g.fillStyle = '#fff'; g.strokeStyle = '#7a4a1a'; g.lineWidth = 1.5; dot(g, cx, 22, 7.5); g.beginPath(); g.arc(cx, 22, 7.5, 0, 7); g.stroke(); txt(n, cx, 23, 10, '#7a4a1a', 'center', 900, null, 0, g); void Z; }
+    hstairs(g, A.x(1), A.y(1), s * 0.8, true); hstairs(g, B.x(1), B.y(1), s * 0.8, false);
+    g.strokeStyle = 'rgba(120,70,20,.5)'; g.lineWidth = 1.6; g.setLineDash([2, 2.5]); g.beginPath(); g.moveTo(A.x(1) + s * 0.5, A.y(1)); g.quadraticCurveTo(50, A.y(1) + 18, B.x(1) - s * 0.5, B.y(1)); g.stroke(); g.setLineDash([]);
+    const a = H.k(0.05, 0.38), gone = H.k(0.38, 0.48), back = H.k(0.5, 0.6), b = H.k(0.62, 0.86), end = b >= 1;
+    hfriend(g, B, 0, 0, end);
+    if (H.still || b > 0) { const [px, py] = hwalk(B, hby([[1, 1], [0, 1], [0, 0]]), b); hpu(g, B, px, py, end ? 'love' : 'wow'); }
+    else if (back > 0) { MG.puPu(g, B.x(1), B.y(1), s * 0.36 * back, 'wow', 0, {}); hpop(g, B.x(1), B.y(1), back, '#f6d29a'); }
+    else { const [px, py] = hwalk(A, [[0, 0], [1, 0], [1, 1]], a); MG.puPu(g, px, py, s * 0.36 * (1 - gone * 0.95), 'happy', 0, {}); }
+  }],
+  // 🚦 紅藍柵欄：踩一下按鈕，紅的和藍的換邊（一個打開、一個關起來）
+  flip: (() => {
+    const OP = ['0,0|1,0', '1,0|2,0', '0,0|0,1', '0,1|1,1', '1,1|2,1'];
+    return [
+      (g, H) => {
+        const Z = hmz(g, 3, 2, OP), k = H.k(0.1, 0.5), [px, py] = hwalk(Z, [[0, 0], [0, 1]], k), on = k >= 1;
+        hfriend(g, Z, 2, 0); hfence(g, Z, hmid(Z, 1, 0, 2, 0), HBLUE, on); hfence(g, Z, hmid(Z, 1, 1, 2, 1), HREDG, !on);
+        hbutton(g, Z.x(0), Z.y(1) + Z.s * 0.12, Z.s * 0.3, on ? HBLUE : HREDG, false);
+        if (on) { const q = (H.p - 0.5) * 2.5; hpop(g, (Z.x(1) + Z.x(2)) / 2, Z.y(0), q, HBLUE.c); hpop(g, (Z.x(1) + Z.x(2)) / 2, Z.y(1), q, HREDG.c); }
+        hpu(g, Z, px, py - (on ? 0 : Z.s * 0.05), on ? 'wow' : 'happy');
+      },
+      (g, H) => {
+        const Z = hmz(g, 3, 2, OP), k = H.k(0.08, 0.75), [px, py, f] = hwalk(Z, hby([[0, 1], [0, 0], [1, 0], [2, 0]]), k), end = f >= 2.9;
+        hfriend(g, Z, 2, 0, end); hfence(g, Z, hmid(Z, 1, 0, 2, 0), HBLUE, true); hfence(g, Z, hmid(Z, 1, 1, 2, 1), HREDG, false);
+        hbutton(g, Z.x(0), Z.y(1) + Z.s * 0.12, Z.s * 0.3, HBLUE, false);
+        hpu(g, Z, px, py, end ? 'love' : 'happy');
+      },
+    ];
+  })(),
+};
+// 這次第一次出現的玩法 → 說明視窗的圖：只有一種就放它的 1～2 格；好幾種就每種放第一格（最多 3 種）；最後是 ⭐
+function newsHow(keys) {
+  const ks = keys.filter(k => NEWS_HOW[k]); if (!ks.length) return null;
+  const panels = ks.length === 1 ? NEWS_HOW[ks[0]].slice(0, 3) : ks.slice(0, 3).map(k => NEWS_HOW[k][NEWS_HOW[k].length - 1]);
+  return { panels: [...panels, '⭐'], label: ks.map(k => NEWS[k][0]).join('、') + '的玩法圖解' };
+}
 // ---------- menu ----------
 function menu() {
   state = 'menu';
@@ -1990,13 +2391,14 @@ function menu() {
     html: `<p>幫噗噗走出迷宮，找到好朋友！<b>按住噗噗</b>沿著路拖，噗噗就會跟著手指走，不會穿過牆壁。也可以<b>點一下</b>想去的地方，或往一個方向<b>滑一下</b>走到路口。</p>` +
       `<p>死路裡藏著 ⭐ 星星，撿不撿都可以。走不出來就按 💡 提示 ^_^</p>` +
       `<p>第 13 關開始有新玩法：🌟 星星門、🔑 鑰匙門、🌀 傳送洞、➡️ 單行道、🧊 溜冰場！</p>` +
-      `<p>第 25 關起還有：🔘 大按鈕、🐣 送朋友回家、🖼️ 圖案迷宮、🐌 和蝸牛賽跑、🏮 提燈夜遊、🐑 散步的小動物、🪜 上樓下樓、🚦 紅藍柵欄，還有 🌳 樹籬、🏰 城堡、🚀 外太空，最後是 👑 大結局！</p>`,
+      `<p>第 25 關起還有：🔘 大按鈕、🐣 送朋友回家、🖼️ 圖案迷宮、🐌 和蝸牛賽跑、🏮 提燈夜遊、🐑 散步的小動物、🪜 上樓下樓、🚦 紅藍柵欄，還有 🌳 樹籬、🏰 城堡、🚀 外太空，最後是 👑 大結局！</p>` +
+      `<p>🆕 第 46～53 關：🔢 <b>數字小路</b>！星星上有 1、2、3，要照順序撿完，終點才會打開。</p>`,
     picks: [
       { key: 'tap', title: '點一下就走過去', def: 'on', options: [{ id: 'on', label: '👆 要', sub: '點格子，噗噗自己走過去' }, { id: 'off', label: '✋ 不要', sub: '自己拖著走，比較難' }] },
       { key: 'fog', title: '迷霧', def: 'off', options: [{ id: 'off', label: '☀️ 不要', sub: '整個迷宮都看得到' }, { id: 'on', label: '🌫️ 要', sub: '只看得到噗噗旁邊' }] },
     ],
     modes: [{ id: 'slow', label: '🐢 慢慢走', sub: '不計時、提示用不完' }, { id: 'timed', label: '⏱ 計時挑戰', sub: '看看幾秒走到' }],
-    levels: { count: LEVELS, max: LEVELS, label: n => { const th = thOf(n), F = FEAT[n]; return F ? `${n} ${FMARK(F)} ${FLONG(F)}・${th.nm}` : `${n} ${th.ic} ${th.nm}`; }, short: n => `${n}${FMARK(FEAT[n])}` },
+    levels: { count: LEVELS, max: LEVELS, fresh: n => n >= NEW_FROM, label: n => { const th = thOf(n), F = FEAT[n]; return F ? `${n} ${FMARK(F)} ${FLONG(F)}・${th.nm}` : `${n} ${th.ic} ${th.nm}`; }, short: n => `${n}${FMARK(FEAT[n])}` },
     keys: '按住噗噗拖著走、點一下格子、滑一下　電腦：<kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> 走一步、<kbd>H</kbd> 提示',
     playing: () => state === 'play',
     start: (m, lv, pk) => { mode = m; tapOn = !pk || pk.tap !== 'off'; fogOn = !!pk && pk.fog === 'on'; startLevel(lv); },
@@ -2027,7 +2429,8 @@ window.MZT = {
       const M = genLevel(Lw, Sh, seed0 + s * 104729, lvl), r = checkMaze(M), F = FEAT[lvl] || {};
       const has = { keys: M.keys.length === (F.keys || 0), tele: (F.tele ? M.tele.some(v => v >= 0) : true), ice: (F.ice ? M.ice.some(Boolean) : true), ow: (F.ow ? M.block.some(Boolean) : true),
         sw: (F.btn || F.flip ? M.sws.length === (F.flip ? 2 : 1) && M.gate.some(v => v >= 0) : true), pets: M.pets.length === (F.pets || 0), shape: (F.shape ? M.shaped : true),
-        stairs: (F.stairs ? M.floors === 2 && M.stair.filter(Boolean).length === F.stairs * 2 : true), moo: M.moo.length === (F.moo || 0) };
+        stairs: (F.stairs ? M.floors === 2 && M.stair.filter(Boolean).length === F.stairs * 2 : true), moo: M.moo.length === (F.moo || 0),
+        order: (F.order ? M.order && M.all && M.stars.length === F.order : !M.order) };
       // a button level must really need the button: without pressing, the goal can't be reached
       if (F.btn || F.flip) has.needBtn = plainDist(M, M.start, 0xff, -1, 0).dist[M.goal] < 0;
       if (r.ok && Object.values(has).every(Boolean)) { out.ok++; out.maxStates = Math.max(out.maxStates, r.states); } else out.bad.push({ s, why: r.why, has });
