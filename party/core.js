@@ -822,7 +822,7 @@ function renderIntro() {
   $('inHow').innerHTML = d.how ? PartyHow.html(d.how, d.name + '怎麼玩的圖解') : '';
   if (d.how) PartyHow.start($('inHow').querySelector('.how'), d.how, { kid, alive: () => !$('intro').hidden && !$('stage').hidden });
   const b = Party.btnFor(Party.players[0] || { animal: 1 });
-  $('inBtn').innerHTML = `手機上的大按鈕：<b>${esc(b.icon)} ${esc(b.label)}</b>　・　鍵盤 A：WASD＋空白鍵　鍵盤 B：方向鍵＋/`;
+  $('inBtn').innerHTML = (d.padNote ? `<b>${esc(d.padNote)}</b>` : `手機上的大按鈕：<b>${esc(b.icon)} ${esc(b.label)}</b>`) + `　・　鍵盤 A：WASD＋空白鍵　鍵盤 B：方向鍵＋/`;
   $('inCount').textContent = '';
 }
 function renderResult() {
