@@ -778,7 +778,12 @@ const MG = (() => {
     const modeOf = id => (o.modes || []).find(m => m.id === id) || {};
     const modesFirst = o.modesFirst || (o.modes || []).some(m => m.noLevels || m.hide);
     const picksHtml = (o.picks || []).map(pk => `<div class="mg-pkwrap" data-pkwrap="${pk.key}"><p class="mg-pick-h">${pk.title}</p><div class="mg-pick">${pk.options.map(q => `<button type="button" class="mg-opt${nw(q.fresh && !triedSet.has('P' + pk.key + '=' + q.id))}" data-pk="${pk.key}" data-pv="${q.id}">${q.label}<small>${q.sub || ''}</small></button>`).join('')}</div></div>`).join('');
-    const modesHtml = o.modes ? `${o.picks ? `<p class="mg-pick-h">${o.modesTitle || '要不要計時？'}</p>` : ''}<div class="mg-pick">${o.modes.map(m => `<button type="button" class="mg-opt${nw(m.fresh && !triedSet.has('M' + m.id))}" data-mode="${m.id}">${m.label}<small>${m.sub || ''}</small></button>`).join('')}</div>` : '';
+    // 有「不用選關」的玩法（自由蓋、自由模式…）時，選到它關卡列表會藏起來、看不到新關卡的小紅點：
+    // 有關卡的那個玩法只要還有沒玩過的新關卡，也點上小紅點（例如上次玩「自由蓋」的人也看得到「照著蓋」有新圖案）
+    const lvFresh = !!(o.levels && o.levels.fresh) && (o.modes || []).some(m => m.noLevels) &&
+      Array.from({ length: Math.min(o.levels.count, o.levels.max) }, (_, i) => i + 1).some(isFresh);
+    const modeNew = m => (m.fresh && !triedSet.has('M' + m.id)) || (lvFresh && !m.noLevels);
+    const modesHtml = o.modes ? `${o.picks ? `<p class="mg-pick-h">${o.modesTitle || '要不要計時？'}</p>` : ''}<div class="mg-pick">${o.modes.map(m => `<button type="button" class="mg-opt${nw(modeNew(m))}" data-mode="${m.id}">${m.label}<small>${m.sub || ''}</small></button>`).join('')}</div>` : '';
     const html = (o.html || '') + (modesFirst ? modesHtml + picksHtml : picksHtml + modesHtml) +
       (o.levels ? `<div class="mg-lvwrap"><p class="mg-pick-h">${o.levelsTitle || '從哪一關開始？'}</p>` + lvGrid() + '</div>' : '');
     panel({ title: o.title, html, how: o.how, keys: o.keys, buttons: [{ label: isPause ? '重新開始' : '開始', alt: !!isPause, on: () => { store.set(o.id + '.pickMode', mode); store.set(o.id + '.pickLevel', lvl); for (const k in picks) store.set(o.id + '.pick.' + k, picks[k]); stampTry(o, mode, lvl, picks); o.start(mode, lvl, picks); } }, ...(o.extra || [])] });
