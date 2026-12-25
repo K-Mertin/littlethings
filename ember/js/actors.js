@@ -662,6 +662,7 @@ EM.stepInteract = function (dt) {
   P.interact = null;
   for (const bn of g.W.benches) if (Math.abs(P.x - bn.x) < 36 && Math.abs(P.y - bn.y) < 20) P.interact = { kind: 'bench', ref: bn };
   for (const tb of g.W.tablets) if (Math.abs(P.x - tb.x) < 30 && Math.abs(P.y - tb.y) < 20) P.interact = { kind: 'tablet', ref: tb };
+  const ht = g.W.heart; if (ht && s.done && !g.fight && Math.abs(P.x - ht.x) < 44 && Math.abs(P.y - ht.y) < 20) P.interact = { kind: 'heart', ref: ht };   // 通關以後，王座上的爐心：再看一次結局
   // 離開剛剛休息的篝火：下次按 ↑ 又是休息
   if (!P.interact || P.interact.kind !== 'bench' || P.interact.ref.id !== P.restedAt) P.restedAt = null;
   if (P.interact && IN_UP() && P.grounded) {
@@ -670,6 +671,7 @@ EM.stepInteract = function (dt) {
       if (P.restedAt === P.interact.ref.id && EM.canTravel()) EM.openTravel && EM.openTravel(P.interact.ref);
       else { EM.rest(P.interact.ref); P.restedAt = P.interact.ref.id; }
     }
+    else if (P.interact.kind === 'heart') EM.replayFinale && EM.replayFinale();
     else { EM.showDialog(P.interact.ref.text, '石碑'); if (!s.read.includes(P.interact.ref.text.slice(0, 8))) { s.read.push(P.interact.ref.text.slice(0, 8)); EM.persist(); } }
   }
   // 道具
