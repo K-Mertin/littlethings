@@ -51,6 +51,9 @@ const PAL = {
   snow: { out: '#e3f1fa', f1: '#f2f9fd', f2: '#e2f0f9', hard: '#6f8fb5', top: '#93b4d9', sh: '#4f6d91', cr: '#ffffff', crD: '#a5c5e0', crL: '#d9ecf9' },
   castle: { out: '#2a2540', f1: '#9089ad', f2: '#837ca1', hard: '#3f3860', top: '#5b5488', sh: '#262040', cr: '#bf8f5c', crD: '#7a5530', crL: '#dbb283' },
   lava: { out: '#3a2c33', f1: '#6d5863', f2: '#614d58', hard: '#35272e', top: '#4f3d46', sh: '#1e151a', cr: '#cf6f3e', crD: '#8f4322', crL: '#ec9862' },
+  // 玩具工廠：石柱是冷色的積木（bricks 輪流換色），木箱是暖色的禮物盒，一眼分得出炸不炸得開
+  toy: { out: '#cfe9f5', f1: '#fff3d6', f2: '#fde8c0', hard: '#5a8fe0', top: '#7fadf0', sh: '#33599c', cr: '#ff8f7a', crD: '#c9503f', crL: '#ffb3a3',
+    bricks: [['#5a8fe0', '#7fadf0', '#33599c'], ['#8f74d8', '#ad97ea', '#5b459c'], ['#35a9a4', '#5fc7c2', '#1c6f6c']] },
 };
 let cw = 0, ch = 0, dpr = 1, ts = 40, ox = 0, oy = 0, hudH = 54, padH = 0, touch = matchMedia('(pointer:coarse)').matches;
 let bg = null, bgDirty = true, tNow = 0, shake = 0;
@@ -95,6 +98,11 @@ const sfx = {
   curse() { tone(180, .35, 'sawtooth', .08, -90); },
   tp() { tone(500, .18, 'sine', .09, 700); },
   vent() { noise(.25, .14, 900); },
+  flip() { tone(300, .1, 'square', .07, 260); tone(620, .14, 'square', .06, -260, .1); },
+  hop() { tone(240, .16, 'sine', .07, 420); },
+  wind() { for (let k = 0; k < 4; k++) tone(900 + k * 60, .03, 'square', .022, 0, k * .08); },
+  leap() { tone(200, .4, 'sine', .12, 700); tone(880, .12, 'square', .05, 0, .2); },
+  stomp() { noise(.4, .3, 700); tone(80, .35, 'sine', .28, -40); },
   ui() { tone(520, .05, 'triangle', .05); },
 };
 
@@ -105,6 +113,7 @@ const SONGS = {
   snow: { root: 69, wave: 'triangle', vol: .04, lead: [0, 3, 7, N_, 12, N_, 7, 3, 5, 8, 12, N_, 8, N_, 5, N_, 3, 7, 10, N_, 7, N_, 3, N_, 2, 5, 8, 7, 5, 3, 2, N_], bass: [0, 0, 5, 5, 3, 3, -2, -2] },
   lava: { root: 74, wave: 'sawtooth', vol: .016, lead: [0, 0, 3, 0, 5, 0, 3, N_, 0, 0, 3, 0, 7, 5, 3, N_, -2, -2, 2, -2, 5, 2, -2, N_, 0, 3, 5, 7, 8, 7, 5, 3], bass: [0, 0, 0, 0, -2, -2, 0, 0] },
   castle: { root: 76, wave: 'triangle', vol: .04, lead: [0, N_, 7, N_, 6, N_, 3, N_, 0, 3, 7, N_, 10, N_, 7, N_, -1, N_, 5, N_, 3, N_, 2, N_, 0, 2, 3, 7, 6, 3, 2, N_], bass: [0, 0, 0, 0, -4, -4, -5, -5] },
+  toy: { root: 79, wave: 'triangle', vol: .034, lead: [0, 4, 7, 4, 9, 7, 4, N_, 5, 9, 12, 9, 7, N_, 7, N_, 2, 5, 9, 5, 11, 9, 5, N_, 7, 5, 4, 2, 0, N_, 0, N_], bass: [0, 0, 5, 0, 2, 5, 7, 0] },
 };
 const mus = { on: false, step: 0, next: 0 }; S.mus = mus;
 function mnote(t, midi, d, type, vol) {
@@ -167,10 +176,20 @@ function paintTile(b, x, y, s, P, hard, under) {
   const px = x * s, py = y * s;
   b.fillStyle = (x + y) & 1 ? P.f1 : P.f2; b.fillRect(px, py, s, s);
   if (hard) {
+    if (P.bricks) { paintBrick(b, x, y, s, P.bricks[(x * 5 + y * 3) % P.bricks.length]); return; }
     b.fillStyle = P.sh; b.beginPath(); b.roundRect(px + .5, py + .5, s - 1, s - 1, s * .16); b.fill();
     b.fillStyle = P.hard; b.beginPath(); b.roundRect(px + .5, py + .5, s - 1, s * .84, s * .16); b.fill();
     b.fillStyle = P.top; b.beginPath(); b.roundRect(px + s * .12, py + s * .1, s * .76, s * .56, s * .12); b.fill();
   } else if (under) { b.fillStyle = 'rgba(0,0,0,.1)'; b.fillRect(px, py, s, s * .14); }
+}
+function paintBrick(b, x, y, s, [hard, top, sh]) {      // 積木：上面有四顆圓點
+  const px = x * s, py = y * s;
+  b.fillStyle = sh; b.beginPath(); b.roundRect(px + .5, py + .5, s - 1, s - 1, s * .1); b.fill();
+  b.fillStyle = hard; b.beginPath(); b.roundRect(px + .5, py + .5, s - 1, s * .84, s * .1); b.fill();
+  for (const [u, v] of [[.28, .24], [.72, .24], [.28, .62], [.72, .62]]) {
+    b.fillStyle = sh; b.beginPath(); b.arc(px + s * u, py + s * (v + .035), s * .145, 0, 7); b.fill();
+    b.fillStyle = top; b.beginPath(); b.arc(px + s * u, py + s * v, s * .14, 0, 7); b.fill();
+  }
 }
 
 // ───────── 畫東西 ─────────
@@ -185,6 +204,12 @@ function drawCrate(px, py, P, world, burn) {
   } else if (world === 'castle') {          // 木桶
     c.fillStyle = P.crL; rr(px + s * .2, py + s * .1, s * .6, s * .62, s * .1); c.fill();
     c.beginPath(); c.moveTo(px + s * .08, py + s * .26); c.lineTo(px + s * .92, py + s * .26); c.moveTo(px + s * .08, py + s * .58); c.lineTo(px + s * .92, py + s * .58); c.stroke();
+  } else if (world === 'toy') {             // 禮物盒：黃色緞帶和蝴蝶結
+    c.fillStyle = P.crL; rr(px + s * .1, py + s * .1, s * .8, s * .2, s * .07); c.fill();
+    c.fillStyle = '#ffd23d'; c.fillRect(px + s * .42, py + m, s * .16, (s - 2 * m) * .86); c.fillRect(px + m, py + s * .42, s - 2 * m, s * .14);
+    c.strokeStyle = '#c98a0f'; c.lineWidth = Math.max(1, s * .03);
+    for (const d of [-1, 1]) { c.fillStyle = '#ffe07a'; c.beginPath(); c.ellipse(px + s * (.5 + d * .13), py + s * .2, s * .13, s * .08, d * .5, 0, 7); c.fill(); c.stroke(); }
+    c.fillStyle = '#ffc23d'; c.beginPath(); c.arc(px + s * .5, py + s * .24, s * .06, 0, 7); c.fill(); c.stroke();
   } else if (world === 'snow') {
     c.fillStyle = P.crL; rr(px + s * .16, py + s * .44, s * .68, s * .28, s * .08); c.fill();
     c.fillStyle = 'rgba(111,143,181,.5)'; c.beginPath(); c.arc(px + s * .3, py + s * .28, s * .05, 0, 7); c.arc(px + s * .66, py + s * .34, s * .035, 0, 7); c.fill();
@@ -236,6 +261,37 @@ function drawVent(v) {
   c.beginPath(); c.ellipse(cx, cy, s * (.24 + warn * .08 * (1 + Math.sin(tNow * 30))), s * (.19 + warn * .06), 0, 0, 7); c.fill();
   if (warn) { c.fillStyle = '#fff3b0'; c.beginPath(); c.ellipse(cx, cy, s * .1 * warn, s * .08 * warn, 0, 0, 7); c.fill();
     c.fillStyle = '#ffc23d'; c.font = `900 ${Math.round(s * .4)}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; if (Math.floor(tNow * 8) % 2) c.fillText('!', cx, cy - s * .5); }
+}
+// 玩具工廠：輸送帶（黃色箭頭往送的方向一直跑，速度和真的一樣）、轉向鈕
+function drawBelt(px, py, d, sp) {
+  const s = ts;
+  c.save(); c.translate(px + s / 2, py + s / 2); c.rotate(Math.atan2(d[1], d[0]));
+  c.fillStyle = '#59627a'; c.fillRect(-s / 2 - .5, -s / 2, s + 1, s); c.fillStyle = '#6d7791'; c.fillRect(-s / 2 - .5, -s * .36, s + 1, s * .72);
+  c.beginPath(); c.rect(-s / 2, -s / 2, s, s); c.clip();
+  c.strokeStyle = 'rgba(43,35,64,.2)'; c.lineWidth = Math.max(1, s * .03);
+  const u = (tNow * sp) % .5;
+  for (let k = -1; k < 3; k++) { const x = (k * .5 - .5 + u) * s; c.beginPath(); c.moveTo(x, -s * .36); c.lineTo(x, s * .36); c.stroke(); }
+  c.strokeStyle = '#ffd23d'; c.lineWidth = Math.max(2, s * .1); c.lineCap = 'round'; c.lineJoin = 'round';
+  for (let k = -1; k < 3; k++) { const x = (k * .5 - .25 + u) * s; c.beginPath(); c.moveTo(x - s * .1, -s * .16); c.lineTo(x + s * .04, 0); c.lineTo(x - s * .1, s * .16); c.stroke(); }
+  c.restore();
+}
+function drawBtn(px, py, on) {
+  const s = ts, cx = px + s / 2, cy = py + s / 2, h = on ? .02 : .09;
+  c.fillStyle = 'rgba(43,35,64,.22)'; c.beginPath(); c.ellipse(cx, cy + s * .12, s * .42, s * .34, 0, 0, 7); c.fill();
+  c.fillStyle = '#ffd23d'; c.beginPath(); c.ellipse(cx, cy + s * .06, s * .42, s * .36, 0, 0, 7); c.fill(); c.strokeStyle = '#c98a0f'; c.lineWidth = Math.max(1.5, s * .035); c.stroke();
+  c.fillStyle = '#b02a21'; c.beginPath(); c.ellipse(cx, cy + s * .05, s * .31, s * .26, 0, 0, 7); c.fill();
+  c.fillStyle = on ? '#ff7a6e' : '#ef4b3f'; c.beginPath(); c.ellipse(cx, cy + s * (.05 - h), s * .31, s * .26, 0, 0, 7); c.fill();
+  c.strokeStyle = '#fff'; c.lineWidth = Math.max(1.5, s * .055); c.lineCap = c.lineJoin = 'round';
+  for (const q of [-1, 1]) { const y = cy + s * (.05 - h) + q * s * .08; c.beginPath(); c.moveTo(cx - q * s * .15, y); c.lineTo(cx + q * s * .15, y); c.moveTo(cx + q * s * .07, y - s * .055); c.lineTo(cx + q * s * .15, y); c.lineTo(cx + q * s * .07, y + s * .055); c.stroke(); }
+}
+// 跳在半空中的（驚喜盒、發條大王）會落在哪裡：大王畫紅色的十字，驚喜盒畫一個小圈
+function drawLanding(m, G) {
+  const J = m.jump, s = ts, k = J.t / J.T, cx = ox + (J.x1 + .5) * s, cy = oy + (J.y1 + .5) * s;
+  if (m.type === 'boss') {
+    c.fillStyle = `rgba(239,75,63,${(.34 + .14 * Math.sin(tNow * 16)).toFixed(3)})`;
+    for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { if (G && G.grid[(J.y1 + dy) * W + J.x1 + dx] === C.HARD) continue; rr(cx + (dx - .46) * s, cy + (dy - .46) * s, s * .92, s * .92, s * .16); c.fill(); }
+    c.strokeStyle = '#ef4b3f'; c.lineWidth = Math.max(2, s * .07); c.beginPath(); c.arc(cx, cy, s * (1.5 - k * 1.1), 0, 7); c.stroke();
+  } else { c.strokeStyle = 'rgba(155,75,200,.75)'; c.lineWidth = Math.max(2, s * .05); c.setLineDash([s * .1, s * .1]); c.beginPath(); c.ellipse(cx, cy + s * .1, s * .34, s * .26, 0, 0, 7); c.stroke(); c.setLineDash([]); }
 }
 function drawBomb(b) {
   const s = ts, px = ox + (b.tx + b.ox + .5) * s, py = oy + (b.ty + b.oy + .5) * s;
@@ -318,13 +374,16 @@ function drawMon(m) {
   c.save();
   if (!m.alive) { if (m.deadT > .4) { c.restore(); return; } const k = 1 - m.deadT / .4; c.globalAlpha = k; c.translate(px, py); c.scale(k, k); c.translate(-px, -py); }
   const frozen = m.alive && S.G && S.G.freezeT > 0, tSave = tNow; if (frozen) tNow = m.id;      // 凍住：動畫停格
+  if (m.jump && m.alive) py -= Math.sin(Math.min(1, m.jump.t / m.jump.T) * Math.PI) * ts * (m.type === 'boss' ? 2 : .9);
   const flash = m.inv > 0 && Math.floor(tNow * 14) % 2, wob = Math.sin(tNow * 7 + m.id * 2);
   c.fillStyle = 'rgba(0,0,0,.2)'; c.beginPath(); c.ellipse(px, oy + (m.y + .5) * ts + ts * .38, s * .28, s * .08, 0, 0, 7); c.fill();
   const eyes = (ey, sp, r, col) => {
     c.fillStyle = '#fff'; c.beginPath(); c.arc(px - sp, ey, r, 0, 7); c.arc(px + sp, ey, r, 0, 7); c.fill();
     c.fillStyle = col || '#2b2340'; c.beginPath(); c.arc(px - sp + m.dx * r * .4, ey + m.dy * r * .4, r * .55, 0, 7); c.arc(px + sp + m.dx * r * .4, ey + m.dy * r * .4, r * .55, 0, 7); c.fill();
   };
-  if (m.type === 'slime' || m.type === 'boss' || m.type === 'split' || m.type === 'mini') {
+  if (m.type === 'windup' || m.boss === 'stomp') drawRobot(m, px, py, s, flash);
+  else if (m.type === 'hopper') drawJack(m, px, py, s, flash, eyes);
+  else if (m.type === 'slime' || m.type === 'boss' || m.type === 'split' || m.type === 'mini') {
     const boss = m.type === 'boss', rx = s * .34 * (1 + wob * .06), ry = s * .3 * (1 - wob * .06), by = py + s * .32;
     const teal = m.type === 'split' || m.type === 'mini';
     const BC = { summon: ['#8a4fd6', '#5a2c9c'], dash: ['#5fb8f2', '#2a6fa8'], bomb: ['#f0673a', '#9c2f14'], blink: ['#4b4a8f', '#23225a'] }[m.boss] || ['#8a4fd6', '#5a2c9c'];
@@ -377,6 +436,48 @@ function drawMon(m) {
   if (frozen) { tNow = tSave; const blink = S.G.freezeT < 1.2 && Math.floor(tNow * 10) % 2; if (!blink) { c.fillStyle = 'rgba(140,205,255,.5)'; rr(px - s * .42, oy + (m.y + .5) * ts - s * .46, s * .84, s * .9, s * .14); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = Math.max(1.5, s * .04); c.stroke(); } }
   c.restore();
 }
+// 發條機器人（方方的鐵皮身體，頭上一支發條鑰匙：上發條時鑰匙一直轉、旁邊的箭頭是等一下要衝的方向）；發條大王是大一號、戴皇冠的
+function drawRobot(m, px, py, s, flash) {
+  const boss = m.type === 'boss', A = boss ? ['#e8568f', '#a32a5c', '#ff8fb8'] : ['#8fa3bf', '#54678a', '#c3d0e2'], wind = m.wind > 0 && m.wait > 0, run = m.alive && !m.wait && !m.jump && (m.dx || m.dy);
+  const st = run ? Math.sin(tNow * 22) : 0, shk = wind ? Math.sin(tNow * 40) * s * .012 : 0, x = px + shk;
+  c.fillStyle = '#3c4660'; rr(x - s * .24, py + s * .25 - Math.max(0, st) * s * .06, s * .19, s * .13, s * .05); c.fill(); rr(x + s * .05, py + s * .25 - Math.max(0, -st) * s * .06, s * .19, s * .13, s * .05); c.fill();
+  if (!boss) {      // 發條鑰匙
+    const kx = Math.cos(wind ? tNow * 9 : .4); c.fillStyle = '#ffc23d'; c.strokeStyle = '#a8750c'; c.lineWidth = Math.max(1, s * .03);
+    c.fillRect(x - s * .025, py - s * .42, s * .05, s * .14);
+    for (const q of [-1, 1]) { c.beginPath(); c.ellipse(x + q * s * .11 * kx, py - s * .44, Math.max(s * .025, s * .1 * Math.abs(kx)), s * .085, 0, 0, 7); c.fill(); c.stroke(); }
+  }
+  c.fillStyle = A[1]; rr(x - s * .3, py - s * .29, s * .6, s * .6, s * .12); c.fill();
+  c.fillStyle = flash ? '#fff' : A[0]; rr(x - s * .3, py - s * .29, s * .6, s * .54, s * .12); c.fill();
+  c.fillStyle = flash ? '#fff' : A[2]; rr(x - s * .22, py - s * .2, s * .44, s * .22, s * .08); c.fill();
+  c.fillStyle = A[1]; for (const q of [-1, 1]) { c.beginPath(); c.arc(x + q * s * .22, py + s * .17, s * .025, 0, 7); c.fill(); }
+  c.fillStyle = '#2b2340'; rr(x - s * .12, py + s * .09, s * .24, s * .08, s * .02); c.fill(); c.fillStyle = '#fff'; for (let k = 0; k < 3; k++) c.fillRect(x + s * (-.1 + k * .075), py + s * .105, s * .05, s * .05);
+  if (m.dizzy > 0 && m.wait > 0) {      // 頭暈：眼睛打叉、星星繞圈
+    c.strokeStyle = '#2b2340'; c.lineWidth = Math.max(2, s * .04); c.lineCap = 'round';
+    for (const q of [-1, 1]) { const ex = x + q * s * .11, ey = py - s * .09, r = s * .05; c.beginPath(); c.moveTo(ex - r, ey - r); c.lineTo(ex + r, ey + r); c.moveTo(ex + r, ey - r); c.lineTo(ex - r, ey + r); c.stroke(); }
+  } else {
+    c.fillStyle = '#fff'; for (const q of [-1, 1]) { c.beginPath(); c.arc(x + q * s * .11, py - s * .09, s * .075, 0, 7); c.fill(); }
+    c.fillStyle = boss ? '#a3121f' : '#2b2340'; for (const q of [-1, 1]) { c.beginPath(); c.arc(x + q * s * .11 + m.dx * s * .03, py - s * .09 + m.dy * s * .03, s * .042, 0, 7); c.fill(); }
+    if (boss) { c.strokeStyle = '#2b2340'; c.lineWidth = Math.max(2, s * .04); c.beginPath(); c.moveTo(x - s * .2, py - s * .2); c.lineTo(x - s * .05, py - s * .15); c.moveTo(x + s * .2, py - s * .2); c.lineTo(x + s * .05, py - s * .15); c.stroke(); }
+  }
+  if (wind && (m.dx || m.dy)) { const a = Math.atan2(m.dy, m.dx), r = s * (.5 + .06 * Math.sin(tNow * 12)); c.save(); c.translate(px + Math.cos(a) * r, py + Math.sin(a) * r); c.rotate(a); c.fillStyle = '#ff8a1c'; c.strokeStyle = '#fff'; c.lineWidth = Math.max(1, s * .03); c.beginPath(); c.moveTo(s * .13, 0); c.lineTo(-s * .06, -s * .13); c.lineTo(-s * .06, s * .13); c.closePath(); c.fill(); c.stroke(); c.restore(); }
+  if (boss) {
+    const cy = py - s * .27; c.fillStyle = '#ffc23d'; c.beginPath(); c.moveTo(x - s * .2, cy); c.lineTo(x - s * .22, cy - s * .2); c.lineTo(x - s * .1, cy - s * .1); c.lineTo(x, cy - s * .24); c.lineTo(x + s * .1, cy - s * .1); c.lineTo(x + s * .22, cy - s * .2); c.lineTo(x + s * .2, cy); c.closePath(); c.fill(); c.strokeStyle = '#c98a0f'; c.lineWidth = Math.max(1.5, s * .03); c.stroke();
+    if (m.dizzy > 0 && m.wait > 0) for (let k = 0; k < 3; k++) { const a = tNow * 5 + k * 2.09; c.font = `${Math.round(s * .2)}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#000'; c.fillText('⭐', px + Math.cos(a) * s * .36, py - s * .42 + Math.sin(a) * s * .09); }
+    for (let k = 0; k < m.maxHp; k++) { c.fillStyle = k < m.hp ? '#ef4b3f' : 'rgba(43,35,64,.25)'; c.beginPath(); c.arc(px + (k - (m.maxHp - 1) / 2) * ts * .2, py - s * .62, ts * .07, 0, 7); c.fill(); }
+  }
+}
+// 驚喜盒：箱子裡彈出一個小丑頭，跳起來時彈簧拉長
+function drawJack(m, px, py, s, flash, eyes) {
+  const J = m.jump, k = J ? Math.min(1, J.t / J.T) : 0, soon = !J && m.wait > 0 && m.wait < .35, up = J ? .5 + .5 * Math.sin(k * Math.PI) : soon ? 0 : .32 + .08 * Math.sin(tNow * 6 + m.id), hy = py - s * (.02 + up * .3);
+  c.strokeStyle = '#7b8496'; c.lineWidth = Math.max(1.5, s * .045); c.lineJoin = 'round'; c.beginPath(); const n = 6; for (let i = 0; i <= n; i++) c.lineTo(px + (i & 1 ? 1 : -1) * s * .08, py + s * .08 + (hy - py - s * .08) * i / n); c.stroke();
+  c.fillStyle = '#6d3fa8'; rr(px - s * .27, py + s * .02, s * .54, s * .34, s * .06); c.fill();
+  c.fillStyle = flash ? '#fff' : '#a566e0'; rr(px - s * .27, py + s * .02, s * .54, s * .29, s * .06); c.fill();
+  c.fillStyle = '#ffd23d'; c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = s * (i & 1 ? .045 : .1); c.lineTo(px + Math.cos(a) * r, py + s * .17 + Math.sin(a) * r); } c.closePath(); c.fill();
+  c.fillStyle = flash ? '#fff' : '#ffe3cc'; c.beginPath(); c.arc(px, hy, s * .2, 0, 7); c.fill(); c.strokeStyle = '#b97a4e'; c.lineWidth = Math.max(1.2, s * .03); c.stroke();
+  c.fillStyle = '#35b36f'; c.beginPath(); c.moveTo(px - s * .15, hy - s * .13); c.lineTo(px + s * .02, hy - s * .4); c.lineTo(px + s * .15, hy - s * .13); c.closePath(); c.fill(); c.fillStyle = '#ffd23d'; c.beginPath(); c.arc(px + s * .02, hy - s * .4, s * .05, 0, 7); c.fill();
+  eyes(hy - s * .02, s * .08, s * .045);
+  c.fillStyle = '#ef4b3f'; c.beginPath(); c.arc(px, hy + s * .06, s * .045, 0, 7); c.fill();
+}
 function puff(x, y, n, col, sp, size, life) {
   for (let k = 0; k < n; k++) { const a = Math.random() * 6.283, v = (sp || 2) * (.3 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: (life || .5) * (.6 + Math.random() * .6), col, size: (size || .12) * (.6 + Math.random() * .8) }); }
 }
@@ -409,6 +510,11 @@ function onEvents(G, quiet) {
       case 'open': puff(e.x, e.y, 14, '#ffc23d', 3, .08, .9); banner('出口打開了！', 1.6); if (!quiet) sfx.open(); break;
       case 'tp': puff(e.fx, e.fy, 8, '#cfe6ff', 2.5, .08, .4); puff(e.x, e.y, 10, '#fff', 3, .08, .5); if (!quiet) sfx.tp(); break;
       case 'vent': puff(e.x, e.y, 6, '#ff8a2a', 2.5, .1, .5); if (!quiet) sfx.vent(); break;
+      case 'flip': puff(e.x, e.y, 10, '#ffd23d', 3, .08, .5); if (!quiet) sfx.flip(); break;
+      case 'wind': if (!quiet) sfx.wind(); break;
+      case 'hop': if (!quiet) sfx.hop(); break;
+      case 'leap': puff(e.x, e.y, 8, '#fff', 2.5, .1, .5); if (!quiet) sfx.leap(); break;
+      case 'stomp': puff(e.x, e.y, 16, 'rgba(120,110,130,.6)', 3.5, .18, .6); rings.push({ x: e.x, y: e.y, life: 0 }); shake = .35; if (!quiet) sfx.stomp(); break;
       case 'crush': puff(e.x, e.y, 5, P.sh, 2, .12, .4); shake = Math.min(.25, shake + .08); bgDirty = true; if (!quiet) sfx.crush(); break;
       case 'sudden': banner('⚠️ 場地開始縮小！', 2); if (!quiet) sfx.alarm(); break;
     }
@@ -429,6 +535,8 @@ function draw(G, dim) {
   c.fillStyle = 'rgba(0,0,0,.18)'; rr(ox - 3, oy - 1, ts * W + 6, ts * H + 8, ts * .2); c.fill();
   c.drawImage(bg, ox, oy, ts * W, ts * H);
   for (let i = 0; i < C.N; i++) if (scorch[i] > 0 && G.grid[i] === C.FLOOR) { c.fillStyle = `rgba(30,20,25,${(.28 * Math.min(1, scorch[i])).toFixed(3)})`; c.beginPath(); c.ellipse(ox + (i % W + .5) * ts, oy + (((i / W) | 0) + .5) * ts, ts * .4, ts * .34, 0, 0, 7); c.fill(); }
+  if (G.belt) for (let i = 0; i < C.N; i++) { const d = C.beltDir(G, i); if (d) drawBelt(ox + (i % W) * ts, oy + ((i / W) | 0) * ts, d, G.beltSp); }
+  if (G.btns) for (const b of G.btns) drawBtn(ox + (b.i % W) * ts, oy + ((b.i / W) | 0) * ts, b.on);
   for (const v of G.vents) if (G.grid[v.i] === C.FLOOR) drawVent(v);
   G.portals.forEach((pr, k) => { for (const i of pr) if (G.grid[i] === C.FLOOR) drawPortal(ox + (i % W) * ts, oy + ((i / W) | 0) * ts, k); });
   for (let i = 0; i < C.N; i++) {
@@ -447,10 +555,12 @@ function draw(G, dim) {
     c.fillStyle = `rgba(239,75,63,${(.16 + .08 * Math.sin(tNow * 8)).toFixed(3)})`;
     for (const b of G.bombs) for (const i of reach(G, b)) { rr(ox + (i % W) * ts + ts * .1, oy + ((i / W) | 0) * ts + ts * .1, ts * .8, ts * .8, ts * .16); c.fill(); }
   }
+  for (const m of G.mons) if (m.alive && m.jump) drawLanding(m, G);
   for (const b of G.bombs) drawBomb(b);
   drawFlames(G);
-  for (const m of G.mons) drawMon(m);
+  for (const m of G.mons) if (!m.jump) drawMon(m);
   for (const p of G.players.slice().sort((a, b) => a.y - b.y)) drawBuddy(p);
+  for (const m of G.mons) if (m.jump) drawMon(m);      // 跳在半空中的蓋在最上面
   for (const p of parts) { const k = 1 - p.life / p.max; c.globalAlpha = k; c.fillStyle = p.col; c.beginPath(); c.arc(ox + (p.x + .5) * ts, oy + (p.y + .5) * ts, p.size * ts * (.5 + k * .5), 0, 7); c.fill(); }
   for (const r of rings) { const k = r.life / .3; c.globalAlpha = (1 - k) * .7; c.strokeStyle = '#fff'; c.lineWidth = ts * .1 * (1 - k); c.beginPath(); c.arc(ox + (r.x + .5) * ts, oy + (r.y + .5) * ts, ts * (.3 + k * .9), 0, 7); c.stroke(); }
   c.globalAlpha = 1;
@@ -526,6 +636,7 @@ function wantBomb(i) { const G = S.G; if (!G || S.scene !== 'play' || S.paused |
 addEventListener('keydown', e => {
   if (S.scene !== 'play') { if (e.code === 'Escape') { const b = document.querySelector('.scr:not([hidden]) [data-back]'); if (b) b.click(); else if (!$('sTitle').hidden) location.href = '../index.html'; } return; }
   if (e.code === 'Escape' || e.code === 'KeyP') { if (!$('dlg').hidden && !S.paused) return; togglePause(); e.preventDefault(); return; }
+  if (S.newDlg && !$('dlg').hidden && !e.repeat && BOMB_SOLO[e.code] != null) { $('dBtn').firstElementChild.click(); e.preventDefault(); return; }      // 新機關的說明：按空白鍵或 Enter 就開始
   const m = (duo() ? DUO : SOLO)[e.code];
   if (m) { const st = stacks[m[0]]; if (!st.includes(m[1])) st.push(m[1]); e.preventDefault(); return; }
   const b = (duo() ? BOMB_DUO : BOMB_SOLO)[e.code];
@@ -595,7 +706,7 @@ function dlg(title, body, btns) {
   $('dT').textContent = title; $('dB').innerHTML = body || ''; const box = $('dBtn'); box.innerHTML = '';
   for (const b of btns) { const el = document.createElement('button'); el.className = 'big' + (b.pri ? ' pri' : ''); const lab = () => typeof b.label === 'function' ? b.label() : b.label;
     el.textContent = lab(); el.onclick = () => { sfx.ui(); if (!b.keep) $('dlg').hidden = true; b.fn(); if (b.keep) el.textContent = lab(); }; box.appendChild(el); }
-  $('dlg').hidden = false;
+  $('dlg').hidden = false; S.newDlg = false;
 }
 function enterPlay(G) {
   applyLooks(true);
@@ -617,6 +728,16 @@ function startStage(i) {
   const G = C.newAdventure(i, { kid: save.kid });
   if (/[?&]auto=1/.test(location.search)) { G.players[0].bot = C.mkBot(2); }
   enterPlay(G);
+  if (!G.players[0].bot && NEW_AT[i] && !(save.stars[i] > 0)) showNew(NEW_AT[i], i);
+}
+// 第一次碰到新機關、新怪物的那一關：開始前先放一排會動的圖解（還沒過關時，每次打開遊戲只放一次）
+const NEW_AT = { 32: ['belt', 'wind'], 34: ['hop'], 35: ['btn'], 39: ['stomp'] }, newSeen = new Set();
+function showNew(list, id) {
+  if (newSeen.has(id) || !window.HowStrip) return;
+  newSeen.add(id); S.paused = true;
+  dlg('看一看 👀', '', [{ label: '開始！', pri: true, fn: () => { S.paused = false; } }]);
+  for (const k of list) $('dB').appendChild(HowStrip.make(HOW_STRIPS[k][0], HOW_STRIPS[k][1]));
+  S.newDlg = true; HowStrip.wake();
 }
 function startEndless(floor, carry) {
   S.match = null; S.endless = { floor: floor || 1 };
@@ -629,10 +750,11 @@ function dayStr(off) { const d = new Date(Date.now() + (off || 0) * 864e5); retu
 function startDaily() {
   const day = dayStr(), n = +day.replace(/-/g, '');
   S.match = null; S.endless = null;
-  const G = C.newEndless(4 + n % 5, { bombsMax: 2, range: 2, shoes: 0, kick: false, pierce: false, hearts: save.kid ? 5 : 3 }, { seed: n, kid: save.kid });
+  const G = C.newDaily(n, { kid: save.kid });
   G.endless = 0; G.daily = day;
   if (/[?&]auto=1/.test(location.search)) G.players[0].bot = C.mkBot(2);
   enterPlay(G);
+  if (G.world === 'toy' && !G.players[0].bot && !(save.stars[35] > 0)) showNew(G.mons.some(m => m.boss) ? ['belt', 'stomp'] : ['belt', 'btn'], 'day');      // 闖關還沒玩到玩具工廠的人，先看機關怎麼動
 }
 function startMatch() {
   if (OL.host) { olStartMatch(); return; }
@@ -810,17 +932,19 @@ const BOOK = [
   { k: 'bomber', name: '炸彈怪', d: '自己會放炸彈，放完會躲。' },
   { k: 'boss-summon', name: '史萊姆大王', d: '青草原的大王，會召喚史萊姆。' }, { k: 'boss-dash', name: '冰雪大王', d: '雪花谷的大王，看到你會衝過來。' },
   { k: 'boss-bomb', name: '火焰大王', d: '火山口的大王，會放大炸彈。' }, { k: 'boss-blink', name: '月影大王', d: '月光古堡的大王，會瞬間移動。' },
+  { k: 'windup', name: '發條機器人', d: '直直衝，停下來上發條時最好炸。' }, { k: 'hopper', name: '驚喜盒', d: '會跳過木箱，跳起來時炸不到。' },
+  { k: 'boss-stomp', name: '發條大王', d: '玩具工廠的大王，會跳過來踩你。' },
 ];
 function achievements() {
   const st = save.st, stars = starTotal(), kills = Object.values(st.kill).reduce((a, b) => a + b, 0), seen = BOOK.filter(b => st.kill[b.k]).length;
   const clear = w => (save.stars[w * 8 + 7] || 0) > 0 ? 1 : 0;
   return [
     ['第一步', '過第一關', (save.stars[0] || 0) > 0 ? 1 : 0, 1], ['草原英雄', '打倒史萊姆大王', clear(0), 1], ['雪谷英雄', '打倒冰雪大王', clear(1), 1],
-    ['火山英雄', '打倒火焰大王', clear(2), 1], ['古堡英雄', '打倒月影大王', clear(3), 1],
-    ['星星收藏家', '拿到 30 顆星', stars, 30], ['星星大師', '拿到 96 顆星（全部三星）', stars, 96],
+    ['火山英雄', '打倒火焰大王', clear(2), 1], ['古堡英雄', '打倒月影大王', clear(3), 1], ['工廠英雄', '打倒發條大王', clear(4), 1],
+    ['星星收藏家', '拿到 30 顆星', stars, 30], ['星星大師', '拿到 96 顆星', stars, 96], ['滿天星星', '拿到 120 顆星（全部三星）', stars, C.STAGES.length * 3],
     ['怪物剋星', '打倒 100 隻怪物', kills, 100], ['拆箱達人', '炸掉 500 個木箱', st.crate, 500], ['道具迷', '撿到 100 個道具', st.item, 100],
     ['深入迷宮', '無盡迷宮過第 10 層', save.best, 10], ['天天報到', '每日挑戰連續 7 天', save.daily.streak, 7],
-    ['對戰好手', '對戰贏電腦 10 回合', st.wins, 10], ['博學多聞', '圖鑑全部解開', seen, BOOK.length],
+    ['對戰好手', '對戰贏電腦 10 回合', st.wins, 10], ['博學多聞', '圖鑑解開 11 種', seen, 11], ['圖鑑大師', '圖鑑全部解開', seen, BOOK.length],
   ];
 }
 let bookTab = 'mon';
@@ -1127,6 +1251,98 @@ function howVentFire(g, H) {
     H.ok(84, 84, (go - .3) * 3);
   });
 }
+// 玩具工廠：站在輸送帶上會被送走、炸彈放上去也會被送走
+function howBelts(row, x0, x1, dir, sp) { for (let x = x0; x <= x1; x++) drawBelt(x * ts, row * ts, [dir, 0], sp); }
+const HOW_ROOM = ['....', '....', '#.#.', '....'];
+function howBeltRide(g, H) {
+  howScene(g, H, HOW_ROOM, () => {
+    howBelts(1, 0, 3, 1, 1.1); const k = H.still ? .5 : H.p;
+    if (H.still) H.arrow(20, hc(0), 80, hc(0), {});
+    howBud(k * 2.6, 1, { fx: 1, fy: 0 });
+  }, 'toy');
+}
+function howBeltBomb(g, H) {
+  howScene(g, H, HOW_ROOM, P => {
+    howBelts(1, 0, 3, 1, 1.5);
+    const go = H.still ? .45 : H.p, bx = Math.min(2, go / .55 * 2), fire = go < .6 ? 0 : go < .85 ? 1 : Math.max(0, 1 - (go - .85) / .12), dead = go >= .62;
+    if (H.still) H.arrow(hc(0), hc(0), hc(2.4), hc(0), {});
+    if (!dead || go < .85) howMon('slime', 3, 1, { alive: !dead, deadT: (go - .62) * 1.6, inv: dead ? 1 : 0 });
+    if (go < .6) howBomb(bx, 1, .2 + go);
+    else howFlames(howCross(HOW_ROOM, 2, 1, 1), fire);
+    howBud(0, 0, { fy: 1 });
+  }, 'toy');
+}
+// 踩紅色按鈕：輸送帶倒過來
+function howBtnStep(g, H) {
+  howScene(g, H, HOW_ROOM, () => {
+    const k = H.k(.1, .55), w = howWalk([[0, 3], [1, 3]], k), on = H.still || k >= 1;
+    howBelts(1, 0, 3, 1, 1.1); drawBtn(1 * ts, 3 * ts, on);
+    howPath(H, [[-.2, 3], [.8, 3]]); howBud(w.x, w.y - (on ? .1 : 0), { fx: 1, fy: 0, moving: w.moving });
+  }, 'toy');
+}
+function howBtnFlip(g, H) {
+  howScene(g, H, HOW_ROOM, () => {
+    const back = H.still || H.p > .3; howBelts(1, 0, 3, back ? -1 : 1, 1.1); drawBtn(1 * ts, 3 * ts, true); howBud(1, 2.9, { fy: 1 });
+    const x = back ? 2.6 - (H.still ? .8 : (H.p - .3) * 2.8) : 2.2 + H.p * 1.3; howBomb(Math.max(.4, x), 1, .3);
+    if (back) H.arrow(78, hc(0), 22, hc(0), { color: '#ef4b3f', alpha: H.still ? 1 : Math.min(1, (H.p - .3) * 5) });
+  }, 'toy');
+}
+// 發條機器人：直直衝 → 撞到東西停下來上發條 → 這時候炸
+function howRobotRun(g, H) {
+  howScene(g, H, HOW_ROOM, P => {
+    const k = H.still ? .7 : Math.min(1, H.p * 1.7); drawCrate(0, 1 * ts, P, 'toy', 0);
+    howPath(H, [[3.2, 1], [1.9, 1]]); howMon('windup', 3 - k * 2, 1, { dx: -1 }); howBud(3, 3, { fy: -1 });
+  }, 'toy');
+}
+function howRobotWind(g, H) {
+  howScene(g, H, HOW_ROOM, P => {
+    drawCrate(0, 1 * ts, P, 'toy', 0); howMon('windup', 1, 1, { dx: 1, wait: 1, wind: 1 });
+    const k = H.k(.1, .45), put = H.still || H.p > .5, w = howWalk([[3, 3], [3, 1]], k), b = H.k(.55, .85);
+    if (put) howBomb(3, 1, .3); const q = b > 0 ? howWalk([[3, 1], [3, 3], [2, 3]], b) : w; howBud(q.x, q.y, { fx: q.fx, fy: q.moving ? q.fy : 1, moving: q.moving });
+  }, 'toy');
+}
+function howRobotBoom(g, H) {
+  howScene(g, H, HOW_ROOM, P => {
+    const go = H.still ? .4 : H.p, fire = H.still ? 1 : go < .15 ? 0 : go < .6 ? 1 : Math.max(0, 1 - (go - .6) / .2), dead = go >= .18, dT = H.still ? .1 : (go - .18) * .9;
+    drawCrate(0, 1 * ts, P, 'toy', 0); if (go < .15) howBomb(3, 1, .95);
+    if (!dead || dT < .4) howMon('windup', 1, 1, { dx: 1, alive: !dead, deadT: dT, wait: 1, wind: 1, inv: dead ? 1 : 0 });
+    howFlames(howCross(HOW_ROOM, 3, 1, 2), fire); howBud(2, 3, { fy: 1 }); H.ok(16, 84, (go - .35) * 3);
+  }, 'toy');
+}
+// 驚喜盒：跳起來會越過箱子、炸不到；落地了才炸得到
+function howJackHop(g, H) {
+  howScene(g, H, HOW_ROOM, P => {
+    drawCrate(1 * ts, 1 * ts, P, 'toy', 0); const t = H.still ? .5 : Math.max(0, Math.min(1, (H.p - .25) / .4)), J = { t, T: 1, x0: 0, y0: 1, x1: 2, y1: 1 };
+    if (t < 1) drawLanding({ jump: J }); howMon('hopper', t * 2, 1, { dx: 1, jump: t > 0 && t < 1 ? J : null, wait: t >= 1 ? 1 : .2 }); howBud(3, 3, { fy: -1 });
+  }, 'toy');
+}
+function howJackAir(g, H, land) {
+  howScene(g, H, HOW_ROOM, () => {
+    const go = H.still ? .4 : H.p, fire = H.still ? 1 : go < .15 ? 0 : go < .6 ? 1 : Math.max(0, 1 - (go - .6) / .2), J = { t: H.still ? .5 : .2 + go * .6, T: 1, x0: 2, y0: 1, x1: 2, y1: 1 }, dead = land && go >= .18, dT = H.still ? .1 : (go - .18) * .9;
+    if (go < .15) howBomb(0, 1, .95); howFlames(howCross(HOW_ROOM, 0, 1, 2), fire);
+    if (!dead || dT < .4) howMon('hopper', 2, 1, { dx: -1, jump: land ? null : J, wait: 1, alive: !dead, deadT: dT, inv: dead ? 1 : 0 });
+    howBud(3, 3, { fy: -1 }); if (land) H.ok(84, 16, (go - .3) * 3); else H.no(84, 16, (go - .3) * 3);
+  }, 'toy');
+}
+// 發條大王：地上出現紅圈就放炸彈、快跑；大王踩下來剛好踩到炸彈
+const HOW_WIDE = ['.....', '.....', '.....', '.....', '.....'];
+function howStompWarn(g, H) {
+  howScene(g, H, HOW_WIDE, () => {
+    const J = { t: H.still ? .45 : .1 + H.p * .55, T: 1, x0: 4, y0: 2, x1: 1, y1: 3 }, k = H.k(.35, .9), w = howWalk([[1, 3], [1, 4], [3, 4]], k);
+    drawLanding({ type: 'boss', jump: J }); if (H.still || H.p > .25) howBomb(1, 3, .2);
+    howPath(H, [[1, 3.4], [1, 4], [2.6, 4]]); howBud(w.x, w.y, { fx: w.fx, fy: w.moving ? w.fy : 1, moving: w.moving });
+    howMon('boss', 4 - 3 * J.t, 2 + J.t, { boss: 'stomp', dx: -1, hp: 3, maxHp: 3, jump: J });
+  }, 'toy');
+}
+function howStompBoom(g, H) {
+  howScene(g, H, HOW_WIDE, () => {
+    const go = H.still ? .5 : H.p, down = go > .2, fire = H.still ? .8 : go < .24 ? 0 : go < .5 ? 1 : Math.max(0, 1 - (go - .5) / .15), J = { t: .75 + go, T: 1, x0: 1, y0: 3, x1: 1, y1: 3 };
+    if (!down) { howBomb(1, 3, .8); drawLanding({ type: 'boss', jump: J }); }
+    howFlames(howCross(HOW_WIDE, 1, 3, 1), fire);
+    howMon('boss', 1, 3, { boss: 'stomp', hp: down ? 2 : 3, maxHp: 3, dx: 0, jump: down ? null : J, dizzy: down ? 1 : 0, wait: down ? 1 : 0, inv: down && go < .6 && !H.still ? 1 : 0 });
+    howBud(3, 4, { fy: -1 }); H.ok(84, 16, (go - .4) * 3);
+  }, 'toy');
+}
 // 對戰：炸彈把別人炸出局，最後還站著的人贏
 function howBattle(g, H) {
   const map = ['....', '....', '....', '....'];
@@ -1187,6 +1403,11 @@ const HOW_STRIPS = {
   item: [[howItemOut, howPickUp, howLongFire], '圖解：木箱炸開會掉出道具，走過去撿起來，火焰就變長'],
   portal: [[howPortalIn, howPortalOut], '圖解：走進粉紅色的傳送門，會從另一個粉紅色的門出來'],
   vent: [[howVentWarn, howVentFire], '圖解：地洞冒出驚嘆號就快走開，接著會噴出十字形的火'],
+  belt: [[howBeltRide, '|', howBeltBomb], '圖解：站在輸送帶上會被送走，炸彈放上去也會被送到怪物那邊'],
+  btn: [[howBtnStep, howBtnFlip], '圖解：踩紅色的按鈕，輸送帶就倒過來跑'],
+  wind: [[howRobotRun, howRobotWind, howRobotBoom], '圖解：發條機器人直直衝，撞到東西會停下來上發條，這時候放炸彈'],
+  hop: [[howJackHop, howJackAir, '|', (g, H) => howJackAir(g, H, true)], '圖解：驚喜盒會跳過箱子，跳起來時炸不到，落地了才炸得到'],
+  stomp: [[howStompWarn, howStompBoom], '圖解：發條大王跳起來時地上有紅圈，放一顆炸彈快跑開，大王就會踩到炸彈'],
   battle: [[howBattle, howWinner], '圖解：用炸彈把別人炸出局，最後還站著的人贏'],
   keys: [[howKeysWalk, howKeysBomb], '圖解：按方向鍵走路，按空白鍵放炸彈'],
   touch: [[(g, H) => howRunAway(g, H, true), howTapBomb], '圖解：在畫面左半邊滑動走路，按右下角的炸彈鈕放炸彈'],
