@@ -327,6 +327,33 @@ const MG = (() => {
     synth = null;
   }, true);
 
+  // ---------- 👻 視窗被手指關掉後，晚到的 click 不能落到底下 ----------
+  // 手指點視窗裡的按鈕（「好！」、選圖、畫廊的畫…），上面在放開時就先按了它，視窗跟著關掉（或換成別的內容）；
+  // 接著瀏覽器自己的 mousedown／mouseup／click 才到，這時手指底下已經是遊戲的工具按鈕或畫布，於是被誤按。
+  // 記下這一下手指從哪顆視窗按鈕開始：它被拿掉或藏起來以後 400ms 內，落在別處的這三種事件都吃掉。
+  // 只管手指／觸控筆（滑鼠的 click 本來就落在按鈕上）；鍵盤的 click（detail 0）不管；手指一按下新的一下就放行，連點也不會被吃。
+  let ghost = null;
+  const ghostGone = el => {
+    if (!el.isConnected || !el.getClientRects().length) return true;
+    const cs = getComputedStyle(el);
+    return cs.visibility === 'hidden' || cs.pointerEvents === 'none';
+  };
+  addEventListener('pointerdown', e => {
+    ghost = null;
+    if (e.pointerType === 'mouse') return;
+    const o = e.target.closest && e.target.closest('.mg-over');
+    if (o && !o.hidden) ghost = { el: tapTarget(e.target) || e.target, id: e.pointerId, t: 0 };
+  }, true);
+  addEventListener('pointerup', e => { if (ghost && ghost.id === e.pointerId) ghost.t = performance.now(); }, true);
+  addEventListener('pointercancel', e => { if (ghost && ghost.id === e.pointerId) ghost = null; }, true);
+  for (const type of ['mousedown', 'mouseup', 'click']) addEventListener(type, e => {
+    if (!ghost || !ghost.t || !e.isTrusted || e.detail === 0) return;
+    if (performance.now() - ghost.t > 400) { ghost = null; return; }
+    if (!ghostGone(ghost.el) || ghost.el.contains(e.target)) return;   // 視窗還在：照常
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (type === 'click') ghost = null;
+  }, true);
+
   // ---------- best scores ----------
   function best(id) { return store.get('best.' + id, null); }
   function record(id, score, lowerIsBetter = false) {
