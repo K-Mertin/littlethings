@@ -17,17 +17,19 @@ const PHY = {
   MAG: 2600, MAG_MAXUP: 480, MAG_REACH: 5, MAG_DROP: 150, MAG_OFF: 0.45,   // 磁鐵：往上吸的力、最快速度、吸幾格遠、放開時往下的速度、放開後多久不吸
   TIMER: 6,                        // 計時開關預設幾秒
   BOLT_PERIOD: 3.6, BOLT_WARN: 1.3, BOLT_HIT: 0.35,   // 閃電：多久打一次、前幾秒開始警告、打多久
+  JELLY_HI: 860, JELLY_LO: 420, JELLY_BIG: 0.82, JELLY_LATE: 0.12,   // 果凍：按住跳彈多高、沒按彈多高、大球打幾折、彈起來後多久內補按跳也算
+  BUB_UP: 100, BUB_MAX: 185, BUB_ACC: 700, BUB_HOP: 440, BUB_R: 24, BUB_BACK: 1.6,   // 泡泡：往上飄、左右最快、左右加速、按跳跳出來、半徑、破掉後幾秒再長出來
 };
 const SIZE = { n: 17, b: 29 };                 // 球的半徑（碰撞用正方形半邊長）
 const CH = { A: '#3f8cff', B: '#a46bff', C: '#2fbf71', D: '#ff8a1f' };     // 機關顏色：藍、紫、綠、橘（計時）
 const GATE = { A: '|', B: '!', C: '%' };
 const CHANS = ['A', 'B', 'C'];
-const SOLID_CH = '#BIRQ<>M';                   // 永遠是實心的格子（< > 輸送帶、M 磁鐵也是實心）
+const SOLID_CH = '#BIRQ<>MJ';                  // 永遠是實心的格子（< > 輸送帶、M 磁鐵、J 果凍也是實心）
 const CH_D = CH.D;
 const LEVELS = window.BOUNCE_LEVELS || [];
 const WORLDS = window.BOUNCE_WORLDS || [{ name: '世界', theme: 'grass', color: '#4cc35a' }];
 
-// ───────────── 主題（4 個世界） ─────────────
+// ───────────── 主題（每個世界一種） ─────────────
 const THEMES = {
   grass: {
     sky: ['#4fb0ff', '#a9dcff', '#e8f7ff'], sun: '#fff6c8', cloud: '#ffffff', cloudSh: '#d6ebff',
@@ -53,6 +55,11 @@ const THEMES = {
     sky: ['#0b1020', '#1c2740', '#3a4560'], sun: null, cloud: null,
     g: { top: '#9aa7ba', topHi: '#dfe7f2', topLo: '#5d6a80', body: '#4a5468', bodyDk: '#1f2533', bodyLt: '#66728a', edge: 'rgba(5,8,20,.45)', tuft: null, flower: null },
     brick: 'steel', water: [70, 130, 200], vignette: 0.3, metal: true, rain: true,
+  },
+  candy: {
+    sky: ['#9d8bff', '#ffb6de', '#fff1cc'], sun: '#fff3b8', cloud: '#ffffff', cloudSh: '#ffc4e2',
+    g: { top: '#fff3f8', topHi: '#ffffff', topLo: '#ff9cc6', body: '#e8ab70', bodyDk: '#7d4238', bodyLt: '#ffd39c', edge: 'rgba(110,50,40,.3)', tuft: null, flower: ['#ff5f9e', '#4fc3ff', '#ffd23d', '#6fd66b', '#b07bff'] },
+    brick: 'wafer', water: [90, 210, 235], vignette: 0.14, cake: true,
   },
 };
 
@@ -110,6 +117,9 @@ const SFX = {
   tick: () => tone(1500, 0.04, 'square', 0.035),
   timeUp: () => { tone(700, 0.12, 'square', 0.05, 500); tone(500, 0.2, 'square', 0.05, 300, 0.12); },
   clank: () => { tone(300, 0.08, 'square', 0.06, 900); tone(1200, 0.1, 'triangle', 0.05, null, 0.05); },
+  jelly: hi => tone(hi ? 190 : 150, hi ? 0.3 : 0.16, 'triangle', 0.13, hi ? 620 : 260),
+  bubIn: () => { tone(420, 0.12, 'sine', 0.1, 760); tone(760, 0.16, 'sine', 0.07, 1080, 0.08); },
+  bubPop: () => { tone(1300, 0.06, 'square', 0.05, 500); tone(700, 0.08, 'sine', 0.08, 300, 0.03); },
   thunder: () => { tone(90, 0.7, 'sawtooth', 0.09, 35); tone(2400, 0.12, 'square', 0.03, 300); },
 };
 
@@ -165,8 +175,10 @@ function buildLevel(idx, def = LEVELS[idx]) {
     // 雷雨工廠：磁鐵的吸力範圍、計時開關、閃電
     mags: [], tsw: [], bolts: [], timer: 0, timerMax: PHY.TIMER, timedGate: false, timedBridge: false,
     boltPeriod: def.boltPeriod || PHY.BOLT_PERIOD, flash: 0,
+    // 糖果樂園：泡泡（state 0 在原地等、1 破掉了、2 載著球）、果凍被踩的晃動（只影響畫面）
+    bubs: [], jig: new Map(),
   };
-  const KEEP = new Set(['#', 'B', 'I', 'R', 'Q', '^', 'v', ':', '|', '!', '%', '<', '>', 'M', '}', '{']);
+  const KEEP = new Set(['#', 'B', 'I', 'R', 'Q', '^', 'v', ':', '|', '!', '%', '<', '>', 'M', '}', '{', 'J']);
   const raw = rows.map(r => r.slice());
   for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
     const ch = rows[r][c];
@@ -191,6 +203,7 @@ function buildLevel(idx, def = LEVELS[idx]) {
       case ':': lv.crumbles.set(r * w + c, { state: 0, t: 0 }); break;
       case 'T': lv.tsw.push({ x, y, dur: 0 }); break;
       case 'z': lv.bolts.push({ c, r, x, y, off: 0, hit: false }); break;
+      case '@': lv.bubs.push({ x: x + 20, y: y + 20, state: 0, t: 0, ph: hash(c, r) * 6 }); break;
       case '}': lv.timedGate = true; break;
       case '{': lv.timedBridge = true; break;
       case 'F': lv.fans.push({ c, r, x, y, spin: 0 }); break;
@@ -260,7 +273,7 @@ function makeBall(sp) {
   return { x: sp.x, y: sp.bottom - hh, h: hh, size: sp.size, vx: 0, vy: 0, grounded: false, coyote: 0, buffer: 0,
     onPlat: null, angle: 0, sq: 0, face: 1, dead: false, deadT: 0, inWater: false, pushing: false, prevBottom: 0,
     blink: 0, groundCh: '.', launched: false, warned: null,
-    bv: 0, clung: false, inMag: false, magOff: 0, onBox: null };
+    bv: 0, clung: false, inMag: false, magOff: 0, onBox: null, bub: -1, jelT: 9, jelBv: 0 };
 }
 
 // ───────────── 碰撞工具 ─────────────
@@ -427,6 +440,7 @@ function respawn() {
   B = makeBall(L.respawn);
   L.timer = 0;
   for (const s of L.crumbles.values()) { s.state = 0; s.t = 0; }
+  for (const b of L.bubs) { b.state = 0; b.t = 0; }
 }
 function winLevel() {
   L.won = true; L.winT = 0; SFX.win();
@@ -522,6 +536,9 @@ function step(dt) {
     }
   }
 
+  // 泡泡破掉以後，過一下子在原地再長出來
+  for (const b of L.bubs) if (b.state === 1) { b.t += dt; if (b.t > PHY.BUB_BACK) { b.state = 0; b.t = 0; } }
+
   // 箱子
   for (const b of L.boxes) {
     const inW = isWater(b.x + b.w / 2, b.y + b.h / 2);
@@ -616,7 +633,55 @@ function ringsLeft() { let n = 0; for (const r of L.rings) if (!r.got) n++; retu
 function boltPhase(b) { const P = L.boltPeriod; return ((L.t + b.off) % P + P) % P; }
 function nearestBolt() { let best = null, d = 1e9; for (const b of L.bolts) { const k = Math.abs(b.x + 20 - B.x); if (k < d) { d = k; best = b; } } return d < 700 ? best : null; }
 
+// 果凍：碰到就自己彈起來。按住跳（或剛好按了跳）彈得很高，沒按只彈一點點
+function jellyUnder() {
+  if (B.groundCh === 'J') return true;
+  const c = Math.floor(B.x / T), r = Math.floor((B.y + B.h + 1) / T);
+  return r >= 0 && r < L.h && c >= 0 && c < L.w && L.grid[r][c] === 'J';
+}
+function jellyBounce(hi) {
+  B.vy = -(hi ? PHY.JELLY_HI : PHY.JELLY_LO) * (B.size === 'b' ? PHY.JELLY_BIG : 1);
+  B.launched = true; B.grounded = false; B.coyote = 0; B.sq = hi ? -0.5 : -0.25;
+  if (hi) B.buffer = 0; else { B.jelBv = B.bv; B.bv = 0; }   // 輕輕彈的時候，輸送帶給的速度就不見了（停在果凍上才不會一直往前滑）
+  if (!FAST) { SFX.jelly(hi); if (hi) puff(B.x, B.y + B.h, 7, '#b9f58a', 130); }
+}
+// 泡泡：坐在裡面會慢慢往上飄，← → 可以控制左右；按跳跳出來。碰到天花板、刺、怪獸、火都會破（只有泡泡破，球沒事）
+function popBubble(hop) {
+  const b = L.bubs[B.bub];
+  if (b) { b.state = 1; b.t = 0; }
+  B.bub = -1; B.vy = hop ? -PHY.BUB_HOP : 30; B.launched = true; B.buffer = 0; B.coyote = 0;
+  SFX.bubPop(); puff(B.x, B.y, 14, 'rgba(255,255,255,.95)', 200, 60);
+}
+function bubbleHurt() {
+  const R = PHY.BUB_R;
+  for (const s of L.spikes) if (circleRect(B.x, B.y, R, s)) return true;
+  for (const b of L.bolts) if (boltPhase(b) < PHY.BOLT_HIT && circleRect(B.x, B.y, R, { x: b.x + 8, y: b.top, w: 24, h: b.bot - b.top })) return true;
+  for (const b of L.bars) {
+    const ca = Math.cos(b.ang), sa = Math.sin(b.ang);
+    for (let i = 1; i < b.n; i++) if ((B.x - b.cx - ca * i * 15) ** 2 + (B.y - b.cy - sa * i * 15) ** 2 < (R + 6) ** 2) return true;
+  }
+  for (const e of L.enemies) if (e.alive && circleRect(B.x, B.y, R, e)) return true;
+  return false;
+}
+function stepBubble(dt) {
+  B.prevBottom = B.y + B.h; B.jelT += dt;
+  const dir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  if (dir) { B.vx += dir * PHY.BUB_ACC * dt * (B.vx * dir < 0 ? 1.6 : 1); B.face = dir; } else B.vx *= 1 - 2.2 * dt;
+  B.vx = Math.max(-PHY.BUB_MAX, Math.min(PHY.BUB_MAX, B.vx));
+  B.vy += (-PHY.BUB_UP - B.vy) * Math.min(1, dt * 4);
+  B.buffer -= dt;
+  B.grounded = false; B.onPlat = null; B.onBox = null; B.pushing = false; B.clung = false; B.inMag = false; B.bv = 0;
+  if (B.buffer > 0) { popBubble(true); return; }
+  ballMoveX(B.vx * dt);
+  ballMoveY(B.vy * dt);
+  B.angle += B.vx * dt / B.h * 0.5;
+  B.sq += (0 - B.sq) * Math.min(1, dt * 10);
+  if (B.vy === 0 || B.y < T * 1.5) popBubble(false);   // 頂到天花板（或快到畫面最上面）就破
+  triggers();
+}
+
 function stepBall(dt) {
+  if (B.bub >= 0) { stepBubble(dt); return; }
   const big = B.size === 'b';
   B.prevBottom = B.y + B.h;
   const f = waterFrac();
@@ -654,7 +719,9 @@ function stepBall(dt) {
   // 跳
   B.buffer -= dt;
   B.coyote = B.grounded ? PHY.COYOTE : B.coyote - dt;
-  if (B.buffer > 0 && B.clung) {
+  B.jelT += dt;
+  if (B.buffer > 0 && B.jelT < PHY.JELLY_LATE && B.vy < 0) { B.jelT = 9; B.bv = B.jelBv; jellyBounce(true); }   // 剛彈起來才按跳：也算按到
+  else if (B.buffer > 0 && B.clung) {
     B.vy = PHY.MAG_DROP; B.magOff = PHY.MAG_OFF; B.clung = false; B.inMag = inMag = false; B.buffer = 0; B.coyote = 0; SFX.clank();
   } else if (B.buffer > 0) {
     if (big && f > 0.12 && f < 0.85 && !B.grounded) {
@@ -686,6 +753,11 @@ function stepBall(dt) {
   ballMoveX((B.vx + B.bv) * dt);
   ballMoveY(B.vy * dt);
   if (B.grounded) B.magOff = 0;
+  if (B.grounded && jellyUnder()) {
+    const hi = keys.jump || B.buffer > 0, c = Math.floor(B.x / T);
+    B.jelT = hi ? 9 : 0; if (!FAST) L.jig.set(c, { t: L.t, k: hi ? 1 : 0.55 });
+    jellyBounce(hi);
+  }
   B.angle += (B.vx + B.bv) * dt / B.h * (B.clung ? -1 : 1);
   B.sq += (0 - B.sq) * Math.min(1, dt * 10);
   if (!FAST) {
@@ -699,6 +771,7 @@ function stepBall(dt) {
 }
 
 function triggers() {
+  if (B.bub >= 0 && bubbleHurt()) { popBubble(false); return; }
   const br = ballRect();
   // 刺
   for (const s of L.spikes) if (circleRect(B.x, B.y, B.h - 3, s)) return die();
@@ -743,7 +816,16 @@ function triggers() {
       (want === 'b' ? SFX.grow : SFX.shrink)();
       puff(B.x, B.y, 14, want === 'b' ? '#3fcf8e' : '#4a9dff', 170);
       floatText(B.x, B.y - B.h - 10, want === 'b' ? '變大！' : '變小！');
+      if (B.bub >= 0) popBubble(false);
     } else if (B.warned !== p) { B.warned = p; floatText(B.x, B.y - B.h - 10, '這裡太窄了'); SFX.no(); }
+  }
+  // 泡泡：一般大小的球坐進去；大球太重，一碰就破
+  for (let i = 0; i < L.bubs.length; i++) {
+    const b = L.bubs[i];
+    if (b.state !== 0 || (B.x - b.x) ** 2 + (B.y - b.y) ** 2 > (B.h + 15) ** 2) continue;
+    if (B.size === 'b') { b.state = 1; b.t = 0; SFX.bubPop(); puff(b.x, b.y, 14, 'rgba(255,255,255,.95)', 200, 60); continue; }
+    if (B.bub >= 0) continue;
+    b.state = 2; b.t = 0; B.bub = i; B.vx *= 0.5; B.vy = 0; B.bv = 0; B.sq = 0.4; B.buffer = 0; B.coyote = 0; B.grounded = false; SFX.bubIn();
   }
   // 圈圈、星星
   for (const r of L.rings) if (!r.got && (B.x - r.x) ** 2 + (B.y - r.y) ** 2 < (B.h + 12) ** 2) {
@@ -825,6 +907,7 @@ function drawGround(g, th, U, D, Lf, R, depth, v, rnd) {
   // 跟旁邊的格子重疊一點點，縮放時才不會出現細縫
   g.fillStyle = grd; g.fillRect(Lf ? -1.5 : 0, 0, T + (Lf ? 1.5 : 0) + (R ? 1.5 : 0), T + (D ? 1.5 : 0));
   if (th.metal) { drawMetalGround(g, P, U, D, Lf, R, depth, v); return; }
+  if (th.cake) { drawCakeGround(g, P, U, D, Lf, R, depth, v, rnd); return; }
   if (th.bricks) {
     // 城堡：石磚
     g.strokeStyle = 'rgba(40,30,70,.35)'; g.lineWidth = 1.5;
@@ -906,6 +989,41 @@ function drawMetalGround(g, P, U, D, Lf, R, depth, v) {
     }
   }
 }
+// 糖果樂園：蛋糕地面（海綿蛋糕、草莓果醬夾層、上面淋奶油和彩色糖粒）
+function drawCakeGround(g, P, U, D, Lf, R, depth, v, rnd) {
+  // 蛋糕的小氣孔
+  for (let i = 0; i < 6; i++) {
+    g.fillStyle = rnd() < 0.5 ? P.bodyDk : P.bodyLt; g.globalAlpha = 0.18 + rnd() * 0.2;
+    g.beginPath(); g.ellipse(4 + rnd() * 32, 4 + rnd() * 32, 1.4 + rnd() * 1.8, 1 + rnd() * 1.2, 0, 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+  // 夾層：一層果醬、一層奶油
+  if (depth % 2 === 0) {
+    const x0 = Lf ? -1.5 : 0, w = T + (Lf ? 1.5 : 0) + (R ? 1.5 : 0);
+    g.fillStyle = '#fff0f5'; g.fillRect(x0, 13, w, 9);
+    g.fillStyle = '#ef5b8c'; g.fillRect(x0, 18, w, 6);
+    g.beginPath(); for (let i = 0; i < 4; i++) g.arc(5 + i * 10, 24, 3 + ((i + v) % 3), 0, Math.PI); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.4)'; g.fillRect(x0, 18.5, w, 1.4);
+  }
+  if (!Lf) { g.fillStyle = P.edge; g.fillRect(0, 0, 3, T); }
+  if (!R) { g.fillStyle = P.edge; g.fillRect(T - 3, 0, 3, T); }
+  if (!D) { g.fillStyle = P.edge; g.fillRect(0, T - 4, T, 4); }
+  if (!U) {
+    const x0 = Lf ? 0 : -2, x1 = R ? T : T + 2, rl = Lf ? 0 : 9, r2 = R ? 0 : 9;
+    // 奶油往下滴（長短不一）
+    const drip = (col, dy, k) => {
+      g.fillStyle = col; rr(g, x0, -4 + dy, x1 - x0, 14, [rl, r2, 0, 0]); g.fill();
+      for (let i = 0; i < 4; i++) { const h2 = 4 + ((i * 5 + v * 3 + 2) % 4) * 3 * k; rr(g, i * 10, 6 + dy, 10, h2, [0, 0, 5, 5]); g.fill(); }
+    };
+    drip('rgba(90,30,40,.2)', 4, 1); drip(P.topLo, 2, 1); drip(P.top, -0.5, 0.8);
+    g.fillStyle = P.topHi; rr(g, x0 + (Lf ? 0 : 5), -3, x1 - x0 - (Lf ? 0 : 5) - (R ? 0 : 5), 3.2, 1.6); g.fill();
+    // 彩色糖粒
+    for (let i = 0; i < 5; i++) {
+      g.save(); g.translate(4 + i * 8 + rnd() * 4, 2 + rnd() * 6); g.rotate(rnd() * 3); g.fillStyle = P.flower[(rnd() * P.flower.length) | 0];
+      rr(g, -2.6, -1.1, 5.2, 2.2, 1.1); g.fill(); g.restore();
+    }
+  }
+}
 // 輸送帶的底座（皮帶上的箭頭會動，另外畫）
 function drawBeltBase(g, Lf, R) {
   g.fillStyle = '#2a2f3d'; g.fillRect(0, 0, T, T);
@@ -972,6 +1090,17 @@ function drawBrick(g, th, U, D, Lf, R, v, rnd) {
     g.beginPath(); g.moveTo(0, 14 + rnd() * 8); g.lineTo(18 + rnd() * 6, 18 + rnd() * 6); g.lineTo(T, 12 + rnd() * 10); g.moveTo(20, 20); g.lineTo(14 + rnd() * 10, T); g.stroke();
     g.fillStyle = 'rgba(160,140,255,.25)'; g.beginPath(); g.moveTo(2, 2); g.lineTo(16, 2); g.lineTo(2, 12); g.fill();
     if (v === 2) { g.fillStyle = '#9ff6ff'; g.globalAlpha = 0.8; g.beginPath(); g.moveTo(28, 26); g.lineTo(32, 18); g.lineTo(35, 27); g.lineTo(31, 33); g.fill(); g.globalAlpha = 1; }
+  } else if (kind === 'wafer') {
+    // 糖果樂園：威化餅（格子凹紋）
+    g.fillStyle = '#b87333'; g.fillRect(0, 0, T, T);
+    const grd = g.createLinearGradient(0, 0, 0, T); grd.addColorStop(0, '#ffd48c'); grd.addColorStop(1, '#eba656');
+    g.fillStyle = grd; g.fillRect(1, 1, T - 2, T - 2);
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) {
+      const x = 4 + c * 17, y = 4 + r * 17;
+      g.fillStyle = '#d78a3e'; rr(g, x, y, 15, 15, 3); g.fill();
+      g.fillStyle = '#f0b468'; rr(g, x + 1.5, y + 3, 13, 11.5, 2.5); g.fill();
+    }
+    if (v === 1) { g.fillStyle = 'rgba(255,95,158,.85)'; g.beginPath(); g.arc(20, 20, 4.5, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.arc(18.6, 18.4, 1.5, 0, 7); g.fill(); }
   } else if (kind === 'steel') {
     // 工廠：鋼箱（對角補強＋鉚釘）
     g.fillStyle = '#1c2130'; g.fillRect(0, 0, T, T);
@@ -1141,6 +1270,8 @@ function drawBackground(th) {
     ctx.fillStyle = '#1b1538'; ctx.fillRect(0, by(0.5) + 118, viewW, viewH);
   } else if (theme === 'factory') {
     drawFactoryBg(layer, by, t);
+  } else if (theme === 'candy') {
+    drawCandyBg(layer, by, t);
   } else {
     // 城堡剪影
     layer(0.1, 420, (x, i, y) => {
@@ -1261,6 +1392,72 @@ function drawFactoryBg(layer, by, t) {
     }
   });
   ctx.fillStyle = near; ctx.fillRect(0, by(0.55) + 119, viewW, viewH);
+}
+// 糖果樂園的背景：冰淇淋山、慢慢轉的摩天輪、薑餅屋和棒棒糖樹、近處的軟糖山丘
+function lollipop(x, y, r, h, a, b, rot) {
+  ctx.fillStyle = '#fff'; ctx.fillRect(x - 3, y - h, 6, h + 40);
+  ctx.fillStyle = 'rgba(255,120,170,.55)'; for (let k = 0; k < (h + 30) / 14; k++) ctx.fillRect(x - 3, y - h + k * 14, 6, 5);
+  const cy = y - h - r + 6;
+  ctx.fillStyle = a; ctx.beginPath(); ctx.arc(x, cy, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = b; ctx.lineWidth = r * 0.24; ctx.lineCap = 'round'; ctx.beginPath();
+  for (let i = 0; i <= 30; i++) { const an = rot + i * 0.42, q = r * 0.86 * i / 30; ctx.lineTo(x + Math.cos(an) * q, cy + Math.sin(an) * q); }
+  ctx.stroke(); ctx.lineCap = 'butt';
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.ellipse(x - r * 0.4, cy - r * 0.45, r * 0.28, r * 0.16, -0.7, 0, 7); ctx.fill();
+}
+function drawCandyBg(layer, by, t) {
+  // 遠處：冰淇淋山（淋醬＋櫻桃）
+  const ICE = [['#f7a6cf', '#ffe3f1'], ['#b9a2f2', '#efe6ff'], ['#9fdcd6', '#e9fbf6']];
+  layer(0.1, 330, (x, i, y) => {
+    const hh = 150 + hash(i, 5) * 110, [bd, cr] = ICE[((i % 3) + 3) % 3];
+    ctx.fillStyle = bd; ctx.beginPath(); ctx.moveTo(x - 210, y + 40); ctx.quadraticCurveTo(x - 90, y - hh * 0.75, x, y - hh); ctx.quadraticCurveTo(x + 90, y - hh * 0.75, x + 210, y + 40); ctx.fill();
+    ctx.fillStyle = cr; ctx.beginPath(); ctx.moveTo(x - 78, y - hh * 0.62); ctx.quadraticCurveTo(x - 30, y - hh * 0.95, x, y - hh - 4); ctx.quadraticCurveTo(x + 30, y - hh * 0.95, x + 78, y - hh * 0.62);
+    for (let k = 0; k < 4; k++) ctx.arc(x + 58 - k * 39, y - hh * 0.62, 19.5, 0, Math.PI); ctx.fill();
+    ctx.fillStyle = '#e8455f'; ctx.beginPath(); ctx.arc(x, y - hh - 12, 12, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.beginPath(); ctx.arc(x - 4, y - hh - 16, 3.5, 0, 7); ctx.fill();
+  });
+  ctx.fillStyle = '#d9a4e0'; ctx.fillRect(0, by(0.1) + 38, viewW, viewH);
+  // 摩天輪（每隔一段一座）
+  layer(0.2, 900, (x, i, y) => {
+    const cx = x + 420, R2 = 105, cy = y - 95, a0 = t * 0.18 + i;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(cx - 55, y + 70); ctx.lineTo(cx, cy); ctx.lineTo(cx + 55, y + 70); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 2; ctx.beginPath();
+    for (let k = 0; k < 8; k++) { const a = a0 + k * Math.PI / 4; ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * R2, cy + Math.sin(a) * R2); }
+    ctx.stroke();
+    ctx.strokeStyle = '#ff7fb5'; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(cx, cy, R2, 0, 7); ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, R2, 0, 7); ctx.stroke();
+    for (let k = 0; k < 8; k++) {
+      const a = a0 + k * Math.PI / 4, gx = cx + Math.cos(a) * R2, gy = cy + Math.sin(a) * R2;
+      ctx.fillStyle = ['#ffd23d', '#4fc3ff', '#8be06b', '#b07bff'][k % 4]; ctx.beginPath(); ctx.arc(gx, gy + 8, 11, 0, Math.PI); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(gx, gy + 7, 12, Math.PI, 0); ctx.fill();
+    }
+    ctx.fillStyle = '#ffd23d'; ctx.beginPath(); ctx.arc(cx, cy, 10, 0, 7); ctx.fill();
+  });
+  // 中景：薑餅屋、棒棒糖樹
+  layer(0.32, 250, (x, i, y) => {
+    ctx.fillStyle = '#f7b7d6'; ctx.beginPath(); ctx.ellipse(x, y + 66, 170, 50, 0, Math.PI, 0); ctx.fill();
+    if (hash(i, 7) < 0.42) {
+      const b = y + 26;
+      ctx.fillStyle = '#c98149'; ctx.fillRect(x - 42, b - 58, 84, 62);
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(x - 58, b - 54); ctx.lineTo(x, b - 106); ctx.lineTo(x + 58, b - 54); ctx.fill();
+      ctx.fillStyle = '#e8638f'; ctx.beginPath(); ctx.moveTo(x - 46, b - 60); ctx.lineTo(x, b - 100); ctx.lineTo(x + 46, b - 60); ctx.fill();
+      ctx.fillStyle = '#7d4a2a'; rr(ctx, x - 11, b - 32, 22, 36, [11, 11, 0, 0]); ctx.fill();
+      ctx.fillStyle = '#ffe9a0'; for (const d of [-28, 28]) { rr(ctx, x + d - 8, b - 42, 16, 16, 4); ctx.fill(); }
+      ctx.fillStyle = '#fff'; for (let k = 0; k < 8; k++) { ctx.beginPath(); ctx.arc(x - 49 + k * 14, b - 54, 6, 0, 7); ctx.fill(); }
+    } else {
+      const c2 = [['#ff8fbe', '#fff'], ['#7fd6ff', '#fff'], ['#ffd45c', '#ff9b5c'], ['#a9e67c', '#fff']][Math.floor(hash(i, 8) * 4)];
+      lollipop(x - 10, y + 24, 26 + hash(i, 9) * 10, 56 + hash(i, 10) * 34, c2[0], c2[1], i + Math.sin(t * 0.5 + i) * 0.1);
+      if (hash(i, 11) < 0.6) lollipop(x + 62, y + 34, 18, 36, '#c7a0ff', '#fff', i * 2);
+    }
+  });
+  ctx.fillStyle = '#f7b7d6'; ctx.fillRect(0, by(0.32) + 64, viewW, viewH);
+  // 近景：軟糖（撒糖霜）
+  const GUM = ['#ff86ab', '#ffb74d', '#9bdc6e', '#6fcdf2', '#bf92f5'];
+  layer(0.55, 120, (x, i, y) => {
+    const r = 26 + hash(i, 3) * 20, b = y + 112;
+    ctx.fillStyle = GUM[Math.floor(hash(i, 4) * 5)]; ctx.beginPath(); ctx.moveTo(x - r, b + 30); ctx.lineTo(x - r, b - r * 0.4); ctx.arc(x, b - r * 0.4, r, Math.PI, 0); ctx.lineTo(x + r, b + 30); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; for (let k = 0; k < 9; k++) ctx.fillRect(x - r * 0.75 + hash(i, k + 20) * r * 1.5, b - r + hash(i, k + 40) * r * 1.3, 2.2, 2.2);
+  });
+  ctx.fillStyle = '#ee9cc6'; ctx.fillRect(0, by(0.55) + 128, viewW, viewH);
 }
 function palm(x, y, s, col) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
@@ -1479,6 +1676,78 @@ function drawBoltMark(b, t) {
     ctx.restore();
   }
 }
+// ───────────── 糖果樂園的機關 ─────────────
+// 果凍：半透明、會晃；被踩的那一格附近會抖一下。連在一起的果凍中間那格有一張笑臉
+function drawJelly(x, y, c, r, mask, t) {
+  const U = mask & 1, D = mask & 2, Lf = mask & 4, R = mask & 8;
+  const isJ = cc => cc >= 0 && cc < L.w && L.grid[r][cc] === 'J';
+  const top = px => {
+    let v = Math.sin(t * 2.4 + px * 0.09) * 0.9;
+    for (const [jc, j] of L.jig) {
+      const age = t - j.t, d = Math.abs(px - (jc + 0.5) * T);
+      if (age < 0 || age > 0.9 || d > 110) continue;
+      v += Math.cos(age * 26 - d * 0.03) * Math.exp(-age * 4.5) * (1 - d / 110) * 9 * j.k;
+    }
+    return v;
+  };
+  const x1 = x + T, jl = isJ(c - 1), jr = isJ(c + 1), bot = y + T;
+  const e = 7;   // 沒有接到別的果凍的那一邊，角是圓的
+  ctx.beginPath();
+  if (U) { ctx.moveTo(x, y); ctx.lineTo(x1, y); }
+  else {
+    if (jl) ctx.moveTo(x, y + top(x)); else { ctx.moveTo(x + 1, y + e + 3); ctx.quadraticCurveTo(x + 1, y + top(x + e), x + e, y + top(x + e)); }
+    for (let i = 1; i < 8; i++) { const px = x + i * 5; if ((!jl && px < x + e) || (!jr && px > x1 - e)) continue; ctx.lineTo(px, y + top(px)); }
+    if (jr) ctx.lineTo(x1 + 0.4, y + top(x1)); else { ctx.lineTo(x1 - e, y + top(x1 - e)); ctx.quadraticCurveTo(x1 - 1, y + top(x1 - e), x1 - 1, y + e + 3); }
+  }
+  const rb = D ? 0 : 6;
+  ctx.lineTo(x1 - (jr ? -0.4 : 1), bot - (jr ? 0 : rb)); if (!jr && rb) ctx.quadraticCurveTo(x1 - 1, bot, x1 - 1 - rb, bot); else ctx.lineTo(x1 - (jr ? -0.4 : 1), bot);
+  ctx.lineTo(x + (jl ? 0 : 1 + rb), bot); if (!jl && rb) ctx.quadraticCurveTo(x + 1, bot, x + 1, bot - rb);
+  ctx.closePath();
+  const gr = ctx.createLinearGradient(0, y, 0, bot); gr.addColorStop(0, 'rgba(150,240,90,.95)'); gr.addColorStop(0.5, 'rgba(80,205,85,.9)'); gr.addColorStop(1, 'rgba(30,150,85,.95)');
+  ctx.fillStyle = gr; ctx.fill();
+  if (!U) {
+    ctx.strokeStyle = '#eaffc4'; ctx.lineWidth = 3; ctx.beginPath();
+    const a = jl ? x : x + e, b = jr ? x1 : x1 - e; for (let px = a; px <= b + 0.1; px += (b - a) / 6) ctx.lineTo(px, y + top(px) + 2); ctx.stroke();
+  }
+  if (!jl) { ctx.fillStyle = 'rgba(255,255,255,.45)'; rr(ctx, x + 5, y + 10, 4, 15, 2); ctx.fill(); }
+  if (!jr) { ctx.fillStyle = 'rgba(10,80,50,.25)'; ctx.fillRect(x1 - 4, y + 10, 3, 22); }
+  ctx.fillStyle = 'rgba(255,255,255,.4)';
+  for (let k = 0; k < 2; k++) { ctx.beginPath(); ctx.arc(x + 7 + hash(c, k + 3) * 26, y + 13 + hash(c + 5, k) * 20, 1.4 + hash(k, c) * 1.4, 0, 7); ctx.fill(); }
+  // 笑臉（畫在這一排的正中間）
+  if (U) return;
+  let a = c, b = c; while (isJ(a - 1)) a--; while (isJ(b + 1)) b++;
+  if (c !== b) return;   // 最右邊那格最後畫，臉才不會被隔壁格子蓋掉
+  const fx2 = (a + b + 1) / 2 * T, dy = top(fx2) * 0.7 + 18;
+  ctx.fillStyle = '#17633a'; for (const s of [-7, 7]) { ctx.beginPath(); ctx.ellipse(fx2 + s, y + dy, 2.3, 3, 0, 0, 7); ctx.fill(); }
+  ctx.strokeStyle = '#17633a'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(fx2, y + dy + 2.5, 4.5, 0.35, Math.PI - 0.35); ctx.stroke(); ctx.lineCap = 'butt';
+  ctx.fillStyle = 'rgba(255,120,150,.55)'; for (const s of [-13, 13]) { ctx.beginPath(); ctx.ellipse(fx2 + s, y + dy + 5, 3.2, 2, 0, 0, 7); ctx.fill(); }
+}
+// 泡泡（x, y 是中心）；up 為真時裡面畫往上的箭頭（還沒有人坐的時候，看得出會往上飄）
+function drawBubbleOrb(x, y, r, t, up) {
+  const w = 1 + Math.sin(t * 3.1) * 0.035;
+  ctx.save(); ctx.translate(x, y); ctx.scale(w, 2 - w);
+  const g = ctx.createRadialGradient(-r * 0.3, -r * 0.35, r * 0.1, 0, 0, r);
+  g.addColorStop(0, 'rgba(255,255,255,.42)'); g.addColorStop(0.6, 'rgba(190,235,255,.2)'); g.addColorStop(0.88, 'rgba(150,215,255,.42)'); g.addColorStop(1, 'rgba(255,170,225,.75)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(70,120,210,.55)'; ctx.lineWidth = 2.6; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 1.4; ctx.stroke();
+  if (up) for (let k = 0; k < 2; k++) {
+    const p = (t * 0.8 + k / 2) % 1, yy = r * 0.5 - p * r * 0.95;
+    ctx.globalAlpha = Math.sin(p * Math.PI); ctx.strokeStyle = '#3a7bdc'; ctx.lineWidth = 3.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(-6, yy + 5); ctx.lineTo(0, yy - 1); ctx.lineTo(6, yy + 5); ctx.stroke();
+  }
+  ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+  ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.beginPath(); ctx.ellipse(-r * 0.45, -r * 0.5, r * 0.24, r * 0.13, -0.8, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(-r * 0.68, -r * 0.18, r * 0.07, 0, 7); ctx.fill();
+  ctx.restore();
+}
+function drawBubbleHome(b, t) {
+  if (b.state === 0) { drawBubbleOrb(b.x, b.y + Math.sin(t * 2.2 + b.ph) * 3, 21, t + b.ph, true); return; }
+  // 出發點：地上一個小小的吹泡泡圈，看得出泡泡會再長出來
+  const k = b.state === 1 ? Math.max(0, (b.t - PHY.BUB_BACK * 0.35) / (PHY.BUB_BACK * 0.65)) : 0;
+  ctx.globalAlpha = 0.5; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.setLineDash([4, 5]); ctx.beginPath(); ctx.arc(b.x, b.y, 20, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  if (k > 0.05) drawBubbleOrb(b.x, b.y, 21 * k, t, false);
+}
 // 雨（前景）
 function drawRain(view, t, dense) {
   ctx.strokeStyle = 'rgba(190,215,255,.35)'; ctx.lineWidth = 1.3; ctx.beginPath();
@@ -1518,7 +1787,7 @@ function howKit(M, p, still) {
     // 按鍵：name = left／right／jump／restart，on = [a, b] 或 [[a, b], [c, d]]（按住的時間）；hold 為真時手旁邊畫一圈「按住」
     key(name, on, o = {}) { const rs = typeof on[0] === 'number' ? [on] : on; S.keys.push({ name, down: still ? true : rs.some(([a, b]) => p >= a && p < b), hold: o.hold, rs }); },
     mark(kind, at = 0.7) { S.marks.push({ kind, a: still ? 1 : howClamp((p - at) / 0.12) }); },
-    // 球：kf = [[p, x, b, 跳多高], …]；o.big（大球）、o.grow／o.shrink（第幾秒變大／變小）、o.die（在那一刻被刺到，冒煙）、o.hide [a, b]、o.stillAt
+    // 球：kf = [[p, x, b, 跳多高], …]；o.big（大球）、o.grow／o.shrink（第幾秒變大／變小）、o.die（在那一刻被刺到，冒煙）、o.hide [a, b]、o.stillAt、o.bubble [a, b] 或 [[a, b], …]（這段時間坐在泡泡裡）
     ball(kf, o = {}) { S.balls.push({ kf, o }); },
     poof: (x, y, at, col, inStill = true) => S.fx.push({ type: 'poof', x, y, at, col, inStill }),
     sparkle: (x, y, at) => S.fx.push({ type: 'spark', x, y, at }),
@@ -1559,6 +1828,7 @@ function howDrawBall(bl, p, still) {
   let face = 1; for (let s = q; s >= kf[0][0]; s -= 0.02) { const d = howBallAt(kf, s).dir; if (d) { face = d; break; } }
   const cx = at.x * T, cy = at.b * T - r;
   drawBall(cx, cy, r, sz === 'b', 0, at.x * T / r, face);
+  if (o.bubble && (typeof o.bubble[0] === 'number' ? [o.bubble] : o.bubble).some(([a, b]) => q >= a && q < b)) drawBubbleOrb(cx, cy, PHY.BUB_R + 2, p * HOW_P, false);
 }
 function howFx(S, e) {
   const { p, still } = S;
@@ -1824,6 +2094,7 @@ function render(dt) {
     ballShadow();
     B.blink = (B.blink + 1) % 400;
     drawBall(B.x, B.y, B.h, B.size === 'b', B.sq, B.angle, B.face, B.blink < 8 ? 0.15 : 1);
+    if (B.bub >= 0) drawBubbleOrb(B.x, B.y, PHY.BUB_R + 2, t, false);
   }
   drawLiquids(th, c0, c1, r0, r1, t);
   // 倒數：柵欄上面和球的頭上都看得到
@@ -1972,6 +2243,7 @@ function drawWorld(th, t, c0, c1, r0, r1, vis) {
       ctx.strokeStyle = '#8f5f30'; ctx.lineWidth = 1.8; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(x + 12 + sh, y + 3); ctx.lineTo(x + 18 + sh, y + 12); ctx.lineTo(x + 14 + sh, y + 20); ctx.moveTo(x + 28 + sh, y + 4); ctx.lineTo(x + 25 + sh, y + 14); ctx.stroke();
     } else if (ch === '{') drawBridge(x, y, c, r, t);
+    else if (ch === 'J') drawJelly(x, y, c, r, maskAt(c, r), t);
     else if (ch === '|' || ch === '!' || ch === '%' || ch === '}') {
       const k = ch === '|' ? 'A' : ch === '!' ? 'B' : ch === '%' ? 'C' : 'D', open = L.gateAnim[k];
       const up = r > 0 ? L.grid[r - 1][c] : '.';
@@ -2045,6 +2317,7 @@ function drawWorld(th, t, c0, c1, r0, r1, vis) {
   }
   for (const sw of L.tsw) if (vis(sw.x)) drawTimedSwitch(sw, t);
   for (const b of L.bolts) if (vis(b.x - 40, T + 80)) drawBoltMark(b, t);
+  for (const b of L.bubs) if (vis(b.x - 20)) drawBubbleHome(b, t);
   // 壓板
   for (const p of L.plates) {
     if (!vis(p.x)) continue;
@@ -2203,6 +2476,9 @@ function buildMenu() {
     box.appendChild(col);
   });
   $('totalStars').textContent = `★ ${totalStars} / ${LEVELS.length * 3}`;
+  // 關卡比較多、一個畫面放不下時（手機直拿），直接捲到現在玩到的那一關
+  const cur = box.querySelector && box.querySelector('.cur');
+  if (cur && cur.scrollIntoView && save.unlocked > 3) cur.scrollIntoView({ block: 'center' });
 }
 function goMenu() {
   state = 'menu'; paused = false; document.body.classList.remove('playing');
@@ -2301,6 +2577,7 @@ function snapshot() {
     bars: L.bars.map(b => b.ang),
     sw: { ...L.switchOn }, gs: { ...L.gateSolid }, checks: L.checks.map(c => c.on), respawn: { ...L.respawn },
     t: L.t, won: L.won, deaths: L.deaths, timer: L.timer, timerMax: L.timerMax, bolts: L.bolts.map(b => b.hit),
+    bubs: L.bubs.map(b => [b.state, b.t]),
   };
 }
 function restore(s) {
@@ -2314,6 +2591,7 @@ function restore(s) {
   L.switchOn = { ...s.sw }; L.gateSolid = { ...s.gs }; s.checks.forEach((o, k) => { L.checks[k].on = o; }); L.respawn = { ...s.respawn };
   L.t = s.t; L.won = s.won; L.deaths = s.deaths; L.timer = s.timer || 0; if (s.timerMax) L.timerMax = s.timerMax;
   if (s.bolts) s.bolts.forEach((h, k) => { L.bolts[k].hit = h; });
+  if (s.bubs) s.bubs.forEach(([st, t], k) => { L.bubs[k].state = st; L.bubs[k].t = t; });
 }
 window.__bounce = {
   get L() { return L; }, get B() { return B; }, get state() { return state; }, get cam() { return cam; }, keys, start: startLevel,
