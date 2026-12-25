@@ -1,14 +1,15 @@
 // 萬軍守城模擬：node siege/tools/defsim.js [policy=smart|nocls|lazy|center] [runs] [stages=1-12] [up]
-// 頭目關（19–24）：smart 會看頭目的弱點走那一邊的兵種門，nocls 不管弱點（其他和 smart 一樣）
-// 環境變數 K='{"flow":1.1}' 可以試平衡係數；GAME=1 只跑遊戲裡真正用的那個種子
+// 頭目關（19–24、27）：smart 會看頭目的弱點走那一邊的兵種門，nocls 不管弱點（其他和 smart 一樣）
+// 環境變數 K='{"flow":1.1}' 可以試平衡係數、DS='{"26":{"df":1.3},"sea":{"dockT":4}}' 試某一關的設定；GAME=1 只跑遊戲裡真正用的那個種子
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const dir = path.join(__dirname, '..', 'js');
 const ctx = { console, Math, JSON, localStorage: { getItem() { return null; }, setItem() { } } };
 vm.createContext(ctx);
 vm.runInContext(['core.js', 'levels.js', 'game.js', 'defense.js'].map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n;\n') +
-  '\n;this.api={newDefense,defStep,defLaunchGiant,defPathGain,defPickCard,DEF_K,get G(){return G}};', ctx);
+  '\n;this.api={newDefense,defStep,defLaunchGiant,defPathGain,defPickCard,DEF_K,DSTAGES,SEA,get G(){return G}};', ctx);
 const A = ctx.api;
 if (process.env.K) Object.assign(A.DEF_K, JSON.parse(process.env.K));
+if (process.env.DS) { const d = JSON.parse(process.env.DS); for (const k in d) Object.assign(k === 'sea' ? A.SEA : A.DSTAGES[k - 1], d[k]); }
 const policy = process.argv[2] || 'smart', runs = +(process.argv[3] || 5);
 const [s0, s1] = (process.argv[4] || '1-12').split('-').map(Number);
 const upL = +(process.argv[5] || 0);
@@ -31,12 +32,13 @@ for (let s = s0; s <= s1; s++) {
       thinkT -= 1 / 60;
       if (thinkT <= 0) {
         thinkT = policy === 'lazy' ? 1.6 : 0.3;
-        const gates = G.objs.filter(o => o.t === 'gate' || o.t === 'dgap');
+        const gates = G.objs.filter(o => o.t === 'gate' || o.t === 'dgap' || o.t === 'dtrench');
         let best = -1, bx = 0;
         // 有怪物快到城了就過去擋
         let ex = null, ez = 1e9;
         for (const e of G.objs) if (e.t === 'en' && !e.dead && e.z < (policy === 'lazy' ? 7 : 12) && e.z < ez) { ez = e.z; ex = e.x; }
         const bombs = G.objs.filter(o => o.t === 'lob' && o.def);
+        const whirls = G.objs.filter(o => o.t === 'dwhirl'), tent = G.boss && G.boss.tent && G.boss.tent.t > 0 ? G.boss.tent : null;   // 海底：漩渦、觸手
         for (let x = -3.6; x <= 3.61; x += 0.3) {
           let v = A.defPathGain(gates, x, G.t + 1.5);
           if (G.objs.some(o => o.t === 'dwall' && Math.abs(x - o.x) < o.w)) v *= 0.4;
@@ -49,6 +51,7 @@ for (let s = s0; s <= s1; s++) {
           }
           if (ex != null) v = (v + 1) / (1 + Math.abs(x - ex) * (policy === 'lazy' ? 0.8 : 1.5));
           if (policy === 'smart' || policy === 'nocls') for (const b of bombs) if (Math.abs(b.tx - x) < b.rad + 0.3) v *= 0.5;
+          if (policy === 'smart' || policy === 'nocls') { for (const w of whirls) if (Math.abs(w.x - x) < w.r * 0.8) v *= 0.4; if (tent && Math.abs(x - tent.x) < 1.9) v *= 0.3; }
           if ((policy === 'smart' || policy === 'nocls') && G.gust && G.gust.warn <= 0) v = A.defPathGain(gates, x + G.gust.dir * 1.2, G.t + 1.5) > 0 ? v : v * 0.3;   // 強風時往上風處偏一點
           if (v > best) { best = v; bx = x; }
         }
