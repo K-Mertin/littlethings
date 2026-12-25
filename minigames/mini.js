@@ -407,11 +407,23 @@ const MG = (() => {
   function praise(level = 1) { if (HERO === 'niu' && level >= 3 && Math.random() < 0.3) return 'Moo! 🐮'; return PRAISE[Math.max(0, Math.min(PRAISE.length - 1, level - 1))]; }
   const WORDS = { perfect: 'Perfect! 🌟', great: 'Great! ✨', good: 'Good! 👍', miss: 'Miss 💨', oops: 'Oops! 🙈', tryAgain: 'Try again! 🔁', yes: 'Yes! ✅', no: 'No ❌', combo: n => `Combo ×${n} 🔥`, chain: n => `Chain ×${n} ⚡`, bonus: n => `+${n} ⭐`, levelUp: 'Level up! 🚀', clear: 'Clear! 🎉', wait: 'Wait… ⏳', full: 'Full! 🈵', hint: '💡', stuck: 'No moves 🔄' };
 
+  // 上面那條（不算 iPhone 瀏海的安全區）正中間：要放進去的 el 的 top 要設多少（沒有上面那條就是 null）
+  // sized = 先套上放在上面那條時的樣式再量高度
+  function barMid(el, sized) {
+    const bar = document.querySelector('.mg-bar'); if (!bar) return null;
+    if (sized) el.classList.add('mg-stamp-bar');
+    const r = bar.getBoundingClientRect(), pt = parseFloat(getComputedStyle(bar).paddingTop) || 0, h = el.offsetHeight;
+    return Math.round(r.top + pt + (r.height - pt - h) / 2);
+  }
   // ---------- toast ----------
   let toastEl, toastT;
   function toast(text, ms = 1200) {
     if (!toastEl) { toastEl = document.createElement('div'); toastEl.className = 'mg-toast'; document.body.append(toastEl); }
-    toastEl.textContent = heroText(text); toastEl.classList.add('on');
+    toastEl.textContent = heroText(text);
+    // 開始／過關視窗開著時：小提示放進上面那條（不要蓋住視窗的標題）；遊戲中照舊在上面那條下面
+    const bt = panelOpen() && barMid(toastEl);
+    toastEl.style.top = bt == null ? '' : bt + 'px';
+    toastEl.classList.add('on');
     clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), ms);
   }
 
@@ -805,7 +817,17 @@ const MG = (() => {
     const log = store.get('stampLog', []); log.unshift({ g: id, t: Date.now(), k: fresh.length }); store.set('stampLog', log.slice(0, 30));
     setTimeout(() => {
       if (!stampEl) { stampEl = document.createElement('div'); stampEl.className = 'mg-stamp'; stampEl.setAttribute('aria-live', 'polite'); document.body.append(stampEl); }
-      stampEl.innerHTML = `<b>🎟️</b><span>New! +${fresh.length}</span><small>${n}</small>`;
+      const full = `<b>🎟️</b><span>New! +${fresh.length}</span><small>${n}</small>`;
+      stampEl.innerHTML = full;
+      // 印章蓋在上面那條的遊戲名字上（小小的、斜斜的），不會蓋住遊戲右上角的計分、或說明視窗的標題和圖；
+      // 名字的位置太窄（手機直拿）就先拿掉總數、再拿掉「New!」，盡量不蓋到旁邊的計分
+      const h1 = document.querySelector('.mg-bar h1'), top = h1 && barMid(stampEl, true);
+      stampEl.classList.toggle('mg-stamp-bar', top != null);
+      if (top != null) {
+        const hr = h1.getBoundingClientRect(), room = hr.width + 12;
+        for (const v of [`<b>🎟️</b><span>New! +${fresh.length}</span>`, `<b>🎟️</b><span>+${fresh.length}</span>`]) { if (stampEl.offsetWidth <= room) break; stampEl.innerHTML = v; }
+        stampEl.style.top = barMid(stampEl, true) + 'px'; stampEl.style.left = Math.max(4, Math.round(hr.left) - 4) + 'px';
+      } else stampEl.style.top = stampEl.style.left = '';
       stampEl.classList.remove('on'); void stampEl.offsetWidth; stampEl.classList.add('on');
       bell(1319, 0.25, 0.05); bell(1760, 0.35, 0.05, 0.09);
       clearTimeout(stampT); stampT = setTimeout(() => stampEl.classList.remove('on'), 2200);
