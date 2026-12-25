@@ -333,7 +333,7 @@ function scene(th, w, h) {
   g.push(`<rect width="${w}" height="${h}" fill="url(#vig)"/>`);
   return SV(`0 0 ${Math.round(w)} ${Math.round(h)}`, DEFS + g.join(''), ' preserveAspectRatio="none"');
 }
-const THEME = L => L.th ? L.th : L.ride ? 'fair' : L.how === 'eat' || L.how === 'home' ? 'forest' : L.how === 'sound' ? 'stage' : L.how === 'half' ? 'snow' : L.how === 'num' || L.how === 'shape' ? 'play' : L.how === 'shadow' ? 'night' : L.how === 'mama' ? 'farm' :
+const THEME = L => L.th ? L.th : L.ride ? 'fair' : L.how === 'color' ? 'rainbow' : L.how === 'eat' || L.how === 'home' ? 'forest' : L.how === 'sound' ? 'stage' : L.how === 'half' ? 'snow' : L.how === 'num' || L.how === 'shape' ? 'play' : L.how === 'shadow' ? 'night' : L.how === 'mama' ? 'farm' :
   ({ animals: 'meadow', cars: 'town', food: 'picnic', ocean: 'sea', dino: 'jungle', mix: 'rainbow' })[L.set] || 'meadow';
 let sceneKey = '';
 function paintScene(th) {
@@ -832,26 +832,54 @@ const svg = (inner, cls = '') => `<svg class="pic ${cls}" viewBox="0 0 100 100" 
 const SHAPE_EYES = { circle: 50, square: 50, tri: 62, star: 52, heart: 46, diamond: 50 };
 // lighten (k > 0) or darken (k < 0) a #rrggbb colour
 function shade(hex, k) { const n = parseInt(hex.slice(1), 16), f = v => Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)); return '#' + [16, 8, 0].map(s => f((n >> s) & 255).toString(16).padStart(2, '0')).join(''); }
+// 🔢 一張數字牌和一張點點牌（圖解也用同一張圖）
+function numPic(v) {
+  const c = NUMC[v - 1], d = shade(c, -0.38);
+  const fs = v > 9 ? 64 : 84, ty = v > 9 ? 73 : 80;
+  return picHTML('N' + v, [`<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(c, 0.5)}"/><stop offset=".45" stop-color="${c}"/><stop offset="1" stop-color="${shade(c, -0.16)}"/></linearGradient></defs>` +
+      `<g font-family="Arial Rounded MT Bold,Nunito,system-ui,sans-serif" font-weight="900" font-size="${fs}" text-anchor="middle" stroke-linejoin="round"><text x="50" y="${ty + 5}" fill="${d}" stroke="${d}" stroke-width="5" opacity=".32">${v}</text><text x="50" y="${ty}" fill="${d}" stroke="${d}" stroke-width="5">${v}</text><text x="50" y="${ty}" fill="url(#g)">${v}</text></g>` +
+      `<path d="M${v > 9 ? 22 : 36} 28q${v > 9 ? 10 : 8}-9 ${v > 9 ? 20 : 16}-8" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round" opacity=".6"/>`]);
+}
+function dotsPic(v) {
+  const c = NUMC[v - 1], d = shade(c, -0.38), r = v > 9 ? 7 : v > 6 ? 8 : 9.5;
+    // glossy candy dots, each with its own little shadow and shine
+  return picHTML('ND' + v, [`<defs><radialGradient id="cd${v}" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="${shade(c, 0.6)}"/><stop offset=".45" stop-color="${c}"/><stop offset="1" stop-color="${shade(c, -0.25)}"/></radialGradient></defs>` +
+      DOTS[v].map(([a, b]) => `<ellipse cx="${a + 1}" cy="${b + r * 0.9}" rx="${r * 0.9}" ry="${r * 0.3}" fill="#5a3a10" opacity=".18"/><circle cx="${a}" cy="${b}" r="${r}" fill="url(#cd${v})" stroke="${d}" stroke-width="1.4"/><ellipse cx="${r1(a - r * 0.32)}" cy="${r1(b - r * 0.38)}" rx="${r1(r * 0.34)}" ry="${r1(r * 0.2)}" fill="#fff" opacity=".85" transform="rotate(-30 ${r1(a - r * 0.32)} ${r1(b - r * 0.38)})"/>`).join('')], 'dots');
+}
+// 🔷 形狀和顏色的牌
+function shapePic(sh, cn) {
+  const c = SHC[cn], d = shade(c, -0.4), ey = SHAPE_EYES[sh];
+  return picHTML('S' + sh + cn, twice(() => `<defs>${GR('g1', c)}<clipPath id="sc">${SHAPES[sh]}</clipPath></defs>${GSH(30)}<g fill="url(#g1)" stroke="${d}" stroke-width="3.2" stroke-linejoin="round">${SHAPES[sh]}</g>` +
+        `<g clip-path="url(#sc)"><ellipse cx="72" cy="80" rx="40" ry="22" fill="${d}" opacity=".18"/><ellipse cx="34" cy="30" rx="16" ry="8" fill="#fff" opacity=".55" transform="rotate(-35 34 30)"/></g>${faceS(50, ey, 0.95, 1)}`));
+}
+// 🎨 找顏色：一張是東西，另一張是一團和它一樣顏色的顏料（顏料也有笑臉）
+const PAINT = { red: '#f2463c', orange: '#ff8a2a', yellow: '#ffd23a', green: '#4cb84a', blue: '#3d7bff', purple: '#9a5cff', pink: '#ff8ab8', brown: '#9a6a3c' };
+// 每種顏色可以出現的東西（都是遊戲裡畫好的圖，顏色一看就知道）
+const PAINT_OF = { red: ['F:apple', 'C:car', 'C:fire', 'O:crab', 'F:strawberry'], orange: ['F:carrot', 'O:clown', 'A:fox', 'D:stego'], yellow: ['F:banana', 'C:bus', 'A:chick', 'F:corn'],
+  green: ['C:tractor', 'D:rex', 'A:frog'], blue: ['C:police', 'O:whale', 'O:tang'], purple: ['F:grapes', 'O:squid'], pink: ['A:pig', 'O:pinky', 'D:para'], brown: ['A:bear', 'A:monkey', 'F:cookie'] };
+function splatD() {
+  // 一團圓圓的顏料：九個鼓起來的邊，下面滴兩滴
+  const R = [40, 36, 42, 37, 41, 35, 39, 43, 36], n = R.length, P = (a, r) => `${r1(50 + Math.cos(a) * r)} ${r1(48 + Math.sin(a) * r * 0.92)}`;
+  let d = `M${P(-Math.PI / 2, 27)}`;
+  for (let i = 0; i < n; i++) { const a0 = -Math.PI / 2 + i / n * Math.PI * 2, a1 = a0 + Math.PI * 2 / n; d += `Q${P((a0 + a1) / 2, R[i])} ${P(a1, 27)}`; }
+  return d + 'Z';
+}
+const paintPic = cn => picHTML('PT:' + cn, twice(() => { const c = PAINT[cn]; return GSH(30) + BD(`<path d="${splatD()}"/><path d="M36 70V84a5 5 0 0 0 10 0V68ZM58 72V79a4 4 0 0 0 8 0V70Z"/><circle cx="85" cy="24" r="5"/><circle cx="16" cy="70" r="4"/><circle cx="80" cy="80" r="3.4"/>`, c) +
+  SHN(34, 30, 9, 4.4, -30, 0.6) + faceS(50, 48, 1, 1); }), 'paint');
+// 🔍 放大鏡牌：配好這一對，所有蓋著的牌會翻開給你看一下下
+const magPic = () => picHTML('MAG', twice(() => GSH(26) + `<path d="M62 64L84 88" stroke="#8a4a1c" stroke-width="13" stroke-linecap="round"/><path d="M62 64L84 88" stroke="#c9782a" stroke-width="8" stroke-linecap="round"/><path d="M70 74l6 7" stroke="#ffd29a" stroke-width="2.4" stroke-linecap="round"/>` +
+  `<circle cx="44" cy="44" r="31" fill="#ffd23f" stroke="#a8740a" stroke-width="3"/><circle cx="44" cy="44" r="23" fill="#dff4ff" stroke="#e8a81a" stroke-width="2.4"/><path d="M28 36Q32 24 44 22" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".9"/>` + faceS(44, 46, 0.75, 1)), 'mag');
 // one "kind" of thing to find: a list of faces that all belong together (k faces for a pair / triple)
 function groups(L) {
   const n = L.n, k = L.k || 2;
   if (L.how === 'num') return MG.shuffle([...Array(10)].map((_, i) => i + 1)).slice(0, n).map(v => {
-    const c = NUMC[v - 1], d = shade(c, -0.38), r = v > 9 ? 7 : v > 6 ? 8 : 9.5;
-    const fs = v > 9 ? 64 : 84, ty = v > 9 ? 73 : 80;
-    const num = picHTML('N' + v, [`<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${shade(c, 0.5)}"/><stop offset=".45" stop-color="${c}"/><stop offset="1" stop-color="${shade(c, -0.16)}"/></linearGradient></defs>` +
-      `<g font-family="Arial Rounded MT Bold,Nunito,system-ui,sans-serif" font-weight="900" font-size="${fs}" text-anchor="middle" stroke-linejoin="round"><text x="50" y="${ty + 5}" fill="${d}" stroke="${d}" stroke-width="5" opacity=".32">${v}</text><text x="50" y="${ty}" fill="${d}" stroke="${d}" stroke-width="5">${v}</text><text x="50" y="${ty}" fill="url(#g)">${v}</text></g>` +
-      `<path d="M${v > 9 ? 22 : 36} 28q${v > 9 ? 10 : 8}-9 ${v > 9 ? 20 : 16}-8" stroke="#fff" stroke-width="3.4" fill="none" stroke-linecap="round" opacity=".6"/>`]);
-    // glossy candy dots, each with its own little shadow and shine
-    const dots = picHTML('ND' + v, [`<defs><radialGradient id="cd${v}" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="${shade(c, 0.6)}"/><stop offset=".45" stop-color="${c}"/><stop offset="1" stop-color="${shade(c, -0.25)}"/></radialGradient></defs>` +
-      DOTS[v].map(([a, b]) => `<ellipse cx="${a + 1}" cy="${b + r * 0.9}" rx="${r * 0.9}" ry="${r * 0.3}" fill="#5a3a10" opacity=".18"/><circle cx="${a}" cy="${b}" r="${r}" fill="url(#cd${v})" stroke="${d}" stroke-width="1.4"/><ellipse cx="${r1(a - r * 0.32)}" cy="${r1(b - r * 0.38)}" rx="${r1(r * 0.34)}" ry="${r1(r * 0.2)}" fill="#fff" opacity=".85" transform="rotate(-30 ${r1(a - r * 0.32)} ${r1(b - r * 0.38)})"/>`).join('')], 'dots');
+    const num = numPic(v), dots = dotsPic(v);
     return { key: 'n' + v, faces: k === 3 ? [num, dots, dots] : [num, dots], label: String(v) };
   });
   if (L.how === 'shape') {
     const all = []; for (const sh in SHAPES) for (const cn in SHC) all.push([sh, cn]);
     return MG.shuffle(all).slice(0, n).map(([sh, cn]) => {
-      const c = SHC[cn], d = shade(c, -0.4), ey = SHAPE_EYES[sh];
-      const f = picHTML('S' + sh + cn, twice(() => `<defs>${GR('g1', c)}<clipPath id="sc">${SHAPES[sh]}</clipPath></defs>${GSH(30)}<g fill="url(#g1)" stroke="${d}" stroke-width="3.2" stroke-linejoin="round">${SHAPES[sh]}</g>` +
-        `<g clip-path="url(#sc)"><ellipse cx="72" cy="80" rx="40" ry="22" fill="${d}" opacity=".18"/><ellipse cx="34" cy="30" rx="16" ry="8" fill="#fff" opacity=".55" transform="rotate(-35 34 30)"/></g>${faceS(50, ey, 0.95, 1)}`));
+      const f = shapePic(sh, cn);
       return { key: sh + cn, faces: Array(k).fill(f), label: sh + ' ' + cn };
     });
   }
@@ -863,9 +891,17 @@ function groups(L) {
     return out;
   }
   const freshA = (list, avoid) => { const r = MG.shuffle(list.filter(a => !avoid || !avoid.has(a))); return r.length ? r : MG.shuffle([...list]); };
-  if (L.how === 'eat') return freshA(Object.keys(EAT), L.avoid).slice(0, n).map(a => { if (L.avoid) L.avoid.add(a); return { key: 'eat' + a, faces: [aniPic(a), EATP[a] ? pic(EATP[a], 'food') : `<span class="food">${EAT[a]}</span>`], label: ANI[a].em + EAT[a], album: aniPic(a) }; });
+  if (L.how === 'eat') return freshA(Object.keys(EAT), L.avoid).slice(0, n).map(a => { if (L.avoid) { L.avoid.add(a); if (EATP[a]) L.avoid.add(EATP[a]); } return { key: 'eat' + a, faces: [aniPic(a), EATP[a] ? pic(EATP[a], 'food') : `<span class="food">${EAT[a]}</span>`], label: ANI[a].em + EAT[a], album: aniPic(a) }; });
   if (L.how === 'home') return freshA(HOMEK, L.avoid).slice(0, n).map(a => { if (L.avoid) L.avoid.add(a); return { key: 'home' + a, faces: [aniPic(a), homePic(a)], label: ANI[a].em + '🏠', album: aniPic(a) }; });
   if (L.how === 'half') return freshA(ANIK, L.avoid).slice(0, n).map(a => { if (L.avoid) L.avoid.add(a); return { key: 'half' + a, faces: [halfPic(a, 0), halfPic(a, 1)], label: ANI[a].em, album: aniPic(a) }; });
+  if (L.how === 'color') {
+    // 🎨 每種顏色挑一樣東西（大結局裡不會和別的牌用到同一隻動物、同一樣食物）
+    const ok = t => !L.avoid || !L.avoid.has(t.startsWith('A:') ? t.slice(2) : t);
+    return MG.shuffle(Object.keys(PAINT).filter(cn => PAINT_OF[cn].some(ok))).slice(0, n).map(cn => {
+      const t = MG.pick(PAINT_OF[cn].filter(ok)); if (L.avoid) L.avoid.add(t.startsWith('A:') ? t.slice(2) : t);
+      return { key: 'col' + cn, faces: [pic(t), paintPic(cn)], label: emOf(t) + '🎨', album: pic(t) };
+    });
+  }
   if (L.how === 'sound') return MG.shuffle([...SOUNDS.keys()]).slice(0, n).map(i => ({ key: 'snd' + i, faces: [sndFace(i), sndFace(i)], label: '🎵', album: sndReveal(i), snd: i }));
   if (L.how === 'mama') return MG.shuffle(ANIK.filter(a => a !== 'chick')).slice(0, n).map(a => ({ key: 'mama' + a, faces: [aniPic(a), babyPic(a)], label: ANI[a].em }));
   // drawn pictures first; a set only falls back to emoji when a board needs more kinds than have been drawn
@@ -915,6 +951,15 @@ const LEVELS = [
   { how: 'half', n: 8, shuf: 1, name: '✂️ 會換位置的半張圖' },
   { how: 'combo', parts: ['eat', 'home', 'half'], n: 10, ride: 1, th: 'fair', name: '🏆 大結局：好朋友旋轉木馬' },
   { how: 'combo', parts: ['eat', 'half', 'sound', 'num', 'shadow', 'home'], n: 14, ride: 1, th: 'rainbow', name: '🏆 大結局：記憶大師' },
+  // ---- 41–48：🎨 找顏色、🔍 放大鏡牌（接在後面，舊關卡的編號和紀錄都不變） ----
+  { how: 'color', n: 5, name: '🎨 找顏色' },
+  { set: 'animals', n: 7, mag: 1, name: '🔍 放大鏡牌' },
+  { how: 'color', n: 6, name: '🎨 找顏色' },
+  { set: 'ocean', n: 9, mag: 1, name: '🔍 放大鏡牌（大）' },
+  { how: 'color', n: 8, peek: 1, name: '🎨 先偷看顏色' },
+  { set: 'dino', n: 8, shuf: 1, mag: 1, name: '🔍 會換位置的放大鏡' },
+  { how: 'color', n: 7, mag: 1, name: '🎨 顏色和放大鏡' },
+  { how: 'combo', parts: ['eat', 'home', 'half', 'color'], n: 12, mag: 1, th: 'rainbow', name: '🏆 彩虹大派對' },
 ];
 const NEWS = {
   peek: ['👀 先偷看一下', '一開始所有的牌會翻開一下下，<b>趁這個時候記住</b>它們在哪裡，然後牌會蓋起來喔！'],
@@ -929,9 +974,11 @@ const NEWS = {
   half: ['✂️ 拼半張圖', '每張牌只有<b>半張圖</b>！找到<b>左邊一半 ◀ 和右邊一半 ▶</b>拼起來是同一隻動物，就配對成功。'],
   ride: ['🎠 旋轉木馬', '每翻完一次，有<b>一整排的牌會轉一格</b>（最後一張跑到最前面）。眼睛跟著牌走，記住它們跑去哪裡！'],
   triple: ['🍀 三張一樣', '這次每種圖有<b>三張</b>！要連續翻出三張一樣的才算成功，翻到不一樣的就重來。'],
+  color: ['🎨 找顏色', '一張是東西，另一張是<b>一團顏料</b>。把東西和<b>跟它一樣顏色</b>的顏料配在一起！紅紅的蘋果 🍎 配紅色、黃黃的香蕉 🍌 配黃色。'],
+  mag: ['🔍 放大鏡牌', '牌裡面藏著<b>兩張放大鏡</b>！把它們配成一對，所有蓋著的牌會<b>翻開一下下</b>給你看，趁機記住它們在哪裡！'],
 };
-const flagsOf = L => [L.peek && 'peek', ...(L.how === 'combo' ? L.parts : [L.how]), L.shuf && 'shuf', L.ride && 'ride', L.k === 3 && 'triple'].filter(f => f && NEWS[f]);
-const lvShort = n => { const L = LEVELS[n - 1]; return `${n}${L.how === 'combo' ? '🏆' : L.ride ? '🎠' : L.how === 'eat' ? '🥕' : L.how === 'home' ? '🏠' : L.how === 'sound' ? '🎵' : L.how === 'half' ? '✂️' : L.k === 3 ? '🍀' : L.shuf ? '🔀' : L.peek ? '👀' : L.how === 'num' ? '🔢' : L.how === 'shadow' ? '🌑' : L.how === 'mama' ? '🍼' : L.how === 'shape' ? '🔷' : n === 30 ? '🌈' : ''}`; };
+const flagsOf = L => [L.peek && 'peek', ...(L.how === 'combo' ? L.parts : [L.how]), L.shuf && 'shuf', L.ride && 'ride', L.k === 3 && 'triple', L.mag && 'mag'].filter(f => f && NEWS[f]);
+const lvShort = n => { const L = LEVELS[n - 1]; return `${n}${L.how === 'combo' ? '🏆' : L.ride ? '🎠' : L.mag ? '🔍' : L.how === 'color' ? '🎨' : L.how === 'eat' ? '🥕' : L.how === 'home' ? '🏠' : L.how === 'sound' ? '🎵' : L.how === 'half' ? '✂️' : L.k === 3 ? '🍀' : L.shuf ? '🔀' : L.peek ? '👀' : L.how === 'num' ? '🔢' : L.how === 'shadow' ? '🌑' : L.how === 'mama' ? '🍼' : L.how === 'shape' ? '🔷' : n === 30 ? '🌈' : ''}`; };
 const recKey = n => LEVELS[n - 1].rec ? 'memory.' + LEVELS[n - 1].rec : 'memory.L' + n;
 const movesKey = n => LEVELS[n - 1].rec ? 'memory.moves.' + LEVELS[n - 1].rec : 'memory.moves.L' + n;
 
@@ -940,6 +987,10 @@ const slotsEl = document.getElementById('slots'), albumEl = document.getElementB
 const thStyle = document.createElement('style'); document.head.append(thStyle);
 let level = 1, L = LEVELS[0], K = 2, groupsN = 6, cards = [], open = [], moves = 0, matched = 0, time = 0, state = 'ready', lock = false, streak = 0, lastWord = '', peekT = 0, swaps = 0;
 let rides = 0, gridCols = 2, curTh = '', slotEls = [], slotOf = {}, albumN = 0;
+// gen：每發一次牌就加一，上一局還沒跑完的計時器（翻回去、換位置、旋轉木馬、飛進貼紙本）看到不一樣就不做
+let gen = 0;
+// 等 ☰ 暫停選單關起來再做（不在選單後面偷偷換位置）；換了一局就不做
+function whenFree(fn, g0) { const run = () => { if (gen !== g0) return; if (MG.panelOpen()) { setTimeout(run, 200); return; } fn(); }; run(); }
 
 function layout() {
   document.body.classList.toggle('land', innerWidth > innerHeight * 1.05);
@@ -1054,7 +1105,9 @@ function toAlbum(grp, html) {
 
 function deal(lv) {
   level = lv; L = LEVELS[lv - 1]; K = L.k || 2; groupsN = L.n;
-  usedPics.clear(); const gs = groups(L); groupsN = gs.length;
+  gen++; usedPics.clear(); const gs = groups(L);
+  if (L.mag) gs.push({ key: 'mag', faces: Array(K).fill(magPic()), label: '🔍', album: magPic() });   // 🔍 一對放大鏡牌
+  groupsN = gs.length;
   const th = THEME(L);
   if (th !== curTh) { curTh = th; thStyle.textContent = themeStyle(th); critters(th); }
   board.innerHTML = ''; board.dataset.th = th; paintScene(th);
@@ -1081,7 +1134,7 @@ function hud() { MG.stat('level', `第 ${level} 關`); MG.stat('moves', `${moves
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 function flip(c) {
-  if (state !== 'play' || lock || c.up || c.done) return;
+  if (state !== 'play' || lock || c.up || c.done || MG.panelOpen()) return;   // 選單或說明開著時（鍵盤 Enter 也一樣）不翻牌
   c.up = true; c.el.classList.remove('dn'); c.el.classList.add('up'); c.el.setAttribute('aria-label', c.label);
   hero.idle = 0; lookAt(c.el);
   const sn = c.el.querySelector('.snd');
@@ -1091,34 +1144,46 @@ function flip(c) {
   const same = open.every(q => q.face === open[0].face);
   if (same && open.length < K) { if (open.length >= 2) { MG.sfx('good'); word(open[0].el, c.el, '✨ 2/3'); } return; }
   moves++; hud();
+  const g0 = gen;
   if (same) {
     const grp = open; grp.forEach(q => q.done = true); open = []; streak++;
     const st = streak, last = matched + 1 === groupsN, alb = grp[0].album;
     setTimeout(() => {
+      if (gen !== g0) return;
       grp.forEach(q => { q.el.classList.add('done'); sparks(q.el); if (q.snd != null) q.el.querySelector('.f').innerHTML = alb; });
       // layered match sound: rises with the streak of pairs found in a row
       MG.sfx('match', st); if (st >= 2) MG.sfx('combo', st); else MG.sfx('sparkle');
       const wd = last ? MG.WORDS.clear : st >= 2 ? MG.WORDS.combo(st) : MG.praise(1 + (matched % 3));
       word(grp[0].el, grp[grp.length - 1].el, wd);
       heroSay(st >= 3 ? 'wink' : 'love', st >= 2 ? `🔥 ×${st}` : MG.pick(['Yay! 💖', 'Yes! ✨', 'Got it! ⭐']), 1.2); hero.jump = 1;
-      setTimeout(() => toAlbum(grp, alb), 420);
+      setTimeout(() => { if (gen === g0) toAlbum(grp, alb); }, 420);
     }, 180);
     matched++; updateAlbumHead();
     if (matched === groupsN) win();
-    else if (L.ride) { lock = true; setTimeout(() => { if (state === 'play') rideStep(() => { lock = false; }); else lock = false; }, 1250); }
+    else if (grp[0].face === 'mag') { lock = true; setTimeout(() => whenFree(magPeek, g0), 900); }
+    else if (L.ride) { lock = true; setTimeout(() => whenFree(() => { if (state === 'play') rideStep(() => { lock = false; }); else lock = false; }, g0), 1250); }
   } else {
     lock = true; streak = 0;
     const grp = open;
-    setTimeout(() => { grp.forEach(q => q.el.classList.add('bad')); MG.sfx('miss'); word(grp[0].el, grp[grp.length - 1].el, MG.WORDS.oops, true); heroSay('ouch', 'Hmm… 🤔', 0.9); }, 260);
-    setTimeout(() => {
+    setTimeout(() => { if (gen !== g0) return; grp.forEach(q => q.el.classList.add('bad')); MG.sfx('miss'); word(grp[0].el, grp[grp.length - 1].el, MG.WORDS.oops, true); heroSay('ouch', 'Hmm… 🤔', 0.9); }, 260);
+    setTimeout(() => whenFree(() => {
       for (const q of grp) { q.up = false; q.el.classList.remove('up', 'bad'); q.el.classList.add('dn'); q.el.setAttribute('aria-label', '蓋著的牌'); }
       open = [];
       if (state !== 'play') { lock = false; return; }
       if (L.shuf) shuffleTwo(grp[grp.length - 1]);
-      else if (L.ride) setTimeout(() => rideStep(() => { lock = false; }), 380);
+      else if (L.ride) setTimeout(() => whenFree(() => rideStep(() => { lock = false; }), g0), 380);
       else lock = false;
-    }, 850);
+    }, g0), 850);
   }
+}
+// 🔍 放大鏡配好了：還蓋著的牌全部翻開一下下（這段時間不計時），然後再蓋回去
+function magPeek() {
+  lock = false;
+  const cov = cards.filter(q => !q.up && !q.done);
+  if (state !== 'play' || !cov.length) return;
+  state = 'peek'; peekT = 1.3 + cov.length * 0.07;
+  cov.forEach(q => { q.el.classList.remove('dn'); q.el.classList.add('up'); });
+  MG.sfx('whoosh'); MG.toast('🔍 Look!', 1200); heroSay('wow', '🔍 Look!', peekT);
 }
 // 🎠 one whole row turns one step (the last card goes round to the front); rows take turns, odd rows go the other way
 function rideStep(cb) {
@@ -1137,7 +1202,7 @@ function rideStep(cb) {
     if (q === wrap) q.el.animate([{ transform: `translateX(${-dir * b.width * 0.8}px) scale(.5)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 650, easing: 'ease-out' });
     else q.el.animate([{ transform: `translate(${a.left - b.left}px,${a.top - b.top}px)` }, { transform: 'none' }], { duration: 650, easing: 'cubic-bezier(.45,0,.3,1)' });
   }
-  setTimeout(cb, 680);
+  const g0 = gen; setTimeout(() => { if (gen === g0) cb(); }, 680);
 }
 // 🔀 after a miss two covered cards slide to each other's place (slowly, so sharp eyes can follow them)
 function shuffleTwo(prefer) {
@@ -1158,7 +1223,7 @@ function shuffleTwo(prefer) {
   void board.offsetWidth;
   MG.sfx('whoosh');
   for (const q of [a, b]) { q.el.style.transition = 'transform .7s cubic-bezier(.45,0,.3,1)'; q.el.style.transform = ''; }
-  setTimeout(() => { for (const q of [a, b]) { q.el.style.transition = ''; q.el.style.zIndex = ''; } lock = false; }, 720);
+  const g0 = gen; setTimeout(() => { for (const q of [a, b]) { q.el.style.transition = ''; q.el.style.zIndex = ''; } if (gen === g0) lock = false; }, 720);
 }
 function sparks(el) {
   const r = el.getBoundingClientRect(), br = board.getBoundingClientRect();
@@ -1190,21 +1255,22 @@ function celebrate() {
   slotEls.forEach((sl, i) => setTimeout(() => { sl.classList.remove('cheer'); void sl.offsetWidth; sl.classList.add('cheer'); }, 300 + i * 70));
 }
 function win() {
-  state = 'over'; hero.win = true; heroSay('wink', 'Yay! 🎉', 4); setTimeout(celebrate, 650);
+  state = 'over'; hero.win = true; heroSay('wink', 'Yay! 🎉', 4);
+  const g0 = gen; setTimeout(() => { if (gen === g0 && state === 'over') celebrate(); }, 650);
   const rec = MG.record(recKey(level), Math.round(time * 10) / 10, true);
   const mv = MG.record(movesKey(level), moves, true);
   const done = MG.store.get('memory.done', []); if (!done.includes(level)) { done.push(level); MG.store.set('memory.done', done); }
   const lv = level;
   setTimeout(() => {
-    if (state !== 'over' || level !== lv) return;
+    if (state !== 'over' || level !== lv || gen !== g0) return;
     MG.sfx('win'); setTimeout(() => MG.sfx('yay'), 250);
     const nx = LEVELS[level];
     MG.panel({
       title: `第 ${level} 關完成！`,
       html: `<div class="big">${fmt(time)}</div><p>${L.name}　${moves} 步</p>` +
         (rec.isNew ? `<p class="new">最快紀錄！^_^</p>` : `<p>最快：${fmt(rec.best)}</p>`) + (mv.isNew && !rec.isNew ? `<p class="new">最少步數紀錄！</p>` : '') +
-        (nx ? `<p>下一關：${nx.name}</p>` : '<p>全部 40 關都過了，你是記憶大師！^_^</p>'),
-      buttons: [...(nx ? [{ label: '下一關', on: () => { MG.store.set('memory.pickLevel', level + 1); start(level + 1); } }] : []), { label: '再玩一次', alt: !!nx, on: () => start(level) }, { label: '選關卡', alt: true, on: menu }],
+        (nx ? `<p>下一關：${nx.name}</p>` : `<p>全部 ${LEVELS.length} 關都過了，你是記憶大師！^_^</p>`),
+      buttons: [...(nx ? [{ label: '下一關', on: () => { MG.store.set('memory.pickLevel', level + 1); MG.stamp('memory', 'L' + (level + 1)); start(level + 1); } }] : []), { label: '再玩一次', alt: !!nx, on: () => start(level) }, { label: '選關卡', alt: true, on: menu }],
     });
   }, 500);
 }
@@ -1221,24 +1287,43 @@ function start(lv) {
   const fresh = flagsOf(L).filter(f => !MG.store.get('memory.seen.' + f, false));
   if (fresh.length) {
     state = 'intro'; fresh.forEach(f => MG.store.set('memory.seen.' + f, true));
-    MG.panel({ title: fresh.map(f => NEWS[f][0]).join('＋'), html: fresh.map(f => `<p>${NEWS[f][1]}</p>`).join(''), buttons: [{ label: '開始', on: begin }] });
+    const pic = fresh.find(f => NEWS_HOW[f]);   // 有說明圖的新玩法，圖畫在最上面
+    MG.panel({ title: fresh.map(f => NEWS[f][0]).join('＋'), html: fresh.map(f => `<p>${NEWS[f][1]}</p>`).join(''), how: pic ? NEWS_HOW[pic] : null, buttons: [{ label: '開始', on: begin }] });
   } else begin();
 }
 // 圖解（開始畫面最上面）：翻開一張 → 再翻一張一樣的 → 配對成功 → ⭐
-// 牌面用遊戲自己的動物圖（SVG 先畫成圖片，還沒載好時先用表情符號）
-const HOWIMG = {};
-function howPic(id) {
-  let im = HOWIMG[id];
-  if (!im) { im = HOWIMG[id] = new Image(); im.src = 'data:image/svg+xml,' + encodeURIComponent(SVW('0 0 100 100', art('A:' + id)[0])); }
-  return im;
+// 牌面用遊戲自己的圖（SVG 先畫成圖片，還沒載好時先空著）
+// 牌面代號：'A:dog'、'F:apple'…（畫好的圖）、'half0|fox'／'half1|fox'、'baby|cow'、'home|penguin'、'num|3'、'dots|3'、'paint|red'、'shape|star|red'、'mag|'、'SND'；前面加 '!' 是黑影子
+const HOWGEN = { half0: id => halfPic(id, 0), half1: id => halfPic(id, 1), baby: babyPic, home: homePic, num: v => numPic(+v), dots: v => dotsPic(+v), paint: paintPic, mag: magPic, shape: (sh, cn) => shapePic(sh, cn) };
+function howSrc(k) {
+  if (k === 'SND') return SVW('0 0 100 100', sndFace(0).replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg><\/div>\s*$/, ''));
+  if (isArt(k)) return SVW('0 0 100 100', art(k)[0]);
+  const [t, ...args] = k.split('|'), html = HOWGEN[t](...args), id = html.match(/class="p (k\d+)/)[1];
+  return Object.values(PIC).find(q => q.id === id).src;
 }
-function howCard(g, cx, cy, w, h, face, flip, good) {   // flip: 0 = 背面，1 = 正面（中間會壓扁像在翻牌）
-  const T = TH.meadow, sx = Math.abs(Math.cos(flip * Math.PI)), up = flip > 0.5;
-  g.save(); g.translate(cx, cy); g.scale(Math.max(0.04, sx), 1);
+const HOWIMG = {};
+function howImg(k) {
+  let h = HOWIMG[k];
+  if (!h) {
+    const sil = k[0] === '!', im = new Image(); h = HOWIMG[k] = { im, c: null };
+    im.onload = () => {
+      if (!sil) return;
+      // 影子：把圖塗成深藍色（和牌上的影子一樣）
+      const c = document.createElement('canvas'); c.width = c.height = 160; const g = c.getContext('2d');
+      g.drawImage(im, 0, 0, 160, 160); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#2b2f63'; g.fillRect(0, 0, 160, 160); h.c = c;
+    };
+    im.src = 'data:image/svg+xml,' + encodeURIComponent(howSrc(sil ? k.slice(1) : k));
+  }
+  return k[0] === '!' ? h.c : h.im.complete && h.im.naturalWidth ? h.im : null;
+}
+// flip：0 = 背面，1 = 正面（中間會壓扁像在翻牌）；mark：'good' 綠色配對成功、'bad' 紅色配錯
+function howCard(g, cx, cy, w, h, face, flip, mark) {
+  const T = TH.meadow, sx = Math.abs(Math.cos(flip * Math.PI)), up = flip > 0.5, good = mark === 'good' || mark === true, bad = mark === 'bad';
+  g.save(); g.translate(cx, cy); if (bad) g.rotate(Math.sin(performance.now() / 50) * 0.05); g.scale(Math.max(0.04, sx), 1);
   g.fillStyle = 'rgba(40,60,20,.25)'; g.beginPath(); g.roundRect(-w / 2, -h / 2 + 2, w, h, 5); g.fill();
   if (up) {
-    g.fillStyle = good ? '#eaffea' : '#fff6e2'; g.strokeStyle = good ? '#4cc96a' : '#e9c977'; g.lineWidth = good ? 2.4 : 1.6; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 5); g.fill(); g.stroke();
-    const im = howPic(face); if (im.complete && im.naturalWidth) g.drawImage(im, -w * 0.45, -w * 0.45, w * 0.9, w * 0.9); else { g.font = `${w * 0.6}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ANI[face].em, 0, 1); }
+    g.fillStyle = good ? '#eaffea' : bad ? '#ffe6e2' : '#fff6e2'; g.strokeStyle = good ? '#4cc96a' : bad ? '#e8604c' : '#e9c977'; g.lineWidth = good || bad ? 2.4 : 1.6; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 5); g.fill(); g.stroke();
+    const im = face && howImg(face); if (im) g.drawImage(im, -w * 0.45, -w * 0.45, w * 0.9, w * 0.9);
   } else {
     const gr = g.createRadialGradient(-w * 0.2, -h * 0.25, 1, 0, 0, h * 0.7); gr.addColorStop(0, T.b[0]); gr.addColorStop(1, T.b[1]);
     g.fillStyle = gr; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, 5); g.fill();
@@ -1248,28 +1333,100 @@ function howCard(g, cx, cy, w, h, face, flip, good) {   // flip: 0 = 背面，1 
   g.restore();
 }
 function howTable(g) { g.fillStyle = '#a6e08f'; g.fillRect(0, 0, 100, 100); g.fillStyle = 'rgba(255,255,255,.3)'; for (let i = 0; i < 6; i++) { g.beginPath(); g.arc(10 + (i % 3) * 40, 12 + Math.floor(i / 3) * 70, 3, 0, 7); g.fill(); } }
-const HCARD = [[30, 28, 'dog'], [70, 28, 'cat'], [30, 72, 'cat'], [70, 72, 'dog']];
-const HOW = [
-  (g, H) => {   // 點一張牌：翻開
-    howTable(g); const f = H.k(0.3, 0.5);
-    HCARD.forEach(([cx, cy, id], i) => howCard(g, cx, cy, 34, 40, id, i === 0 ? f : 0));
-    H.tap(34, 36, { at: 0.3, size: 0.8 });
-  },
-  (g, H) => {   // 再點一張一樣的：配對成功，亮綠色
-    howTable(g); const f = H.k(0.3, 0.5), ok = H.still || H.p > 0.55;
-    HCARD.forEach(([cx, cy, id], i) => howCard(g, cx, cy, 34, 40, id, i === 0 ? 1 : i === 3 ? f : 0, ok && (i === 0 || i === 3)));
-    if (ok) for (const [sx, sy, d] of [[50, 50, 0], [14, 10, 0.3], [88, 92, 0.6]]) H.spark(sx, sy, 6, H.still ? 1 : Math.abs(Math.sin((H.p + d) * 7)));
-    H.tap(74, 80, { at: 0.3, size: 0.8 });
-  },
+const HCARD = [[30, 28, 'A:dog'], [70, 28, 'A:cat'], [30, 72, 'A:cat'], [70, 72, 'A:dog']];
+const howSparks = (H, ok) => { if (ok) for (const [sx, sy, d] of [[50, 50, 0], [14, 10, 0.3], [88, 92, 0.6]]) H.spark(sx, sy, 6, H.still ? 1 : Math.abs(Math.sin((H.p + d) * 7))); };
+// 四張牌的桌子：faces[i] = 牌面，st(i) = [翻開多少 0～1, 記號]
+function howBoard(g, faces, st) { howTable(g); HCARD.forEach(([cx, cy], i) => { const [f, m] = st(i); howCard(g, cx, cy, 34, 40, faces[i], f, m); }); }
+// 一般的兩格：點第一張翻開 → 點一樣的那張，亮綠色
+const howPair = (a, b) => [
+  (g, H) => { const f = H.k(0.3, 0.5); howBoard(g, [a, 'A:cat', 'A:cat', b], i => [i === 0 ? f : 0]); H.tap(34, 36, { at: 0.3, size: 0.8 }); },
+  (g, H) => { const f = H.k(0.3, 0.5), ok = H.still || H.p > 0.55; howBoard(g, [a, 'A:cat', 'A:cat', b], i => [i === 0 ? 1 : i === 3 ? f : 0, ok && (i === 0 || i === 3) && 'good']); howSparks(H, ok); H.tap(74, 80, { at: 0.3, size: 0.8 }); },
   '⭐',
 ];
+const HOW = howPair('A:dog', 'A:dog');
+// 每種新玩法第一次出現時的說明圖（都用遊戲自己的牌）
+const NEWS_HOW = {
+  num: howPair('num|3', 'dots|3'),
+  shadow: howPair('A:cat', '!A:cat'),
+  mama: howPair('A:cow', 'baby|cow'),
+  eat: howPair('A:rabbit', 'F:carrot'),
+  home: howPair('A:penguin', 'home|penguin'),
+  half: howPair('half0|fox', 'half1|fox'),
+  color: howPair('F:apple', 'paint|red'),
+  // 🔷 顏色不一樣不算（紅色，搖搖頭）→ 形狀和顏色都一樣才對
+  shape: [
+    (g, H) => { const f = H.k(0.3, 0.5), no = H.still || H.p > 0.55; howBoard(g, ['shape|star|red', 'shape|star|blue', 'A:cat', 'shape|star|red'], i => [i === 0 ? 1 : i === 1 ? f : 0, no && i < 2 && 'bad']); H.tap(74, 36, { at: 0.3, size: 0.8 }); },
+    (g, H) => { const f = H.k(0.3, 0.5), ok = H.still || H.p > 0.55; howBoard(g, ['shape|star|red', 'shape|star|blue', 'A:cat', 'shape|star|red'], i => [i === 0 ? 1 : i === 3 ? f : 0, ok && (i === 0 || i === 3) && 'good']); howSparks(H, ok); H.tap(74, 80, { at: 0.3, size: 0.8 }); },
+    '⭐',
+  ],
+  // 👀 全部翻開一下下 → 蓋起來 → 記得在哪裡
+  peek: [
+    (g, H) => { const f = 1 - H.k(0.62, 0.85); howBoard(g, HCARD.map(c => c[2]), () => [H.still ? 1 : f]); H.emoji('👀', 50, 50, H.still ? 22 : 18 + 4 * Math.abs(Math.sin(H.p * 9))); },
+    ...howPair('A:dog', 'A:dog').slice(1),
+  ],
+  // 🍀 三張一樣：連續翻三張
+  triple: [
+    (g, H) => { const f = H.k(0.3, 0.5); howBoard(g, ['A:frog', 'A:frog', 'A:cat', 'A:frog'], i => [i === 0 ? f : 0]); H.tap(34, 36, { at: 0.3, size: 0.8 }); },
+    (g, H) => { const f = H.k(0.3, 0.5); howBoard(g, ['A:frog', 'A:frog', 'A:cat', 'A:frog'], i => [i === 0 ? 1 : i === 1 ? f : 0]); H.tap(74, 36, { at: 0.3, size: 0.8 }); },
+    (g, H) => { const f = H.k(0.3, 0.5), ok = H.still || H.p > 0.55; howBoard(g, ['A:frog', 'A:frog', 'A:cat', 'A:frog'], i => [i === 2 ? 0 : i === 3 ? f : 1, ok && i !== 2 && 'good']); howSparks(H, ok); H.tap(74, 80, { at: 0.3, size: 0.8 }); },
+    '⭐',
+  ],
+  // 🎵 翻開會唱歌 → 找到唱一樣的那張，配好就看到是誰在唱
+  sound: [
+    (g, H) => { const f = H.k(0.25, 0.42); howBoard(g, ['SND', 'SND', 'SND', 'SND'], i => [i === 0 ? f : 0]); if (H.still || H.p > 0.45) howNotes(g, H, 30, 28); H.tap(34, 36, { at: 0.25, size: 0.8 }); },
+    (g, H) => { const f = H.k(0.25, 0.42), ok = H.still || H.p > 0.62; howBoard(g, [ok ? 'A:chick' : 'SND', 'SND', 'SND', ok ? 'A:chick' : 'SND'], i => [i === 0 ? 1 : i === 3 ? f : 0, ok && (i === 0 || i === 3) && 'good']); if (!ok && H.p > 0.4) howNotes(g, H, 70, 72); howSparks(H, ok); H.tap(74, 80, { at: 0.25, size: 0.8 }); },
+    '⭐',
+  ],
+  // 🔀 配錯了 → 兩張蓋著的牌偷偷換位置（眼睛看好）
+  shuf: [
+    (g, H) => { const f = H.k(0.3, 0.5), no = H.still || H.p > 0.55; howBoard(g, ['A:dog', 'A:cat', 'A:cat', 'A:dog'], i => [i === 0 ? 1 : i === 1 ? f : 0, no && i < 2 && 'bad']); H.tap(74, 36, { at: 0.3, size: 0.8 }); },
+    (g, H) => {
+      howTable(g); const k = H.k(0.25, 0.75);
+      howCard(g, 30, 28, 34, 40, 'A:dog', 0); howCard(g, 70, 28, 34, 40, 'A:cat', 0);
+      // 下面兩張沿著弧線交換
+      const lx = 30 + 40 * k, rx = 70 - 40 * k, dy = Math.sin(k * Math.PI) * 8;
+      howCard(g, rx, 72 + dy, 34, 40, 'A:dog', 0); howCard(g, lx, 72 - dy, 34, 40, 'A:cat', 0);
+      H.arrow(36, 51, 64, 51, { bend: 5, width: 3, head: 6 }); H.arrow(64, 96, 36, 96, { bend: -5, width: 3, head: 6 });
+    },
+    '⭐',
+  ],
+  // 🎠 一整排轉一格（最後一張跑到最前面）：記住小狗跑去哪裡
+  ride: [
+    (g, H) => { howTable(g); const f = H.still ? 1 : 1 - H.k(0.6, 0.85); for (let i = 0; i < 3; i++) { howCard(g, 20 + i * 30, 30, 26, 32, i === 1 ? 'A:dog' : 'A:cat', i === 1 ? f : 0); howCard(g, 20 + i * 30, 72, 26, 32, 'A:cat', 0); } H.emoji('👀', 50, 52, 14); },
+    (g, H) => {
+      howTable(g); const k = H.k(0.2, 0.7);
+      for (let i = 0; i < 3; i++) howCard(g, 20 + i * 30, 72, 26, 32, 'A:cat', 0);
+      for (let i = 0; i < 3; i++) {
+        const x = i < 2 ? 20 + (i + k) * 30 : 80 + k * 30, x2 = i === 2 ? -10 + k * 30 : null;
+        if (i === 2) { g.save(); g.globalAlpha = 1 - k; howCard(g, x, 30, 26, 32, 'A:cat', 0); g.globalAlpha = k; howCard(g, x2, 30, 26, 32, 'A:cat', 0); g.restore(); }
+        else howCard(g, x, 30, 26, 32, 'A:cat', 0);
+        if (i === 1) { g.save(); g.strokeStyle = '#ff8a1c'; g.lineWidth = 2.6; g.beginPath(); g.roundRect(x - 16, 12, 32, 36, 6); g.stroke(); g.restore(); }
+      }
+      H.arrow(18, 54, 84, 54, { bend: -4, width: 3, head: 6 });
+    },
+    (g, H) => { const f = H.k(0.3, 0.5), ok = H.still || H.p > 0.55; howTable(g); for (let i = 0; i < 3; i++) { howCard(g, 20 + i * 30, 30, 26, 32, 'A:dog', i === 2 ? f : 0, ok && i === 2 && 'good'); howCard(g, 20 + i * 30, 72, 26, 32, 'A:cat', 0); } howSparks(H, ok); H.tap(82, 36, { at: 0.3, size: 0.75 }); },
+    '⭐',
+  ],
+  // 🔍 配好兩張放大鏡 → 所有的牌翻開一下下
+  mag: [
+    (g, H) => { const f = H.k(0.3, 0.5), ok = H.still || H.p > 0.55; howBoard(g, ['mag|', 'A:cat', 'A:dog', 'mag|'], i => [i === 0 ? 1 : i === 3 ? f : 0, ok && (i === 0 || i === 3) && 'good']); howSparks(H, ok); H.tap(74, 80, { at: 0.3, size: 0.8 }); },
+    (g, H) => { const f = H.still ? 1 : H.k(0.1, 0.3) * (1 - H.k(0.75, 0.95)); howBoard(g, ['mag|', 'A:cat', 'A:dog', 'mag|'], i => i === 0 || i === 3 ? [1, 'good'] : [f]); H.emoji('👀', 50, 50, H.still ? 20 : 16 + 4 * Math.abs(Math.sin(H.p * 9))); },
+    '⭐',
+  ],
+};
+// 🎵 從牌上冒出來的音符
+function howNotes(g, H, x, y) {
+  g.save(); g.fillStyle = '#8a6af0'; g.font = '900 12px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < 3; i++) { const q = H.still ? 0.5 : (H.p * 2 + i / 3) % 1; g.globalAlpha = H.still ? 1 : Math.sin(q * Math.PI); g.fillText(i % 2 ? '♫' : '♪', x + 14 + i * 6 - 10 + q * 6, y - 20 - q * 14 + i * 4); }
+  g.restore();
+}
 function menu() {
   if (state !== 'play' && state !== 'peek') state = 'ready';
   const done = MG.store.get('memory.done', []);
   MG.choose({
     id: 'memory', title: '翻翻記憶', how: HOW,
-    html: `<p>翻開兩張牌，一樣的就配對成功。用最少的步數、最快的時間全部找完！不限時間，慢慢翻 ^_^</p><p>40 關裡有 🐶 動物、🚗 交通工具、🍎 食物、🐠 海洋、🦖 恐龍，還有 👀 先偷看、🔢 數字和點點、🌑 找影子、🍼 媽媽和寶寶、🔷 形狀顏色、🔀 會換位置、🍀 三張一樣！</p><p>新玩法：🥕 動物愛吃什麼、🏠 動物的家、🎵 聽聲音配對、✂️ 拼半張圖、🎠 旋轉木馬，最後還有 🏆 大結局！配對成功的牌會飛進旁邊的貼紙本喔。</p>`,
-    levels: { count: LEVELS.length, max: LEVELS.length, label: n => `${LEVELS[n - 1].name}・${LEVELS[n - 1].n * (LEVELS[n - 1].k || 2)} 張${done.includes(n) ? ' ✓' : ''}${MG.best(recKey(n)) != null ? '・最快 ' + fmt(MG.best(recKey(n))) : ''}`, short: n => lvShort(n) + (done.includes(n) ? '<small>✓</small>' : '') },
+    html: `<p>翻開兩張牌，一樣的就配對成功。用最少的步數、最快的時間全部找完！不限時間，慢慢翻 ^_^</p><p>${LEVELS.length} 關裡有 🐶 動物、🚗 交通工具、🍎 食物、🐠 海洋、🦖 恐龍，還有 👀 先偷看、🔢 數字和點點、🌑 找影子、🍼 媽媽和寶寶、🔷 形狀顏色、🔀 會換位置、🍀 三張一樣！</p><p>新玩法：🥕 動物愛吃什麼、🏠 動物的家、🎵 聽聲音配對、✂️ 拼半張圖、🎠 旋轉木馬，還有 🏆 大結局！配對成功的牌會飛進旁邊的貼紙本喔。</p><p>第 41 關起：🎨 找顏色（東西配一樣顏色的顏料）、🔍 放大鏡牌（配好放大鏡，全部的牌翻開給你看一下下）！</p>`,
+    levels: { count: LEVELS.length, max: LEVELS.length, fresh: n => n >= 41, label: n => `${LEVELS[n - 1].name}・${LEVELS[n - 1].n * (LEVELS[n - 1].k || 2)} 張${done.includes(n) ? ' ✓' : ''}${MG.best(recKey(n)) != null ? '・最快 ' + fmt(MG.best(recKey(n))) : ''}`, short: n => lvShort(n) + (done.includes(n) ? '<small>✓</small>' : '') },
     keys: '點牌翻開　鍵盤可用 <kbd>Tab</kbd> 移動、<kbd>Enter</kbd> 翻牌',
     playing: () => state === 'play' || state === 'peek',
     start: (m, lv) => start(lv),
@@ -1280,7 +1437,7 @@ window.MMT = { get th() { return curTh; }, get rides() { return rides; }, get co
   get state() { return state; }, get word() { return lastWord; }, faces: () => cards.map(c => c.face), get lock() { return lock; }, get level() { return level; }, get k() { return K; }, get swaps() { return swaps; },
   bake: BAKE, pics: () => Object.keys(PIC).length, start: lv => start(lv), begin: () => begin(), flip: i => flip(cards[i]), done: () => cards.map(c => c.done), html: i => cards[i].el.querySelector('.f').innerHTML, count: LEVELS.length };
 MG.loop((dt, t) => {
-  if (state === 'peek') { peekT -= dt; if (peekT <= 0) { state = 'play'; cards.forEach(q => { q.el.classList.remove('up'); q.el.classList.add('dn'); }); MG.sfx('flip'); } }
+  if (state === 'peek') { peekT -= dt; if (peekT <= 0) { state = 'play'; cards.forEach(q => { if (q.up || q.done) return; q.el.classList.remove('up'); q.el.classList.add('dn'); }); MG.sfx('flip'); } }
   if (state === 'play' && moves + open.length > 0) { time += dt; hud(); }
   // ambient things (hero breathing, critters) share one ~12 fps tick so the screen only updates when needed
   ambAcc += dt; const amb = ambAcc >= 0.08; if (amb) ambAcc = 0;
