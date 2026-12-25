@@ -359,7 +359,7 @@ function drawTentWarn(g, b, t) {
 function drawTentacle(g, b, t) {
   const tn = b.tent; if (!tn) return;
   const z0 = (tn.z1 || SEA.tentZ1) - 0.6, L = z0 - (tn.z0 || SEA.tentZ0) - 0.6, big = L > 10 ? 1.35 : 0.85, lx = tn.x;
-  const rise = tn.t > 0 ? Math.min(1, (tn.T - tn.t) / 0.45) : 1, flat = tn.t > 0 ? 0 : Math.min(1, (1.7 - tn.down) / 0.13), out = tn.t <= 0 && tn.down < 0 ? clamp(-tn.down / 0.35, 0, 1) : 0;
+  const rise = tn.t > 0 ? clamp((tn.T - tn.t) / 0.45, 0, 1) : 1, flat = tn.t > 0 ? 0 : Math.min(1, (1.7 - tn.down) / 0.13), out = tn.t <= 0 && tn.down < 0 ? clamp(-tn.down / 0.35, 0, 1) : 0;
   const img = ART.tent[b.phase > 1 ? 1 : 0], ink = b.phase > 1 ? '#560818' : '#541038', n = L > 10 ? 40 : 24, h0 = P(lx, z0, 0);
   g.fillStyle = 'rgba(6,22,44,.8)'; ell(g, h0.x, h0.y, 1.25 * big * h0.s * rise * (1 - out), 0.6 * big * h0.s * rise * (1 - out)); g.fill();
   const pts = [];
