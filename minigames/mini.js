@@ -18,7 +18,12 @@ const MG = (() => {
     bar.innerHTML = `<a class="back" href="index.html" aria-label="回遊戲小屋" title="回遊戲小屋"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3.5 11.2 12 4l8.5 7.2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10v9.2c0 .5.4.8.8.8H10v-5.2h4V20h3.2c.4 0 .8-.3.8-.8V10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg></a><h1></h1>` +
       list.map(s => `<span class="stat" data-s="${s}"></span>`).join('') +
       `<button type="button" class="bigb" aria-label="大字模式" title="👓 大字模式">👓</button><button type="button" class="mute" aria-label="音效開關"></button>`;
-    bar.querySelector('h1').textContent = heroText(title);
+    // 遊戲名字放在 h1 裡的小 span：上面那條擠的時候先換成兩行、再慢慢變小（mini.css），不會整個不見
+    // --m = 換成兩行時一行要放多寬（以字為單位：中文字、emoji 算 1 個字寬，英文數字算 0.6）
+    { const h1 = bar.querySelector('h1'), tt = document.createElement('span'), name = heroText(title);
+      tt.className = 'mg-tt'; tt.textContent = name; h1.append(tt);
+      const w = [...name].reduce((a, ch) => a + (ch.codePointAt(0) > 255 ? 1.04 : 0.6), 0);
+      h1.style.setProperty('--m', Math.max(1.2, w / 2 + 0.55).toFixed(2)); }
     document.body.prepend(bar);
     list.forEach(s => stats[s] = bar.querySelector(`[data-s="${s}"]`));
     const mb = bar.querySelector('.mute');
