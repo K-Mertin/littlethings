@@ -443,7 +443,11 @@ function showWin() {
   const got = L.stars.filter(s => s.got).length;
   $('winStars').innerHTML = [0, 1, 2].map(i => i < got ? '<span class="on">★</span>' : '<span class="no">★</span>').join('');
   $('winStats').innerHTML = `<span>⏱ ${fmtTime(L.time)}</span><span>💥 ${L.deaths} 次</span>`;
-  $('winTitle').textContent = L.idx === LEVELS.length - 1 ? '全部破關！' : '過關！';
+  // 一個世界的最後一關：說「○○完成！」，並告訴玩家下一個世界是哪裡
+  const nx = LEVELS[L.idx + 1], wNow = L.def.world || 0, wEnd = nx && (nx.world || 0) !== wNow;
+  $('winTitle').textContent = !nx ? '全部破關！' : wEnd ? `${WORLDS[wNow].name}完成！` : '過關！';
+  $('winWorld').hidden = !wEnd;
+  if (wEnd) { const w2 = WORLDS[nx.world || 0]; $('winWorld').innerHTML = `下一站 <b style="background:${w2.color}">${(nx.world || 0) + 1}</b> ${w2.name}`; }
   $('wNext').hidden = L.idx >= LEVELS.length - 1;
   show('win', true);
 }
