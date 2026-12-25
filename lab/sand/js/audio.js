@@ -6,7 +6,7 @@ const POUR = {
   water: { type: 'lowpass', f: 900, q: 6, g: 0.16, wob: 1 },
   oil: { type: 'lowpass', f: 500, q: 4, g: 0.14, wob: 0.6 },
   lava: { type: 'lowpass', f: 220, q: 2, g: 0.22, wob: 0.3 },
-  fire: { type: 'bandpass', f: 1800, q: 0.7, g: 0.08, crackle: true },
+  fire: { type: 'bandpass', f: 1800, q: 0.7, g: 0.08, wob: 0, crackle: true },
   ice: { type: 'bandpass', f: 4200, q: 6, g: 0.05, wob: 0 },
   erase: { type: 'bandpass', f: 1200, q: 1, g: 0.05, wob: 0 },
 };
@@ -34,7 +34,7 @@ export class Sound {
     if (!p) { this.click(); this.pg.gain.setTargetAtTime(0, t, 0.05); this.cur = null; return; }
     this.cur = tool;
     this.pf.type = p.type; this.pf.frequency.setValueAtTime(p.f, t); this.pf.Q.value = p.q;
-    this.lfoG.gain.value = p.wob * p.f * 0.4; this.lfo.frequency.value = 5 + Math.random() * 5;
+    this.lfoG.gain.value = (p.wob || 0) * p.f * 0.4; this.lfo.frequency.value = 5 + Math.random() * 5;
     this.pg.gain.setTargetAtTime(p.g, t, 0.04);
   }
   stop() { if (!this.ctx) return; this.pg.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06); this.cur = null; }
