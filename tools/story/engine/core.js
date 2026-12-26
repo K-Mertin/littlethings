@@ -183,7 +183,7 @@
           if (!n || !n.comp) { st.at = at; return { t: 'tobe', from: sc.ch, next: n }; }
           st.sc = n.comp.start; st.ip = 0; st.at = 0; return { t: 'chapter', id: n.id, title: n.title };
         }
-        case 'say': case 'card': st.at = at; return Object.assign({ sc: sc.id, ip: at }, op, op.t === 'say' ? { text: fill(op.text, st.v) } : { lines: op.lines.map(l => fill(l, st.v)) });
+        case 'say': case 'card': st.at = at; return Object.assign({ sc: sc.id, ip: at }, op, op.t === 'say' ? { text: fill(op.text, st.v) } : { lines: op.lines.filter(l => !l || fill(l, st.v)).map(l => fill(l, st.v)) });
         default: return op;
       }
     }
