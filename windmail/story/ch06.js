@@ -12,6 +12,7 @@ window.STORY.texts.c6 = { start: 's_start', text: `
 @he smile: 到了。這就是海。
 河也剛剛流到這裡，伸出手，摸摸它的頭。
 小石頭在月光下，看起來笑笑的。
+~lose pebble
 ~endif
 第六封信，掛在小禾的手指上晾乾。
 字都不見了，只剩下藍藍的一片。
