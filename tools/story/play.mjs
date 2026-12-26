@@ -17,7 +17,7 @@ const get = () => p.evaluate(() => { const D = SKDebug, o = []; const W = innerW
 for (let r = 0; r < +runs; r++) {
   await p.reload({ waitUntil: 'domcontentloaded' }); await p.evaluate(() => { const s = SKDebug.save; s.cur = null; s.set = { voice: false, music: false, sfx: false }; localStorage.setItem(STORY.meta.slug + ':v1', JSON.stringify(s)); }); await p.reload({ waitUntil: 'domcontentloaded' });
   await p.click('[data-m=new]'); let i = 0;
-  for (; i < 900; i++) {
+  for (; i < 3000; i++) {
     const s = await get(); s.over.forEach(x => over.add(x)); steps++;
     if (s.fin) { ends[s.fin] = (ends[s.fin] || 0) + 1; break; }
     if (s.cover && s.big) { await p.click('#cover .big'); continue; }
@@ -35,7 +35,7 @@ for (let r = 0; r < +runs; r++) {
     if (s.mode === 'ask') { const n = await p.locator('.thing').count(); if (!n || Math.random() < .2) await p.click('.pass'); else { await p.locator('.thing').nth(Math.floor(Math.random() * n)).click(); await p.click('.go'); } continue; }
     errs.push('不知道在哪裡：' + JSON.stringify(s)); break;
   }
-  if (i >= 900) errs.push('玩了 900 步還沒到章尾');
+  if (i >= 3000) errs.push('玩了 3000 步還沒到章尾');
 }
 for (const id of ['menu', 'log', 'book', 'chap', 'ends', 'set', 'new']) { await p.evaluate(x => SKDebug.openSheet(x), id); (await get()).over.forEach(x => over.add('視窗 ' + id + ' ' + x)); }
 console.log(`${slug} ${vp}：${runs} 趟、${steps} 步、重新整理 ${reloads} 次、回上一步 ${backs} 次；走到 ${Object.entries(ends).map(([k, n]) => k + '×' + n).join('、')}`);

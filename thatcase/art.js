@@ -61,6 +61,7 @@
   };
   const logo = () => `<svg viewBox="0 0 700 260" role="img" aria-label="那個案子"><g transform="rotate(-4 350 130)"><rect x="44" y="26" width="612" height="196" rx="8" fill="#ffe26a" stroke="${K}" stroke-width="9"/><path d="M596 222l60-60v60z" fill="#e3bf3a" stroke="${K}" stroke-width="9" stroke-linejoin="round"/><g font-family="'PingFang TC','Noto Sans TC','Microsoft JhengHei',sans-serif" font-weight="900" font-size="134" text-anchor="middle" fill="${K}">${['那', '個', '案', '子'].map((c, i) => `<text x="${126 + i * 146}" y="172">${c}</text>`).join('')}</g></g></svg>`;
 
+  window.STORY.artkit = { K, S, R, D, T, light, ceil, note, monitor, desk, chair, tree, P, badge, wall, cubicle, I, l, hao, mei, zhe, kai, joy, quan };   // 給 art2.js 用
   window.STORY.art = { bg, icon, photo: {}, logo, char: {
     hao: { h: 90, draw: hao }, mei: { h: 88, draw: mei }, zhe: { h: 88, draw: zhe }, kai: { h: 89, draw: kai }, joy: { h: 86, draw: joy }, quan: { h: 88, draw: quan },
     tree: { h: 92, face: '60 20 280 280', draw: tree } } };

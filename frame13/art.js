@@ -79,6 +79,7 @@
   };
   const logo = () => `<svg viewBox="0 0 720 250" role="img" aria-label="第十三格底片"><g font-family="'Songti TC','Noto Serif TC','PMingLiU',serif" font-weight="900" text-anchor="middle"><g fill="#120d0b">${Array.from({ length: 12 }, (_, i) => `<rect x="${24 + i * 57}" y="14" width="30" height="20" rx="4" fill="#efe3c6"/><rect x="${24 + i * 57}" y="216" width="30" height="20" rx="4" fill="#efe3c6"/>`).join('')}</g><g fill="#f6ecd4">${['第', '十', '三', '格', '底', '片'].map((c, i) => `<text x="${72 + i * 115}" y="162" font-size="104"${i === 1 || i === 2 ? ' fill="#e2543a"' : ''}>${c}</text>`).join('')}</g></g></svg>`;
 
+  window.STORY.arth = { rect, fill, glow, fogBand, vig, ridge, clock, station, shop, lamp, wet, DAY, NIGHT, wires, bw, lantern, mannequin, L, ho, man, wei, qing, du, yue };   // 給 art2.js 用
   window.STORY.art = { bg, icon, photo, photoVB: '0 0 600 600', logo, char: {
     ho: { h: 88, draw: ho }, man: { h: 88, draw: man }, wei: { h: 90, draw: wei }, qing: { h: 86, draw: qing }, du: { h: 90, draw: du }, yue: { h: 86, draw: yue } } };
 })();

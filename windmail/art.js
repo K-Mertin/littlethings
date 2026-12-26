@@ -133,6 +133,7 @@
   const logo = () => `<svg viewBox="0 0 760 210" role="img" aria-label="風的小郵差"><g font-family="'PingFang TC','Noto Sans TC','Microsoft JhengHei',sans-serif" font-weight="900" text-anchor="middle"><g fill="none" stroke="#2f5f86" stroke-width="22" stroke-linejoin="round">${['風', '的', '小', '郵', '差'].map((c, i) => `<text x="${90 + i * 145}" y="${[140, 156, 146, 158, 142][i]}" font-size="${[150, 96, 126, 134, 134][i]}" transform="rotate(${[-6, 4, -3, 3, 6][i]} ${90 + i * 145} 110)">${c}</text>`).join('')}</g><g fill="#fff8e4">${['風', '的', '小', '郵', '差'].map((c, i) => `<text x="${90 + i * 145}" y="${[140, 156, 146, 158, 142][i]}" font-size="${[150, 96, 126, 134, 134][i]}" transform="rotate(${[-6, 4, -3, 3, 6][i]} ${90 + i * 145} 110)">${c}</text>`).join('')}</g></g><path d="M40 190c140-26 240 14 380-6s220-10 300 2" fill="none" stroke="#fff8e4" stroke-width="9" stroke-linecap="round" opacity=".9"/></svg>`;
 
   window.STORY.art = {
+    kit: { INK, sky, cloud, hill, tuft, flowers, pine, round, house, smallMill, bag, env, line, sun, swirl, chibi, gown, kid, gu, mill, baker, granny, mini, disc },   // art2.js 接著用
     bg, icon, photo, logo,
     char: {
       he: { h: 74, vb: '40 0 320 560', face: '110 60 180 200', draw: kid }, gu: { h: 48, vb: '20 10 380 424', face: '110 40 180 190', draw: gu },
