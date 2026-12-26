@@ -27,7 +27,8 @@
 <script>
 'use strict';
 MG.init({ id: 'space', title: '噗噗太空船', stats: ['level', 'info'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let x = cv.getContext('2d');   // 畫筆（圖解小格會暫時借用遊戲本身的畫法，見 inHow）
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const TAU = Math.PI * 2;
 const EMO = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
@@ -84,14 +85,24 @@ const LEVELS = [
   { ty: 'mission', th: 8, nm: '黑洞漩渦', mk: '🕳️', ph: [{ ty: 'sling', n: 4, met: 0.4 }, { ty: 'stars', n: 14, whirl: 1 }, { ty: 'end', dest: 'moon' }] },
   { ty: 'mission', th: 9, nm: '忙碌的太空港', mk: '🏆', ph: [{ ty: 'post', n: 4, move: 1 }, { ty: 'dock', n: 3, sway: 1 }, { ty: 'end', dest: 'station' }] },
   { ty: 'mission', th: 8, nm: '銀河大巡航', mk: '👑', ph: [{ ty: 'sling', n: 3, met: 0.5, shield: 1 }, { ty: 'rescue', n: 4 }, { ty: 'post', n: 3, move: 1 }, { ty: 'dock', n: 3, sway: 1 }] },
+  // --- 43+: 🔗 拖拖小衛星（碰一下勾住壞掉的衛星，拖到 🔧 修理站）、☁️ 躲貓貓雲（飛進雲朵，找出躲起來的外星寶寶） ---
+  { ty: 'mission', th: 9, nm: '拖拖小衛星', mk: '🔗', ph: [{ ty: 'stars', n: 6 }, { ty: 'tow', n: 2 }] },
+  { ty: 'mission', th: 10, nm: '躲貓貓雲', mk: '☁️', ph: [{ ty: 'peek', n: 2 }, { ty: 'end', dest: 'ufo' }] },
+  { ty: 'mission', th: 1, nm: '修理衛星隊', mk: '🔧', ph: [{ ty: 'fuel', n: 4, met: 0.3 }, { ty: 'tow', n: 3 }] },
+  { ty: 'mission', th: 10, nm: '雲裡的寶寶', mk: '👀', ph: [{ ty: 'rings', n: 4 }, { ty: 'peek', n: 3 }, { ty: 'end', dest: 'station' }] },
+  { ty: 'mission', th: 3, nm: '漂來漂去的衛星', mk: '📡', ph: [{ ty: 'comet', n: 3 }, { ty: 'tow', n: 2, drift: 1 }, { ty: 'end', dest: 'moon' }] },
+  { ty: 'mission', th: 10, nm: '飄來飄去的雲', mk: '🌥️', ph: [{ ty: 'stars', n: 10, mag: 1 }, { ty: 'peek', n: 3, move: 1 }, { ty: 'end', dest: 'ufo' }] },
+  { ty: 'mission', th: 8, nm: '彈射修理站', mk: '🏆', ph: [{ ty: 'sling', n: 2 }, { ty: 'tow', n: 3, drift: 1 }, { ty: 'end', dest: 'station' }] },
+  { ty: 'mission', th: 10, nm: '雲朵太空大派對', mk: '👑', ph: [{ ty: 'peek', n: 3, move: 1 }, { ty: 'tow', n: 2 }, { ty: 'dock', n: 2 }, { ty: 'post', n: 2 }] },
 ];
+const NEW_FROM = 43;   // 第 43 關起是這次新加的（沒玩過的有 🆕 小紅點）
 const TY = {
   stars: { ic: '⭐' }, rings: { ic: '⭕' }, rescue: { ic: '👽' }, deliver: { ic: '📦' },
   slalom: { ic: '🏁' }, blast: { ic: '🪨' }, gravity: { ic: '⭐' }, comet: { ic: '☄️' },
   fuel: { ic: '⛽' }, const: { ic: '✨' }, land: { ic: '🛬' }, garden: { ic: '🌷' }, end: { ic: '🛰️' }, mission: { ic: '🎖️' },
-  dock: { ic: '⚓' }, sling: { ic: '🪐' }, post: { ic: '📮' },
+  dock: { ic: '⚓' }, sling: { ic: '🪐' }, post: { ic: '📮' }, tow: { ic: '🔧' }, peek: { ic: '☁️' },
 };
-const STATIC = { const: 1, land: 1, garden: 1, dock: 1, post: 1 };
+const STATIC = { const: 1, land: 1, garden: 1, dock: 1, post: 1, tow: 1, peek: 1 };
 const DEST = { station: { ic: '🛰️', word: 'Home! 🛰️' }, ufo: { ic: '🛸', word: 'Mama UFO! 🛸' }, moon: { ic: '🌙', word: 'Moon! 🌙' } };
 const phaseIc = P => P.ty === 'end' ? DEST[P.dest].ic : TY[P.ty].ic;
 const lvIc = L => L.mk || TY[L.ty].ic;
@@ -134,9 +145,11 @@ const NEWS = {
   dock: ['⚓', '停靠太空站', '太空站的<b>發亮停靠口</b>在等你！把火箭開到亮亮的停靠口<b>下面</b>，靠近時會被輕輕吸過去，停一下就「喀嚓」接好了。'],
   sling: ['🪐', '繞星球彈射', '星球外面有一圈<b>發亮的軌道</b>，把火箭飛進軌道，就會<b>繞星球轉一圈</b>，再「咻！」一下彈得飛快！'],
   post: ['📮', '外星郵差', '先飛到下面的 📮 <b>郵局</b>拿包裹，看包裹的<b>顏色和圖案</b>，再送給一樣顏色的外星朋友！送錯也沒關係，再找找看。'],
+  tow: ['🔗', '拖拖小衛星', '小衛星壞掉了，難過得冒煙！<b>飛過去碰碰它</b>，繩子就會勾住它；再把它<b>拖到下面發亮的 🔧 修理站</b>，就修好囉！'],
+  peek: ['☁️', '躲貓貓雲', '外星寶寶躲在雲朵裡！<b>飛進雲朵</b>，雲就會「噗」一下散開。雲上面有<b>小天線在搖</b>的，就是寶寶躲的地方喔！其他雲裡面有星星。'],
   mission: ['🎖️', '好多任務', '這一關有好幾個任務，<b>完成一個就換下一個</b>！看左上角的圖案就知道現在要做什麼。'],
 };
-const newsOf = (P, i, L) => [L === LEVELS[0] && i === 0 && 'fly', i === 0 && L.ph && L.ph.length > 2 && 'mission', P.met > 0 && 'met', (P.ty === 'slalom') && 'slalom', ['rings', 'rescue', 'deliver', 'blast', 'gravity', 'comet', 'fuel', 'const', 'land', 'garden', 'end', 'dock', 'sling', 'post'].includes(P.ty) && P.ty, P.seed && 'seed', (P.grav && 'gravity'), P.mag && 'mag', (P.shield || P.shower) && 'shield', P.rain && 'rain', P.whirl && 'whirl', P.shower && 'shower'].filter(Boolean).filter((k, i, a) => a.indexOf(k) === i);
+const newsOf = (P, i, L) => [L === LEVELS[0] && i === 0 && 'fly', i === 0 && L.ph && L.ph.length > 2 && 'mission', P.met > 0 && 'met', (P.ty === 'slalom') && 'slalom', ['rings', 'rescue', 'deliver', 'blast', 'gravity', 'comet', 'fuel', 'const', 'land', 'garden', 'end', 'dock', 'sling', 'post', 'tow', 'peek'].includes(P.ty) && P.ty, P.seed && 'seed', (P.grav && 'gravity'), P.mag && 'mag', (P.shield || P.shower) && 'shield', P.rain && 'rain', P.whirl && 'whirl', P.shower && 'shower'].filter(Boolean).filter((k, i, a) => a.indexOf(k) === i);
 
 // background themes: sky gradient, nebula colours, decor planet colours
 const THEMES = [
@@ -150,9 +163,10 @@ const THEMES = [
   { nm: '星星海', sky: ['#041830', '#0a3a5e', '#14808c'], neb: ['#3fffe0', '#3f9cff', '#a07aff'], pl: [['#e0fff8', '#7af0d8', '#20a890'], ['#ffe8d6', '#ffb88a', '#d06a3a']], amb: 'bubble' },
   { nm: '黑洞漩渦', sky: ['#0a0618', '#22104a', '#4a1e6a'], neb: ['#b07aff', '#ff7ad0', '#5ac8ff'], pl: [['#ffe6f6', '#ff9ad8', '#c04a98'], ['#dff4ff', '#8ad0ff', '#3a80c8']] },
   { nm: '太空港', sky: ['#0a1834', '#1a3a6e', '#3a6aa8'], neb: ['#7ad8ff', '#ffd27a', '#a0b4ff'], pl: [['#fff2d6', '#ffcf8a', '#d08a3a'], ['#e6e0ff', '#b0a0ff', '#6a58c8']] },
+  { nm: '棉花糖雲海', sky: ['#1c1a4a', '#4a3f8e', '#a58ad0'], neb: ['#ffd0f0', '#bfe4ff', '#fff0b0'], pl: [['#fff0fa', '#ffc0e0', '#d070a8'], ['#e8fbff', '#a8e4ff', '#4a9ad0']], amb: 'snow' },
 ];
 // every theme is a "zone" of space with its own big landmark, little floating props and name on the HUD
-const ZONE_OF = ['jelly', 'station', 'ring', 'comet', 'moon', 'ring', 'moon', 'hole', 'hole', 'station'];
+const ZONE_OF = ['jelly', 'station', 'ring', 'comet', 'moon', 'ring', 'moon', 'hole', 'hole', 'station', 'jelly'];
 const ZONES = {
   jelly: { em: '🪼', en: 'Jelly Planet', party: ['🪼', '💜', '🫧'] },
   station: { em: '🛰️', en: 'Space Station', party: ['🛰️', '🔧', '✨'] },
@@ -202,7 +216,7 @@ const keys = new Set();
 let drag = null;
 const best = () => { const b = MG.store.get('space.best', []); return Array.isArray(b) ? b : []; };
 
-function newRocket() { return { x: W / 2, y: H * 0.78, tx: W / 2, ty: H * 0.78, vx: 0, vy: 0, tilt: 0, inv: 0, wob: 0, mood: 0, shield: 0, mag: 0, fire: 0, carry: false, hold: null, legs: 0, sc: 1, spin: null, fuel: 0, boost: 0, orbit: null, pk: 0 }; }
+function newRocket() { return { x: W / 2, y: H * 0.78, tx: W / 2, ty: H * 0.78, vx: 0, vy: 0, tilt: 0, inv: 0, wob: 0, mood: 0, shield: 0, mag: 0, fire: 0, carry: false, hold: null, tow: null, legs: 0, sc: 1, spin: null, fuel: 0, boost: 0, orbit: null, pk: 0 }; }
 function reset() {
   MG.fx.clear(); objs = []; shots = []; pops = []; trail = []; poofs = [];
   R = newRocket(); drag = null; keys.clear();
@@ -218,7 +232,7 @@ const prog = (ty, k = 1) => { if (PH.ty === ty && !S.winT) S.pc = Math.min(PH.n 
 // ---- steps inside a level ----
 function enterPhase(mid) {
   PH = S.P[S.pi]; S.pc = 0; S.phD = S.dist; S.next = {}; S.fin = false; S.ev = 0; S.arrive = 0; S.homeAt = S.dist + 260;
-  R.carry = PH.ty === 'deliver'; R.hold = null; R.legs = 0; R.sc = 1; R.spin = null; R.orbit = null;
+  R.carry = PH.ty === 'deliver'; R.hold = null; R.tow = null; R.legs = 0; R.sc = 1; R.spin = null; R.orbit = null;
   if (mid) {
     // tidy up the last step: rocks pop into stars, the last step's things float away with a puff
     for (const o of objs) {
@@ -226,7 +240,7 @@ function enterPhase(mid) {
       else if (['ring', 'alien', 'home', 'moon', 'planet', 'comet', 'fuel', 'finish', 'whirl', 'power', 'gold', 'sling'].includes(o.kind)) { o.dead = true; if (o.y > -20 && o.y < H + 20) MG.fx.burst(o.x, o.y, { n: 8, colors: ['#ffffff', '#d8ccff'], speed: 90, up: 10, grav: 0, size: 4, life: 0.5 }); }
       else if (o.kind === 'star' && o.orb) { o.orb = null; o.vy = 0; }
       // the last laid-out scene (garden / landing / constellation friends) floats away
-      if (o.kind === 'pad' || o.kind === 'walker' || o.kind === 'hub' || o.kind === 'port' || o.kind === 'depot' || o.kind === 'mailhome') { o.dead = true; if (o.kind !== 'port') MG.fx.burst(o.x, o.y, { n: 10, colors: ['#ffffff', '#d8ccff', '#ffe066'], speed: 120, up: 10, grav: 0, size: 4, shape: 'star', life: 0.5 }); }
+      if (o.kind === 'pad' || o.kind === 'walker' || o.kind === 'hub' || o.kind === 'port' || o.kind === 'depot' || o.kind === 'mailhome' || o.kind === 'garage' || o.kind === 'bsat' || o.kind === 'pcloud' || o.kind === 'peeker') { o.dead = true; if (o.kind !== 'port') MG.fx.burst(o.x, o.y, { n: 10, colors: ['#ffffff', '#d8ccff', '#ffe066'], speed: 120, up: 10, grav: 0, size: 4, shape: 'star', life: 0.5 }); }
       else if (o.fix && ['cloud', 'seedbox', 'pot', 'friend', 'star'].includes(o.kind)) { o.fix = 0; o.vy = 90; o.vx = 0; }
       // when the sky stops for a laid-out scene, the leftover flying things drift away
       else if (STATIC[PH.ty] && !o.fix && ['star', 'deco', 'friend'].includes(o.kind)) o.vy = (o.vy || 0) + 70;
@@ -264,8 +278,8 @@ function showNews() {
   const fresh = newsOf(PH, S.pi, LV).filter(k => !MG.store.get('space.seen.' + k, false));
   if (!fresh.length) return;
   fresh.forEach(k => MG.store.set('space.seen.' + k, true));
-  MG.sfx('sparkle'); drag = null;
-  MG.panel({ title: fresh.map(k => NEWS[k][1]).join('＋'), html: fresh.map(k => `<div class="sp-new"><b class="ic">${NEWS[k][0]}</b><p>${NEWS[k][2]}</p></div>`).join(''), buttons: [{ label: '出發！', on: () => { MG.hide(); if (!S.trans) S.goT = 1.2; } }] });
+  MG.sfx('sparkle'); drag = null; keys.clear();
+  MG.panel({ title: fresh.map(k => NEWS[k][1]).join('＋'), html: fresh.map(k => `<div class="sp-new"><b class="ic">${NEWS[k][0]}</b><p>${NEWS[k][2]}</p></div>`).join(''), how: newsHow(fresh), buttons: [{ label: '出發！', on: () => { MG.hide(); if (!S.trans) S.goT = 1.2; } }] });
 }
 // static scenes (constellation / landing / garden): the sky stops and the things are laid out once
 function arenaBox() { const top = 64 + 58 * TS(); return { x0: 36, x1: W - 36, y0: top, y1: H - 56 }; }
@@ -315,6 +329,24 @@ function setupArena(mid) {
     S.post = { q };
     const used = objs.filter(o => o.fix).map(o => [o.x, o.y]);
     for (let k = 0, tries = 0; k < (land ? 6 : 4) && tries < 200; tries++) { const px = rr(A.x0 + 10, A.x1 - 10), py = rr(A.y0 + 20, A.y1 - 100); if (free(px, py, 80, used)) { used.push([px, py]); fixStar(px, py); k++; } }
+  } else if (PH.ty === 'tow') {
+    // 拖拖小衛星：壞掉的小衛星散在上面，發亮的 🔧 修理站在下面
+    const n = PH.n, gar = { kind: 'garage', x: W / 2, y: A.y1 - 44, r: 64, fix: 1, ph: 0, born: 0, react: 0 };
+    objs.push(gar);
+    const cols = land ? 3 : 2, rows = land ? 1 : 2, cells = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cells.push([A.x0 + (c + 0.5) * aw / cols + rr(-18, 18), A.y0 + 50 + (rows > 1 ? r / (rows - 1) : 0) * (ah * 0.42) + rr(-12, 12)]);
+    if (n > cells.length) cells.push([W / 2, A.y0 + 50 + ah * 0.21]);
+    for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+    for (let i = 0; i < n; i++) { const [px, py] = cells[i]; objs.push({ kind: 'bsat', x: px, y: py, bx: px, by: py, r: 38, fix: 1, ph: rnd() * 6, born: 0, k: i, st: 0, vx: 0, vy: 0, rot: 0, fixT: 0 }); }
+    const used = objs.filter(o => o.fix).map(o => [o.x, o.y]);
+    for (let k = 0, tries = 0; k < (land ? 6 : 4) && tries < 200; tries++) { const px = rr(A.x0 + 10, A.x1 - 10), py = rr(A.y0 + 20, A.y1 - 150); if (free(px, py, 80, used)) { used.push([px, py]); fixStar(px, py); k++; } }
+  } else if (PH.ty === 'peek') {
+    // 躲貓貓雲：一片雲朵，有幾朵裡面躲著外星寶寶（上面會露出小天線），其他的裡面是星星
+    const n = PH.n, cols = land ? 4 : 2, rows = land ? 2 : 3, cells = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cells.push([A.x0 + (c + 0.5) * aw / cols + rr(-12, 12), A.y0 + 56 + (r + 0.5) / rows * (ah - (land ? 190 : 260)) + rr(-10, 10)]);   // 下面留空給火箭，一開始不會就撞進雲裡
+    for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+    const m = Math.min(cells.length, n + (land ? 4 : 3));
+    for (let i = 0; i < m; i++) { const [px, py] = cells[i]; objs.push({ kind: 'pcloud', x: px, y: py, bx: px, by: py, r: 58, fix: 1, ph: rnd() * 6, born: 0, hide: i < n ? 'alien' : 'stars', pal: ALIEN_PAL[(i + level) % ALIEN_PAL.length], col: i % 3, open: 0, opened: false }); }
   } else if (PH.ty === 'land') {
     S.gk = mid ? 0 : 1;
     const gb = groundBase(), n = PH.n, pads = [];
@@ -326,6 +358,57 @@ function setupArena(mid) {
     // stars in arcs over the hills, friends wandering on the ground
     for (let i = 0; i < (land ? 9 : 6); i++) { const px = A.x0 + (i + 0.5) * aw / (land ? 9 : 6); fixStar(px, gb - 150 - Math.sin(i * 1.1) * 60 - (i % 2) * 40); }
     const walkers = land ? 3 : 2; for (let i = 0; i < walkers; i++) objs.push({ kind: 'walker', x: rr(30, W - 30), y: gb - 6, vx: rr(14, 24) * (rnd() < 0.5 ? -1 : 1), fix: 1, ph: rnd() * 6, pal: ['purple', 'orange', 'red', 'mint'][i % 4], used: false, react: 0 });
+  }
+}
+// 🔗 拖拖小衛星：碰一下勾住，繩子拉著跟在火箭後面，碰到 🔧 修理站就修好
+function updTow(o, dt, d) {
+  if (o.st === 0) {
+    const wr = PH.drift ? (land ? 44 : 30) : 7;
+    o.x = o.bx + Math.sin(o.ph * 0.6 + o.k * 2) * wr; o.y = o.by + Math.cos(o.ph * 0.8 + o.k) * wr * 0.6; o.rot = Math.sin(o.ph * 1.3) * 0.25;
+    if (!R.tow && d < o.r + 34 && (o.born == null || o.born >= 1) && !S.winT && !R.spin && !R.orbit) {
+      o.st = 1; o.vx = 0; o.vy = 0; R.tow = o; R.hold = 'tow'; MG.sfx('place'); snd('pop'); o.react = 0.5;
+      pop(o.x, o.y - 50, 'Hook! 🔗', '#c8f7ff', 0.9); R.mood = 0.6;
+    }
+  } else if (o.st === 1) {
+    // 繩子：從火箭尾巴拉著，最長 L，有一點點往下垂
+    const ax = R.x, ay = R.y + 44 * RS(), L = 66, px = o.x, py = o.y;
+    o.x += o.vx * dt; o.y += o.vy * dt;
+    const dx = o.x - ax, dy = o.y - ay, dd = Math.hypot(dx, dy) || 1;
+    if (dd > L) { o.x = ax + dx / dd * L; o.y = ay + dy / dd * L; }
+    o.x = clamp(o.x, 24, W - 24); o.y = clamp(o.y, 70, H - 24);
+    o.vx = (o.x - px) / Math.max(dt, 1e-3) * 0.9; o.vy = (o.y - py) / Math.max(dt, 1e-3) * 0.9 + 260 * dt;
+    o.rot += (clamp(-dx / 90, -0.6, 0.6) - o.rot) * Math.min(1, dt * 6);
+    const gar = objs.find(q => q.kind === 'garage');
+    if (gar && !S.winT) {
+      const gd = Math.hypot(o.x - gar.x, o.y - (gar.y - 24));
+      if (gd < gar.r * 1.8) { const k = Math.min(1, dt * 2.4); o.x += (gar.x - o.x) * k; o.y += (gar.y - 24 - o.y) * k; }   // 修理站輕輕吸過去
+      if (gd < gar.r * 0.75) {
+        const done = objs.filter(q => q.kind === 'bsat' && q.st >= 2).length;
+        o.st = 2; o.fixT = 0; o.slot = done; R.tow = null; R.hold = null; gar.react = 0.8;
+        prog('tow'); S.stars++; MG.sfx('perfect'); MG.sfx('coin'); setTimeout(() => MG.sfx('yay'), 220);
+        MG.fx.burst(o.x, o.y, { n: 24, colors: ['#9bffea', '#ffffff', '#ffe066', '#ff8ac2'], speed: 220, up: 30, grav: 40, size: 4.5, shape: 'star', life: 0.8 });
+        pop(gar.x, gar.y - 110, ['Fixed! 🔧', 'Beep beep! 📡', 'Thank you! 💖'][S.pc % 3], '#9bffea', 1.2); R.mood = 1; hud();
+      }
+    }
+  } else {
+    // 修好了：停在修理站上面一排，天線燈一閃一閃
+    o.fixT += dt;
+    const gar = objs.find(q => q.kind === 'garage');
+    if (gar) { const n = PH.n || 1, sx = gar.x + (o.slot - (n - 1) / 2) * Math.min(76, (W - 80) / n), sy = gar.y - 82 - Math.abs(Math.sin(o.fixT * 3)) * 4; o.x += (sx - o.x) * Math.min(1, dt * 5); o.y += (sy - o.y) * Math.min(1, dt * 5); }
+    o.rot *= Math.pow(0.05, dt);
+  }
+}
+// ☁️ 躲貓貓雲：雲「噗」一下散開，裡面是外星寶寶（算一個）或是三顆星星
+function openCloud(o) {
+  o.opened = true; o.open = 0; poof(o.x, o.y, o.r, '#ffffff', true); MG.sfx('pop'); snd('whoosh');
+  MG.fx.burst(o.x, o.y, { n: 16, colors: ['#ffffff', '#f0e8ff', '#ffd0f0'], speed: 160, up: 10, grav: 0, size: 5, life: 0.6 });
+  if (o.hide === 'alien') {
+    objs.push({ kind: 'peeker', x: o.x, y: o.y, r: 18, pal: o.pal, ph: 0, t: 0, fix: 1 });
+    S.saved++; prog('peek'); MG.sfx('good'); setTimeout(() => MG.sfx('yay'), 200);
+    pop(o.x, o.y - 56, ['Peekaboo! 👀', 'Found me! 👽', 'Hee hee! 💖'][S.pc % 3], '#ffe0f0', 1.2); R.mood = 1;
+  } else {
+    for (let i = 0; i < 3; i++) addStar(o.x + (i - 1) * 30, o.y - 6 + (i === 1 ? -16 : 0), { fix: 1, born: 0 });
+    pop(o.x, o.y - 50, 'Stars! ⭐', '#fff0a0', 0.8);
   }
 }
 function hud() { MG.stat('level', `第 ${level} 關`); MG.stat('info', `⭐ ${S ? S.stars : 0}`); }
@@ -644,6 +727,19 @@ function update(dt) {
         }
         break;
       }
+      case 'bsat': updTow(o, dt, d); break;
+      case 'garage': o.react = Math.max(0, o.react - dt); break;
+      case 'pcloud': {
+        if (PH.move && !o.opened) { o.x = o.bx + Math.sin(o.ph * 0.5 + o.col) * (land ? 46 : 26); o.y = o.by + Math.cos(o.ph * 0.7) * 12; }
+        if (o.opened) { o.open += dt * 2.2; if (o.open >= 1) o.dead = true; }
+        else if (d < o.r + 24 && (o.born == null || o.born >= 1) && !S.winT) openCloud(o);
+        break;
+      }
+      case 'peeker': {   // 找到的外星寶寶：從雲裡跳出來揮揮手，再跳進火箭
+        o.t += dt;
+        if (o.t > 1.1) { const k = Math.min(1, (o.t - 1.1) / 0.5); o.x += (R.x - o.x) * k; o.y += (R.y - 10 - o.y) * k; if (k >= 1) { o.dead = true; MG.sfx('pop'); R.mood = 0.8; } }
+        break;
+      }
       case 'depot': if (near && !R.hold && S.post && S.pc < PH.n && !S.winT) { R.hold = 'parcel'; R.pk = S.post.q[S.pc]; o.react = 0.8; MG.sfx('pop'); MG.sfx('place'); pop(o.x, o.y - 60, 'Parcel! ' + POST_PAL[R.pk].em, POST_PAL[R.pk].c, 1); } break;
       case 'mailhome': {
         if (PH.move) { o.x = o.bx + Math.sin(o.ph * 0.6) * 34; o.y = o.by + Math.cos(o.ph * 0.8) * 18; }
@@ -771,7 +867,7 @@ function update(dt) {
   for (const p of pops) { p.y -= 34 * dt; p.life -= dt; } pops = pops.filter(p => p.life > 0);
 
   // --- goal: when a step is done, a short pause to enjoy it, then the next step ---
-  if (!S.winT && PH.ty !== 'slalom' && S.doneT == null) { const [c, n] = goal(); if (c >= n && !R.orbit) S.doneT = { const: 2.0, land: 1.2, garden: 1.3, dock: 1.3, post: 1.2, sling: 0.6 }[PH.ty] || 0; }
+  if (!S.winT && PH.ty !== 'slalom' && S.doneT == null) { const [c, n] = goal(); if (c >= n && !R.orbit) S.doneT = { const: 2.0, land: 1.2, garden: 1.3, dock: 1.3, post: 1.2, sling: 0.6, tow: 1.4, peek: 1.4 }[PH.ty] || 0; }
   if (S.doneT != null && !S.winT) { S.doneT -= dt; if (S.doneT <= 0) { S.doneT = null; phaseDone(); } }
   if (S.winT) { S.winT -= dt; if (Math.random() < dt * 6) MG.fx.burst(rr(40, W - 40), rr(60, H * 0.6), { n: 16, colors: THEMES[LV.th].neb.concat(['#ffe066', '#ffffff']), speed: 180, up: 0, grav: 40, size: 4, shape: 'star', life: 0.9 }); if (S.winT <= 0) { S.winT = 0; showWin(); } }
   hud();
@@ -845,7 +941,8 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => { if (!drag || drag.id !== e.pointerId) return; const p = cv.logical(e); R.tx = p.x + drag.ox; R.ty = p.y + drag.oy; });
 const endDrag = e => { if (drag && drag.id === e.pointerId) drag = null; };
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
-addEventListener('keydown', e => { if (e.key.startsWith('Arrow') || 'wasd'.includes(e.key)) { keys.add(e.key.length > 1 ? e.key : e.key.toLowerCase()); if (state === 'play') e.preventDefault(); } });
+// 說明視窗或 ☰ 打開時方向鍵不算（不然關掉視窗時火箭會自己衝出去）
+addEventListener('keydown', e => { if ((e.key.startsWith('Arrow') || (e.key.length === 1 && 'wasdWASD'.includes(e.key))) && state === 'play' && !MG.panelOpen()) { keys.add(e.key.length > 1 ? e.key : e.key.toLowerCase()); e.preventDefault(); } });
 addEventListener('keyup', e => { keys.delete(e.key.length > 1 ? e.key : e.key.toLowerCase()); });
 addEventListener('blur', () => keys.clear());
 
@@ -2215,6 +2312,113 @@ function drawMailhome(o) {
   x.restore();
   if (want) { x.font = `24px ${EMO}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; const b = Math.sin(o.ph * 5) * 5; x.fillText(pp.em, o.x - 14, o.y - 66 + b); x.fillText('👇', o.x + 14, o.y - 66 + b); }
 }
+// ---------- 43+：🔗 壞掉的小衛星和 🔧 修理站、☁️ 躲貓貓雲 ----------
+function brokenSatSprite() {
+  return spr('bsat', 90, 80, g => {
+    g.translate(45, 42); g.lineJoin = 'round';
+    // 一片太陽能板歪掉、顏色變灰，身上貼了 OK 繃
+    for (const sd of [-1, 1]) {
+      g.save(); g.translate(sd * 24, sd > 0 ? 5 : 0); g.rotate(sd > 0 ? 0.5 : 0);
+      g.fillStyle = sd > 0 ? '#7a84a8' : '#5a78b8'; ink(g, '#2a3a6a', 2); g.beginPath(); g.roundRect(-12, -9, 24, 18, 3); g.fill(); g.stroke();
+      ink(g, 'rgba(200,210,240,.6)', 1); g.beginPath(); for (const k of [-4, 4]) { g.moveTo(k, -9); g.lineTo(k, 9); } g.moveTo(-12, 0); g.lineTo(12, 0); g.stroke();
+      if (sd > 0) { ink(g, '#2a3a6a', 1.6); g.beginPath(); g.moveTo(-6, -9); g.lineTo(-2, -2); g.lineTo(-7, 3); g.stroke(); }   // 裂痕
+      g.restore();
+    }
+    ink(g, '#7a6a40', 2); g.beginPath(); g.moveTo(-12, 0); g.lineTo(12, 3); g.stroke();
+    const gb = g.createLinearGradient(-11, -11, 11, 11); gb.addColorStop(0, '#f0e6c0'); gb.addColorStop(1, '#b8a070');
+    g.fillStyle = gb; ink(g, '#6a5a30', 2.4); g.beginPath(); g.roundRect(-11, -12, 22, 24, 5); g.fill(); g.stroke();
+    // 難過的臉：眉毛往下、嘴巴往下彎
+    ink(g, '#4a3a10', 1.6); for (const sd of [-1, 1]) { g.beginPath(); g.arc(sd * 3.2, -1, 1.3, 0, TAU); g.fillStyle = '#4a3a10'; g.fill(); g.beginPath(); g.moveTo(sd * 5.2, -5.4); g.lineTo(sd * 1.8, -4.4); g.stroke(); }
+    g.beginPath(); g.arc(0, 6.4, 3, Math.PI + 0.5, TAU - 0.5); g.stroke();
+    g.save(); g.translate(6, 7); g.rotate(-0.6); g.fillStyle = '#ffd8b8'; ink(g, '#c08a6a', 1.2); g.beginPath(); g.roundRect(-5, -2, 10, 4, 2); g.fill(); g.stroke(); g.restore();
+    // 歪掉的天線碟
+    g.save(); g.translate(-2, -14); g.rotate(-0.5); g.fillStyle = '#d0d0e8'; ink(g, '#6a6aa0', 2); g.beginPath(); g.ellipse(0, -4, 10, 4, 0, Math.PI, TAU); g.closePath(); g.fill(); g.stroke(); g.beginPath(); g.moveTo(0, -6); g.lineTo(0, -15); g.stroke(); g.restore();
+  });
+}
+function garageSprite() {
+  return spr('garage', 150, 100, g => {
+    g.translate(75, 62);
+    const pg = g.createLinearGradient(0, 4, 0, 30); pg.addColorStop(0, '#e8f6ff'); pg.addColorStop(1, '#7a9ad8');
+    g.fillStyle = pg; ink(g, '#3a4a8a', 2.6); g.beginPath(); g.ellipse(0, 18, 66, 16, 0, 0, TAU); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.ellipse(-20, 12, 26, 4, 0, 0, TAU); g.fill();
+    // 修理小屋：圓頂、扳手招牌
+    const hg = g.createLinearGradient(-30, 0, 30, 0); hg.addColorStop(0, '#ffcf7a'); hg.addColorStop(1, '#e08a3a');
+    g.fillStyle = hg; ink(g, '#8a4a1a', 2.6); g.beginPath(); g.moveTo(-34, 14); g.lineTo(-34, -12); g.quadraticCurveTo(-34, -40, 0, -40); g.quadraticCurveTo(34, -40, 34, -12); g.lineTo(34, 14); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#5a3a8a'; ink(g, '#3a2060', 2); g.beginPath(); g.roundRect(-14, -8, 28, 22, [10, 10, 2, 2]); g.fill(); g.stroke();
+    g.fillStyle = '#ffffff'; ink(g, '#8a4a1a', 2); g.beginPath(); g.arc(0, -26, 10, 0, TAU); g.fill(); g.stroke();
+    g.font = `13px ${EMO}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText('🔧', 0, -25);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.ellipse(-22, -24, 3, 8, 0.4, 0, TAU); g.fill();
+    for (const sd of [-1, 1]) { ink(g, '#6a6a8a', 2); g.beginPath(); g.moveTo(sd * 34, -8); g.lineTo(sd * 46, -8); g.lineTo(sd * 46, -24); g.stroke(); }
+  });
+}
+function drawGarage(o) {
+  const want = !!R.tow, j = o.react > 0 ? Math.sin(o.react * 20) * 3 : 0, sc = o.born != null ? easeBack(o.born) : 1;
+  if (want) glowRing(o.x, o.y - 10, o.r * 1.9 + Math.sin(o.ph * 5) * 6, 'rgba(160,255,230,');
+  blit(garageSprite(), o.x, o.y - 12 + j, 150, 100, 0, 1.3 * sc);
+  for (const sd of [-1, 1]) { const on = Math.sin(o.ph * 5 + sd) > 0; x.fillStyle = on ? (sd > 0 ? '#9bffea' : '#ff6f84') : 'rgba(255,255,255,.35)'; x.beginPath(); x.arc(o.x + sd * 60, o.y - 47, 4.6, 0, TAU); x.fill(); }
+  if (want && !S.winT) hintArrow(o.x, o.y - 120, o.ph, '🛰️');
+}
+function drawBsat(o) {
+  const sc = o.born != null ? easeBack(o.born) : 1;
+  if (sc <= 0) return;
+  if (o.st === 1) {   // 繩子：從火箭尾巴到衛星，中間垂一點點
+    const ax = R.x, ay = R.y + 44 * RS(), mx = (ax + o.x) / 2, my = (ay + o.y) / 2 + Math.max(0, 66 - Math.hypot(o.x - ax, o.y - ay)) * 0.6;
+    x.save(); x.lineCap = 'round';
+    x.strokeStyle = '#4a3a8a'; x.lineWidth = 5; x.beginPath(); x.moveTo(ax, ay); x.quadraticCurveTo(mx, my, o.x, o.y - 10); x.stroke();
+    x.strokeStyle = '#ffe066'; x.lineWidth = 2.6; x.setLineDash([7, 6]); x.beginPath(); x.moveTo(ax, ay); x.quadraticCurveTo(mx, my, o.x, o.y - 10); x.stroke(); x.setLineDash([]);
+    x.restore();
+  }
+  if (o.st === 0 && !R.tow) glowRing(o.x, o.y, 64 + Math.sin(o.ph * 4) * 5, 'rgba(255,240,150,');
+  if (o.st < 2) {
+    // 冒小煙、偶爾閃一下小火花
+    for (let i = 0; i < 3; i++) { const k = (o.ph * 0.7 + i / 3) % 1; x.globalAlpha = 0.5 * (1 - k); x.fillStyle = '#c8c8e0'; x.beginPath(); x.arc(o.x + 18 + Math.sin(k * 6 + i) * 5, o.y - 16 - k * 34, 4 + k * 7, 0, TAU); x.fill(); }
+    x.globalAlpha = 1;
+    if (Math.sin(o.ph * 7) > 0.85) { x.fillStyle = '#fff27a'; x.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, q = i % 2 ? 2 : 7; x.lineTo(o.x + 30 + Math.cos(a) * q, o.y + 6 + Math.sin(a) * q); } x.fill(); }
+    blit(brokenSatSprite(), o.x, o.y, 90, 80, o.rot, 1.35 * sc * (o.react > 0 ? 1 + Math.sin(o.react * 20) * 0.08 : 1));
+    if (o.st === 0 && !R.tow && !S.winT) hintArrow(o.x, o.y - 70, o.ph, '🔗');
+  } else {
+    blit(friendSprite('sat'), o.x, o.y, 80, 80, Math.sin(o.fixT * 2) * 0.12, 1.2 * Math.min(1, 0.7 + o.fixT * 1.5));
+    const on = Math.sin(o.fixT * 6) > 0; x.fillStyle = on ? '#7dffb0' : '#2a7a4a'; x.beginPath(); x.arc(o.x, o.y - 37, 4, 0, TAU); x.fill(); if (on) glowRing(o.x, o.y - 37, 11, 'rgba(150,255,190,');
+    if (o.fixT < 1.6) { x.globalAlpha = 1 - o.fixT / 1.6; x.font = `18px ${EMO}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.fillText('💖', o.x + 24, o.y - 40 - o.fixT * 16); x.globalAlpha = 1; }
+  }
+}
+const PCLOUD_COL = [['#ffffff', '#e4dcff', '#8a78c8'], ['#fff4fb', '#ffd0ea', '#c070a0'], ['#f4fdff', '#cdeeff', '#5a9ad0']];
+function peekCloudSprite(c) {
+  return spr('pcl' + c, 120, 90, g => {
+    const C = PCLOUD_COL[c]; g.translate(60, 50);
+    const cg = g.createLinearGradient(0, -36, 0, 30); cg.addColorStop(0, C[0]); cg.addColorStop(1, C[1]);
+    g.fillStyle = cg; ink(g, C[2], 2.6);
+    g.beginPath(); g.moveTo(-40, 22); g.bezierCurveTo(-62, 22, -60, -6, -40, -4); g.bezierCurveTo(-44, -30, -12, -40, -4, -22); g.bezierCurveTo(4, -42, 40, -38, 36, -10); g.bezierCurveTo(60, -12, 62, 22, 40, 22); g.closePath(); g.fill(); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 3; g.beginPath(); g.arc(-22, -8, 12, Math.PI * 1.1, Math.PI * 1.6); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(14, -20, 8, 4, -0.3, 0, TAU); g.fill();
+  });
+}
+function drawPcloud(o) {
+  const born = o.born != null ? easeBack(o.born) : 1;
+  if (born <= 0) return;
+  if (o.opened) {   // 噗！雲變大、變淡，散開
+    const k = o.open; x.globalAlpha = Math.max(0, 1 - k); blit(peekCloudSprite(o.col), o.x, o.y, 120, 90, 0, 1.4 * (1 + k * 0.7)); x.globalAlpha = 1; return;
+  }
+  const al = o.hide === 'alien';
+  // 躲著寶寶的雲：上面露出一根會搖的小天線，雲偶爾咯咯笑抖一下
+  const gig = al && Math.sin(o.ph * 1.7) > 0.8 ? Math.sin(o.ph * 40) * 2.5 : 0;
+  if (al) {
+    const pal = MG.JELLY[o.pal], sw = Math.sin(o.ph * 3) * 0.35, bx = o.x + 8, by = o.y - 38;
+    const tx = bx + Math.sin(sw) * 28, ty = by - Math.cos(sw) * 28;
+    x.save(); x.strokeStyle = pal[4] || '#5a3a8a'; x.lineWidth = 3; x.lineCap = 'round'; x.beginPath(); x.moveTo(bx, by + 6); x.quadraticCurveTo(bx + Math.sin(sw) * 6, by - 10, tx, ty); x.stroke();
+    x.fillStyle = '#ffe066'; x.strokeStyle = '#c88a00'; x.lineWidth = 2; x.beginPath(); x.arc(tx, ty, 5.5, 0, TAU); x.fill(); x.stroke(); x.restore();
+  }
+  blit(peekCloudSprite(o.col), o.x + gig, o.y, 120, 90, 0, 1.4 * born);
+  if (al && Math.sin(o.ph * 1.7) > 0.8) { x.font = F(13); x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 3; x.strokeStyle = 'rgba(30,15,70,.8)'; x.strokeText('hee hee', o.x - 36, o.y - 52); x.fillStyle = '#ffe0f0'; x.fillText('hee hee', o.x - 36, o.y - 52); }
+}
+function drawPeeker(o) {
+  const k = Math.min(1, o.t / 0.35), up = easeBack(k) * 34, wave = Math.sin(o.t * 12) > 0 ? 'up' : 'down';
+  const fade = o.t > 1.1 ? Math.max(0.2, 1 - (o.t - 1.1) * 1.6) : 1;
+  x.save(); x.globalAlpha = fade; x.translate(o.x, o.y - up); x.scale(fade, fade);
+  MG.puPu(x, 0, 0, 15, 'love', 0, { jelly: true, pal: MG.JELLY[o.pal], noLeaf: true, arms: wave });
+  x.drawImage(helmetSprite(), -30, -32, 60, 60);
+  x.restore();
+}
 // win: friends from this zone hop along the bottom and cheer
 function drawCheer() {
   const n = land ? 7 : 4, pals = ['pink', 'blue', 'yellow', 'mint', 'purple', 'orange', 'green'];
@@ -2277,6 +2481,10 @@ function drawObj(o) {
     case 'port': drawPort(o); break;
     case 'depot': drawDepot(o); break;
     case 'mailhome': drawMailhome(o); break;
+    case 'garage': drawGarage(o); break;
+    case 'bsat': drawBsat(o); break;
+    case 'pcloud': drawPcloud(o); break;
+    case 'peeker': drawPeeker(o); break;
   }
 }
 // ---------- rocket trails ----------
@@ -2394,11 +2602,11 @@ function draw() {
   if (PH.ty === 'const') drawConst();
   for (const o of objs) if (o.kind === 'ring') drawRingHalf(o, false);
   for (const o of objs) if (o.kind === 'whirl') drawObj(o);
-  for (const o of objs) if (o.kind === 'planet' || o.kind === 'home' || o.kind === 'moon' || o.kind === 'dest' || o.kind === 'pad' || o.kind === 'cloud' || o.kind === 'seedbox' || o.kind === 'pot' || o.kind === 'sling' || o.kind === 'hub' || o.kind === 'depot' || o.kind === 'mailhome') drawObj(o);
+  for (const o of objs) if (o.kind === 'planet' || o.kind === 'home' || o.kind === 'moon' || o.kind === 'dest' || o.kind === 'pad' || o.kind === 'cloud' || o.kind === 'seedbox' || o.kind === 'pot' || o.kind === 'sling' || o.kind === 'hub' || o.kind === 'depot' || o.kind === 'mailhome' || o.kind === 'garage' || o.kind === 'pcloud') drawObj(o);
   for (const o of objs) if (o.kind === 'port') drawObj(o);
   for (const o of objs) if (o.kind === 'finish') drawObj(o);
   for (const o of objs) if (o.kind === 'walker' || o.kind === 'friend' || o.kind === 'ufo') drawObj(o);
-  for (const o of objs) if (o.kind === 'star' || o.kind === 'power' || o.kind === 'alien' || o.kind === 'fuel' || o.kind === 'gold') drawObj(o);
+  for (const o of objs) if (o.kind === 'star' || o.kind === 'power' || o.kind === 'alien' || o.kind === 'fuel' || o.kind === 'gold' || o.kind === 'bsat' || o.kind === 'peeker') drawObj(o);
   for (const o of objs) if (o.kind === 'meteor' || o.kind === 'rock') drawObj(o);
   for (const o of objs) if (o.kind === 'comet') drawObj(o);
   drawShots();
@@ -2414,7 +2622,7 @@ function draw() {
   x.globalAlpha = 1;
   if (state === 'play' && S.goT > 0) { const a = Math.min(1, S.goT * 2); x.globalAlpha = a; x.font = F(40); x.lineWidth = 6; x.strokeStyle = 'rgba(30,15,70,.85)'; const tx = 'Go! 🚀'; x.strokeText(tx, W / 2, H * 0.42); x.fillStyle = '#ffe066'; x.fillText(tx, W / 2, H * 0.42); x.globalAlpha = 1; }
   if (state === 'play' && S.trans) {   // "next step" banner
-    const k = S.trans.t, a = Math.min(1, k * 2, (1.9 - k) * 4), sc = easeBack(Math.min(1, (1.9 - k) * 3)), cy = H * 0.44;
+    const k = S.trans.t, a = Math.min(1, k * 2, (1.9 - k) * 4), sc = Math.max(0.01, easeBack(Math.min(1, (1.9 - k) * 3))), cy = H * 0.44;   // easeBack(0) 會算出 -0.00000…：半徑不能是負的（不然整個畫面這一格都畫不出來）
     x.globalAlpha = a; x.fillStyle = 'rgba(20,10,50,.55)'; x.strokeStyle = 'rgba(255,255,255,.8)'; x.lineWidth = 3;
     x.beginPath(); x.arc(W / 2, cy, 58 * sc, 0, TAU); x.fill(); x.stroke();
     x.font = `${Math.round(54 * sc)}px ${EMO}`; x.fillStyle = '#fff'; x.fillText(S.trans.ic, W / 2, cy + 2);
@@ -2457,7 +2665,7 @@ function showWin() {
     title: `第 ${level} 關過關！`,
     html: `<div class="sp-stars">${'★'.repeat(r)}<i>${'★'.repeat(3 - r)}</i></div><p>${lvIc(LV)} ${LV.nm} 完成 ^_^</p><p>收集了 ⭐ ${S.stars} 顆星星${S.hits ? `，撞到 ${S.hits} 次` : '，一次都沒撞到！'}</p>` +
       (r > old && old ? '<p class="new">比上次更棒！</p>' : '') + (fresh ? `<p class="new">得到新的火箭尾巴：${fresh.em} ${fresh.nm}！</p>` : '') + (next ? `<p>下一關：${lvIc(next)} ${next.nm}</p>` : '<p>你是太空船大英雄！🚀</p>'),
-    buttons: [...(next ? [{ label: '下一關', on: () => { MG.store.set('space.pickLevel', level + 1); start(null, level + 1); } }] : []), { label: '再玩一次', alt: !!next, on: () => start() }, { label: '選關卡', alt: true, on: menu }],
+    buttons: [...(next ? [{ label: '下一關', on: () => { MG.store.set('space.pickLevel', level + 1); MG.stamp('space', 'L' + (level + 1)); start(null, level + 1); } }] : []), { label: '再玩一次', alt: !!next, on: () => start() }, { label: '選關卡', alt: true, on: menu }],
   });
 }
 function lvLabel(n) { const L = LEVELS[n - 1], b = best()[n - 1] || 0; return `${n}. ${lvIc(L)} ${L.nm}　${'★'.repeat(b)}${'☆'.repeat(3 - b)}`; }
@@ -2492,16 +2700,425 @@ const HOW = [
   },
   '⭐',
 ];
+// ---------- 每種新玩法第一次的說明圖（MG.panel 的 how；用遊戲本身的圖） ----------
+// 小格是 100×100；inHow 把畫筆暫時借給小格，用「遊戲座標 × sc」直接呼叫遊戲裡的畫法
+function inHow(g, sc, fn) { const ox = x; x = g; g.save(); g.scale(sc, sc); try { fn(); } finally { g.restore(); x = ox; } }
+const lerp = (a, b, k) => a + (b - a) * k;
+const howEm = (g, ch, cx, cy, sz) => { g.save(); g.font = `${sz}px ${EMO}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(ch, cx, cy); g.restore(); };
+const howGlow = (g, cx, cy, r, col = 'rgba(255,240,150,') => { const gg = g.createRadialGradient(cx, cy, r * 0.25, cx, cy, r); gg.addColorStop(0, col + '.55)'); gg.addColorStop(1, col + '0)'); g.fillStyle = gg; g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.fill(); };
+const howBurst = (g, H, cx, cy, on, r = 24) => { if (!on) return; for (let i = 0; i < 6; i++) { const a = i * TAU / 6 + 0.3, q = H.still ? 0.8 : 0.5 + 0.5 * Math.abs(Math.sin(H.t * 3 + i)); H.spark(cx + Math.cos(a) * r * q, cy + Math.sin(a) * r * q * 0.8, 5, q); } };
+const howMeteor = (g, cx, cy, r, t2, bump) => inHow(g, 0.45, () => drawRock({ kind: 'meteor', x: cx / 0.45, y: cy / 0.45, r, seed: 7, rot: t2, face: true, ph: t2, bump: bump ? 0.2 : 0 }));
+const howAlien = (g, cx, cy, pal = 'mint', t2 = 0) => inHow(g, 0.45, () => drawAlien({ x: cx / 0.45, y: cy / 0.45, r: 18, pal, ph: t2 }));
+const howOrb = (g, what, cx, cy, t2) => inHow(g, 0.45, () => drawPower({ what, x: cx / 0.45, y: cy / 0.45, ph: t2 }));
+const howFlower = (g, cx, cy, st, grow, t2) => inHow(g, 0.45, () => drawPot({ x: cx / 0.45, y: cy / 0.45, st, grow, ph: t2, col: 0, wig: 0, born: 1 }));
+const NEWS_HOW = {
+  fly: [HOW[0], HOW[1]],
+  met: [
+    (g, H) => {   // 隕石慢慢掉下來 → 手指把火箭拉到旁邊躲開
+      howSky(g); const k = H.k(0.2, 0.6);
+      howMeteor(g, 50, lerp(4, 66, H.k(0, 0.95)), 26, H.t, false);
+      howRocket(g, lerp(50, 22, k), 60, 0.3, k > 0.6 ? 'happy' : 'wow', -0.35 * Math.sin(k * Math.PI));
+      H.drag([[56, 82], [28, 82]], { a: 0.2, b: 0.6, size: 0.7, color: '#fff' });
+    },
+    (g, H) => {   // 撞到也沒關係：掉一顆星星，飛過去撿回來
+      howSky(g); const k = H.k(0.05, 0.35), back = H.k(0.45, 0.85), got = H.still || H.p > 0.85;
+      if (!got) howStar(g, lerp(48, 78, k), lerp(52, 28, k), 15);
+      const wob = H.p < 0.4 && !H.still ? Math.sin(H.t * 30) * 0.2 : 0;
+      howRocket(g, lerp(44, 72, back), lerp(70, 50, back), 0.3, got ? 'love' : H.p < 0.4 ? 'ouch' : 'wow', wob);
+      if (!H.still && H.p < 0.3) howMeteor(g, 24, 46, 20, H.t, true);
+      howBurst(g, H, 78, 30, got, 18);
+    },
+  ],
+  rings: [
+    (g, H) => {   // 把火箭拉到光圈下面
+      howSky(g); const k = H.k(0.15, 0.6);
+      inHow(g, 0.45, () => { drawRingHalf({ x: 111, y: 62, rx: 54, ph: H.t, done: 0, pass: 0 }, false); drawRingHalf({ x: 111, y: 62, rx: 54, ph: H.t, done: 0, pass: 0 }, true); });
+      howRocket(g, lerp(20, 50, k), 62, 0.3, 'happy', 0.25 * Math.sin(k * Math.PI));
+      H.drag([[26, 84], [56, 84]], { a: 0.15, b: 0.6, size: 0.7, color: '#fff' });
+    },
+    (g, H) => {   // 從中間飛過去：叮！光圈變綠、閃閃發亮
+      howSky(g); const k = H.k(0.1, 0.65), ry = lerp(84, 16, k), passed = ry < 40;
+      const R0 = { x: 111, y: 80, rx: 54, ph: H.t, done: passed ? Math.min(0.4, (40 - ry) / 60) : 0, pass: passed ? 1 : 0 };
+      inHow(g, 0.45, () => drawRingHalf(R0, false));
+      howRocket(g, 50, ry, 0.3, passed ? 'love' : 'happy');
+      inHow(g, 0.45, () => drawRingHalf(R0, true));
+      howBurst(g, H, 50, 36, passed, 26);
+    },
+  ],
+  rescue: [
+    (g, H) => {   // 飛過去碰碰外星寶寶
+      howSky(g); const k = H.k(0.15, 0.65), got = H.still || H.p > 0.66;
+      if (!got) howAlien(g, 70, 30, 'pink', H.t);
+      howRocket(g, lerp(28, 66, k), lerp(80, 44, k), 0.3, got ? 'love' : 'wow');
+      H.drag([[34, 100], [72, 66]], { a: 0.15, b: 0.65, size: 0.7, color: '#fff' });
+      howBurst(g, H, 70, 30, got, 18);
+    },
+    (g, H) => {   // 接上火箭了！
+      howSky(g); const j = H.still ? 0 : Math.abs(Math.sin(H.t * 4)) * 4;
+      howRocket(g, 42, 58, 0.34, 'love');
+      howAlien(g, 74, 52 - j, 'pink', H.t);
+      howEm(g, '💖', 74, 22 - j, 14);
+    },
+  ],
+  mag: [
+    (g, H) => {   // 碰到磁鐵
+      howSky(g); const k = H.k(0.15, 0.6), got = H.still || H.p > 0.6;
+      if (!got) howOrb(g, 'mag', 50, 26, H.t);
+      howRocket(g, 50, lerp(84, 34, k), 0.3, got ? 'love' : 'happy');
+      howBurst(g, H, 50, 26, got, 20);
+    },
+    (g, H) => {   // 附近的星星自己飛過來
+      howSky(g); const k = H.still ? 0.55 : (H.p * 1.4) % 1;
+      howRocket(g, 50, 56, 0.3, 'love');
+      howEm(g, '🧲', 74, 30, 15);
+      for (let i = 0; i < 6; i++) { const a = i * TAU / 6 + 0.4, d = lerp(46, 6, k); if (d > 8) howStar(g, 50 + Math.cos(a) * d, 52 + Math.sin(a) * d * 0.8, 12); }
+    },
+  ],
+  deliver: [
+    (g, H) => {   // 載著包裹飛到有小房子的星球
+      howSky(g); const k = H.k(0.15, 0.65), got = H.still || H.p > 0.66;
+      howGlow(g, 50, 30, 30);
+      inHow(g, 0.45, () => { const c = homeSprite({ r: 38, col: 1 }); x.drawImage(c, 111 - 49, 66 - 75, 99, 129); });
+      howRocket(g, 50, lerp(80, 62, k), 0.28, got ? 'love' : 'happy');
+      if (!got) howEm(g, '📦', 66, lerp(76, 58, k), 13); else howEm(g, '💖', 70, 12, 14);
+    },
+    (g, H) => {   // 最後一個送到月亮上
+      howSky(g); const k = H.k(0.15, 0.65), got = H.still || H.p > 0.66;
+      howGlow(g, 50, 30, 34);
+      inHow(g, 0.45, () => { const c = moonSprite(52); blit(c, 111, 62, 146, 151); });
+      howRocket(g, 50, lerp(82, 66, k), 0.28, got ? 'love' : 'happy');
+      if (!got) howEm(g, '📦', 66, lerp(78, 62, k), 13);
+      howBurst(g, H, 50, 26, got, 26);
+    },
+  ],
+  slalom: [
+    (g, H) => {   // 一排隕石，找中間的空隙鑽過去
+      howSky(g); const k = H.k(0.1, 0.55), sy = lerp(6, 62, H.k(0, 0.9));
+      for (const mx of [10, 30, 86]) howMeteor(g, mx, sy * 0.8, 22, H.t, false);
+      howRocket(g, lerp(24, 60, k), 66, 0.28, 'happy', 0.3 * Math.sin(k * Math.PI));
+      H.drag([[30, 86], [66, 86]], { a: 0.1, b: 0.55, size: 0.7, color: '#fff' });
+    },
+    (g, H) => {   // 飛到彩虹終點線
+      howSky(g); const ly = lerp(4, 56, H.k(0, 0.6)), past = H.still || H.p > 0.6;
+      ['#ff6b7a', '#ffb347', '#ffe066', '#7ee08a', '#6cc6ff', '#b08cff'].forEach((c, i) => { g.fillStyle = c; g.fillRect(0, ly - 6 + i * 2, 100, 2); });
+      howEm(g, '🏁', 12, ly - 12, 14); howEm(g, '🏁', 88, ly - 12, 14);
+      howRocket(g, 50, 62, 0.3, past ? 'love' : 'happy');
+      howBurst(g, H, 50, 40, past, 28);
+    },
+  ],
+  blast: [
+    (g, H) => {   // 火箭自己發射泡泡，石頭在上面就會打到
+      howSky(g); const hit = !H.still && Math.sin(H.t * 9) > 0.7;
+      inHow(g, 0.45, () => drawRock({ kind: 'rock', x: 111, y: 52, r: 30, seed: 3, rot: 0, hp: 2, max: 2, ph: H.t, hit: hit ? 0.1 : 0 }));
+      for (let i = 0; i < 3; i++) { const yy = H.still ? 64 - i * 14 : 72 - ((H.p * 3 + i / 3) % 1) * 50; g.drawImage(bubbleSprite(), 50 - 5, yy - 5, 10, 10); }
+      howRocket(g, 50, 82, 0.28, 'happy');
+    },
+    (g, H) => {   // 石頭碎掉變成星星
+      howSky(g); const k = H.k(0.15, 0.4), br = H.still || H.p > 0.4;
+      if (!br) inHow(g, 0.45, () => drawRock({ kind: 'rock', x: 111, y: 52, r: 30, seed: 3, rot: 0, hp: 1, max: 2, ph: H.t, hit: Math.sin(k * Math.PI) * 0.15 }));
+      else { howStar(g, 50, 24, 18 + (H.still ? 0 : Math.sin(H.t * 6) * 2)); howBurst(g, H, 50, 24, true, 18); }
+      howRocket(g, 50, 82, 0.28, br ? 'love' : 'wow');
+    },
+  ],
+  gravity: [
+    (g, H) => {   // 大星球把火箭慢慢吸過去
+      howSky(g); const k = H.k(0.05, 0.7);
+      inHow(g, 0.45, () => { x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 3; x.setLineDash([4, 10]); x.beginPath(); x.arc(150, 70, 90, 0, TAU); x.stroke(); x.setLineDash([]); const c = planetSprite({ r: 44, col: 0, ring: true }); blit(c, 150, 70, 150, 114); });
+      howRocket(g, lerp(20, 40, k), lerp(86, 66, k), 0.28, 'wow', -0.5);
+      H.arrow(30, 60, 50, 44, { color: '#ffe066', width: 3, head: 6, dash: [3, 4] });
+    },
+    (g, H) => {   // 手指把火箭拉開，繞著星球收集星星
+      howSky(g); const k = H.k(0.1, 0.8), a0 = Math.PI * 0.85, a = lerp(a0, a0 - Math.PI * 1.1, k);
+      inHow(g, 0.45, () => { const c = planetSprite({ r: 44, col: 0, ring: true }); blit(c, 111, 100, 150, 114); });
+      for (let i = 0; i < 4; i++) { const sa = a0 - (i + 0.5) * Math.PI * 1.1 / 4; if (a > sa) howStar(g, 50 + Math.cos(sa) * 36, 46 + Math.sin(sa) * 30, 11); }
+      const rx = 50 + Math.cos(a) * 36, ry = 46 + Math.sin(a) * 30;
+      howRocket(g, rx, ry, 0.26, 'happy', a + Math.PI);
+      H.hand(rx + 6, ry + 18, { press: 1, size: 0.65 });
+    },
+  ],
+  shield: [
+    (g, H) => {   // 撿到防護泡泡
+      howSky(g); const k = H.k(0.15, 0.6), got = H.still || H.p > 0.6;
+      if (!got) howOrb(g, 'shield', 50, 26, H.t);
+      howRocket(g, 50, lerp(84, 36, k), 0.3, 'happy');
+      if (got) g.drawImage(shieldSprite(), 50 - 26, 30 - 26, 52, 52);
+    },
+    (g, H) => {   // 隕石撞到泡泡就彈開，變成星星
+      howSky(g); const k = H.k(0.05, 0.45), boing = H.still || H.p > 0.45;
+      howRocket(g, 44, 64, 0.3, boing ? 'love' : 'wow');
+      g.drawImage(shieldSprite(), 44 - 28, 60 - 28, 56, 56);
+      if (!boing) howMeteor(g, lerp(88, 66, k), lerp(6, 40, k), 20, H.t, false);
+      else { howStar(g, lerp(72, 82, H.k(0.45, 0.9)), lerp(40, 20, H.k(0.45, 0.9)), 14); howBurst(g, H, 70, 40, !H.still && H.p < 0.7, 14); }
+    },
+  ],
+  comet: [
+    (g, H) => {   // 追頑皮的小彗星
+      howSky(g); const k = H.k(0.1, 0.75), cx = lerp(30, 82, k), cy = 26 + Math.sin(k * 5) * 6;
+      const tail = []; for (let i = 0; i < 14; i++) tail.push({ x: (cx - i * 5) / 0.45, y: (cy + Math.sin(k * 5 - i * 0.3) * 3) / 0.45 });
+      inHow(g, 0.45, () => drawComet({ x: cx / 0.45, y: cy / 0.45, tail, cool: 0 }));
+      howRocket(g, lerp(16, 66, H.k(0.2, 0.85)), lerp(80, 56, H.k(0.2, 0.85)), 0.28, 'wow', 0.4);
+      H.drag([[22, 100], [72, 78]], { a: 0.2, b: 0.85, size: 0.65, color: '#fff' });
+    },
+    (g, H) => {   // 碰到了：彗星暈暈的，掉出星星
+      howSky(g); const tail = []; for (let i = 0; i < 10; i++) tail.push({ x: (52 + i * 4) / 0.45, y: (30 - i * 2) / 0.45 });
+      inHow(g, 0.45, () => drawComet({ x: 52 / 0.45, y: 30 / 0.45, tail, cool: 1 }));
+      for (let i = 0; i < 3; i++) howStar(g, 30 + i * 20, lerp(40, 48 - (i === 1 ? 6 : 0), H.k(0.1, 0.5)), 11);
+      howRocket(g, 50, 76, 0.28, 'love');
+    },
+  ],
+  rain: [
+    (g, H) => {   // 好多星星掉下來，開著磁鐵接住
+      howSky(g);
+      for (let i = 0; i < 8; i++) { const sx = 10 + (i * 37) % 82, sy = H.still ? 10 + (i * 23) % 50 : ((H.p * 100 + i * 29) % 110) - 10; if (Math.hypot(sx - 50, sy - 70) > 20) howStar(g, sx + (sy > 40 ? (50 - sx) * (sy - 40) / 60 : 0), sy, 11); }
+      howRocket(g, 50, 74, 0.3, 'love');
+      howEm(g, '🧲', 76, 82, 13);
+    },
+  ],
+  end: [
+    (g, H) => {   // 太空站飛過來接你：飛到它下面碰一下
+      howSky(g); const k = H.k(0.25, 0.75), got = H.still || H.p > 0.76;
+      howGlow(g, 50, 26, 34);
+      g.drawImage(stationSprite(64), 50 - 36, 4, 72, 49);
+      howRocket(g, 50, lerp(90, 52, k), got ? 0.24 : 0.28, got ? 'love' : 'happy');
+      if (!got) howEm(g, '👆', 74, 62, 14);
+      howBurst(g, H, 50, 40, got, 30);
+    },
+    (g, H) => {   // 飛碟媽媽、月亮也會來接你
+      howSky(g); const k = H.k(0.2, 0.75);
+      inHow(g, 0.45, () => drawUfo(70, 50, 0.8, H.t));
+      g.drawImage(moonSprite(70), 66, 46, 32, 33);
+      howRocket(g, lerp(28, 34, k), lerp(84, 44, k), 0.24, 'happy');
+      howEm(g, '🏠', 80, 88, 14);
+    },
+  ],
+  fuel: [
+    (g, H) => {   // 收集燃料罐
+      howSky(g); const k = H.k(0.15, 0.6), got = H.still || H.p > 0.6;
+      if (!got) blit2(g, fuelSprite(), 50, 26, 22, 26, Math.sin(H.t * 2) * 0.15);
+      howRocket(g, 50, lerp(84, 38, k), 0.3, got ? 'love' : 'happy');
+      howBurst(g, H, 50, 26, got, 20);
+    },
+    (g, H) => {   // 燃料滿滿，火箭飛得好遠
+      howSky(g); const k = H.still ? 0.6 : (H.p * 1.2) % 1;
+      g.strokeStyle = 'rgba(220,240,255,.6)'; g.lineWidth = 2; g.lineCap = 'round'; for (let i = 0; i < 6; i++) { const lx = 12 + i * 15, ly = ((k * 120 + i * 37) % 120) - 10; g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx, ly + 16); g.stroke(); }
+      howRocket(g, 50, 52, 0.32, 'love');
+      for (let i = 0; i < 3; i++) blit2(g, fuelSprite(), 14, 80 - i * 14, 12, 14, 0);
+    },
+  ],
+  const: [
+    (g, H) => {   // 照 1、2、3 的順序飛過星星，連成線
+      howSky(g); const P = [[50, 12], [82, 46], [50, 82], [18, 46]], k = H.k(0.05, 0.9) * 3, i0 = Math.min(2, Math.floor(k)), f = Math.min(1, k - i0);
+      const rx = lerp(P[i0][0], P[i0 + 1][0], f), ry = lerp(P[i0][1], P[i0 + 1][1], f);
+      g.strokeStyle = 'rgba(255,240,170,.95)'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(P[0][0], P[0][1]); for (let i = 1; i <= i0; i++) g.lineTo(P[i][0], P[i][1]); g.lineTo(rx, ry); g.stroke();
+      P.forEach(([px, py], i) => { howStar(g, px, py, i <= i0 + (f > 0.95 ? 1 : 0) ? 14 : 11); g.font = F(9); g.fillStyle = '#ffe066'; g.textAlign = 'center'; g.fillText(String(i + 1), px, py + 12); });
+      howRocket(g, rx, ry + 8, 0.2, 'happy');
+    },
+    (g, H) => {   // 連好了，變出星座動物
+      howSky(g); const P = [[50, 12], [82, 46], [50, 82], [18, 46]], k = H.still ? 1 : easeBack(H.k(0.05, 0.4));
+      g.fillStyle = 'rgba(255,170,220,.25)'; g.beginPath(); P.forEach(([px, py], i) => i ? g.lineTo(px, py) : g.moveTo(px, py)); g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(255,240,170,.95)'; g.lineWidth = 3; g.stroke();
+      P.forEach(([px, py]) => howStar(g, px, py, 13));
+      howEm(g, '🐰', 50, 47, Math.max(1, 30 * k));
+    },
+  ],
+  land: [
+    (g, H) => {   // 慢慢開到發亮的降落台上
+      howSky(g); const k = H.k(0.1, 0.7);
+      g.fillStyle = '#6ad04a'; g.beginPath(); g.moveTo(0, 86); g.quadraticCurveTo(50, 78, 100, 86); g.lineTo(100, 100); g.lineTo(0, 100); g.fill();
+      const gg = g.createLinearGradient(0, 40, 0, 80); gg.addColorStop(0, 'rgba(255,240,150,0)'); gg.addColorStop(1, 'rgba(255,240,150,.5)'); g.fillStyle = gg; g.fillRect(32, 40, 36, 40);
+      g.fillStyle = '#d8d0ff'; g.strokeStyle = '#4a3a8a'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(32, 78, 36, 5, 2.5); g.fill(); g.stroke();
+      if (!H.still && H.p < 0.7) howEm(g, '⬇️', 82, 44 + Math.sin(H.t * 6) * 3, 13);
+      howRocket(g, 50, lerp(22, 62, k), 0.28, 'happy');
+    },
+    (g, H) => {   // 外星朋友跳上火箭
+      howSky(g); const k = H.k(0.15, 0.6);
+      g.fillStyle = '#6ad04a'; g.beginPath(); g.moveTo(0, 86); g.quadraticCurveTo(50, 78, 100, 86); g.lineTo(100, 100); g.lineTo(0, 100); g.fill();
+      g.fillStyle = '#d8d0ff'; g.strokeStyle = '#4a3a8a'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(32, 78, 36, 5, 2.5); g.fill(); g.stroke();
+      howRocket(g, 46, 62, 0.28, k > 0.9 ? 'love' : 'happy');
+      MG.puPu(g, lerp(82, 62, k), lerp(74, 48, k) - Math.sin(k * Math.PI) * 18, 7, 'wow', 0, { jelly: true, pal: MG.JELLY.pink, noLeaf: true, arms: 'up' });
+      if (k > 0.9) howEm(g, '💖', 70, 26, 13);
+    },
+  ],
+  garden: [
+    (g, H) => {   // 飛進雨雲裝一滴水
+      howSky(g); const k = H.k(0.15, 0.6), got = H.still || H.p > 0.6;
+      g.drawImage(cloudSprite(), 50 - 31, 6, 62, 40);
+      howRocket(g, 50, lerp(88, 46, k), 0.28, got ? 'love' : 'happy');
+      if (got) howEm(g, '💧', 72, 52, 14);
+    },
+    (g, H) => {   // 飛到發亮的小芽旁邊，開出花
+      howSky(g); const k = H.k(0.4, 0.9), bloom = H.still || H.p > 0.4;
+      howGlow(g, 62, 50, 26);
+      howFlower(g, 62, 66, bloom ? 2 : 1, bloom ? k : 0, H.t);
+      howRocket(g, lerp(22, 30, H.k(0, 0.35)), 46, 0.26, bloom ? 'love' : 'happy');
+      if (!bloom) howEm(g, '💧', 40, 52, 12);
+    },
+  ],
+  seed: [
+    (g, H) => {   // 先去種子盒拿種子
+      howSky(g); const k = H.k(0.15, 0.6), got = H.still || H.p > 0.6;
+      inHow(g, 0.45, () => drawSeedBox({ x: 111, y: 60, ph: H.t, born: 1 }));
+      howRocket(g, 50, lerp(90, 52, k), 0.26, got ? 'love' : 'happy');
+      if (got) howEm(g, '🌱', 72, 56, 13);
+    },
+    (g, H) => {   // 種到空花盆裡，冒出小芽
+      howSky(g); const k = H.k(0.35, 0.6), sp = H.still || H.p > 0.5;
+      howGlow(g, 60, 56, 24);
+      howFlower(g, 60, 70, sp ? 1 : 0, 0, H.t);
+      howRocket(g, lerp(20, 30, H.k(0, 0.35)), 42, 0.26, sp ? 'love' : 'happy');
+      if (!sp) howEm(g, '🌱', lerp(40, 58, k), lerp(50, 60, k), 12);
+    },
+  ],
+  whirl: [
+    (g, H) => {   // 飛進紫色漩渦：轉一圈
+      howSky(g); const k = H.k(0.25, 0.85), a = k * TAU * 1.5;
+      inHow(g, 0.45, () => drawWhirl({ x: 111, y: 100, r: 62, ph: H.t }));
+      const d = k > 0 && k < 1 ? 18 : 0, rx = H.p < 0.25 && !H.still ? lerp(22, 50, H.k(0, 0.25)) : 50 + Math.cos(a) * d, ry = H.p < 0.25 && !H.still ? lerp(86, 46, H.k(0, 0.25)) : 46 + Math.sin(a) * d * 0.8;
+      howRocket(g, rx, ry, 0.24, 'wow', a);
+    },
+    (g, H) => {   // 再丟出去！還會掉星星
+      howSky(g); const k = H.k(0.05, 0.6);
+      inHow(g, 0.45, () => drawWhirl({ x: 80, y: 140, r: 62, ph: H.t, cool: 1 }));
+      howRocket(g, lerp(38, 74, k), lerp(60, 24, k), 0.26, 'love', 0.6);
+      for (let i = 0; i < 2; i++) howStar(g, 22 + i * 20, lerp(64, 74, k), 11);
+    },
+  ],
+  shower: [
+    (g, H) => {   // 流星雨來之前，先撿防護泡泡
+      howSky(g); const k = H.k(0.15, 0.6), got = H.still || H.p > 0.6;
+      if (!got) howOrb(g, 'shield', 50, 30, H.t);
+      howRocket(g, 50, lerp(86, 40, k), 0.3, 'happy');
+      if (got) g.drawImage(shieldSprite(), 50 - 26, 34 - 26, 52, 52);
+      for (let i = 0; i < 3; i++) howMeteor(g, 14 + i * 36, 6 + (i % 2) * 6, 12, H.t, false);
+    },
+    (g, H) => {   // 流星撞到泡泡，全部變成星星
+      howSky(g); const k = H.k(0.05, 0.5), done = H.still || H.p > 0.5;
+      howRocket(g, 50, 70, 0.3, done ? 'love' : 'wow');
+      g.drawImage(shieldSprite(), 50 - 28, 66 - 28, 56, 56);
+      for (let i = 0; i < 3; i++) { const sx = 22 + i * 28; if (!done) howMeteor(g, lerp(sx, 50 + (i - 1) * 14, k), lerp(6, 40, k), 14, H.t, false); else howStar(g, sx, 26 - (i % 2) * 6, 13); }
+    },
+  ],
+  dock: [
+    (g, H) => {   // 把火箭開到亮亮的停靠口下面
+      howSky(g); const k = H.k(0.15, 0.6);
+      g.drawImage(hubSprite(200), 50 - 48, 4, 96, 37);
+      const a = 0.35 + 0.15 * Math.sin(H.t * 5), bg = g.createLinearGradient(0, 30, 0, 80); bg.addColorStop(0, `rgba(160,255,230,${a})`); bg.addColorStop(1, 'rgba(160,255,230,0)');
+      g.fillStyle = bg; g.beginPath(); g.moveTo(62, 32); g.lineTo(70, 32); g.lineTo(80, 80); g.lineTo(52, 80); g.closePath(); g.fill();
+      g.fillStyle = Math.sin(H.t * 8) > 0 ? '#ffe066' : '#ff9a4a'; g.strokeStyle = '#4a3a8a'; g.lineWidth = 1.2; g.beginPath(); g.roundRect(59, 30, 14, 5, 2); g.fill(); g.stroke();
+      howRocket(g, lerp(28, 66, k), lerp(74, 58, k), 0.26, 'happy');
+      H.drag([[34, 94], [72, 78]], { a: 0.15, b: 0.6, size: 0.65, color: '#fff' });
+    },
+    (g, H) => {   // 停一下：喀嚓接好，太空站上的朋友出來揮手
+      howSky(g); const k = H.k(0.05, 0.5), done = H.still || H.p > 0.5;
+      g.drawImage(hubSprite(200), 50 - 48, 14, 96, 37);
+      howRocket(g, 66, 64, 0.26, done ? 'love' : 'happy');
+      g.strokeStyle = '#9bffea'; g.lineWidth = 3; g.beginPath(); g.arc(66, 64, 18, -Math.PI / 2, -Math.PI / 2 + TAU * k); g.stroke();
+      if (done) MG.puPu(g, 66, 12 - easeBack(H.k(0.5, 0.75)) * 4, 7, 'happy', 0, { jelly: true, pal: MG.JELLY.mint, noLeaf: true, arms: Math.sin(H.t * 8) > 0 ? 'up' : 'down' });
+    },
+  ],
+  sling: [
+    (g, H) => {   // 飛進星球外面的發亮軌道，繞一圈
+      howSky(g); const k = H.k(0.2, 0.95), a = Math.PI * 0.6 - k * TAU * 0.9;
+      inHow(g, 0.33, () => drawSling({ x: 152, y: 140, r: 38, ro: 100, col: 1, ring: false, ph: H.t, dir: -1, used: false }));
+      const rx = H.p < 0.2 && !H.still ? lerp(16, 50 + Math.cos(Math.PI * 0.6) * 33, H.k(0, 0.2)) : 50 + Math.cos(a) * 33, ry = H.p < 0.2 && !H.still ? lerp(94, 46 + Math.sin(Math.PI * 0.6) * 33, H.k(0, 0.2)) : 46 + Math.sin(a) * 33;
+      howRocket(g, rx, ry, 0.22, 'wow', a - Math.PI);
+    },
+    (g, H) => {   // 咻！彈得飛快
+      howSky(g); const k = H.still ? 0.6 : (H.p * 1.3) % 1;
+      inHow(g, 0.33, () => drawSling({ x: 60, y: 250, r: 38, ro: 100, col: 1, ring: false, ph: H.t, dir: -1, used: true }));
+      g.strokeStyle = 'rgba(220,240,255,.7)'; g.lineWidth = 2; g.lineCap = 'round'; for (let i = 0; i < 6; i++) { const lx = 30 + i * 12, ly = ((k * 120 + i * 41) % 120) - 10; g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx - 6, ly + 18); g.stroke(); }
+      howRocket(g, 62, 38, 0.3, 'love', 0.35);
+    },
+  ],
+  post: [
+    (g, H) => {   // 先到郵局拿包裹
+      howSky(g); const k = H.k(0.15, 0.6), got = H.still || H.p > 0.6;
+      howGlow(g, 50, 74, 28);
+      g.drawImage(depotSprite(), 50 - 30, 70 - 35, 60, 55);
+      howRocket(g, 50, lerp(18, 44, k), 0.24, got ? 'love' : 'happy');
+      if (got) { g.fillStyle = POST_PAL[0].c; g.strokeStyle = POST_PAL[0].o; g.lineWidth = 1.5; g.beginPath(); g.roundRect(64, 38, 14, 12, 2); g.fill(); g.stroke(); howEm(g, POST_PAL[0].em, 71, 30, 10); }
+    },
+    (g, H) => {   // 送給一樣顏色、一樣水果的外星朋友
+      howSky(g); const k = H.k(0.1, 0.6), got = H.still || H.p > 0.6;
+      for (const [pi, px] of [[1, 22], [0, 74]]) { if (pi === 0 && !got) howGlow(g, px, 32, 24); g.drawImage(homeBallSprite(pi), px - 22, 26, 44, 32); MG.puPu(g, px - 3, 28 - (pi === 0 && got ? Math.abs(Math.sin(H.t * 8)) * 5 : 0), 7, pi === 0 && got ? 'love' : 'happy', 0, { jelly: true, pal: MG.JELLY[POST_PAL[pi].p], noLeaf: true, arms: pi === 0 && got ? 'up' : 'down' }); }
+      if (!got) { howEm(g, POST_PAL[0].em, 74, 10, 12); }
+      howRocket(g, lerp(44, 66, k), lerp(86, 62, k), 0.24, got ? 'love' : 'happy');
+      const bx = got ? 80 : lerp(58, 80, k), by = got ? 22 : lerp(80, 56, k);
+      g.fillStyle = POST_PAL[0].c; g.strokeStyle = POST_PAL[0].o; g.lineWidth = 1.5; g.beginPath(); g.roundRect(bx - 7, by - 6, 14, 12, 2); g.fill(); g.stroke();
+      if (got) howEm(g, '💖', 60, 12, 12);
+    },
+  ],
+  mission: [
+    (g, H) => {   // 一關有好幾個任務：完成一個（✓）就換下一個
+      howSky(g); const k = H.still ? 1.5 : H.p * 3, cur = Math.min(2, Math.floor(k));
+      ['⭐', '✨', '🛬'].forEach((ic, i) => {
+        const cx = 20 + i * 30, now = i === cur, done = i < cur;
+        g.fillStyle = now ? 'rgba(255,224,102,.95)' : 'rgba(20,10,50,.5)'; g.strokeStyle = now ? '#fff' : 'rgba(255,255,255,.5)'; g.lineWidth = 2;
+        g.beginPath(); g.arc(cx, 50, now ? 13 : 11, 0, TAU); g.fill(); g.stroke();
+        g.globalAlpha = done ? 0.5 : 1; howEm(g, ic, cx, 51, now ? 14 : 12); g.globalAlpha = 1;
+        if (done) { g.fillStyle = '#7dffb0'; g.font = F(12); g.textAlign = 'center'; g.fillText('✓', cx + 8, 60); }
+      });
+      howRocket(g, 20 + cur * 30, 82, 0.18, 'happy');
+    },
+  ],
+  tow: [
+    (g, H) => {   // 飛過去碰碰壞掉的小衛星：繩子勾住
+      howSky(g); const k = H.k(0.1, 0.55), got = H.still || H.p > 0.55;
+      const sx = got ? lerp(56, 46, H.k(0.55, 1)) : 64, sy = got ? lerp(40, 62, H.k(0.55, 1)) : 30;
+      const rx = lerp(26, 50, k), ry = lerp(84, 34, k) + (got ? -lerp(0, 4, H.k(0.55, 1)) : 0);
+      if (got) { g.strokeStyle = '#4a3a8a'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(rx, ry + 14); g.quadraticCurveTo((rx + sx) / 2, (ry + sy) / 2 + 8, sx, sy - 4); g.stroke(); g.strokeStyle = '#ffe066'; g.lineWidth = 1.2; g.setLineDash([3, 3]); g.stroke(); g.setLineDash([]); }
+      else howGlow(g, sx, sy, 22);
+      blit2(g, brokenSatSprite(), sx, sy, 40, 36, got ? 0.3 : Math.sin(H.t * 2) * 0.2);
+      howRocket(g, rx, ry, 0.24, got ? 'happy' : 'wow');
+      if (got && !H.still && H.p < 0.75) howEm(g, '🔗', 72, 22, 13);
+    },
+    (g, H) => {   // 拖到發亮的修理站：修好了！
+      howSky(g); const k = H.k(0.05, 0.6), fixd = H.still || H.p > 0.62;
+      howGlow(g, 50, 78, 30, 'rgba(160,255,230,');
+      g.drawImage(garageSprite(), 50 - 33, 66 - 22, 66, 44);
+      const rx = lerp(22, 46, k), ry = lerp(20, 30, k), sx = fixd ? 50 : lerp(26, 50, k), sy = fixd ? 50 - Math.abs(Math.sin(H.t * 4)) * 3 : lerp(46, 58, k);
+      if (!fixd) { g.strokeStyle = '#4a3a8a'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(rx, ry + 14); g.lineTo(sx, sy - 4); g.stroke(); g.strokeStyle = '#ffe066'; g.lineWidth = 1.2; g.setLineDash([3, 3]); g.stroke(); g.setLineDash([]); }
+      blit2(g, fixd ? friendSprite('sat') : brokenSatSprite(), sx, sy, fixd ? 34 : 40, fixd ? 34 : 36, 0);
+      howRocket(g, fixd ? 76 : rx, fixd ? 28 : ry, 0.22, fixd ? 'love' : 'happy');
+      if (fixd) { howEm(g, '💖', 64, 30, 12); howBurst(g, H, 50, 48, true, 22); }
+    },
+  ],
+  peek: [
+    (g, H) => {   // 雲上面有小天線在搖 → 飛進去
+      howSky(g); const k = H.k(0.15, 0.7), sw = Math.sin(H.t * 3) * 0.35;
+      g.strokeStyle = '#3aa86a'; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath(); g.moveTo(54, 30); g.lineTo(54 + Math.sin(sw) * 13, 30 - Math.cos(sw) * 13); g.stroke();
+      g.fillStyle = '#ffe066'; g.strokeStyle = '#c88a00'; g.lineWidth = 1.2; g.beginPath(); g.arc(54 + Math.sin(sw) * 13, 30 - Math.cos(sw) * 13, 3, 0, TAU); g.fill(); g.stroke();
+      g.drawImage(peekCloudSprite(1), 50 - 34, 24, 68, 51);
+      g.drawImage(peekCloudSprite(2), 4, 74, 34, 26);
+      howRocket(g, lerp(80, 56, k), lerp(90, 56, k), 0.24, 'wow');
+    },
+    (g, H) => {   // 噗！雲散開：外星寶寶躲在裡面！
+      howSky(g); const k = H.k(0.05, 0.35), pk = H.still ? 1 : easeBack(H.k(0.25, 0.55));
+      if (k < 1) { g.globalAlpha = 1 - k; blit2(g, peekCloudSprite(1), 50, 48, 68 * (1 + k * 0.6), 51 * (1 + k * 0.6), 0); g.globalAlpha = 1; }
+      howAlien(g, 50, 52 - 12 * pk, 'mint', H.t);
+      if (pk > 0.5) howEm(g, '👀', 76, 22, 14);
+      howRocket(g, 22, 76, 0.22, pk > 0.5 ? 'love' : 'wow');
+      howBurst(g, H, 50, 40, pk > 0.5, 30);
+    },
+  ],
+};
+function blit2(g, c, cx, cy, w, h, rot) { g.save(); g.translate(cx, cy); g.rotate(rot); g.drawImage(c, -w / 2, -h / 2, w, h); g.restore(); }
+// 這次的新玩法：一種有兩格就畫兩格，好幾種一起來就各畫一格；最後一格是 ⭐
+function newsHow(keys) {
+  const ks = keys.filter(k => NEWS_HOW[k]); if (!ks.length) return null;
+  const panels = ks.length === 1 ? NEWS_HOW[ks[0]].slice(0, 3) : ks.slice(0, 3).map(k => NEWS_HOW[k][0]);
+  return { panels: [...panels, '⭐'], label: ks.map(k => NEWS[k][1]).join('、') + '的玩法圖解' };
+}
 function menu() {
   state = 'menu'; drag = null;
   if (!S) reset();
   MG.choose({
     id: 'space', title: '噗噗太空船', levelsTitle: '選一關', how: HOW,
-    html: '<p>噗噗開著小火箭去太空！<b>手指按住畫面拖一拖</b>，火箭就會跟著飛。</p><p>收集 ⭐ 星星、穿過 ⭕ 光圈、接 👽 外星寶寶、送 📦 包裹到月亮、用 🫧 泡泡打石頭、追 ☄️ 彗星，還有 ✨ 星座連連看、🛬 降落星球、🌷 太空花園、⚓ 停靠太空站、🪐 繞星球彈射、📮 外星郵差……任務完成就飛回 🛰️ 太空站！慢慢的隕石要躲開，撞到也只會掉幾顆星星喔！</p>' +
+    html: '<p>噗噗開著小火箭去太空！<b>手指按住畫面拖一拖</b>，火箭就會跟著飛。</p><p>收集 ⭐ 星星、穿過 ⭕ 光圈、接 👽 外星寶寶、送 📦 包裹到月亮、用 🫧 泡泡打石頭、追 ☄️ 彗星，還有 ✨ 星座連連看、🛬 降落星球、🌷 太空花園、⚓ 停靠太空站、🪐 繞星球彈射、📮 外星郵差、🔗 拖拖小衛星、☁️ 躲貓貓雲……任務完成就飛回 🛰️ 太空站！慢慢的隕石要躲開，撞到也只會掉幾顆星星喔！</p>' +
       `<p>🚀 火箭尾巴收藏：${TRAILS.map(tr => totalStars() >= tr.need ? tr.em : '🔒').join(' ')}（得到越多 ★ 就會解鎖新的尾巴，遊戲中點右上角的圓圈換尾巴）</p>`,
     modesTitle: '想怎麼飛？',
     modes: [{ id: 'slow', label: '🐢 慢慢飛', sub: '飛慢一點，撞到只掉 1 顆星' }, { id: 'chal', label: '🚀 快快飛', sub: '飛快一點，撞到掉 3 顆星' }],
-    levels: { count: LEVELS.length, max: LEVELS.length, label: lvLabel, short: lvShort },
+    levels: { count: LEVELS.length, max: LEVELS.length, label: lvLabel, short: lvShort, fresh: n => n >= NEW_FROM && !(best()[n - 1] > 0) },
     keys: '手指按住拖動火箭　電腦：<kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> 或滑鼠拖',
     playing: () => state === 'play',
     onPause: () => { drag = null; keys.clear(); },
@@ -2550,6 +3167,11 @@ function pilot() {
     return;
   }
   if (ty === 'dock') { const o = objs.find(q => q.kind === 'port' && !q.done && q.k === S.pc); if (o) { R.tx = o.x; R.ty = dockY(o); } return; }
+  if (ty === 'tow') {
+    if (R.tow) { const g2 = objs.find(q => q.kind === 'garage'); if (g2) { R.tx = g2.x; R.ty = g2.y - 150; } return; }
+    const o = objs.filter(q => q.kind === 'bsat' && q.st === 0).sort((a, b) => Math.hypot(a.x - R.x, a.y - R.y) - Math.hypot(b.x - R.x, b.y - R.y))[0]; if (o) { R.tx = o.x; R.ty = o.y + 20; } return;
+  }
+  if (ty === 'peek') { const o = objs.filter(q => q.kind === 'pcloud' && !q.opened && q.hide === 'alien').sort((a, b) => Math.hypot(a.x - R.x, a.y - R.y) - Math.hypot(b.x - R.x, b.y - R.y))[0]; if (o) { R.tx = o.x; R.ty = o.y + 10; } return; }
   if (ty === 'post') {
     const tg = R.hold === 'parcel' ? objs.find(q => q.kind === 'mailhome' && q.pi === R.pk) : objs.find(q => q.kind === 'depot');
     if (tg) { R.tx = tg.x; R.ty = tg.y; }

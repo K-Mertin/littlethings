@@ -46,7 +46,7 @@ body.game{background:
 .brushes button:not([aria-pressed=true]):hover{transform:translateY(-2px)}
 .brushes button[aria-pressed=true]{z-index:1;background:radial-gradient(90% 80% at 50% 40%,#fffdf0,#ffe9a8);transform:translateY(-6px) scale(1.06) rotate(-2deg);
   box-shadow:0 0 0 3px #ffc23a,0 0 18px 5px rgba(255,214,80,.7),0 9px 10px rgba(50,25,5,.45)}
-.brushes button.nudge{animation:nudge .9s ease 2}
+.brushes button.nudge,.pal button.nudge i{animation:nudge .9s ease 2}
 @keyframes nudge{0%,100%{transform:scale(1)}25%{transform:scale(1.14) rotate(-6deg)}50%{transform:scale(1.04)}75%{transform:scale(1.12) rotate(6deg)}}
 /* 顏料罐 */
 .pal{flex:1 1 0;min-height:0;display:grid;grid-template-columns:repeat(9,1fr);grid-auto-rows:1fr;gap:3px;padding:4px 5px;border-radius:16px;background:linear-gradient(#fffaf0,#f8ead3);box-shadow:inset 0 0 0 2px #f1dcbd,0 3px 0 #b98450}
@@ -70,6 +70,8 @@ body.game{background:
   .hcard{grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;align-content:center;row-gap:4px}.hcard canvas{grid-row:1/3}.sizes{grid-column:2}}
 @media (min-width:600px) and (max-aspect-ratio:1/1){.studio{--tmin:345px}.brushes{grid-template-columns:repeat(10,1fr)}.pal{grid-template-columns:repeat(18,1fr)}}
 @media (min-aspect-ratio:19/10){.pal{grid-template-columns:repeat(9,1fr)}.brushes{grid-template-columns:repeat(10,1fr)}}
+/* 手機橫拿（矮）：顏料罐原本只有 26px 高，🎨 對顏色倒要點得準 → 顏料罐分多一點高度（筆的格子還有 60px 以上） */
+@media (min-aspect-ratio:1/1) and (max-height:520px){.tools{--hh:70px}.pal{flex:1.7 1 0}.brushes{flex:1 1 0}.hcard{row-gap:2px}.sizes button{width:40px;height:40px}.hcard .ht b{font-size:15px}.hcard .ht span{display:none}}
 @media (max-width:420px) and (max-aspect-ratio:1/1){.tools{--hh:58px}.sizes button{width:44px;height:44px}.hcard .ht b{font-size:17px}}
 /* 我的畫冊：軟木板上的照片牆，每張用圖釘釘著 */
 .gal{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 10px;margin:8px 0;padding:16px 12px 12px;border-radius:14px;
@@ -629,6 +631,61 @@ function snowBg(c) {
   c.restore();
 }
 const mirPts = p => p.map(([a, b]) => [S - a, b]);
+// ---------- 🎨 對顏色倒（第 41 關起）：線稿上有一滴小顏料，要選一樣的顏色再倒 ----------
+const LINE_C = '#5b4378';
+function lineStyle(c) { c.strokeStyle = LINE_C; c.lineWidth = 5; c.lineJoin = 'round'; c.lineCap = 'round'; }
+// 把 fn 畫出的形狀「裡面」先挖空，再描邊（重疊的形狀才會分成一塊一塊可以倒顏色的格子）
+function cutStroke(c, fn) { c.save(); c.globalCompositeOperation = 'destination-out'; fn(c); c.fill(); c.restore(); fn(c); c.stroke(); }
+function balloonPath(c, X, Y, rx, ry) { c.beginPath(); c.moveTo(X, Y + ry); c.bezierCurveTo(X - rx * 1.38, Y + ry * 0.55, X - rx * 1.2, Y - ry * 1.05, X, Y - ry); c.bezierCurveTo(X + rx * 1.2, Y - ry * 1.05, X + rx * 1.38, Y + ry * 0.55, X, Y + ry); c.closePath(); }
+function rainbowLine(c) {
+  c.save(); lineStyle(c);
+  for (const r of [250, 210, 170, 130, 90, 50]) { c.beginPath(); c.arc(300, 450, r, Math.PI, Math.PI * 2); c.stroke(); }
+  c.beginPath(); c.moveTo(40, 450); c.lineTo(560, 450); c.stroke();
+  cloudArt(c, 78, 446, 0.95, '#9fb8d6'); cloudArt(c, 522, 446, 0.95, '#9fb8d6');
+  c.restore();
+}
+function fishLine(c, X, Y) {   // 頭朝左的大魚：身體、尾巴、背鰭三塊
+  c.save(); lineStyle(c);
+  const body = g => { g.beginPath(); g.ellipse(X, Y, 150, 95, 0, 0, 7); };
+  c.beginPath(); c.moveTo(X + 120, Y); c.lineTo(X + 232, Y - 86); c.quadraticCurveTo(X + 205, Y, X + 232, Y + 86); c.closePath(); c.stroke();
+  c.beginPath(); c.moveTo(X - 50, Y - 80); c.quadraticCurveTo(X - 10, Y - 160, X + 75, Y - 140); c.quadraticCurveTo(X + 60, Y - 100, X + 80, Y - 72); c.stroke();
+  cutStroke(c, body);
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(X - 92, Y - 22, 17, 0, 7); c.fill(); c.stroke(); c.fillStyle = INK; c.beginPath(); c.arc(X - 96, Y - 21, 9, 0, 7); c.fill();
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(X - 99, Y - 25, 3.5, 0, 7); c.fill();
+  c.lineWidth = 4; c.beginPath(); c.arc(X - 120, Y + 18, 12, 0.2, 1.7); c.stroke();
+  c.restore();
+}
+function bflyWing(c) {   // 左半邊的翅膀（上翅＋圓點、下翅），右半邊用鏡子翻過去
+  c.beginPath(); c.moveTo(292, 268); c.bezierCurveTo(230, 130, 80, 110, 82, 215); c.bezierCurveTo(84, 290, 200, 304, 292, 298); c.closePath(); c.stroke();
+  c.beginPath(); c.moveTo(292, 312); c.bezierCurveTo(200, 300, 120, 360, 150, 420); c.bezierCurveTo(182, 470, 262, 420, 292, 352); c.closePath(); c.stroke();
+  c.beginPath(); c.arc(178, 222, 34, 0, 7); c.stroke();
+}
+function butterflyLine(c) {
+  c.save(); lineStyle(c);
+  bflyWing(c); c.save(); c.translate(S, 0); c.scale(-1, 1); bflyWing(c); c.restore();
+  c.fillStyle = '#7a5cc8'; c.beginPath(); c.ellipse(300, 314, 16, 96, 0, 0, 7); c.fill(); c.stroke();
+  c.fillStyle = '#b79cff'; c.beginPath(); c.arc(300, 204, 24, 0, 7); c.fill(); c.stroke(); face(c, 300, 206, 34);
+  c.lineWidth = 4; c.beginPath(); c.moveTo(292, 184); c.quadraticCurveTo(274, 136, 252, 134); c.moveTo(308, 184); c.quadraticCurveTo(326, 136, 348, 134); c.stroke();
+  c.fillStyle = '#ffd93d'; for (const sd of [-1, 1]) { c.beginPath(); c.arc(300 + sd * 48, 134, 7, 0, 7); c.fill(); c.stroke(); }
+  c.restore();
+}
+function iceLine(c) {   // 甜筒＋兩球冰淇淋＋櫻桃
+  c.save(); lineStyle(c);
+  c.beginPath(); c.moveTo(212, 326); c.lineTo(300, 548); c.lineTo(388, 326); c.closePath(); c.stroke();
+  cutStroke(c, g => { g.beginPath(); g.arc(300, 302, 98, 0, 7); });
+  cutStroke(c, g => { g.beginPath(); g.arc(300, 188, 80, 0, 7); });
+  cutStroke(c, g => { g.beginPath(); g.arc(300, 98, 25, 0, 7); });
+  c.beginPath(); c.moveTo(304, 74); c.quadraticCurveTo(312, 48, 336, 40); c.stroke();
+  c.restore();
+}
+function townHouseLine(c, X, Y) {   // X,Y = 房子底下的中間
+  c.save(); lineStyle(c);
+  c.beginPath(); c.rect(X - 80, Y - 140, 160, 140); c.stroke();
+  c.beginPath(); c.moveTo(X - 102, Y - 138); c.lineTo(X, Y - 232); c.lineTo(X + 102, Y - 138); c.closePath(); c.stroke();
+  c.beginPath(); c.roundRect(X - 24, Y - 74, 48, 74, [24, 24, 0, 0]); c.stroke();
+  c.beginPath(); c.rect(X + 30, Y - 120, 36, 36); c.stroke();
+  c.restore();
+}
 
 // ---------- guides ----------
 const GD = {
@@ -791,6 +848,27 @@ const LV = [
     actor: c => { sunArt(c, 95, 95, 46, 'none'); halfArt(c, HALF_TREE); }, bg: c => houseArt(c, 505, 470, 130, 110, true),
     goals: [{ k: 'zone', zones: [[95, 100, 48, '🙂']] }, { k: 'trace', copy: true, guides: HALF_TREE.map(([p]) => mirPts(p)) }, { k: 'alive', beh: 'bird', n: 1, hints: [[440, 165, 48]] }, { k: 'road', a: [92, 476], b: [505, 476], stars: [] }],
     buddy: false },
+  // ---- 41–46（2026/12 新增：🎨 對顏色倒——框框裡有一滴小顏料，選一樣的顏色再點下去；接在舊關卡後面，舊的關卡號碼都不變）----
+  { name: '彩色氣球', icon: '🎈', paper: 'sky', tool: 'fill', col: '#ff4d5e',
+    line: c => { for (const [bx, by] of [[150, 215], [250, 165], [350, 165], [450, 215]]) balloonLine(c, bx, by, 50, 62, 300, 488); },
+    goals: [{ k: 'fill', spots: [[150, 212, '#ff4d5e'], [250, 162, '#ffd93d'], [350, 162, '#45c95f'], [450, 212, '#3d7bff']] }],
+    lift: { box: [70, 70, 460, 420], anim: 'float', layers: ['ink', 'line'] }, buddy: [300, 528] },
+  { name: '彩虹塗顏色', icon: '🌈', paper: 'sky', po: { noClouds: true }, tool: 'fill', col: '#ff4d5e',
+    line: rainbowLine, goals: [{ k: 'fill', spots: [[300, 220, '#ff4d5e'], [300, 260, '#ff9f1c'], [300, 300, '#ffd93d'], [300, 340, '#45c95f'], [300, 380, '#3d7bff']] }],
+    lift: { box: [20, 190, 560, 300], anim: 'sway', layers: ['ink', 'line'] }, buddy: [300, 540] },
+  { name: '小魚塗顏色', icon: '🐠', paper: 'sea', tool: 'fill', col: '#ff9f1c',
+    line: c => fishLine(c, 300, 360), goals: [{ k: 'fill', spots: [[320, 390, '#ff9f1c'], [500, 360, '#ffd93d'], [300, 244, '#ff73c0']] }, { k: 'trace', guides: [GD.arc(108, 236, 26, -Math.PI / 2, Math.PI * 1.5, 18), GD.arc(150, 136, 34, -Math.PI / 2, Math.PI * 1.5, 22)] }],
+    lift: { box: [60, 90, 500, 380], anim: 'swim', layers: ['ink', 'line'] }, buddy: [530, 548] },
+  { name: '對稱蝴蝶塗顏色', icon: '🦋', paper: 'sky', po: { noClouds: true }, tool: 'fill', col: '#9b5cff', mirror: true,
+    line: butterflyLine, goals: [{ k: 'fill', spots: [[118, 196, '#9b5cff'], [178, 222, '#ffd93d'], [200, 384, '#ff73c0'], [482, 196, '#9b5cff'], [422, 222, '#ffd93d'], [400, 384, '#ff73c0']] }],
+    lift: { box: [60, 110, 480, 380], anim: 'flap', layers: ['ink', 'line'] }, buddy: [535, 548] },
+  { name: '冰淇淋甜筒', icon: '🍦', paper: 'pink', tool: 'fill', col: '#e0b07a', stamp: 'star',
+    line: iceLine, goals: [{ k: 'fill', spots: [[300, 410, '#e0b07a'], [300, 338, '#ff73c0'], [300, 196, '#8b5a2b'], [300, 98, '#ff4d5e']] }, { k: 'stampZ', zone: [300, 178, 62, 40], n: 4 }],
+    lift: { box: [180, 40, 240, 520], anim: 'hop', layers: ['ink', 'line'] }, buddy: [80, 548] },
+  { name: '彩色小鎮', icon: '🏘️', paper: 'grass', tool: 'fill', col: '#ff4d5e',
+    actor: c => sunArt(c, 92, 92, 44), line: c => townHouseLine(c, 480, 472),
+    goals: [{ k: 'fill', spots: [[480, 290, '#ff4d5e'], [430, 430, '#ffd93d'], [480, 440, '#8b5a2b'], [528, 370, '#4cc3ff']] }, { k: 'alive', n: 1, hints: [[270, 210, 62]] }, { k: 'road', a: [80, 476], b: [400, 476], stars: [] }],
+    buddy: false },
 ];
 function candle(c, X, Y, tt, k) {
   if (k <= 0) return; c.save(); c.translate(X, Y); c.scale(k, k);
@@ -801,12 +879,14 @@ function candle(c, X, Y, tt, k) {
   c.fillStyle = g; c.beginPath(); c.moveTo(0, -16); c.quadraticCurveTo(10, 0, 0, 8); c.quadraticCurveTo(-10, 0, 0, -16); c.fill(); c.restore();
 }
 // 一個目標屬於哪一種玩法（新玩法：abc 描字、copy 照鏡子畫、finish 把圖畫完整、scene 會游會飛的場景）
-const gKind = g => g.k === 'road' && g.veh === 'hero' ? 'slide' : g.k === 'trace' && g.abc ? 'abc' : g.k === 'trace' && g.copy ? 'copy' : g.k === 'zone' ? 'finish' : g.k === 'alive' && g.beh ? 'scene' : g.k.replace(/^stamp.$/, 'stamp');
+const gKind = g => g.k === 'road' && g.veh === 'hero' ? 'slide' : g.k === 'fill' && g.spots.some(q => q[2]) ? 'color' : g.k === 'trace' && g.abc ? 'abc' : g.k === 'trace' && g.copy ? 'copy' : g.k === 'zone' ? 'finish' : g.k === 'alive' && g.beh ? 'scene' : g.k.replace(/^stamp.$/, 'stamp');
 const KIND_OF = d => d.mirror ? 'mirror' : d.goals.length > 2 ? 'mix' : gKind(d.goals[0]);
-const KIND_EMO = { trace: '', dots: '🔢', road: '🚗', fill: '🪣', stamp: '🎀', alive: '🪄', wipe: '🧽', mirror: '🦋', mix: '🏆', slide: '🛝', abc: '🔤', copy: '🪞', finish: '❓', scene: '🐠' };
+const KIND_EMO = { trace: '', dots: '🔢', road: '🚗', fill: '🪣', stamp: '🎀', alive: '🪄', wipe: '🧽', mirror: '🦋', mix: '🏆', slide: '🛝', abc: '🔤', copy: '🪞', finish: '❓', scene: '🐠', color: '🎨' };
 const lvKind = n => KIND_OF(LV[n - 1]);
 // 哪些目標要換筆：小朋友停下來時，那支筆會跳一跳提醒
 const NEED_TOOL = { alive: 'magic', stampT: 'stamp', stampZ: 'stamp', fill: 'fill', wipe: 'eraser' };
+// 要用筆畫的目標（描、連、路、畫完整），手上卻拿著油漆桶／印章／橡皮擦（🎨 關先倒顏色再畫）→ 提醒換筆
+const penFor = g => ['fill', 'stamp', 'eraser'].includes(tool) && ['trace', 'dots', 'road', 'zone'].includes(g.k) ? (g.k === 'road' ? 'magic' : 'crayon') : null;
 
 // ---------- state ----------
 let state = 'menu', level = 1, def = null, L = null, t = 0;
@@ -954,14 +1034,14 @@ function initGoal(g) {
   if (g.k === 'trace') o.gs = g.guides.map(p => { const s = resample(p, 12); return { pts: p, s, hit: new Uint8Array(s.length), done: false }; });
   if (g.k === 'dots') { const loop = GD.close(g.verts), s = resample(loop, 12); o.gs = [{ pts: loop, s, hit: new Uint8Array(s.length), done: false }]; o.vhit = new Uint8Array(g.verts.length); }
   if (g.k === 'road') o.stars = g.stars.map(([a, b]) => ({ x: a, y: b, got: false }));
-  if (g.k === 'fill') o.sp = g.spots.map(([a, b]) => ({ x: a, y: b, done: false }));
+  if (g.k === 'fill') o.sp = g.spots.map(([a, b, c]) => ({ x: a, y: b, c: c || null, done: false }));
   if (g.k === 'stampT') o.sp = g.spots.map(([a, b, r]) => ({ x: a, y: b, r, done: false }));
   if (g.k === 'stampZ' || g.k === 'alive') o.cnt = 0;
   if (g.k === 'wipe') { o.frac = 0; o.c0 = 0; }
   if (g.k === 'zone') o.zs = g.zones.map(([a, b, r, h]) => ({ x: a, y: b, r, h, ink: 0, done: false }));
   return o;
 }
-const ICON = g => ({ trace: g.copy ? '🪞' : g.abc ? '🔤' : def.icon, dots: '🔢', road: g.veh === 'hero' ? '🛝' : '🚗', fill: '🪣', stampT: '🎀', stampZ: '🎀', alive: g.beh === 'fish' ? '🐠' : g.beh === 'bird' ? '🐦' : '🪄', wipe: '🧽', zone: '✏️' })[g.k];
+const ICON = g => ({ trace: g.copy ? '🪞' : g.abc ? '🔤' : def.icon, dots: '🔢', road: g.veh === 'hero' ? '🛝' : '🚗', fill: g.spots && g.spots.some(q => q[2]) ? '🎨' : '🪣', stampT: '🎀', stampZ: '🎀', alive: g.beh === 'fish' ? '🐠' : g.beh === 'bird' ? '🐦' : '🪄', wipe: '🧽', zone: '✏️' })[g.k];
 function pips(g) {
   switch (g.k) {
     case 'trace': return g.gs.map(q => q.done);
@@ -990,7 +1070,10 @@ function checkGoals() {
     if (g.k === 'trace') for (const q of g.gs) { if (!q.done && q.hit.reduce((a, b) => a + b, 0) >= q.s.length * 0.8) { q.done = true; goalBit(q.s[q.s.length - 1], q.s); } }
     if (g.k === 'trace' && g.gs.every(q => q.done)) finishGoal(g);
     if (g.k === 'dots') { const q = g.gs[0]; if (g.vhit.every(Boolean) && q.hit.reduce((a, b) => a + b, 0) >= q.s.length * 0.7) { q.done = true; goalBit(q.s[0], q.s); finishGoal(g); } }
-    if (g.k === 'fill') { for (const s of g.sp) if (!s.done && inkAlpha(s.x, s.y) > 150) { s.done = true; goalBit([s.x, s.y]); } if (g.sp.every(s => s.done)) finishGoal(g); }
+    if (g.k === 'fill') { for (const s of g.sp) { if (s.done) continue; const q = inkPx(s.x, s.y); if (q[3] <= 150) continue;
+        if (!s.c || colorNear(q, s.c)) { s.done = true; goalBit([s.x, s.y]); }
+        else { const sig = q.slice(0, 3).join(); if (s.bad !== sig) { s.bad = sig; wrongColor(s); } } }   // 🎨 倒錯顏色：顏料滴跳一跳、那罐顏料也跳一跳
+      if (g.sp.every(s => s.done)) finishGoal(g); }
     if (g.k === 'stampT' && g.sp.every(s => s.done)) finishGoal(g);
     if ((g.k === 'stampZ' || g.k === 'alive') && g.cnt >= g.n) finishGoal(g);
     if (g.k === 'wipe' && g.frac >= 0.85) finishGoal(g);
@@ -1005,7 +1088,10 @@ function goalBit(at, along) {
   buddyMood = { m: 'wow', t: 1 };
 }
 function finishGoal(g) { if (g.done) return; g.done = true; MG.sfx('sparkle'); if (L.goals.length > 1 && !L.goals.every(q => q.done)) { MG.sfx('good'); buddyMood = { m: 'love', t: 1.3 }; } }
-function inkAlpha(px, py) { try { return inkX.getImageData(Math.round(px * K), Math.round(py * K), 1, 1).data[3]; } catch { return 0; } }
+function inkAlpha(px, py) { return inkPx(px, py)[3]; }
+function inkPx(px, py) { try { return [...inkX.getImageData(Math.round(px * K), Math.round(py * K), 1, 1).data]; } catch { return [0, 0, 0, 0]; } }
+const colorNear = (q, h) => { const [r, g, b] = hexRGB(h); return Math.abs(q[0] - r) + Math.abs(q[1] - g) + Math.abs(q[2] - b) < 60; };
+function wrongColor(s) { s.flash = 1.4; MG.sfx('miss'); say('🎨 ?', s.x, s.y - 34, '#d0404e'); nudgeCol(s.c); buddyMood = { m: 'wow', t: 0.8 }; }
 function wipeCheck(g) {
   const [bx, by, bw, bh] = g.box; let d; try { d = inkX.getImageData(bx * K, by * K, bw * K, bh * K).data; } catch { return; }
   let cov = 0; const W = bw * K; for (let yy = 4; yy < bh * K; yy += 10) for (let xx = 4; xx < W; xx += 10) if (d[(yy * W + xx) * 4 + 3] > 60) cov++;
@@ -1146,7 +1232,13 @@ function drawGuides(c) {
         c.save(); c.translate(g.b[0] + fb, by2); c.fillStyle = '#ff5d7a'; c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, 18); c.lineTo(-14, 0); c.lineTo(-6, 0); c.lineTo(-6, -14); c.lineTo(6, -14); c.lineTo(6, 0); c.lineTo(14, 0); c.closePath(); c.fill(); c.stroke(); c.restore();
       }
     }
-    if (g.k === 'fill') for (const s of g.sp) if (!s.done) { c.save(); c.translate(s.x, s.y - pulse * 4); c.globalAlpha = 0.85; c.fillStyle = col; c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, -14); c.quadraticCurveTo(11, 2, 0, 10); c.quadraticCurveTo(-11, 2, 0, -14); c.fill(); c.stroke(); c.restore(); }
+    if (g.k === 'fill') for (const s of g.sp) if (!s.done) {
+      // 🎨 對顏色倒：顏料滴是「要倒的顏色」，比較大、有深色邊；倒錯了會左右搖一搖
+      const sh = s.flash > 0 ? Math.sin(t * 30) * 6 * s.flash : 0, sc = s.c ? 1.35 + (s.c === col ? pulse * 0.15 : 0) : 1;
+      c.save(); c.translate(s.x + sh, s.y - pulse * 4); c.scale(sc, sc); c.globalAlpha = s.c ? 1 : 0.85; c.fillStyle = s.c || col; c.strokeStyle = '#fff'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(0, -14); c.quadraticCurveTo(11, 2, 0, 10); c.quadraticCurveTo(-11, 2, 0, -14); c.fill(); c.stroke();
+      if (s.c) { c.strokeStyle = dark(s.c, 0.45); c.lineWidth = 1.5; c.stroke(); c.fillStyle = 'rgba(255,255,255,.6)'; c.beginPath(); c.ellipse(-3, -2, 2, 3.4, 0.3, 0, 7); c.fill(); }
+      c.restore(); }
     if (g.k === 'stampT') for (const s of g.sp) if (!s.done) { c.save(); c.strokeStyle = gcol; c.lineWidth = 3.5; c.setLineDash([6, 7]); c.lineDashOffset = -t * 15; c.beginPath(); c.arc(s.x, s.y, s.r * (0.9 + pulse * 0.12), 0, 7); c.stroke(); c.restore(); }
     if (g.k === 'stampZ') { const [zx, zy, rx, ry] = g.zone; c.save(); c.strokeStyle = gcol; c.globalAlpha = 0.5 + pulse * 0.3; c.lineWidth = 3; c.setLineDash([10, 9]); c.lineDashOffset = -t * 12; c.beginPath(); c.ellipse(zx, zy, rx, ry, 0, 0, 7); c.stroke(); c.restore(); }
     if (g.k === 'zone') for (const z of g.zs) { if (z.done) continue;
@@ -1345,6 +1437,7 @@ function zoneInk(e) {
     if (e.t === 'f' && dist(e.x, e.y, z.x, z.y) < z.r) add(z, ZONE_NEED);
   }
 }
+function nudgeCol(cl) { const b = palEl.querySelector(`[data-col="${cl}"]`); if (!b) return; b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge'); }
 function nudge(tl) { const b = brushesEl.querySelector(`[data-tool="${tl}"]`); if (!b) return; b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge'); }
 cv.addEventListener('pointerdown', e => {
   if (!(state === 'play' || state === 'free') || down || MG.panelOpen()) return;
@@ -1545,7 +1638,10 @@ function clearAsk() {
 function restartAsk() { MG.panel({ title: '要重畫這一關嗎？', html: '<p>畫好的會擦掉，重新開始</p>', buttons: [{ label: '🔄 重畫', on: () => startLevel(level) }, { label: '不要', alt: true, on: () => MG.hide() }] }); }
 function snapshot(px) {
   const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d'); g.scale(px / S, px / S); g.lineCap = 'round'; g.lineJoin = 'round';
-  composeBase(g, false); if (L && (state === 'reward' || state === 'won' || state === 'play')) drawBuddy(g); return c;
+  // 過關後畫會動起來（飛走、游走、開走）：收進畫冊和過關視窗的小圖都用「剛畫好、還沒動」的樣子，不會只剩空空的紙
+  const lt = lift ? lift.t : 0; if (lift) lift.t = 0;
+  try { composeBase(g, false); if (L && (state === 'reward' || state === 'won' || state === 'play')) drawBuddy(g); } finally { if (lift) lift.t = lt; }
+  return c;
 }
 const GKEY = 'draw.gallery', GMAX = 12;
 function saveGallery() {
@@ -1588,7 +1684,7 @@ function startFree() {
   tool = MG.store.get('draw.tool', 'crayon'); if (!TOOLS.includes(tool)) tool = 'crayon'; col = MG.store.get('draw.col', '#ff4d5e'); size = clamp(MG.store.get('draw.size', 1) | 0, 0, 2); mirror = false;
   drawPaper(); rebuild(); MG.stat('level', '🎨 自由畫'); syncUI(); MG.hide();
   if (!MG.store.get('draw.seen.free', false)) { MG.store.set('draw.seen.free', true);
-    MG.panel({ title: '🎨 自由畫畫', html: '<p>上面選<b>筆</b>，下面選<b>顏色</b>，在紙上畫畫！蠟筆、麥克筆、彩虹筆、亮粉筆、噴漆、霓虹筆都可以試試看。</p><p>🪄 <b>魔法筆</b>：畫一個圈圈（頭尾接起來）會變成會跳的好朋友；畫一條線會變成小車的路！</p><p>🦋 對稱畫、📄 換紙、↶ 復原，畫好了按 🖼 收進畫冊或下載 ^_^</p>', buttons: [{ label: '開始畫', on: () => MG.hide() }] }); }
+    MG.panel({ title: '🎨 自由畫畫', how: FREE_HOW, html: '<p>上面選<b>筆</b>，下面選<b>顏色</b>，在紙上畫畫！蠟筆、麥克筆、彩虹筆、亮粉筆、噴漆、霓虹筆都可以試試看。</p><p>🪄 <b>魔法筆</b>：畫一個圈圈（頭尾接起來）會變成會跳的好朋友；畫一條線會變成小車的路！</p><p>🦋 對稱畫、📄 換紙、↶ 復原，畫好了按 🖼 收進畫冊或下載 ^_^</p>', buttons: [{ label: '開始畫', on: () => { idle = 0; MG.hide(); } }] }); }
 }
 const INTRO = {
   trace: ['✏️ 照著虛線畫', '沿著<b>小圓點</b>畫一條線，把圓點都蓋住就完成了！綠色的點是起點，畫歪一點也沒關係 ^_^'],
@@ -1603,6 +1699,7 @@ const INTRO = {
   abc: ['🔤 描字描數字', '照著淡淡的大字描！從<b>綠色的 1</b> 開始，一筆畫完再畫下一筆（2、3…），描完字會跳起來喔。'],
   copy: ['🪞 照鏡子畫', '左邊已經畫好一半了，你來畫<b>右邊</b>那一半！看著左邊，像照鏡子一樣畫出一模一樣的（只有一點點小點點幫你）。'],
   finish: ['❓ 把圖畫完整', '圖畫少了一些東西！在<b>虛線圈圈</b>裡畫畫看——鬍鬚、尾巴、臉……畫什麼都可以，圈圈的黃線滿了就完成！'],
+  color: ['🎨 對顏色倒', '每個框框裡有一滴<b>小顏料</b>：先點下面一樣顏色的顏料罐，再點框框裡面，顏色就會倒滿！倒錯了也沒關係，換對的顏色再倒一次就好 ^_^'],
   scene: ['🐠 畫了會動', '用<b>魔法筆</b>畫一個圈圈（頭尾接起來），在海裡會變成<b>小魚</b>游來游去，在天上會變成<b>小鳥</b>飛來飛去！點一點牠們會嚇一跳喔。'],
 };
 function startLevel(n) {
@@ -1616,9 +1713,13 @@ function startLevel(n) {
   L = { goals: def.goals.map(initGoal), won: false, rt: 0, bits: 0, flashA: 0, flashB: 0 };
   for (const g of L.goals) if (g.k === 'wipe') wipeCheck(g);
   MG.stat('level', `第 ${level} 關`); syncUI(); MG.hide(); idle = 0; buddyMood = { m: 'happy', t: 0 };
+  MG.stamp('draw', 'L' + level);   // 「下一關」「再畫一次」「重畫」也蓋章，🆕 小紅點才會消掉
   const kinds = new Set(def.goals.map(gKind)); if (def.mirror) kinds.add('mirror');
   const fresh = [...kinds].filter(k => INTRO[k] && !MG.store.get('draw.seen.' + k, false));
-  if (fresh.length) { fresh.forEach(k => MG.store.set('draw.seen.' + k, true)); MG.panel({ title: fresh.map(k => INTRO[k][0]).join('＋'), html: fresh.map(k => `<p>${INTRO[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] }); }
+  if (fresh.length) { fresh.forEach(k => MG.store.set('draw.seen.' + k, true));
+    // 說明圖：畫最特別的那一種（對稱畫優先，因為對稱關也算「照著虛線畫」）
+    const pic = ['mirror', ...fresh].find(k => fresh.includes(k) && INTRO_HOW[k]);
+    MG.panel({ title: fresh.map(k => INTRO[k][0]).join('＋'), html: fresh.map(k => `<p>${INTRO[k][1]}</p>`).join(''), how: pic ? INTRO_HOW[pic] : null, buttons: [{ label: '開始', on: () => { idle = 0; MG.hide(); } }] }); }
   else { MG.sfx('whoosh'); }
 }
 function win() {
@@ -1631,7 +1732,7 @@ function win() {
   if (def.lift) setTimeout(() => { if (L && L.won && def && !lift) { startLift(def.lift); MG.sfx('boing'); } }, 450);
   const done = MG.store.get('draw.done', {}), isNew = !done[level]; done[level] = 1; MG.store.set('draw.done', done);
   MG.record('draw', Object.keys(done).length);
-  const lv = level; setTimeout(() => { if (state === 'reward' && level === lv) winPanel(isNew, true); }, 2600);
+  L.isNew = isNew;   // 過關視窗在主迴圈裡打開（2.6 秒後，而且上面沒有別的視窗時才開，不會蓋掉畫冊、印章或 ☰）
 }
 function winPic() { try { return `<div class="view win"><img alt="" src="${snapshot(240).toDataURL('image/jpeg', 0.82)}"></div>`; } catch { return `<p class="big">${def.icon}</p>`; } }
 function winPanel(isNew, canSave) {
@@ -1663,13 +1764,128 @@ const HOW = [
   },
   '⭐',
 ];
+// ---------- 每種玩法第一次的說明圖（100×100 的小格子；遊戲裡的圖用 hs() 縮小來畫，跟關卡裡長得一樣）----------
+const hs = (g, fn) => { g.save(); g.scale(100 / S, 100 / S); fn(g); g.restore(); };
+const hPaper = (g, k, o) => hs(g, c => paperArt(c, k, o || {}));
+function hAlong(pts, k) {   // 沿著 pts 走到 k（0～1）：位置、方向、走過的點
+  const seg = []; let tot = 0; for (let i = 1; i < pts.length; i++) { const l = dist(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]); seg.push(l); tot += l; }
+  let d = clamp(k, 0, 1) * tot, i = 0; while (i < seg.length - 1 && d > seg[i]) { d -= seg[i]; i++; }
+  const f = seg[i] ? d / seg[i] : 0, a = pts[i], b = pts[i + 1] || a;
+  return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, a: Math.atan2(b[1] - a[1], b[0] - a[0]), done: pts.slice(0, i + 1).concat([[a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]]) };
+}
+function hStroke(g, pts, col, w = 3.4, k = 1) { if (k <= 0) return; const q = k >= 1 ? pts : hAlong(pts, k).done; g.save(); g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); q.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.stroke(); g.restore(); }
+function hGuide(g, pts, col = '#8a6cf0', step = 5) { for (const [rr, fc] of [[1.5, 'rgba(255,255,255,.9)'], [0.95, col]]) { g.fillStyle = fc; g.beginPath(); for (const [a, b] of resample(pts, step)) { g.moveTo(a + rr, b); g.arc(a, b, rr, 0, 7); } g.fill(); } }
+function hDrop(g, X, Y, colr, sc = 1) { g.save(); g.translate(X, Y); g.scale(sc / 3, sc / 3); g.fillStyle = colr; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -14); g.quadraticCurveTo(11, 2, 0, 10); g.quadraticCurveTo(-11, 2, 0, -14); g.fill(); g.stroke(); g.strokeStyle = dark(colr, 0.45); g.lineWidth = 1.5; g.stroke(); g.restore(); }
+function hCan(g, X, Y, colr, on) {   // 下面那排顏料罐的樣子
+  g.save(); g.translate(X, Y); if (on) { g.fillStyle = 'rgba(255,190,50,.45)'; g.beginPath(); g.arc(0, 0, 11, 0, 7); g.fill(); g.translate(0, -1.5); }
+  g.lineWidth = 1.2; g.strokeStyle = 'rgba(70,40,60,.5)'; g.fillStyle = colr; g.beginPath(); g.roundRect(-6, -5, 12, 13, [2, 2, 4, 4]); g.fill(); g.stroke();
+  g.beginPath(); g.ellipse(0, -5, 6.5, 2.4, 0, 0, 7); g.fill(); g.stroke(); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(-3.6, -2, 1.6, 7); g.restore();
+}
+function hBlob(g, X, Y, r, colr, mood = 'happy') { g.save(); g.fillStyle = light(colr, 0.35); g.strokeStyle = dark(colr, 0.3); g.lineWidth = 2; g.beginPath(); g.ellipse(X, Y, r, r * 0.9, 0, 0, 7); g.fill(); g.stroke(); g.restore(); face(g, X, Y + r * 0.1, r * 1.3, mood); }
+const hFlood = (g, clipFn, X, Y, R, colr) => { if (R <= 0) return; g.save(); clipFn(g); g.clip(); g.fillStyle = colr; g.beginPath(); g.arc(X, Y, R, 0, 7); g.fill(); g.restore(); };
+const H5 = [0, 2, 4, 1, 3].map(i => { const a = -Math.PI / 2 + i * 2 * Math.PI / 5; return [50 + Math.cos(a) * 32, 55 + Math.sin(a) * 32]; });
+const HROAD = GD.bez([18, 79], [34, 52], [64, 50], [80, 79], 20), HSLIDE = GD.bez([23, 31], [44, 34], [54, 70], [77, 84], 20);
+const HWING = GD.cat(GD.bez([288, 262], [230, 140], [100, 120], [104, 210]), GD.bez([104, 210], [108, 290], [220, 300], [286, 292])).map(([a, b]) => [a / 6, b / 6]);
+const HONE = [[44, 30], [50, 23], [50, 77]], HLOOP = GD.arc(50, 52, 21, -Math.PI / 2, Math.PI * 1.5 + 0.25, 30);
+const HCAT = g => { g.translate(50, 50); g.scale(0.25, 0.25); g.translate(-280, -280); };
+const HWHISK = GD.wave(15, 29, 51, 3.5, 2), mudC = document.createElement('canvas'); mudC.width = mudC.height = 200;
+const HMUD = (() => { const r = RNG(11); return Array.from({ length: 26 }, () => [30 + r() * 40, 50 + r() * 22, 3 + r() * 5]); })();
+function hMud(g, k) {   // 髒髒的泥巴；手指擦過的地方（到 k）變乾淨
+  const m = mudC.getContext('2d'); m.setTransform(2, 0, 0, 2, 0, 0); m.clearRect(0, 0, 100, 100); m.globalCompositeOperation = 'source-over';
+  for (const [a, b, rr] of HMUD) { m.fillStyle = 'rgba(132,86,42,.92)'; m.beginPath(); m.arc(a, b, rr, 0, 7); m.fill(); }
+  m.fillStyle = 'rgba(96,60,26,.9)'; for (const [a, b, rr] of HMUD.slice(0, 9)) { m.beginPath(); m.arc(a + 1, b + 1, rr * 0.4, 0, 7); m.fill(); }
+  if (k > 0) { m.globalCompositeOperation = 'destination-out'; m.lineWidth = 13; m.lineCap = 'round'; m.lineJoin = 'round'; m.beginPath(); hAlong(HZIG, k).done.forEach(([a, b], i) => i ? m.lineTo(a, b) : m.moveTo(a, b)); m.stroke(); }
+  g.drawImage(mudC, 0, 0, 100, 100);
+}
+const HZIG = [[28, 52], [72, 54], [28, 62], [72, 65], [30, 72]];
+const hCar = (g, X, Y, s, colr, a = 0) => hs(g, c => carArt(c, X * 6, Y * 6, s, colr, { rot: a }));
+const hBalloon = (X, Y, rx, ry) => g => balloonPath(g, X, Y, rx, ry);
+function hColorPanel(colr, other, left) {   // 🎨：先點一樣顏色的顏料罐，再點有那滴顏料的氣球
+  return (g, H) => {
+    H.bg('#dff2ff', '#c4e6fb'); const bx = 50, by = 38, cans = left ? [[30, colr], [70, other]] : [[30, other], [70, colr]], cx = left ? 30 : 70;
+    const picked = H.still || H.p > 0.3, R = H.k(0.62, 0.85) * 40;
+    hFlood(g, hBalloon(bx, by, 16, 19), bx, by + 4, R, colr);
+    g.save(); g.strokeStyle = LINE_C; g.lineWidth = 1.8; g.lineJoin = 'round'; hBalloon(bx, by, 16, 19)(g); g.stroke(); g.lineWidth = 1; g.beginPath(); g.moveTo(bx, by + 19); g.quadraticCurveTo(bx + 5, by + 27, bx, by + 34); g.stroke(); g.restore();
+    if (R < 12 || H.still) hDrop(g, bx, by + 2, colr, 1.3);   // 靜止圖：倒好的顏色上也看得到那滴顏料（顏色一樣）
+    g.fillStyle = 'rgba(255,250,240,.9)'; g.beginPath(); g.roundRect(14, 76, 72, 20, 7); g.fill();
+    for (const [X, c0] of cans) hCan(g, X, 87, c0, picked && c0 === colr);
+    if (H.still) { H.hand(cx + 2, 88, { press: 1, size: 0.7 }); return; }
+    if (H.p < 0.45) H.tap(cx, 85, { at: 0.24, size: 0.7 }); else H.tap(bx, by + 2, { at: 0.6, size: 0.7 });
+  };
+}
+const INTRO_HOW = {
+  trace: [HOW[0], HOW[1], '⭐'],
+  dots: [(g, H) => { hPaper(g, 'night'); const k = H.k(0.12, 0.8), at = hAlong(GD.close(H5), k); hStroke(g, GD.close(H5), '#ffd93d', 2.6, k);
+      H5.forEach(([a, b], i) => { const on = H.still || k * 5 >= i; g.save(); g.translate(a, b); if (on) { g.fillStyle = '#ffd23f'; g.strokeStyle = '#e08a00'; g.lineWidth = 1; starPath(g, 6, 2.8); g.fill(); g.stroke(); }
+        else { g.fillStyle = '#fff'; g.strokeStyle = '#fff3a8'; g.lineWidth = 1.2; g.beginPath(); g.arc(0, 0, 5.5, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#4a3d6a'; g.font = '900 7px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), 0, 0.5); } g.restore(); });
+      H.drag(GD.close(H5), { a: 0.12, b: 0.8, size: 0.7 }); void at; },
+    (g, H) => { hPaper(g, 'night'); const s = H.still ? 1 : 1 + Math.sin(H.p * Math.PI * 2) * 0.06; g.save(); g.translate(50, 55); g.scale(s, s); g.translate(-50, -55);
+      g.fillStyle = 'rgba(255,217,61,.35)'; g.beginPath(); H5.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.closePath(); g.fill('nonzero'); hStroke(g, GD.close(H5), '#ffd93d', 2.6); g.restore();
+      for (const [sx, sy, d] of [[14, 18, 0], [86, 20, 0.3], [84, 86, 0.6], [16, 84, 0.45]]) H.spark(sx, sy, 5, H.still ? 1 : 0.4 + 0.6 * Math.abs(Math.sin((H.p + d) * 6))); }, '⭐'],
+  road: [(g, H) => { hPaper(g, 'grass'); hs(g, c => houseArt(c, 490, 470, 130, 110, true)); hCar(g, 18, 80, 0.9, '#ff5a5f'); hStroke(g, HROAD, '#3d7bff', 3.4, H.k(0.15, 0.75));
+      g.fillStyle = '#ff5d7a'; g.strokeStyle = '#fff'; g.lineWidth = 1; const ay = 38 - Math.abs(Math.sin(H.t * 4)) * 2; g.beginPath(); g.moveTo(82, ay + 6); g.lineTo(77, ay); g.lineTo(80, ay); g.lineTo(80, ay - 5); g.lineTo(84, ay - 5); g.lineTo(84, ay); g.lineTo(87, ay); g.closePath(); g.fill(); g.stroke();
+      H.drag(HROAD, { a: 0.15, b: 0.75, size: 0.7 }); },
+    (g, H) => { hPaper(g, 'grass'); hs(g, c => houseArt(c, 490, 470, 130, 110, true)); hStroke(g, HROAD, '#3d7bff', 3.4); const q = hAlong(HROAD, H.still ? 1 : H.k(0.1, 0.8)); hCar(g, q.x, q.y + 1, 0.9, '#ff5a5f', q.a * 0.8);
+      if (H.still || H.p > 0.8) H.spark(86, 46, 6); }, '⭐'],
+  slide: [(g, H) => { hPaper(g, 'sky'); hs(g, c => { cliffArt(c); poolArt(c, 470, 520); }); H.pupu(23, 25, 5, 'happy'); hStroke(g, HSLIDE, '#ff73c0', 3.4, H.k(0.15, 0.75)); H.drag(HSLIDE, { a: 0.15, b: 0.75, size: 0.7 }); },
+    (g, H) => { hPaper(g, 'sky'); hs(g, c => { cliffArt(c); poolArt(c, 470, 520); }); hStroke(g, HSLIDE, '#ff73c0', 3.4); const k = H.still ? 1 : H.k(0.05, 0.7), q = hAlong(HSLIDE, k);
+      if (k >= 1) { const sp = H.still ? 0.5 : clamp((H.p - 0.7) / 0.3, 0, 1); g.save(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.globalAlpha = 1 - sp * 0.6; g.beginPath(); g.ellipse(77, 86, 6 + sp * 10, 2 + sp * 3, 0, 0, 7); g.stroke(); g.restore(); H.pupu(77, 80, 5, 'yay', { arms: 'up' }); }
+      else H.pupu(q.x, q.y - 5, 5, 'wow'); }, '⭐'],
+  stamp: [(g, H) => { hPaper(g, 'pink'); hs(g, c => cakeArt(c, 300, 470)); g.save(); g.strokeStyle = '#8a6cf0'; g.lineWidth = 1.4; g.setLineDash([3, 3]); g.beginPath(); g.ellipse(50, 66, 27, 15, 0, 0, 7); g.stroke(); g.restore();
+      const T = [[36, 64, 0.2], [52, 70, 0.45], [64, 62, 0.7]];
+      T.forEach(([a, b, at]) => { if (H.still || H.p > at + 0.03) hs(g, c => drawStamp(c, 'flower', a * 6, b * 6, 28, '#ff73c0', 0)); });
+      if (H.still) H.tap(64, 62); else { const i = H.p < 0.33 ? 0 : H.p < 0.58 ? 1 : 2; H.tap(T[i][0], T[i][1], { at: T[i][2], size: 0.7 }); } },
+    (g, H) => { hPaper(g, 'pink'); hs(g, c => { cakeArt(c, 300, 470); for (const [a, b] of [[36, 64], [52, 70], [64, 62]]) drawStamp(c, 'flower', a * 6, b * 6, 28, '#ff73c0', 0); for (const cx2 of [250, 300, 350]) candle(c, cx2, 262, H.t, 1); });
+      for (const [sx, sy, d] of [[16, 18, 0], [84, 20, 0.4]]) H.spark(sx, sy, 5, H.still ? 1 : 0.4 + 0.6 * Math.abs(Math.sin((H.p + d) * 6))); }, '⭐'],
+  fill: [(g, H) => { hPaper(g, 'sky', { noClouds: true }); const R = H.k(0.4, 0.7) * 260; hs(g, c => { hFlood(c, hBalloon(300, 240, 120, 140), 300, 230, R, '#ff4d5e'); balloonLine(c, 300, 240, 120, 140, 300, 560); }); if (R < 60) hDrop(g, 50, 38, '#ff4d5e', 1.2); H.tap(50, 40, { at: 0.35, size: 0.7 }); },
+    (g, H) => { hPaper(g, 'sky', { noClouds: true }); const dy = H.still ? 0 : Math.sin(H.p * Math.PI * 2) * 3; g.save(); g.translate(0, dy - 4); hs(g, c => { c.fillStyle = '#ff4d5e'; balloonPath(c, 300, 240, 120, 140); c.fill(); balloonLine(c, 300, 240, 120, 140, 300, 560); c.fillStyle = 'rgba(255,255,255,.5)'; c.beginPath(); c.ellipse(250, 180, 22, 40, -0.4, 0, 7); c.fill(); }); g.restore();
+      H.spark(18, 20, 5); H.spark(84, 26, 4, H.still ? 1 : 0.5 + 0.5 * Math.sin(H.p * 9)); }, '⭐'],
+  color: [hColorPanel('#ff4d5e', '#3d7bff', true), hColorPanel('#3d7bff', '#ff4d5e', false), '⭐'],
+  alive: [(g, H) => { hPaper(g, 'grass'); const k = H.k(0.12, 0.75); hStroke(g, HLOOP, '#4cc3ff', 3.4, k); if (k > 0) H.spark(hAlong(HLOOP, k).x + 4, hAlong(HLOOP, k).y - 4, 3); H.drag(HLOOP, { a: 0.12, b: 0.75, size: 0.7 }); },
+    (g, H) => { hPaper(g, 'grass'); const j = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 2)) * 8; hBlob(g, 50, 54 - j, 20, '#4cc3ff', 'happy');
+      g.save(); g.fillStyle = '#ff6b8a'; g.translate(73, 30 - j); heartPath(g, 5); g.fill(); g.restore(); }, '⭐'],
+  wipe: [(g, H) => { hPaper(g, 'grass'); hs(g, c => carArt(c, 300, 430, 2.4, '#3d9bff')); hMud(g, H.k(0.12, 0.8)); H.drag(HZIG, { a: 0.12, b: 0.8, size: 0.7 }); },
+    (g, H) => { hPaper(g, 'grass'); const b = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 4)) * 1.5; hs(g, c => carArt(c, 300, 430 - b * 6, 2.4, '#3d9bff', { mood: 'yay' }));
+      for (const [sx, sy, d] of [[30, 48, 0], [66, 52, 0.3], [50, 40, 0.6]]) H.spark(sx, sy, 5, H.still ? 1 : 0.3 + 0.7 * Math.abs(Math.sin((H.p + d) * 6))); }, '⭐'],
+  mirror: [(g, H) => { hPaper(g, 'sky', { noClouds: true }); hs(g, c => bflyBody(c, 300, 300)); g.save(); g.strokeStyle = 'rgba(155,92,255,.5)'; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(50, 8); g.lineTo(50, 96); g.stroke(); g.restore();
+      const k = H.k(0.12, 0.78); hGuide(g, HWING); hStroke(g, HWING, '#9b5cff', 2.8, k); hStroke(g, HWING.map(([a, b]) => [100 - a, b]), '#9b5cff', 2.8, k); H.drag(HWING, { a: 0.12, b: 0.78, size: 0.65 }); },
+    (g, H) => { hPaper(g, 'sky', { noClouds: true }); const f = H.still ? 1 : 0.72 + 0.28 * Math.abs(Math.cos(H.p * Math.PI * 3)); g.save(); g.translate(50, 0); g.scale(f, 1); g.translate(-50, 0);
+      for (const sd of [1, -1]) { g.save(); if (sd < 0) { g.translate(100, 0); g.scale(-1, 1); } g.fillStyle = 'rgba(155,92,255,.45)'; g.beginPath(); HWING.forEach(([a, b], i) => i ? g.lineTo(a, b) : g.moveTo(a, b)); g.closePath(); g.fill(); hStroke(g, HWING, '#9b5cff', 2.8); g.restore(); }
+      g.restore(); hs(g, c => bflyBody(c, 300, 300)); }, '⭐'],
+  abc: [(g, H) => { hPaper(g, 'chalk'); hStroke(g, HONE, 'rgba(255,255,255,.16)', 11); hGuide(g, HONE, '#fff3a8'); const k = H.k(0.15, 0.78); hStroke(g, HONE, '#ffd93d', 4, k);
+      if (k < 0.1) { g.fillStyle = '#4cc96a'; g.strokeStyle = '#fff'; g.lineWidth = 1; g.beginPath(); g.arc(44, 30, 4.5, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = '900 6px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('1', 44, 30.5); }
+      H.drag(HONE, { a: 0.15, b: 0.78, size: 0.7 }); },
+    (g, H) => { hPaper(g, 'chalk'); const j = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 2)) * 7; g.save(); g.translate(0, -j); hStroke(g, HONE, '#ffd93d', 5); g.restore();
+      for (const [sx, sy, d] of [[22, 24, 0], [78, 30, 0.3], [74, 80, 0.6], [26, 76, 0.45]]) H.spark(sx, sy, 5, H.still ? 1 : 0.4 + 0.6 * Math.abs(Math.sin((H.p + d) * 6))); }, '⭐'],
+  finish: [(g, H) => { H.bg('#ffe9f2', '#ffd3e4'); g.save(); HCAT(g); catArt(g, 280, 330); g.restore(); const k = H.k(0.15, 0.75);
+      g.save(); g.fillStyle = 'rgba(255,255,255,.45)'; g.strokeStyle = '#8a6cf0'; g.lineWidth = 1.3; g.setLineDash([3, 3]); g.beginPath(); g.arc(22, 51, 12, 0, 7); g.fill(); g.stroke(); g.setLineDash([]);
+      if (k > 0) { g.strokeStyle = '#ffc93f'; g.lineWidth = 2.4; g.beginPath(); g.arc(22, 51, 12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); g.stroke(); }
+      if (k < 1) { g.fillStyle = '#ff73c0'; g.beginPath(); g.arc(31, 42, 4, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = '900 6px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 31, 42.5); } g.restore();
+      hStroke(g, HWHISK, '#5a5f6e', 2.2, k); H.drag(HWHISK, { a: 0.15, b: 0.75, size: 0.6 }); },
+    (g, H) => { H.bg('#ffe9f2', '#ffd3e4'); const a = H.still ? 0 : Math.sin(H.p * Math.PI * 2) * 0.06; g.save(); g.translate(50, 80); g.rotate(a); g.translate(-50, -80); g.save(); HCAT(g); catArt(g, 280, 330); g.restore();
+      hStroke(g, HWHISK, '#5a5f6e', 2.2); hStroke(g, HWHISK.map(([x2, y2]) => [100 - x2 + 0, y2]).map(([x2, y2]) => [x2 - 4, y2]), '#5a5f6e', 2.2); g.restore(); H.spark(84, 18, 5); }, '⭐'],
+  scene: [(g, H) => { hPaper(g, 'sea'); const k = H.k(0.12, 0.75); hStroke(g, HLOOP, '#ff9f1c', 3.4, k); H.drag(HLOOP, { a: 0.12, b: 0.75, size: 0.7 }); },
+    (g, H) => { hPaper(g, 'sea'); const u = H.still ? 0.5 : H.p, X = 78 - u * 50, Y = 50 + Math.sin(u * Math.PI * 4) * 4;
+      g.save(); g.translate(X, Y); g.scale(0.1, 0.1); g.fillStyle = '#ff9f1c'; g.strokeStyle = dark('#ff9f1c', 0.42); g.lineWidth = 5; g.lineJoin = 'round'; g.beginPath(); g.moveTo(100, 0); g.lineTo(170, -60); g.lineTo(160, 0); g.lineTo(170, 60); g.closePath(); g.fill(); g.stroke(); fishBody(g, 0, 0); g.restore();
+      g.fillStyle = 'rgba(255,255,255,.8)'; for (let i = 0; i < 3; i++) { const v = ((H.p + i / 3) % 1); g.beginPath(); g.arc(X - 18 + i * 3, Y - 6 - v * 30, 1.6 + i * 0.4, 0, 7); g.fill(); } }, '⭐'],
+  copy: [(g, H) => { hPaper(g, 'grass'); hs(g, c => halfArt(c, HALF_HOUSE)); g.save(); g.strokeStyle = 'rgba(120,200,255,.8)'; g.lineWidth = 1.2; g.setLineDash([1, 3]); g.beginPath(); g.moveTo(50, 10); g.lineTo(50, 94); g.stroke(); g.restore(); H.emoji('🪞', 50, 10, 9);
+      const roof = mirPts(HALF_HOUSE[0][0]).map(([a, b]) => [a / 6, b / 6]); for (const [pp] of HALF_HOUSE.slice(1)) hGuide(g, mirPts(pp).map(([a, b]) => [a / 6, b / 6]), '#8a6cf0', 9);
+      hStroke(g, roof, '#ff6b5e', 2, H.k(0.15, 0.75)); H.drag(roof, { a: 0.15, b: 0.75, size: 0.65 }); },
+    (g, H) => { hPaper(g, 'grass'); const j = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 2)) * 4; g.save(); g.translate(0, -j); hs(g, c => { halfArt(c, HALF_HOUSE); c.translate(S, 0); c.scale(-1, 1); halfArt(c, HALF_HOUSE); }); g.restore(); H.spark(84, 20, 5); }, '⭐'],
+};
+const FREE_HOW = [
+  (g, H) => { H.bg('#ffffff', '#fbf6ff'); const W = GD.wave(14, 86, 40, 9, 1.5, 40), k = H.k(0.12, 0.8); hStroke(g, W, '#ff4d5e', 4, k); hStroke(g, GD.wave(14, 86, 64, 9, 1.5, 40), '#3d7bff', 4, 1); H.drag(W, { a: 0.12, b: 0.8, size: 0.7 }); },
+  (g, H) => { H.bg('#ffffff', '#fbf6ff'); if (H.still || H.p < 0.62) { const k = H.k(0.08, 0.55); hStroke(g, HLOOP, '#9b5cff', 3.4, k); if (!H.still) H.drag(HLOOP, { a: 0.08, b: 0.55, size: 0.7 }); else H.hand(50, 31, { press: 1, size: 0.7 }); }
+    else { const j = Math.abs(Math.sin((H.p - 0.62) * Math.PI * 5)) * 6; hBlob(g, 50, 54 - j, 20, '#9b5cff'); } H.emoji('🪄', 82, 18, 11); },
+  '😀',
+];
 function menu() {
   if (state !== 'play' && state !== 'free') state = 'menu';
   const done = MG.store.get('draw.done', {});
   MG.choose({
     id: 'draw', title: '噗噗畫畫板', how: HOW,
-    html: '<p>選 <b>🎨 自由畫畫</b> 想畫什麼就畫什麼：蠟筆、彩虹筆、亮粉、噴漆、霓虹、印章、倒顏色，還有會讓畫<b>變活</b>的 🪄 魔法筆！</p><p>或選一關「跟著畫」（共 ' + LV.length + ' 關）：照虛線畫、連連看、畫路給小車、溜滑梯、擦一擦，還有新的 🔤 描字描數字、❓ 把圖畫完整、🪞 照鏡子畫、🐠 畫了會游會飛……畫好了圖會動起來喔！</p>',
-    levels: { count: LV.length, max: LV.length, label: n => `${n} ${LV[n - 1].icon} ${LV[n - 1].name}${done[n] ? ' ✓' : ''}`, short: n => `${n}${KIND_EMO[lvKind(n)] || ''}` },
+    html: '<p>選 <b>🎨 自由畫畫</b> 想畫什麼就畫什麼：蠟筆、彩虹筆、亮粉、噴漆、霓虹、印章、倒顏色，還有會讓畫<b>變活</b>的 🪄 魔法筆！</p><p>或選一關「跟著畫」（共 ' + LV.length + ' 關）：照虛線畫、連連看、畫路給小車、溜滑梯、擦一擦，還有 🔤 描字描數字、❓ 把圖畫完整、🪞 照鏡子畫、🐠 畫了會游會飛，和新的 🎨 對顏色倒……畫好了圖會動起來喔！</p>',
+    levels: { count: LV.length, max: LV.length, fresh: n => n > 40, label: n => `${n} ${LV[n - 1].icon} ${LV[n - 1].name}${done[n] ? ' ✓' : ''}`, short: n => `${n}${KIND_EMO[lvKind(n)] || ''}` },
     levelsTitle: '⭐ 跟著畫：選一關',
     extra: [{ label: '🎨 自由畫畫', on: startFree }, { label: '🖼 我的畫冊', alt: true, on: () => galleryPanel(menu) }],
     playing: () => state === 'play' || state === 'free',
@@ -1776,12 +1992,16 @@ MG.loop(dt => {
   if (buddyMood.t > 0) buddyMood.t -= dt;
   for (const k of creatures) stepCreature(k, dt);
   for (const k of cars) stepCar(k, dt);
-  if (L) { L.rt += dt; L.flashA = Math.max(0, L.flashA - dt); L.flashB = Math.max(0, L.flashB - dt); L.abcFlash = Math.max(0, (L.abcFlash || 0) - dt);
+  if (L) { L.rt += dt; L.flashA = Math.max(0, L.flashA - dt); L.flashB = Math.max(0, L.flashB - dt); L.abcFlash = Math.max(0, (L.abcFlash || 0) - dt); for (const g of L.goals) if (g.sp) for (const s of g.sp) if (s.flash > 0) s.flash -= dt;
     // 停下來一陣子、而且下一個目標要用別支筆 → 那支筆跳一跳
-    if (state === 'play' && !L.won && idle > 3 && !wet) { const g = L.goals.find(q => !q.done), need = g && NEED_TOOL[g.k];
-      if (need && need !== tool && t - (L.nudgeT || 0) > 4) { L.nudgeT = t; nudge(need); } } }
+    // （說明視窗打開時不提醒；路要用一般的筆畫，拿著油漆桶時提醒魔法筆；🎨 對顏色倒拿錯顏色時，提醒要用的那罐顏料）
+    if (state === 'play' && !L.won && idle > 3 && !wet && !MG.panelOpen()) { const g = L.goals.find(q => !q.done), need = g && (NEED_TOOL[g.k] || penFor(g));
+      if (need && need !== tool && t - (L.nudgeT || 0) > 4) { L.nudgeT = t; nudge(need); }
+      else if (g && g.k === 'fill' && tool === 'fill' && t - (L.nudgeT || 0) > 4) { const s = g.sp.find(q => !q.done && q.c); if (s && !g.sp.some(q => !q.done && q.c === col)) { L.nudgeT = t; nudgeCol(s.c); } } } }
   if (ride) stepRide(dt);
   if (lift) lift.t += dt;
+  // 過關：慶祝 2.6 秒後打開過關視窗；過關後關掉畫冊／印章視窗也回到過關視窗（不會卡在沒有按鈕的畫面）
+  if (L && L.won && !MG.panelOpen() && ((state === 'reward' && L.rt > 2.6) || state === 'won')) winPanel(state === 'reward' && L.isNew, true);
   if (wet && wet.e.b === 'eraser' && L && L.goals.some(g => g.k === 'wipe' && !g.done)) {
     const q = performance.now(); if (q - (L.wipeT || 0) > 350) { L.wipeT = q; const e = wet.e; renderStroke(inkX, e, e.p); hist.push({ ...e, p: e.p.slice() }); wet.e = { ...e, p: e.p.slice(-2), sd: e.sd + 1 }; for (const g of L.goals) if (g.k === 'wipe') wipeCheck(g); checkGoals(); }
   }
@@ -1804,10 +2024,11 @@ window.DRAWT = {
   plan() {
     if (!def) return []; const out = [];
     for (const g of def.goals) {
-      if (g.k === 'trace') g.guides.forEach(p => out.push({ tool: def.tool, pts: resample(p, 8) }));
+      const pen = ['fill', 'stamp', 'eraser'].includes(def.tool) ? 'crayon' : def.tool;
+      if (g.k === 'trace') g.guides.forEach(p => out.push({ tool: pen, pts: resample(p, 8) }));
       if (g.k === 'dots') out.push({ tool: def.tool, pts: resample(GD.close(g.verts), 8) });
-      if (g.k === 'road') out.push({ tool: def.tool === 'magic' ? 'magic' : def.tool, pts: resample([g.a].concat(g.stars, [g.b]), 8) });
-      if (g.k === 'fill') g.spots.forEach(([a, b]) => out.push({ tool: 'fill', pts: [[a, b]], tap: true }));
+      if (g.k === 'road') out.push({ tool: ['fill', 'stamp', 'eraser'].includes(def.tool) ? 'magic' : def.tool, pts: resample([g.a].concat(g.stars, [g.b]), 8) });
+      if (g.k === 'fill') g.spots.forEach(([a, b, c]) => { if (!(def.mirror && a > S / 2 && c)) out.push({ tool: 'fill', pts: [[a, b]], tap: true, col: c || null }); });
       if (g.k === 'stampT') g.spots.forEach(([a, b]) => out.push({ tool: 'stamp', pts: [[a, b]], tap: true }));
       if (g.k === 'stampZ') { const [zx, zy, rx, ry] = g.zone; for (let i = 0; i < g.n; i++) { const a = i / g.n * Math.PI * 2; out.push({ tool: 'stamp', pts: [[zx + Math.cos(a) * rx * 0.55, zy + Math.sin(a) * ry * 0.55]], tap: true }); } }
       if (g.k === 'alive') for (let i = 0; i < g.n; i++) { const [a, b, r] = (g.hints || [])[i] || [300, 300, 70]; out.push({ tool: 'magic', pts: GD.arc(a, b, r, -Math.PI / 2, Math.PI * 1.5 + 0.2, 40) }); }

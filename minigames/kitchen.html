@@ -19,6 +19,9 @@
 .k-new p{margin:3px 0!important}
 .k-free{width:100%;margin-top:8px;background:linear-gradient(#b8f0c8,#6fd49a)!important;color:#1f5a34!important}
 .k-free small{display:block;font-weight:400;font-size:calc(12px * var(--ui))}
+/* 🆕 還沒玩過的新天數：和共用選關按鈕一樣的小紅點 */
+.days .mg-btn{position:relative}
+.days .mg-btn.mg-new::before{content:"";position:absolute;top:calc(4px * var(--ui));right:calc(4px * var(--ui));width:calc(9px * var(--ui));height:calc(9px * var(--ui));border-radius:50%;background:#ff4f7a;box-shadow:0 0 0 2px #fff}
 </style>
 <style>
 /* 👓 大字模式 on a narrow phone: squeeze the top bar a little so the 🔊 button stays on screen and full size */
@@ -135,14 +138,18 @@ const DISH = {
   dumpling: { name: '水餃', cook: 4, burn: 11, tops: ['soy', 'chili'] },
   juice: { name: '果汁', cook: 2.4, burn: 0, tops: ['strawb', 'banana'] },
   candy: { name: '棉花糖', cook: 2.8, burn: 0, tops: ['heartc', 'starc'] },
+  // 🍧 刨冰（第 37 天起）：不會自己好，要點刨冰機三下（一下一層）；冰不會焦
+  ice: { name: '刨冰', cook: 3, burn: 0, tops: ['mango', 'redbean'] },
 };
 // stations: slot 0 = the two round burners (left), 1 = the long stove (middle), 2 = the box (right)
 const ST = {
   noodle: { slot: 0, dish: 'noodle', n: 2 }, pancake: { slot: 0, dish: 'pancake', n: 2, flip: 1 },
   skewer: { slot: 1, dish: 'skewer', n: 3 }, wok: { slot: 1, dish: 'rice', n: 2, stir: 2 }, dumpling: { slot: 1, dish: 'dumpling', n: 3, batch: 1 },
   cookie: { slot: 2, dish: 'cookie', n: 1 }, juice: { slot: 2, dish: 'juice', n: 1, blend: 1 }, candy: { slot: 2, dish: 'candy', n: 1, spin: 1 },
+  ice: { slot: 2, dish: 'ice', n: 1, shave: 3 },   // shave: 點幾下才堆好
 };
-const SLOT_TYPES = [['noodle', 'pancake'], ['skewer', 'wok', 'dumpling'], ['cookie', 'juice', 'candy']];
+// 自由做的 🔄 依這個順序換廚具（刨冰機加在最後：舊存檔記的廚具都還在，不用搬）
+const SLOT_TYPES = [['noodle', 'pancake'], ['skewer', 'wok', 'dumpling'], ['cookie', 'juice', 'candy', 'ice']];
 const TOPS = [
   { id: 'egg', name: '蛋', dish: 'noodle' }, { id: 'onion', name: '蔥花', dish: 'noodle' },
   { id: 'sauce', name: '烤肉醬', dish: 'skewer' }, { id: 'sesame', name: '芝麻', dish: 'skewer' },
@@ -152,9 +159,10 @@ const TOPS = [
   { id: 'strawb', name: '草莓', dish: 'juice', blend: 1 }, { id: 'banana', name: '香蕉', dish: 'juice', blend: 1 },
   { id: 'box', name: '便當盒', dish: null, box: 1 },
   { id: 'heartc', name: '愛心糖', dish: 'candy' }, { id: 'starc', name: '星星糖', dish: 'candy' },
+  { id: 'mango', name: '芒果', dish: 'ice' }, { id: 'redbean', name: '紅豆', dish: 'ice' },
 ];
 const TOP = Object.fromEntries(TOPS.map(tp => [tp.id, tp]));
-const TOP_BG = { egg: '#fff3c4', onion: '#dff5d6', sauce: '#ffd9c8', sesame: '#fff1d6', choco: '#f1dcc8', sprinkle: '#e8e2ff', honey: '#ffe9b0', cream: '#fff6ea', shrimp: '#ffe0d4', soy: '#f3dccb', chili: '#ffd6d0', strawb: '#ffd6e0', banana: '#fff4b8', box: '#ffd9d4', heartc: '#ffd8e8', starc: '#fff2b0' };
+const TOP_BG = { egg: '#fff3c4', onion: '#dff5d6', sauce: '#ffd9c8', sesame: '#fff1d6', choco: '#f1dcc8', sprinkle: '#e8e2ff', honey: '#ffe9b0', cream: '#fff6ea', shrimp: '#ffe0d4', soy: '#f3dccb', chili: '#ffd6d0', strawb: '#ffd6e0', banana: '#fff4b8', box: '#ffd9d4', heartc: '#ffd8e8', starc: '#fff2b0', mango: '#ffe2a8', redbean: '#f3d6d0' };
 const OLD6 = ['egg', 'onion', 'sauce', 'sesame', 'choco', 'sprinkle'];
 const topsOf = st => st.flatMap(s => DISH[ST[s].dish].tops);
 // days 1–5 are the original ones (kept exactly); 6–14 bring new stations and special customers (first season, unchanged).
@@ -199,7 +207,17 @@ const DAYS = [
   { mk: '👑', nm: '夜市大廚', fin: 1, st: ['noodle', 'wok', 'candy'], n: 14, patience: 28, gap: 1.6, night: 1, q: 1, req: 1, sp: ['lucky', 'picky', 'lucky'], intro: '大挑戰！夜市排隊、加量、幸運客人全部一起來！' },
   { mk: '👑', nm: '套餐大賽', fin: 1, st: ['pancake', 'skewer', 'juice'], n: 14, patience: 30, gap: 4.4, set: 1, pair: 1, req: 1, sp: ['party', 'party'], intro: '大挑戰！套餐、雙份、加量和生日派對！' },
   { mk: '👑', nm: '傳說大廚', fin: 1, st: ['pancake', 'wok', 'candy'], n: 16, patience: 26, gap: 1.6, night: 1, q: 1, set: 1, req: 1, sp: ['picky', 'lucky', 'party', 'picky', 'lucky'], intro: '最後的大挑戰！所有玩法一次來，你就是傳說中的大廚！' },
+  // ---- 37–44: 🍧 夏日刨冰（只加在最後面：以前的天數、星星都不變）----
+  { mk: '🍧', nm: '刨冰開張', st: ['noodle', 'skewer', 'ice'], n: 8, patience: 38, gap: 5.8, feat: ['ice'], intro: '天氣好熱，小吃攤多了一台刨冰機！點三下刨出一座冰山，再加芒果或紅豆。' },
+  { mk: '🥭', nm: '芒果冰', st: ['pancake', 'dumpling', 'ice'], n: 9, patience: 34, gap: 5.4, sp: ['lucky', 'lucky'], intro: '芒果冰最受歡迎！幸運客人也來吃冰了。' },
+  { mk: '⏰', nm: '冰店排隊', st: ['noodle', 'wok', 'ice'], n: 11, patience: 32, gap: 1.6, q: 1, intro: '大家排隊等吃冰！快快刨冰，連續上菜有 Combo。' },
+  { mk: '💭', nm: '冰冰加量', st: ['pancake', 'skewer', 'ice'], n: 9, patience: 34, gap: 5.2, req: 1, intro: '有的客人要芒果加兩次，看清楚泡泡裡的 ×2 喔！' },
+  { mk: '🍱', nm: '冰品套餐', st: ['noodle', 'dumpling', 'ice'], n: 8, patience: 42, gap: 6, set: 1, intro: '吃完熱熱的，再來一碗冰！套餐一個盤子放兩樣。' },
+  { mk: '🏮', nm: '夜市剉冰', st: ['noodle', 'skewer', 'ice'], n: 10, patience: 32, gap: 5, night: 1, sp: ['party', 'lucky', 'party'], intro: '夜市的剉冰攤開張了！生日派對的客人要三碗喔。' },
+  { mk: '🌈', nm: '雙爐配冰', st: ['pancake', 'wok', 'ice'], n: 11, patience: 40, gap: 5.2, set: 1, pair: 1, sp: ['picky', 'picky'], intro: '套餐、兩份一樣的、挑食小朋友，再配一碗冰！' },
+  { mk: '👑', nm: '冰店大廚', fin: 1, st: ['noodle', 'dumpling', 'ice'], n: 15, patience: 32, gap: 1.6, night: 1, q: 1, req: 1, set: 1, sp: ['lucky', 'party', 'lucky'], intro: '夏日大挑戰！排隊、加量、套餐全部一起來，你就是冰店大廚！' },
 ];
+const NEW_FROM = 36;   // 第 37 天起還沒玩過的天數有 🆕 小紅點（index 從 0 算）
 DAYS.forEach(d => {
   d.st = d.st || ['noodle', 'skewer', 'cookie'];
   d.dishes = d.dishes || d.st.map(s => ST[s].dish);
@@ -222,6 +240,7 @@ const FEAT = {
   set: ['🍱 套餐', '泡泡裡有兩樣菜的是套餐。盤子可以放兩樣東西，兩樣都做好、配料加好，再一起送過去。'],
   pair: ['🔥 雙爐齊開', '泡泡裡同一樣菜畫兩次，就是要兩份！兩個爐子一起煮，兩份放同一個盤子。配料點一次，兩份一起加。'],
   lucky: ['👑 幸運客人', '戴金色皇冠的幸運客人，送到他會拿到雙倍金幣！'],
+  ice: ['🍧 刨冰機', '點刨冰機一下，冰就刨下來一層；點三下堆成一座小冰山，再點一下放到盤子上，加上芒果或紅豆。刨冰不會焦喔！'],
   free: ['🎨 自由做', '想煮什麼就煮什麼！點爐子旁邊的 🔄 可以換廚具（爐子空的時候才能換）。客人會一直來，而且不會走掉。'],
 };
 const ANI = {
@@ -267,11 +286,12 @@ function stationOf(dish) { return cfg.st.find(s => ST[s].dish === dish); }
 function itemOrder(type, maxTops) {
   const D = DISH[type], allowed = D.tops.filter(tp => cfg.tops.includes(tp));
   let tops = allowed.filter(() => Math.random() < 0.38).slice(0, maxTops);
-  if (type === 'juice' && !tops.length) tops = [MG.pick(allowed)];
+  if ((type === 'juice' || type === 'ice') && !tops.length) tops = [MG.pick(allowed)];
   return { type, tops: [...(D.def || []), ...tops] };
 }
+const NO_BOX = ['noodle', 'juice', 'candy', 'ice'];   // 這些不放進便當盒（湯麵、飲料、棉花糖、刨冰）
 function makeOrder(sp) {
-  if (sp === 'bento') { const pool = cfg.dishes.filter(d => d !== 'noodle' && d !== 'juice' && d !== 'candy'); return { type: 'bento', tops: [], items: [MG.pick(pool), MG.pick(pool)].sort() }; }
+  if (sp === 'bento') { const pool = cfg.dishes.filter(d => !NO_BOX.includes(d)); return { type: 'bento', tops: [], items: [MG.pick(pool), MG.pick(pool)].sort() }; }
   if (setMode() && (!sp || sp === 'lucky') && Math.random() < 0.78) {
     const pairPool = cfg.dishes.filter(d => ST[stationOf(d)].n >= 2);
     if (cfg.pair && (!cfg.set || Math.random() < 0.5) && pairPool.length) {
@@ -285,7 +305,7 @@ function makeOrder(sp) {
   }
   const type = sp === 'picky' && cfg.dishes.includes('rice') ? 'rice' : MG.pick(cfg.dishes), D = DISH[type], allowed = D.tops.filter(tp => cfg.tops.includes(tp));
   let tops = allowed.filter(() => Math.random() < (type === 'noodle' ? 0.5 : 0.45));
-  if (type === 'juice' && !tops.length) tops = [MG.pick(allowed)];
+  if ((type === 'juice' || type === 'ice') && !tops.length) tops = [MG.pick(allowed)];
   if (sp === 'party' && tops.length > 1) tops = [MG.pick(tops)];
   if (sp === 'picky' && type === 'rice' && !tops.length && Math.random() < 0.5) tops = ['shrimp'];
   if (cfg.req && (!sp || sp === 'lucky') && type !== 'juice') {   // 💭 加量: one topping twice
@@ -360,6 +380,7 @@ function emit(dt) {
       } else if (type === 'wok') { if (P(4)) puff(q.x + MG.rand(-12, 12), q.y - 10, { r: 4, gr: 8, a: 0.5 }); }
       else if (type === 'dumpling') { if (u.s !== 'ready' ? P(7) : P(2)) puff(q.x + MG.rand(-10, 10), q.y - Lo.grill.h * 0.3, { r: 5, gr: 11, a: 0.65, vy: -MG.rand(26, 40) }); }
       else if (type === 'cookie') { if (u.s === 'cook' && P(1.5)) puff(q.x + MG.rand(-14, 14), Lo.oven.y + 2, { r: 3, gr: 6, a: 0.35, col: '255,230,200' }); }
+      else if (type === 'ice') { if (u.s === 'ready' && P(1.6)) puff(q.x + MG.rand(-14, 14), q.y + MG.rand(-4, 8), { r: 3, gr: 5, a: 0.4, col: '230,246,255', vy: -10 }); }
       else if (type === 'candy') { if (u.s === 'cook' && P(9)) puff(q.x + MG.rand(-20, 20), q.y + MG.rand(-10, 4), { r: 1.6, gr: -1, a: 1, col: MG.pick(['255,140,190', '255,255,255', '190,160,255']), vy: -MG.rand(10, 40), vx: MG.rand(-30, 30), life: 0.6, w: 2 }); }
     });
   }
@@ -400,7 +421,7 @@ function trayBurst(n = 8) { const tr = Lo.tray; MG.fx.burst(tr.x + tr.w / 2, tr.
 function full() { shakeTray = 0.4; MG.sfx('miss'); MG.toast(MG.WORDS.full); }
 function giveTray(dish, u, tops) {
   const it = { type: dish, tops };
-  if (tray && tray.type === 'bento') { if (tray.items.length < 2 && dish !== 'juice' && dish !== 'candy') tray.items.push({ type: dish, tops: (DISH[dish].def || []).slice() }); else return full(); }
+  if (tray && tray.type === 'bento') { if (tray.items.length < 2 && dish !== 'juice' && dish !== 'candy' && dish !== 'ice') tray.items.push({ type: dish, tops: (DISH[dish].def || []).slice() }); else return full(); }
   else if (setMode()) { if (!tray) tray = { type: 'set', items: [it], added: [] }; else if (tray.items.length < 2) tray.items.push(it); else return full(); }
   else if (tray) return full();
   else tray = { ...it, added: [] };
@@ -411,6 +432,7 @@ function tapUnit(sl, i) {
   if (!u) return;
   if (!stOn(sl)) { MG.sfx('miss'); MG.toast(sl === 1 ? '🔒 Day 2' : '🔒 Day 3'); return; }
   if (S.blend) return tapBlender(u);
+  if (S.shave && (u.s === 'empty' || u.s === 'shave')) return shaveIce(u);
   if (u.s === 'empty') {
     (S.batch ? units[sl].filter(v => v.s === 'empty') : [u]).forEach(v => { v.s = 'cook'; v.t = 0; v.ph = 0; v.w = 0; });
     MG.sfx('place'); juice('whoosh'); return;   // plop + the fire whooshes on
@@ -425,6 +447,15 @@ function tapUnit(sl, i) {
   if (u.s === 'burnt') { u.s = 'empty'; u.t = 0; u.ph = 0; MG.sfx('step'); juice('whoosh'); MG.toast('Burnt! 🗑️'); trashA = 0.5; return; }
   if (u.s === 'ready') giveTray(S.dish, u, (DISH[S.dish].def || []).slice());
 }
+// 🍧 刨冰機：點一下刨一層（轉一圈把手、冰屑落下），點滿三下冰山就好了
+function shaveIce(u) {
+  u.ph = (u.s === 'shave' ? u.ph : 0) + 1; u.fa = 0.45; u.t = 0;
+  const O = Lo.oven, q = uPos(2, 0);
+  if (u.ph >= ST.ice.shave) { u.s = 'ready'; MG.sfx('good'); juice('sparkle'); MG.fx.burst(q.x, q.y, { n: 12, colors: ['#ffffff', '#cfeeff', '#9fd8ff'], speed: 110, up: 70, size: 4, shape: 'star', life: 0.6 }); }
+  else { u.s = 'shave'; MG.sfx('place'); juice('match', u.ph); }
+  juice('whoosh');
+  for (let k = 0; k < 8; k++) puff(q.x + MG.rand(-O.w * 0.18, O.w * 0.18), O.y + O.h * 0.42, { col: '255,255,255', a: 0.95, r: 1.8, gr: 0, vy: MG.rand(30, 60), vx: MG.rand(-10, 10), life: 0.55, w: 3 });
+}
 function tapBlender(u) {
   if (u.s === 'empty') { blendHint = 2; shakeTray = 0; MG.sfx('tick'); MG.toast('🍓 🍌 ?'); return; }
   if (u.s === 'fill') { u.s = 'cook'; u.t = 0; MG.sfx('place'); juice('whoosh'); return; }
@@ -433,7 +464,7 @@ function tapBlender(u) {
 }
 function swapSlot(sl) {
   if (!freeMode) return;
-  if (units[sl].some(u => u.s !== 'empty' && u.s !== 'fill')) { MG.sfx('tick'); MG.toast(MG.WORDS.wait); return; }
+  if (units[sl].some(u => u.s !== 'empty' && u.s !== 'fill' && u.s !== 'shave')) { MG.sfx('tick'); MG.toast(MG.WORDS.wait); return; }
   const L = SLOT_TYPES[sl], st = cfg.st.slice(); st[sl] = L[(L.indexOf(st[sl]) + 1) % L.length];
   MG.store.set('kitchen.free', st);
   const keep = units.map((a, k) => k === sl ? null : a);
@@ -603,6 +634,29 @@ function drawCandy(tops = [], grow = 1) {
   if (tops.includes('starc')) { const pts = cnt(tops, 'starc') > 1 ? [[2, -12], [-7, -18], [-10, -4], [9, -10], [4, -24], [-2, -2]] : [[2, -12], [-7, -18], [-10, -4]]; for (const [a, b] of pts) { starPath(a, b, 3.2, 1.4); x.fillStyle = '#ffc61a'; x.fill(); x.strokeStyle = '#d99400'; x.lineWidth = 0.6; x.stroke(); } }
   x.restore();
 }
+// 🍧 刨冰：玻璃碗＋雪白的冰山（h = 堆了多高 0～1），芒果丁、紅豆；腳底在 y=16、冰山頂在 y≈-26
+const MANGO_AT = [[-9, -12], [1, -19], [8, -10], [-2, -8], [12, -4], [-13, -4], [5, -22], [-7, -18]];
+const BEAN_AT = [[-11, -7], [4, -15], [10, -7], [-4, -19], [0, -11], [-14, -2], [14, -2], [7, -20], [-8, -14], [2, -5]];
+function drawIce(tops = [], h = 1) {
+  ell(1.5, 16.5, 22, 4.5, 'rgba(90,50,20,.18)');
+  rr(-7, 10, 14, 6.5, 2.5, vgrad(10, 16.5, '#eaf7ff', '#b7dcf4'), '#7aa2bf', 1.3);
+  const bowl = () => { x.beginPath(); x.moveTo(-22, -2); x.quadraticCurveTo(-21, 12, 0, 12); x.quadraticCurveTo(21, 12, 22, -2); x.closePath(); };
+  bowl(); x.fillStyle = vgrad(-2, 12, 'rgba(225,244,255,.95)', 'rgba(170,214,245,.95)'); x.fill(); x.strokeStyle = '#7aa2bf'; x.lineWidth = 1.6; x.stroke();
+  if (h > 0) {
+    const k = 0.25 + 0.75 * clamp(h, 0, 1), top = -2 - 24 * k;
+    x.beginPath(); x.moveTo(-21, -2); x.quadraticCurveTo(-20, top + 8 * k, -10, top + 4 * k); x.quadraticCurveTo(-4, top - 1, 0, top); x.quadraticCurveTo(5, top - 1, 10, top + 4 * k); x.quadraticCurveTo(20, top + 8 * k, 21, -2); x.closePath();
+    x.fillStyle = vgrad(top, 0, '#ffffff', '#eef8ff', '#d6ecfb'); x.fill(); x.strokeStyle = '#a9cbe6'; x.lineWidth = 1.2; x.stroke();
+    x.fillStyle = 'rgba(150,200,240,.55)'; for (const [a, b] of [[-12, -5], [-5, -12], [6, -8], [12, -4], [-1, -4], [3, -16], [-8, -2]]) if (b > top + 3) x.fillRect(a, b, 1.6, 1.6);
+    gloss(-8, top + 7 * k, 4, 2, 0.9);
+    if (h >= 1) {
+      const mg = cnt(tops, 'mango'), rb = cnt(tops, 'redbean');
+      if (rb) BEAN_AT.slice(0, rb > 1 ? 10 : 6).forEach(([a, b2]) => { ell(a, b2, 2.3, 1.6, '#8a2622', '#5a1410', 0.6, 0.4); circ(a - 0.7, b2 - 0.5, 0.6, 'rgba(255,255,255,.7)'); });
+      if (mg) MANGO_AT.slice(0, mg > 1 ? 8 : 5).forEach(([a, b2], j) => { x.save(); x.translate(a, b2); x.rotate(j * 0.7); rr(-3.2, -3.2, 6.4, 6.4, 1.6, vgrad(-3, 3, '#ffd84a', '#ff9a1c'), '#d97a00', 0.9); x.fillStyle = 'rgba(255,255,255,.6)'; x.fillRect(-2, -2.2, 2.2, 1.1); x.restore(); });
+    }
+  }
+  x.strokeStyle = '#7aa2bf'; x.lineWidth = 1.6; x.beginPath(); x.ellipse(0, -2, 22, 3.6, 0, 0, Math.PI); x.stroke();
+  x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 2; x.beginPath(); x.moveTo(-17, 1); x.quadraticCurveTo(-15, 7, -9, 9.5); x.stroke();
+}
 function drawBento(items, s0 = 1) {
   x.fillStyle = 'rgba(90,40,20,.16)'; x.beginPath(); x.roundRect(-27, -14, 56, 34, 7); x.fill();
   rr(-28, -17, 56, 34, 7, vgrad(-17, 17, '#f0544a', '#c92c26'), '#8e1c18', 2); rr(-25, -14, 50, 28, 5, '#2b2b33');
@@ -667,6 +721,7 @@ function drawDish(d, cx, cy, s = 1, burnt = false, bare = false) {
     if (soy) { ell(19, -6, 8, 4, '#fff', '#c9d1db', 1.2); ell(19, -6, 6, 2.8, '#5a2e14'); if (soy > 1) { ell(-19, -6, 8, 4, '#fff', '#c9d1db', 1.2); ell(-19, -6, 6, 2.8, '#5a2e14'); } }
   } else if (d.type === 'juice') drawJuiceCup(d.tops);
   else if (d.type === 'candy') drawCandy(d.tops, 1);
+  else if (d.type === 'ice') drawIce(d.tops, d.h == null ? 1 : d.h);
   else if (d.type === 'bento') drawBento(d.items || []);
   else if (d.type === 'set') {
     const its = d.items || [];
@@ -693,6 +748,8 @@ function topIcon(id, cx, cy, s = 1) {
   else if (id === 'box') { x.scale(0.4, 0.4); drawBento([], 1); }
   else if (id === 'pea') { x.fillStyle = '#4cb84a'; x.beginPath(); x.ellipse(0, 0, 10, 5, -0.3, 0, 7); x.fill(); for (const k of [-5, 0, 5]) circ(k, -Math.sin(-0.3) * k * 0.1, 2.8, '#9be38a'); }
   else if (id === 'heartc') { for (const [a, b, s2] of [[-4, -2, 4.4], [5, 1, 3.6], [-1, 6, 3]]) { heartPath(a, b, s2); x.fillStyle = '#ff4d6d'; x.fill(); x.strokeStyle = '#c4243f'; x.lineWidth = 0.8; x.stroke(); gloss(a - s2 * 0.4, b - s2 * 0.3, s2 * 0.3, s2 * 0.18, 0.7); } }
+  else if (id === 'mango') { for (const [a, b, r2] of [[-5, 2, 0.3], [4, 4, -0.4], [0, -5, 0.6], [7, -3, 1.1]]) { x.save(); x.translate(a, b); x.rotate(r2); rr(-4.2, -4.2, 8.4, 8.4, 2, vgrad(-4, 4, '#ffd84a', '#ff9a1c'), '#d97a00', 1); x.fillStyle = 'rgba(255,255,255,.6)'; x.fillRect(-2.6, -2.8, 3, 1.4); x.restore(); } }
+  else if (id === 'redbean') { for (const [a, b] of [[-6, -2], [-1, -6], [5, -3], [-3, 3], [3, 3], [8, 3], [-8, 4], [1, -1]]) { ell(a, b, 3, 2.1, '#8a2622', '#5a1410', 0.7, 0.5); circ(a - 0.9, b - 0.7, 0.8, 'rgba(255,255,255,.7)'); } }
   else if (id === 'starc') { for (const [a, b, s2] of [[-4, -2, 6], [6, 2, 4.4], [-1, 7, 3.4]]) { starPath(a, b, s2, s2 * 0.45); x.fillStyle = '#ffc61a'; x.fill(); x.strokeStyle = '#c98a00'; x.lineWidth = 0.8; x.stroke(); } }
   x.restore();
 }
@@ -708,8 +765,17 @@ function badge(lab, cx, cy, col, bob) {
   x.fillStyle = 'rgba(255,255,255,.35)'; x.beginPath(); x.roundRect(cx - bw / 2 + 5, cy - bh / 2 + bob + 2.5, bw - 10, bh * 0.3, bh * 0.15); x.fill();
   x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(lab, cx, cy + bob + 0.5);
 }
+// 🍧 還要點幾下：👆 ● ● ○（點一下亮一顆）
+function shaveDots(cx, cy, n, of) {
+  const ts = TS(), r = 4 * ts, gap = 11 * ts, w = of * gap + 26 * ts, h = 21 * ts, bob = Math.sin(t * 8) * 2, y = cy + bob;
+  x.fillStyle = 'rgba(80,40,10,.18)'; x.beginPath(); x.roundRect(cx - w / 2, y - h / 2 + 2, w, h, h / 2); x.fill();
+  rr(cx - w / 2, y - h / 2, w, h, h / 2, vgrad(y - h / 2, y + h / 2, MG.big ? '#4c8cf0' : '#7ec0ff', MG.big ? '#2a6ad8' : '#3d9bff'), '#fff', MG.big ? 2.5 : 2);
+  x.font = `${Math.round(12 * ts)}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText('👆', cx - w / 2 + 12 * ts, y + 1);
+  for (let k = 0; k < of; k++) circ(cx - w / 2 + 22 * ts + k * gap + r, y, r, k < n ? '#ffffff' : 'rgba(255,255,255,.3)', '#fff', 1.2);
+}
 function statusBadge(st, type, cx, cy) {
   const S = ST[type], D = DISH[S.dish];
+  if (st.s === 'shave') return shaveDots(cx, cy, st.ph, S.shave);
   if (st.s === 'cook') ring(cx, cy, 10, st.t / D.cook, '#4cc96a');
   else if (st.s === 'wait') badge(S.flip ? 'Flip! 🔄' : 'Stir! 🥄', cx, cy, MG.big ? '#2a6ad8' : '#4c8cf0', Math.sin(t * 10) * 3);
   else if (st.s === 'ready') {
@@ -1005,7 +1071,7 @@ function drawGuest(i) {
       drawDish(c.served, bx - r * 0.12, CY - 11, 0.52 * Lo.bs);
       if (c.served.type === 'bento') { lp = [bx - r * 0.72, CY - 7]; rp = [bx + r * 0.5, CY - 7]; }
       else { rp = [lerp(bx + r * 0.5, bx + r * 0.22, k), lerp(CY - 9, by + r * 0.62, k)];   // a spoon travelling from the plate to the mouth
-        x.save(); x.translate(rp[0], rp[1]); x.rotate(-0.5 - k * 0.4); x.strokeStyle = '#8e9aa8'; x.lineWidth = 2; x.lineCap = 'round'; x.beginPath(); x.moveTo(0, 0); x.lineTo(-r * 0.36, -r * 0.1); x.stroke(); ell(-r * 0.44, -r * 0.12, r * 0.13, r * 0.09, '#eef2f6', '#8e9aa8', 1.2); if (k > 0.15) ell(-r * 0.44, -r * 0.15, r * 0.09, r * 0.06, one === 'noodle' ? '#f0b54a' : one === 'rice' ? '#f4d27a' : one === 'cookie' ? '#d9a050' : one === 'pancake' ? '#f2b552' : one === 'skewer' ? '#b5562a' : '#fbf3e2'); x.restore(); }
+        x.save(); x.translate(rp[0], rp[1]); x.rotate(-0.5 - k * 0.4); x.strokeStyle = '#8e9aa8'; x.lineWidth = 2; x.lineCap = 'round'; x.beginPath(); x.moveTo(0, 0); x.lineTo(-r * 0.36, -r * 0.1); x.stroke(); ell(-r * 0.44, -r * 0.12, r * 0.13, r * 0.09, '#eef2f6', '#8e9aa8', 1.2); if (k > 0.15) ell(-r * 0.44, -r * 0.15, r * 0.09, r * 0.06, one === 'noodle' ? '#f0b54a' : one === 'rice' ? '#f4d27a' : one === 'cookie' ? '#d9a050' : one === 'pancake' ? '#f2b552' : one === 'skewer' ? '#b5562a' : one === 'ice' ? '#eef8ff' : '#fbf3e2'); x.restore(); }
     }
     x.restore();
   } else if (mood === 'wow') { const wv = Math.abs(Math.sin(t * 7 + i)) * r * 0.16; lp = [bx - r * 1.12, CY - r * 0.62 - wv]; rp = [bx + r * 1.12, CY - r * 0.62 - wv]; }
@@ -1265,7 +1331,7 @@ function drawSlot1() {
 // ----- slot 2: oven (cookies), blender (juice) or cotton-candy machine
 function drawSlot2() {
   const O = Lo.oven, type = cfg.st[2], u = units[2][0];
-  if (type !== 'candy') { x.fillStyle = 'rgba(90,40,20,.16)'; x.beginPath(); x.roundRect(O.x + 3, O.y + 5, O.w, O.h, 12); x.fill(); }
+  if (type !== 'candy' && type !== 'ice') { x.fillStyle = 'rgba(90,40,20,.16)'; x.beginPath(); x.roundRect(O.x + 3, O.y + 5, O.w, O.h, 12); x.fill(); }
   if (type === 'juice') {
     const on = u.s === 'cook';
     rr(O.x + 4, O.y + 4, O.w - 8, O.h - 8, 14, vgrad(O.y, O.y + O.h, '#fffaf0', '#ffe9cc'), '#d9b080', 2);
@@ -1313,6 +1379,7 @@ function drawSlot2() {
     swapBtn(2);
     return;
   }
+  if (type === 'ice') { drawIceMachine(O, u); if (!stOn(2)) lockOver(O, '還沒開放', 12); swapBtn(2); return; }
   const ovenOn = u.s === 'cook' || u.s === 'ready';
   const wy = O.y + 36, wh = O.h - 46;
   drawSprite('oven' + ovenOn, O.x - 2, O.y - 2, O.w + 6, O.h + 8, () => {
@@ -1334,6 +1401,40 @@ function drawSlot2() {
   if (!stOn(2)) lockOver(O, '第 3 天開放', 12);
   else statusBadge(u, 'cookie', O.x + O.w / 2, O.y - 6);
   swapBtn(2);
+}
+// 🍧 刨冰機：兩根柱子撐著一塊冰，右上角是轉轉把手；點一下把手轉一圈、冰屑落到下面的碗裡
+function iceGeo(O) {
+  const bx = O.x + O.w / 2, baseTop = O.y + O.h * 0.72, bw = Math.min(O.w * 0.4, 46), bh = Math.min(O.h * 0.17, bw * 0.55), blockY = O.y + 12;
+  const s = Math.max(0.6, Math.min(clamp(O.w / 60, 0.9, 1.8), (baseTop - (blockY + bh + 4)) / 42));
+  return { bx, baseTop, bw, bh, blockY, s, bowlY: baseTop - 16 * s, bw2: Math.min(O.w - 8, Math.max(bw + 44, 96)) };
+}
+function drawIceMachine(O, u, noBadge) {
+  const G = iceGeo(O), { bx, baseTop, bw, bh, blockY, s } = G, base = O.y + O.h - 4, cr = clamp(bw * 0.2, 6, 9);
+  const spin = u.fa > 0 ? 1 - u.fa / 0.45 : 0, ang = -0.6 + (u.ph + ease(spin)) * TAU;
+  const L0 = bx - G.bw2 / 2;   // 底座只有機器那麼寬（橫拿時爐子位置很寬，不要拉成一長條）
+  x.fillStyle = 'rgba(90,40,20,.16)'; x.beginPath(); x.roundRect(L0 + 3, baseTop + 4, G.bw2, base - baseTop, 12); x.fill();
+  // posts + top bar
+  for (const sd of [-1, 1]) rr(bx + sd * (bw / 2 + 6) - 3, blockY - 6, 6, baseTop - blockY + 6, 3, hgrad(bx + sd * (bw / 2 + 6) - 3, bx + sd * (bw / 2 + 6) + 3, '#d9e4ee', '#8fa3b8'), '#5a6b80', 1.2);
+  rr(bx - bw / 2 - 11, blockY - 9, bw + 22, 8, 4, vgrad(blockY - 9, blockY - 1, '#ffffff', '#b9c8d6'), '#5a6b80', 1.4);
+  // the ice block (gets a little smaller with each layer)
+  const bh2 = bh * (u.s === 'shave' ? 1 - 0.12 * u.ph : 1), jig = u.fa > 0 ? Math.sin(t * 60) * 0.8 : 0;
+  rr(bx - bw / 2 + jig, blockY, bw, bh2, 4, vgrad(blockY, blockY + bh2, 'rgba(235,248,255,.95)', 'rgba(150,205,240,.95)'), '#6aa6cf', 1.4);
+  x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(bx - bw / 2 + 4 + jig, blockY + 3); x.lineTo(bx - bw / 2 + 4 + jig, blockY + bh2 - 3); x.moveTo(bx - bw / 2 + 8 + jig, blockY + 3); x.lineTo(bx + bw * 0.1 + jig, blockY + 3); x.stroke();
+  rr(bx - bw * 0.3, blockY + bh2, bw * 0.6, 3, 1.5, '#8fa3b8');   // blade
+  // crank wheel on the right end of the bar
+  const wx = bx + bw / 2 + 6, wy = blockY - 5;
+  circ(wx, wy, cr, vgrad(wy - cr, wy + cr, '#ff9ab0', '#e8507a'), '#a8304e', 1.6); circ(wx, wy, cr * 0.35, '#fff', '#a8304e', 1);
+  const hx = wx + Math.cos(ang) * cr * 1.25, hy = wy + Math.sin(ang) * cr * 1.25;
+  x.strokeStyle = '#a8304e'; x.lineWidth = 2.4; x.lineCap = 'round'; x.beginPath(); x.moveTo(wx, wy); x.lineTo(hx, hy); x.stroke(); circ(hx, hy, cr * 0.42, '#ffd23f', '#c98a00', 1.2);
+  // base: a pale blue box with a snowflake
+  rr(L0, baseTop, G.bw2, base - baseTop, 12, vgrad(baseTop, base, '#c4ecff', '#7cc4ee'), '#3f86b8', 2.2);
+  x.fillStyle = 'rgba(255,255,255,.4)'; x.beginPath(); x.roundRect(L0 + 6, baseTop + 4, G.bw2 - 12, 3, 2); x.fill();
+  { const fx = L0 + 14, fy = (baseTop + base) / 2 + 2, fr = Math.min(8, (base - baseTop) * 0.3); x.strokeStyle = '#fff'; x.lineWidth = 2; x.lineCap = 'round'; x.beginPath(); for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3; x.moveTo(fx - Math.cos(a) * fr, fy - Math.sin(a) * fr); x.lineTo(fx + Math.cos(a) * fr, fy + Math.sin(a) * fr); } x.stroke(); }
+  // falling snow while cranking
+  if (u.fa > 0) { const top = blockY + bh2 + 3, fall = Math.max(6, G.bowlY - 18 * s - top); x.fillStyle = 'rgba(255,255,255,.95)'; for (let k = 0; k < 10; k++) { const yy = top + ((t * 120 + k * 17) % fall), xx = bx + Math.sin(k * 2.3) * bw * 0.28; circ(xx, yy, 1.6, '#fff', 'rgba(140,190,230,.8)', 0.6); } }
+  if (u.s === 'empty') emptyCue('ice', bx, G.bowlY, s * 0.85);
+  else { x.save(); x.translate(bx, G.bowlY); x.scale(s, s); drawIce([], u.s === 'shave' ? u.ph / ST.ice.shave : 1); x.restore(); }
+  if (!noBadge) statusBadge(u, 'ice', bx, O.y - 6);
 }
 function drawShelf() {
   const juiceU = cfg.st[2] === 'juice' ? units[2][0] : null, wantBox = seats.some(c => c && c.st === 'wait' && c.order.type === 'bento');
@@ -1526,24 +1627,31 @@ function showResult() {
       { label: '選擇天數', alt: true, on: menu },
     ],
   });
+  panelTop();
 }
+// 選單捲到下面再選天數時，同一個視窗會留在捲下去的位置：新的說明打開時捲回最上面（圖解才看得到）
+function panelTop() { const ov = document.querySelector('.mg-over:not([hidden])'); if (ov) ov.scrollTop = 0; }
 function startDay(d) {
+  MG.stamp('kitchen', ['L' + (d + 1), 'M' + kmode]);   // 🎟️ 第一次玩這一天（下一天／再玩這天／選天都會經過這裡）
   resetDay(d); state = 'intro'; draw();
   // new stations / customers / ways to play are explained once (rush hour only matters in ⏱ 挑戰)
   const fresh = (DAYS[d].feat || []).filter(k => !MG.store.get('kitchen.seen.' + k, false) && (k !== 'rush' || kmode === 'timed'));
   fresh.forEach(k => MG.store.set('kitchen.seen.' + k, true));
   MG.panel({
-    title: fresh.length ? `${dayTitle(d)}・新東西！` : dayTitle(d),
+    title: fresh.length ? `${dayTitle(d)}・新東西！` : dayTitle(d), how: fresh.length ? { panels: newsHow(fresh), label: fresh.map(k => FEAT[k][0]).join('、') + ' 的圖解' } : null,
     html: (fresh.length ? `<div class="k-new">${fresh.map(k => `<p><b>${FEAT[k][0]}</b><br>${FEAT[k][1]}</p>`).join('')}</div>` : '') +
       `<p>${DAYS[d].intro}</p><p>今天會來 ${DAYS[d].n} 位客人${kmode === 'relax' ? '，慢慢做不用急 ^_^' : ''}</p>`,
     buttons: [{ label: '開店！', on: () => { state = 'play'; MG.hide(); } }],
   });
+  panelTop();
 }
 function startFree() {
+  MG.stamp('kitchen', 'Mfree');
   resetDay(-1); state = 'intro'; draw();
   const first = !MG.store.get('kitchen.seen.free', false); MG.store.set('kitchen.seen.free', true);
   if (!first) { state = 'play'; MG.hide(); return; }
-  MG.panel({ title: '🎨 自由做', html: `<div class="k-new"><p>${FEAT.free[1]}</p></div>`, buttons: [{ label: '開店！', on: () => { state = 'play'; MG.hide(); } }] });
+  MG.panel({ title: '🎨 自由做', how: { panels: newsHow(['free']), label: '自由做的圖解：點 🔄 換廚具' }, html: `<div class="k-new"><p>${FEAT.free[1]}</p></div>`, buttons: [{ label: '開店！', on: () => { state = 'play'; MG.hide(); } }] });
+  panelTop();
 }
 // 圖解（開始畫面最上面）：點爐子煮泡麵 → 點煮好的鍋子放到盤子上 → 點客人上菜 → 客人好開心
 // 用遊戲自己的畫法（drawDish、drawAnimal、stoveBox0…）：暫時把 x 換成圖解的小畫布
@@ -1592,11 +1700,331 @@ const HOW = [
     for (const [sx, sy] of [[16, 20], [84, 22]]) H.star(sx, sy, 8);
   }),
 ];
+// ---------- 每種新東西第一次的說明圖（FEAT 的文字保留，再加上會動的圖） ----------
+// 小工具：都畫在 100×100 的格子裡，用遊戲自己的畫法
+function hb(lab, cx, cy, col) {   // 小徽章（和爐子上的 Flip!／Stir! 一樣的樣子）
+  x.font = `900 9px ${FONT}`; const w = Math.max(20, x.measureText(lab).width + 10);
+  rr(cx - w / 2, cy - 7, w, 14, 7, vgrad(cy - 7, cy + 7, shade(col, 0.18), col), '#fff', 1.5);
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(lab, cx, cy + 0.5);
+}
+function hCoin(cx, cy, r) { circ(cx, cy + 1, r, '#c98a00'); circ(cx, cy, r, vgrad(cy - r, cy + r, '#ffe98a', '#ffc21a'), '#c98a00', 1.2); circ(cx, cy, r * 0.62, null, 'rgba(201,138,0,.7)', 1); gloss(cx - r * 0.35, cy - r * 0.4, r * 0.28, r * 0.14, 0.9); }
+function hEmoji(ch, cx, cy, sz) { x.font = `${sz}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText(ch, cx, cy); }
+function hBubble(cx, cy, w, h, edge = '#d9b77c') {   // 客人的點餐泡泡（尾巴朝下）
+  rr(cx - w / 2, cy - h / 2, w, h, 8, '#fff', edge, 1.6);
+  x.fillStyle = '#fff'; x.beginPath(); x.moveTo(cx - 4, cy + h / 2 - 1); x.lineTo(cx + 4, cy + h / 2 - 1); x.lineTo(cx, cy + h / 2 + 6); x.closePath(); x.fill();
+  x.strokeStyle = edge; x.lineWidth = 1.6; x.beginPath(); x.moveTo(cx - 4, cy + h / 2); x.lineTo(cx, cy + h / 2 + 6); x.lineTo(cx + 4, cy + h / 2); x.stroke();
+}
+function hDots(cx, cy, n, of, col = '#4cc96a') { for (let k = 0; k < of; k++) circ(cx + (k - (of - 1) / 2) * 8, cy, 3, k < n ? col : '#f0d6e2', '#fff', 1); }
+function hGuest(H, cx, cy, mood, o = {}) {   // 客人（可以戴派對帽／螺旋槳帽／皇冠）
+  const kind = o.kind || 'cat', r = o.r || 12, shirt = o.shirt || '#ff8a80', A = ANI[kind];
+  x.fillStyle = hgrad(cx - r * 1.3, cx + r * 1.3, shade(shirt, 0.3), shirt, shade(shirt, -0.16)); x.beginPath(); x.moveTo(cx - r * 1.3, 76); x.bezierCurveTo(cx - r * 1.3, cy + r * 1.1, cx - r * 0.7, cy + r * 0.8, cx, cy + r * 0.8); x.bezierCurveTo(cx + r * 0.7, cy + r * 0.8, cx + r * 1.3, cy + r * 1.1, cx + r * 1.3, 76); x.closePath(); x.fill();
+  drawAnimal(kind, cx, cy, r, mood);
+  if (o.hat === 'party') { x.save(); x.translate(cx + r * 0.25, cy - r * 0.78); x.rotate(0.25); x.beginPath(); x.moveTo(-r * 0.32, 0); x.lineTo(0, -r * 0.85); x.lineTo(r * 0.32, 0); x.closePath(); x.fillStyle = vgrad(-r * 0.85, 0, '#ff9ad0', '#ff5aa8'); x.fill(); x.strokeStyle = '#c23a7a'; x.lineWidth = 1.2; x.stroke(); circ(0, -r * 0.88, r * 0.12, '#fff36a', '#d99a00', 1); x.restore(); }
+  if (o.hat === 'kid') { const hy = cy - r * 0.72; x.beginPath(); x.ellipse(cx, hy, r * 0.62, r * 0.3, 0, Math.PI, 0); x.fillStyle = '#5aa8ff'; x.fill(); x.strokeStyle = '#2a6ab8'; x.lineWidth = 1.2; x.stroke(); const pr = H.still ? r * 0.36 : Math.sin(H.t * 14) * r * 0.36; x.strokeStyle = '#ffd23f'; x.lineWidth = 2.4; x.beginPath(); x.moveTo(cx - pr, hy - r * 0.42); x.lineTo(cx + pr, hy - r * 0.42); x.stroke(); }
+  if (o.hat === 'crown') { const c0 = cy - r * 0.84; x.beginPath(); x.moveTo(cx - r * 0.42, c0); x.lineTo(cx - r * 0.46, c0 - r * 0.4); x.lineTo(cx - r * 0.2, c0 - r * 0.2); x.lineTo(cx, c0 - r * 0.5); x.lineTo(cx + r * 0.2, c0 - r * 0.2); x.lineTo(cx + r * 0.46, c0 - r * 0.4); x.lineTo(cx + r * 0.42, c0); x.closePath(); x.fillStyle = vgrad(c0 - r * 0.5, c0, '#fff3a0', '#ffc21a'); x.fill(); x.strokeStyle = '#c28a00'; x.lineWidth = 1.2; x.stroke(); }
+  if (o.hearts) for (let k = 0; k < 2; k++) { const ph = H.still ? 0.3 + k * 0.3 : (H.p * 1.6 + k * 0.5) % 1; x.globalAlpha = 1 - ph * 0.7; heartPath(cx + (k ? 15 : -15), cy - 8 - ph * 12, 3.2); x.fillStyle = '#ff5d8a'; x.fill(); x.globalAlpha = 1; }
+  void A;
+}
+function hTaps(H, px, py, ats) {   // 同一個地方點好幾下
+  if (H.still) return H.tap(px, py);
+  const p = H.p, down = ats.some(a => p >= a - 0.03 && p < a + 0.08);
+  for (const a of ats) { const k = (p - a) / 0.35; if (k > 0 && k < 1) { x.save(); x.globalAlpha = 1 - k; x.strokeStyle = '#ff8a1c'; x.lineWidth = 3; x.beginPath(); x.arc(px, py, 4 + k * 13, 0, 7); x.stroke(); x.restore(); } }
+  H.hand(px + (down ? 0 : 6), py + (down ? 0 : 8), { press: down ? 1 : 0, alpha: clamp(Math.min(p / 0.08, (1 - p) / 0.08), 0, 1) });
+}
+function hFly(k, x0, y0, x1, y1, up = 14) { return { x: lerp(x0, x1, k), y: lerp(y0, y1, k) - Math.sin(k * Math.PI) * up }; }
+function hStove(cx, w, col = '#ff8a6a', on = true, blue = true) { stoveBox0(cx - w / 2, 66, w, 30, col); if (on) flames(cx, 66, w * 0.6, 5, blue, 0.7); }
+function hPan(cx, cy, r) { x.fillStyle = '#6a3a1a'; x.beginPath(); x.roundRect(cx + r * 0.8, cy - r * 0.1, r * 0.9, r * 0.22, 3); x.fill(); ell(cx, cy, r, r * 0.5, vgrad(cy - r * 0.5, cy + r * 0.5, '#565a6a', '#2c2f38'), '#22242c', 1.6); ell(cx, cy - 1, r * 0.84, r * 0.4, '#4a4e5c'); }
+function hPancake(cx, cy, r, flip, brown) {   // flip 0→1：翻一圈
+  const lift = Math.sin(Math.PI * flip) * 22, sy = Math.cos(TAU * flip);
+  x.save(); x.translate(cx, cy - 2 - lift); x.scale(1, Math.max(0.12, Math.abs(sy)));
+  ell(0, 2, r * 0.68, r * 0.36, '#c98a3e', '#a0662a', 1); ell(0, 0, r * 0.64, r * 0.32, (sy < 0) !== !!brown ? vgrad(-r * 0.3, r * 0.3, '#f7c46a', '#e09a3a') : '#ffe2a0');
+  if (!flip && !brown) for (let b = 0; b < 5; b++) { const a = b * 1.3 + 0.4, d = r * (0.14 + (b % 3) * 0.13); x.strokeStyle = 'rgba(200,140,60,.85)'; x.lineWidth = 1; x.beginPath(); x.arc(Math.cos(a) * d, Math.sin(a) * d * 0.5, 1.6, 0, 7); x.stroke(); }
+  x.restore();
+}
+function hWok(cx, cy, rw, tilt, lift, peas = true) {
+  x.save(); x.translate(cx, cy); x.rotate(-tilt);
+  x.fillStyle = '#6a3a1a'; x.beginPath(); x.roundRect(rw * 0.8, -rw * 0.2, rw * 0.8, rw * 0.18, 3); x.fill();
+  x.fillStyle = vgrad(-rw * 0.3, rw * 0.6, '#5e6374', '#2c2f38'); x.beginPath(); x.moveTo(-rw, -rw * 0.22); x.quadraticCurveTo(0, rw * 0.95, rw, -rw * 0.22); x.closePath(); x.fill(); x.strokeStyle = '#1f2128'; x.lineWidth = 1.6; x.stroke();
+  ell(0, -rw * 0.22, rw, rw * 0.26, '#4a4e5c', '#1f2128', 1.6);
+  x.save(); x.translate(0, -rw * 0.26 - lift); x.scale(rw / 26, rw / 40); drawRiceMound(false, peas ? ['pea'] : [], 18); x.restore();
+  x.restore();
+}
+function hSteamer(cx, by, rb, open, jig) {
+  for (let tier = 0; tier < 2; tier++) { const ty = by - tier * rb * 0.5; x.fillStyle = vgrad(ty - rb * 0.3, ty + rb * 0.4, '#f0cc84', '#c9934a'); x.beginPath(); x.roundRect(cx - rb, ty - rb * 0.3, rb * 2, rb * 0.6, 4); x.fill(); x.strokeStyle = '#8a5a24'; x.lineWidth = 1.2; x.stroke(); }
+  const ly = by - rb * 0.8;
+  if (open) { ell(cx, ly, rb, rb * 0.34, '#f6e4b8', '#8a5a24', 1.2); drawDumpling(cx - rb * 0.38, ly + rb * 0.06, rb / 24); drawDumpling(cx + rb * 0.38, ly + rb * 0.06, rb / 24); drawDumpling(cx, ly - rb * 0.12, rb / 24); }
+  else { ell(cx, ly + jig, rb * 1.06, rb * 0.4, vgrad(ly - rb * 0.4, ly + rb * 0.4, '#f3d08a', '#d4a050'), '#8a5a24', 1.2); ell(cx, ly - rb * 0.1 + jig, rb * 0.24, rb * 0.12, '#c9934a', '#8a5a24', 1); }
+}
+function hTray(cx, cy, w) { rr(cx - w / 2, cy - 9, w, 18, 6, vgrad(cy - 9, cy + 9, '#d89a50', '#a8682a'), '#7a4418', 1.6); }
+function hShelf(id, cx, cy, r = 10) { circ(cx, cy, r, vgrad(cy - r, cy + r, '#ffffff', '#eadfce'), '#c9a57a', 1.2); circ(cx, cy, r * 0.8, TOP_BG[id] || '#fff3dc'); topIcon(id, cx, cy, r / 15.5); }
+function hMachine(cx, by, w, ph, fa, tops) {   // 刨冰機（和遊戲裡同一台）
+  // 圖解裡不畫「空的」提示，直接畫一個空碗（ph = 0 時冰山高度是 0）
+  const O = { x: cx - w / 2, y: by - w * 1.05, w, h: w * 1.05 };
+  drawIceMachine(O, { s: ph >= ST.ice.shave ? 'ready' : 'shave', ph, fa, t: 0 }, true);
+  // 小小的 👆 ● ● ○（遊戲裡那個徽章的縮小版）
+  rr(cx - 19, O.y - 17, 38, 12, 6, vgrad(O.y - 17, O.y - 5, '#7ec0ff', '#3d9bff'), '#fff', 1.4); hEmoji('👆', cx - 12, O.y - 10.5, 7);
+  for (let k = 0; k < ST.ice.shave; k++) circ(cx - 3 + k * 8, O.y - 11, 2.8, k < ph ? '#fff' : 'rgba(255,255,255,.3)', '#fff', 1);
+  if (tops && tops.length) { const G = iceGeo(O); x.save(); x.translate(G.bx, G.bowlY); x.scale(G.s, G.s); drawIce(tops, 1); x.restore(); }
+  return O;
+}
+const HOWF = {
+  pancake: [
+    (g, H) => howDraw(g, () => {   // 出現 🔄 點一下：鬆餅翻面
+      howKitchen(H); hStove(50, 60, '#ffb05a'); hPan(50, 58, 22); const k = H.k(0.4, 0.75);
+      hPancake(50, 58, 22, k >= 1 ? 0 : k, k >= 1);
+      if (k <= 0) hb('🔄', 50, 30, '#4c8cf0'); H.tap(62, 64, { at: 0.3 });
+    }),
+    (g, H) => howDraw(g, () => {   // 好了點一下：放到盤子上
+      howKitchen(H); hStove(30, 44, '#ffb05a'); hPan(30, 60, 16); howPlate(74, 84, 18); const k = H.k(0.4, 0.75), q = hFly(k, 30, 58, 74, 76, 18);
+      if (k < 1) { if (k <= 0) hb('✅', 30, 36, '#4cc96a'); x.save(); x.translate(q.x, q.y); x.scale(0.6, 0.6); drawPancakes(false, []); x.restore(); }
+      else drawDish({ type: 'pancake', tops: [] }, 74, 74, 0.6);
+      H.tap(36, 64, { at: 0.3 });
+    }),
+  ],
+  wok: [
+    (g, H) => howDraw(g, () => {   // 出現 🥄 點一下翻炒
+      howKitchen(H); hStove(50, 70, '#ff9a6a', true, false); const k = H.k(0.38, 0.72), f = Math.sin(k * Math.PI);
+      hWok(50, 58, 24, f * 0.18, f * 18);
+      if (f > 0.2) for (let j = 0; j < 6; j++) { const a = j * 1.05 + k * 3; circ(50 + Math.cos(a) * 15, 44 - f * 12 + Math.sin(a) * 4, 1.6, j % 2 ? '#ffe08a' : '#4cb84a'); }
+      if (k <= 0 || k >= 1) hb('🥄', 50, 26, '#4c8cf0'); H.tap(66, 62, { at: 0.3 });
+    }),
+    (g, H) => howDraw(g, () => {   // 炒好了：放到盤子上（有綠色青豆）
+      howKitchen(H); hStove(30, 50, '#ff9a6a', true, false); howPlate(74, 84, 18); const k = H.k(0.4, 0.75), q = hFly(k, 30, 50, 74, 76, 16);
+      if (k <= 0) { hWok(30, 58, 18, 0, 0); hb('✅', 30, 32, '#4cc96a'); } else hWok(30, 58, 18, 0, -40, false);
+      if (k > 0 && k < 1) { x.save(); x.translate(q.x, q.y); x.scale(0.6, 0.6); drawRiceMound(false, ['pea']); x.restore(); }
+      if (k >= 1) drawDish({ type: 'rice', tops: ['pea'] }, 74, 74, 0.6);
+      H.tap(38, 62, { at: 0.3 });
+    }),
+  ],
+  dumpling: [
+    (g, H) => howDraw(g, () => {   // 點一下：三籠一起蒸
+      howKitchen(H); stoveBox0(6, 66, 88, 30, '#8fd0a8'); const on = H.still || H.p > 0.35;
+      for (const [i, cx] of [22, 50, 78].entries()) { if (on) flames(cx, 66, 14, 4, true, 0.6); hSteamer(cx, 60, 11, false, on ? Math.sin(H.t * 18 + i) * 1.2 : 0); if (on) howSteam(H, cx, 40); }
+      H.tap(56, 58, { at: 0.3 });
+    }),
+    (g, H) => howDraw(g, () => {   // 蒸好了：一籠一籠拿到盤子上
+      howKitchen(H); stoveBox0(6, 66, 50, 30, '#8fd0a8'); const k = H.k(0.4, 0.75), q = hFly(k, 30, 46, 76, 78, 14);
+      hSteamer(30, 60, 13, true, 0); howPlate(76, 84, 18);
+      if (k > 0 && k < 1) { drawDumpling(q.x, q.y, 0.7); }
+      if (k >= 1) drawDish({ type: 'dumpling', tops: [] }, 76, 76, 0.55);
+      H.tap(36, 50, { at: 0.3 });
+    }),
+  ],
+  juice: [
+    (g, H) => howDraw(g, () => {   // 點水果：放進果汁機
+      howKitchen(H); const k = H.k(0.4, 0.75), q = hFly(k, 22, 66, 66, 44, 22);
+      hBlender(66, 72, k >= 1 ? ['strawb'] : [], 0, 0); hShelf('strawb', 22, 66, 12);
+      if (k > 0 && k < 1) topIcon('strawb', q.x, q.y, 0.8);
+      H.tap(25, 68, { at: 0.3 });
+    }),
+    (g, H) => howDraw(g, () => {   // 點果汁機：打成果汁 → 倒進杯子
+      howKitchen(H); const k = H.k(0.35, 0.7), k2 = H.k(0.72, 0.95);
+      hBlender(40, 72, ['strawb'], k, k > 0 && k < 1 ? 1 : 0);
+      if (k2 > 0) { x.save(); x.globalAlpha = k2; x.translate(80, 62); x.scale(0.75, 0.75); drawJuiceCup(['strawb']); x.restore(); }
+      H.tap(48, 70, { at: 0.25 });
+    }),
+  ],
+  candy: [
+    (g, H) => howDraw(g, () => {   // 點棉花糖機：轉一轉，棉花糖長大
+      howKitchen(H); const k = H.k(0.35, 0.85); hCandyCart(50, 88, k > 0 && k < 1);
+      if (k > 0) { x.save(); x.translate(50, 52 - k * 6); x.scale(1.1, 1.1); drawCandy([], k); x.restore(); }
+      H.tap(70, 80, { at: 0.25 });
+    }),
+    (g, H) => howDraw(g, () => {   // 放到盤子上以後點愛心糖：加上去
+      howKitchen(H); const on = H.still || H.p > 0.45; hShelf('heartc', 72, 62, 12);
+      x.save(); x.translate(34, 50); x.scale(0.95, 0.95); drawCandy(on ? ['heartc'] : [], 1); x.restore();
+      H.tap(74, 64, { at: 0.35 });
+    }),
+  ],
+  party: [
+    (g, H) => howDraw(g, () => {   // 戴派對帽的客人：一樣的要三份（做好一份送一份）
+      howKitchen(H); hGuest(H, 68, 40, 'wow', { hat: 'party' });
+      const n = H.still ? 2 : Math.min(3, Math.floor(H.p * 3.2)), ph = H.still ? 0.6 : (H.p * 3.2) % 1;
+      hBubble(30, 20, 44, 26, '#ff8ac2'); drawDish(HNOODLE, 22, 20, 0.32); x.font = `900 11px system-ui`; x.fillStyle = '#e0457a'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('×3', 42, 16); hDots(41, 27, n, 3);
+      if (n < 3) { const q = hFly(ease(ph), 22, 84, 58, 66, 10); drawDish(HNOODLE, q.x, q.y, 0.4); }
+    }),
+    (g, H) => howDraw(g, () => {   // 三份都送到：好多金幣
+      howKitchen(H); hGuest(H, 50, 42, 'yum', { hat: 'party', hearts: true });
+      for (const [k, cx] of [36, 50, 64].entries()) drawDish(HNOODLE, cx, 70 + (k % 2) * 2, 0.32);
+      for (let k = 0; k < 4; k++) { const ph = H.still ? 0.4 : (H.p * 1.4 + k * 0.25) % 1; x.globalAlpha = 1 - ph; hCoin(20 + k * 20, 24 - ph * 12, 5); x.globalAlpha = 1; }
+    }),
+  ],
+  picky: [
+    (g, H) => howDraw(g, () => {   // 點盤子：把青豆挑掉
+      howKitchen(H); hTray(50, 80, 60); const k = H.k(0.38, 0.8);
+      drawDish({ type: 'rice', tops: k > 0 ? [] : ['pea'] }, 50, 68, 0.75);
+      if (k > 0 && k < 1) for (let j = 0; j < 7; j++) { const a = -Math.PI / 2 + (j - 3) * 0.4; drawPea(50 + Math.cos(a) * k * 36, 60 + Math.sin(a) * k * 30 + k * k * 20, 2.2); }
+      if (k >= 1) hEmoji('👋', 78, 50, 14);
+      H.tap(56, 76, { at: 0.3 });
+    }),
+    (g, H) => howDraw(g, () => {   // 小朋友不要青豆：送上沒有青豆的炒飯
+      howKitchen(H); const k = H.k(0.3, 0.7);
+      hGuest(H, 66, 44, k >= 1 ? 'yum' : 'wait', { hat: 'kid', r: 10, hearts: k >= 1 });
+      hBubble(28, 22, 42, 26); drawDish({ type: 'rice', tops: [] }, 20, 22, 0.32); topIcon('pea', 39, 22, 0.6); x.strokeStyle = '#e8332a'; x.lineWidth = 2; x.beginPath(); x.arc(39, 22, 8, 0, 7); x.moveTo(33, 16); x.lineTo(45, 28); x.stroke();
+      const q = hFly(k, 24, 84, 60, 66, 8); drawDish({ type: 'rice', tops: [] }, q.x, q.y, 0.42);
+    }),
+  ],
+  bento: [
+    (g, H) => howDraw(g, () => {   // 先點便當盒：放到盤子上
+      howKitchen(H); hTray(64, 82, 56); hShelf('box', 22, 62, 12); const k = H.k(0.38, 0.72), q = hFly(k, 22, 62, 64, 74, 20);
+      if (k > 0) { x.save(); x.translate(q.x, q.y); x.scale(0.55 + k * 0.25, 0.55 + k * 0.25); drawBento([]); x.restore(); }
+      H.tap(25, 64, { at: 0.3 });
+    }),
+    (g, H) => howDraw(g, () => {   // 再把兩樣菜放進便當盒
+      howKitchen(H); hTray(50, 82, 66); const k1 = H.k(0.15, 0.45), k2 = H.k(0.5, 0.8), its = [];
+      if (k1 >= 1) its.push({ type: 'pancake', tops: [] }); if (k2 >= 1) its.push({ type: 'cookie', tops: [] });
+      x.save(); x.translate(50, 72); x.scale(0.85, 0.85); drawBento(its); x.restore();
+      if (k1 > 0 && k1 < 1) { const q = hFly(k1, 18, 34, 40, 70, 10); drawDish({ type: 'pancake', tops: [] }, q.x, q.y, 0.4, false, true); }
+      if (k2 > 0 && k2 < 1) { const q = hFly(k2, 82, 34, 60, 70, 10); drawDish({ type: 'cookie', tops: [] }, q.x, q.y, 0.4, false, true); }
+      if (k1 <= 0) drawDish({ type: 'pancake', tops: [] }, 18, 34, 0.45); if (k2 <= 0) drawDish({ type: 'cookie', tops: [] }, 82, 34, 0.45);
+    }),
+  ],
+  rush: [
+    (g, H) => howDraw(g, () => {   // ⏰ 一下子來好多客人
+      howKitchen(H); const n = H.still ? 3 : Math.min(3, 1 + Math.floor(H.p * 4));
+      [['dog', '#80c8ff', 20], ['cat', '#ff8a80', 50], ['bunny', '#ffd36b', 80]].slice(0, n).forEach(([kind, shirt, cx]) => hGuest(H, cx, 48, 'wow', { kind, shirt, r: 10 }));
+      hEmoji('⏰', 50, 16, 18 + (H.still ? 0 : Math.sin(H.t * 12) * 2));
+    }),
+  ],
+  night: [
+    (g, H) => howDraw(g, () => {   // 招待一位客人，就點亮一盞燈籠
+      H.bg('#2a2f5a', '#4a3f7a'); const g2 = H.g; g2.fillStyle = '#c98a46'; g2.fillRect(0, 74, 100, 26);
+      const lit = H.still ? 3 : Math.floor(H.p * 5.2);
+      x.strokeStyle = '#8a5a2a'; x.lineWidth = 1; x.beginPath(); x.moveTo(0, 12); x.quadraticCurveTo(50, 26, 100, 12); x.stroke();
+      for (let i = 0; i < 5; i++) { const lx = 10 + i * 20, ly = 14 + Math.sin((i + 0.5) / 5 * Math.PI) * 6; if (i < lit) circ(lx, ly + 6, 9, 'rgba(255,180,80,.35)'); ell(lx, ly + 6, 5.5, 6.5, i < lit ? vgrad(ly, ly + 12, '#ffd27a', '#ff6a3a') : '#7a5a6a', '#5a2a1a', 1); }
+      hGuest(H, 50, 50, 'yum', { kind: 'bear', shirt: '#b39dff', hearts: true });
+    }),
+    (g, H) => howDraw(g, () => {   // 全部點亮：放煙火 🎆
+      H.bg('#1e2350', '#3a3170');
+      for (const [i, [cx, cy, col]] of [[30, 34, '#ffd23f'], [70, 28, '#ff6b8a'], [52, 58, '#8fd0ff']].entries()) {
+        const ph = H.still ? 0.7 : (H.p + i * 0.33) % 1, r = 6 + ph * 18; x.globalAlpha = 1 - ph * 0.7;
+        for (let k = 0; k < 10; k++) { const a = k * TAU / 10; starPath(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 2.6, 1.1, 4); x.fillStyle = col; x.fill(); }
+        x.globalAlpha = 1;
+      }
+      for (let i = 0; i < 5; i++) ell(10 + i * 20, 90, 5, 6, vgrad(84, 96, '#ffd27a', '#ff6a3a'), '#5a2a1a', 1);
+    }),
+  ],
+  queue: [
+    (g, H) => howDraw(g, () => {   // 門口排隊：前面的客人吃完，下一位馬上坐下來
+      howKitchen(H); const k = H.k(0.25, 0.7);
+      for (let j = 2; j >= 1; j--) { const cx = 12 + j * 11 - k * 11; drawAnimal(KINDS[j + 2], cx, 86, 6, 'wait'); }
+      const q = hFly(k, 12, 86, 66, 46, 20); if (k < 1) drawAnimal(KINDS[1], q.x, q.y, 6 + k * 6, 'happy'); else hGuest(H, 66, 46, 'wow', { kind: KINDS[1], shirt: '#8fe0a0' });
+      H.arrow(20, 70, 52, 54, { bend: 10, width: 3, dash: [2, 5], head: 6 });
+    }),
+    (g, H) => howDraw(g, () => {   // 一直很快上菜：Combo，金幣變多
+      howKitchen(H); hGuest(H, 50, 44, 'yum', { kind: 'fox', shirt: '#ffb07a', hearts: true });
+      const n = H.still ? 3 : 2 + Math.floor(H.p * 3) % 3, sc = H.still ? 1 : 1 + Math.sin(H.t * 10) * 0.06;
+      x.save(); x.translate(50, 14); x.scale(sc, sc); rr(-24, -9, 48, 18, 9, vgrad(-9, 9, '#ffb04a', '#ff6a2a'), '#fff', 2); x.fillStyle = '#fff'; x.font = `900 10px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(`🔥 ×${n}`, 0, 0.5); x.restore();
+      for (let k = 0; k < n; k++) hCoin(50 + (k - (n - 1) / 2) * 13, 70, 5);
+    }),
+  ],
+  req: [
+    (g, H) => howDraw(g, () => {   // 泡泡裡 ×2：配料點兩次
+      howKitchen(H); hBubble(50, 16, 52, 24); drawDish(HNOODLE, 36, 17, 0.3); x.fillStyle = '#4cc96a'; x.font = '900 10px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('+', 50, 17); topIcon('egg', 60, 16, 0.5); rr(58, 20, 15, 10, 5, '#ff5a8a', '#fff', 1); x.fillStyle = '#fff'; x.font = '900 7px system-ui'; x.fillText('×2', 65.5, 25.5);
+      const n = H.still ? 2 : H.p > 0.62 ? 2 : H.p > 0.32 ? 1 : 0; hTray(38, 74, 50); drawDish({ type: 'noodle', tops: Array(n).fill('egg') }, 38, 64, 0.62); hShelf('egg', 74, 60, 12);
+      hTaps(H, 76, 62, [0.3, 0.6]);
+    }),
+    (g, H) => howDraw(g, () => {   // 加錯了：點盤子拿掉最後加的
+      howKitchen(H); hTray(50, 74, 60); const k = H.k(0.38, 0.7);
+      drawDish({ type: 'noodle', tops: k > 0 ? ['egg'] : ['egg', 'onion'] }, 50, 64, 0.7);
+      if (k > 0 && k < 1) for (let j = 0; j < 4; j++) { x.strokeStyle = '#3aa845'; x.lineWidth = 1.5; x.beginPath(); x.arc(56 + j * 4 + k * 18, 56 - k * 24 + j * 2, 1.6, 0, 7); x.stroke(); }
+      if (k > 0) hEmoji('↩️', 82, 36, 14);
+      H.tap(58, 74, { at: 0.3 });
+    }),
+  ],
+  set: [
+    (g, H) => howDraw(g, () => {   // 套餐：一個盤子放兩樣
+      howKitchen(H); hTray(50, 80, 74); howPlate(34, 78, 13); howPlate(66, 78, 13); const k = H.k(0.35, 0.7);
+      drawDish(HNOODLE, 34, 70, 0.42);
+      const q = hFly(k, 82, 30, 66, 70, 8); drawDish({ type: 'skewer', tops: [] }, q.x, q.y, 0.4);
+      hBubble(30, 18, 46, 24, '#8fb8ff'); drawDish(HNOODLE, 20, 19, 0.28); drawDish({ type: 'skewer', tops: [] }, 40, 19, 0.26);
+    }),
+    (g, H) => howDraw(g, () => {   // 兩樣都好了，一起送過去
+      howKitchen(H); const k = H.k(0.3, 0.7), q = hFly(k, 30, 84, 60, 66, 8);
+      hGuest(H, 66, 42, k >= 1 ? 'yum' : 'wow', { kind: 'panda', shirt: '#80c8ff', hearts: k >= 1 });
+      drawDish(HNOODLE, q.x - 10, q.y, 0.34); drawDish({ type: 'skewer', tops: [] }, q.x + 10, q.y, 0.3);
+      H.tap(70, 58, { at: 0.2 });
+    }),
+  ],
+  pair: [
+    (g, H) => howDraw(g, () => {   // 兩個爐子一起煮
+      howKitchen(H); const a = H.still || H.p > 0.3, b = H.still || H.p > 0.62;
+      howPot(28, 52, 14, a, a); howPot(72, 52, 14, b, b); if (a) howSteam(H, 28, 36); if (b) howSteam(H, 72, 36);
+      if (H.still || H.p >= 0.47) hTaps(H, 84, 62, [0.62]); else hTaps(H, 40, 62, [0.3]);
+    }),
+    (g, H) => howDraw(g, () => {   // 兩份放同一個盤子送過去
+      howKitchen(H); hBubble(28, 18, 44, 26, '#8fb8ff'); drawDish(HNOODLE, 18, 19, 0.28); drawDish(HNOODLE, 38, 19, 0.28); rr(21, 6, 14, 9, 4.5, '#ff8a3a', '#fff', 1); x.fillStyle = '#fff'; x.font = '900 7px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('×2', 28, 10.8);
+      const k = H.k(0.3, 0.7), q = hFly(k, 30, 84, 62, 66, 8);
+      hGuest(H, 68, 44, k >= 1 ? 'yum' : 'wow', { kind: 'koala', shirt: '#ffd36b', hearts: k >= 1 });
+      drawDish(HNOODLE, q.x - 10, q.y, 0.34); drawDish(HNOODLE, q.x + 10, q.y, 0.34);
+    }),
+  ],
+  lucky: [
+    (g, H) => howDraw(g, () => {   // 戴皇冠的幸運客人：金幣變兩倍
+      howKitchen(H); hGuest(H, 50, 46, 'yum', { kind: 'bunny', shirt: '#ff9ccf', hat: 'crown', hearts: true }); drawDish(HNOODLE, 50, 72, 0.4);
+      for (let k = 0; k < 2; k++) { const ph = H.still ? 0.4 : (H.p * 1.2 + k * 0.5) % 1; x.globalAlpha = 1 - ph * 0.8; hCoin(28 + k * 44, 30 - ph * 14, 6.5); x.globalAlpha = 1; }
+      x.fillStyle = '#e08a00'; x.font = `900 12px system-ui`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.strokeStyle = '#fff'; x.lineWidth = 3; x.strokeText('×2', 50, 12); x.fillText('×2', 50, 12);
+    }),
+  ],
+  free: [
+    (g, H) => howDraw(g, () => {   // 點 🔄 換廚具（爐子空的時候）
+      howKitchen(H); const k = H.k(0.4, 0.6);
+      if (k < 0.5) { howPot(50, 52, 18, false, false); } else { hStove(50, 60, '#ffb05a', false); hPan(50, 58, 22); }
+      circ(76, 82, 9, vgrad(73, 91, '#ffffff', '#ffe7a8'), '#d9902a', 1.6); hEmoji('🔄', 76, 83, 10);
+      H.tap(78, 84, { at: 0.3 });
+    }),
+    (g, H) => howDraw(g, () => {   // 客人一直來，不會走
+      howKitchen(H); [['dog', '#80c8ff', 22], ['cat', '#ff8a80', 50], ['frog', '#ffd36b', 78]].forEach(([kind, shirt, cx], i) => hGuest(H, cx, 50 + (i % 2) * 4, i === 1 ? 'yum' : 'happy', { kind, shirt, r: 10 }));
+      hEmoji('🎨', 50, 16, 16);
+    }),
+  ],
+  ice: [
+    (g, H) => howDraw(g, () => {   // 點刨冰機三下：冰一層一層堆成小山
+      howKitchen(H); const ats = [0.18, 0.42, 0.66], ph = H.still ? 3 : ats.filter(a => H.p >= a).length, last = ats.filter(a => H.p >= a).pop(), fa = !H.still && last != null && H.p - last < 0.2 ? 0.45 * (1 - (H.p - last) / 0.2) : 0;
+      hMachine(46, 96, 58, ph, fa);
+      hTaps(H, 60, 72, ats);
+    }),
+    (g, H) => howDraw(g, () => {   // 點芒果：加在冰山上
+      howKitchen(H); const on = H.still || H.p > 0.45;
+      hTray(38, 84, 56); x.save(); x.translate(38, 70); x.scale(0.8, 0.8); drawIce(on ? ['mango'] : [], 1); x.restore();
+      hShelf('mango', 72, 58, 11);
+      hBubble(38, 16, 40, 22); drawDish({ type: 'ice', tops: ['mango'] }, 30, 19, 0.3); x.fillStyle = '#4cc96a'; x.font = '900 9px system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('+', 41, 16); topIcon('mango', 49, 16, 0.5);
+      H.tap(73, 60, { at: 0.35 });
+    }),
+  ],
+};
+function hBlender(cx, base, fr, lv, spin) {   // 果汁機（遊戲裡同一款的小版）
+  const jw = 14, jh = 30;
+  rr(cx - jw * 1.15, base - 10, jw * 2.3, 10, 4, vgrad(base - 10, base, '#ff9aa8', '#e85a7a'), '#b8405e', 1.4);
+  const jar = () => { x.beginPath(); x.moveTo(cx - jw, base - 10 - jh); x.lineTo(cx + jw, base - 10 - jh); x.lineTo(cx + jw * 0.72, base - 10); x.lineTo(cx - jw * 0.72, base - 10); x.closePath(); };
+  jar(); x.fillStyle = 'rgba(220,240,255,.8)'; x.fill();
+  x.save(); jar(); x.clip();
+  if (lv > 0) { const h = jh * (0.3 + 0.5 * lv); x.fillStyle = vgrad(base - 10 - h, base - 10, '#ffa6c0', JUICE_COL.strawb); x.fillRect(cx - jw, base - 10 - h, jw * 2, h); if (spin) { x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 1.5; for (let k = 0; k < 3; k++) { x.beginPath(); x.ellipse(cx, base - 16 - k * 6, jw * 0.5, 2, t * 20 + k, 0, 7); x.stroke(); } } }
+  else fr.forEach((f, k) => topIcon(f, cx + (k ? 5 : -2), base - 20 - k * 8, 0.6));
+  x.restore(); jar(); x.strokeStyle = '#6a8fae'; x.lineWidth = 1.5; x.stroke();
+  rr(cx - jw * 1.05, base - 14 - jh, jw * 2.1, 5, 2, '#ff9cb0', '#b8405e', 1.2);
+}
+function hCandyCart(cx, base, on) {
+  const w = 56, top = base - 22;
+  rr(cx - w / 2, top, w, 22, 6, '#fff', '#c9407a', 1.6);
+  x.save(); x.beginPath(); x.roundRect(cx - w / 2, top, w, 22, 6); x.clip(); for (let k = -2; k < 8; k++) { x.fillStyle = '#ff7ab0'; const sx = cx - w / 2 + k * 10; x.beginPath(); x.moveTo(sx, base); x.lineTo(sx + 5, base); x.lineTo(sx + 15, top); x.lineTo(sx + 10, top); x.closePath(); x.fill(); } x.restore();
+  const tw = 22, ty = top - 3;
+  x.fillStyle = hgrad(cx - tw, cx + tw, '#9fb0c2', '#f2f6fa', '#a9b8c8'); x.beginPath(); x.moveTo(cx - tw, ty - 10); x.lineTo(cx + tw, ty - 10); x.lineTo(cx + tw * 0.7, ty); x.lineTo(cx - tw * 0.7, ty); x.closePath(); x.fill(); x.strokeStyle = '#56657a'; x.lineWidth = 1.2; x.stroke();
+  ell(cx, ty - 10, tw, 4.5, '#dfe7ee', '#56657a', 1.2);
+  if (on) { x.strokeStyle = 'rgba(255,170,210,.9)'; x.lineWidth = 1.2; for (let k = 0; k < 3; k++) { x.beginPath(); x.ellipse(cx, ty - 11, tw * (0.5 + k * 0.18), 2.5 + k, 0, t * 12 + k, t * 12 + k + 2.4); x.stroke(); } }
+}
+// 好幾種新東西一起來：每種拿第一格，最後是 ⭐
+function newsHow(keys) {
+  const ks = keys.filter(k => HOWF[k]); if (!ks.length) return null;
+  if (ks.length === 1) return [...HOWF[ks[0]].slice(0, 3), '⭐'];
+  return ks.slice(0, 3).map(k => HOWF[k][0]).concat('⭐');
+}
 const short = i => DAYS[i].mk;
 function menu() {
   state = 'menu';
   const all = MG.store.get('kitchen.stars', []), got = all.reduce((a, b) => a + (b || 0), 0);
-  const btn = i => `<button class="mg-btn${i ? ' alt' : ''}${DAYS[i].fin ? ' fin' : ''}" data-day="${i}" aria-label="第 ${i + 1} 天${DAYS[i].nm ? ' ' + DAYS[i].nm : ''}" ${unlocked(i) ? '' : 'disabled'}>${i + 1} ${short(i)}<small class="stars">${unlocked(i) ? starsTxt(all[i] || 0) : '🔒'}</small></button>`;
+  const tried = new Set(MG.store.get('tried.kitchen', [])), fresh = i => i >= NEW_FROM && !tried.has('L' + (i + 1));
+  const btn = i => `<button class="mg-btn${i ? ' alt' : ''}${DAYS[i].fin ? ' fin' : ''}${fresh(i) ? ' mg-new' : ''}" data-day="${i}" aria-label="${fresh(i) ? '新的 ' : ''}第 ${i + 1} 天${DAYS[i].nm ? ' ' + DAYS[i].nm : ''}" ${unlocked(i) ? '' : 'disabled'}>${i + 1} ${short(i)}<small class="stars">${unlocked(i) ? starsTxt(all[i] || 0) : '🔒'}</small></button>`;
   const range = (a, b) => Array.from({ length: b - a }, (_, k) => a + k);
   MG.panel({
     title: '噗噗小廚房', how: HOW,
@@ -1607,17 +2035,20 @@ function menu() {
     <p class="k-sec">🏪 第一季・小吃攤（1–14 天）</p>
     <div class="days">${range(0, 14).map(btn).join('')}</div>
     <p class="k-legend">🥞 鬆餅・🍳 炒飯・🥳 生日派對・🥟 水餃・🥤 果汁・🙅 挑食・🍱 便當・🎉🌟 大挑戰</p>
-    <p class="k-sec">🏮 夜市與新玩法（15–${DAYS.length} 天）</p>
-    <div class="days">${range(14, DAYS.length).map(btn).join('')}</div>
-    <p class="k-legend">🏮🍭🌙🎆 夜市・⏰ 排隊人潮・💭🌶️ 特別要求（×2）・🍱🥤 套餐・🔥🥟 雙爐齊開・👑 大廚挑戰</p>`,
+    <p class="k-sec">🏮 夜市與新玩法（15–36 天）</p>
+    <div class="days">${range(14, 36).map(btn).join('')}</div>
+    <p class="k-legend">🏮🍭🌙🎆 夜市・⏰ 排隊人潮・💭🌶️ 特別要求（×2）・🍱🥤 套餐・🔥🥟 雙爐齊開・👑 大廚挑戰</p>
+    <p class="k-sec">🍧 夏日刨冰（37–${DAYS.length} 天）</p>
+    <div class="days">${range(36, DAYS.length).map(btn).join('')}</div>
+    <p class="k-legend">🍧 刨冰機：點三下堆冰山・🥭 芒果・紅豆・👑 冰店大廚</p>`,
     keys: '全部用點的就能玩。鍵盤：Q W 鍋子・E R T 中間爐子・Y 烤箱・A–H 配料・空白鍵 盤子・X 倒掉・1 2 3 上菜',
   });
   const syncKm = () => document.querySelectorAll('[data-km]').forEach(b => b.setAttribute('aria-pressed', b.dataset.km === kmode));
   document.querySelectorAll('[data-km]').forEach(b => b.onclick = () => { kmode = b.dataset.km; MG.store.set('kitchen.mode', kmode); MG.sfx('click'); syncKm(); });
-  syncKm();
+  syncKm(); panelTop();
   document.querySelector('[data-free]').onclick = () => { MG.sfx('click'); MG.unlock(); startFree(); };
   document.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { MG.sfx('click'); MG.unlock(); startDay(+b.dataset.day); });
-  setTimeout(() => document.querySelector('[data-day]')?.focus(), 30);
+  setTimeout(() => document.querySelector('[data-day]')?.focus({ preventScroll: true }), 30);   // 不要捲到第 1 天：橫拿時圖解和標題才看得到
 }
 MG.pauseMenu({ label: '☰ 選天', playing: () => state === 'play', open: was => { menu(); if (was) return () => { state = 'play'; }; } });
 resetDay(0); menu();
