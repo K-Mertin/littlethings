@@ -98,6 +98,27 @@ const themeOf = s => THEMES[Math.min(THEMES.length - 1, Math.floor((s - 1) / 3))
 // 預期的每位士兵每秒傷害（不含強化）
 function genDps(wid, lv) { const w = WEAPONS[wid]; return w.rate * w.dmg * (w.n > 1 ? w.n * 0.8 : 1) * (1 + (w.eff - 1) * 0.5) * lvMult(lv); }
 
+// 以前用 a.sort(() => R() - 0.5) 洗牌：每種瀏覽器比較的順序和次數不一樣，同一關在 iPad 和電腦上會排得不同。
+// 這裡把 Chrome／Android 原本的比較順序寫死（先看開頭連續的一段，再一個一個二分插入），
+// 所以 Chrome 上熟悉的關卡完全沒變，其他瀏覽器也會排出同一份。改這裡＝第 1～18 關、每日挑戰、無盡全部變樣。
+// 只有陣列少於 64 個時和 Chrome 一樣（最多的一波也不到）。
+function mixV8(a, R) {
+  const n = a.length, c = () => R() - 0.5;
+  if (n < 2) return a;
+  let run = 2;
+  const desc = c() < 0;
+  while (run < n) { const o = c(); if (desc ? o >= 0 : o < 0) break; run++; }
+  if (desc) for (let i = 0, j = run - 1; i < j; i++, j--) [a[i], a[j]] = [a[j], a[i]];
+  for (let k = run; k < n; k++) {
+    const v = a[k];
+    let lo = 0, hi = k;
+    while (lo < hi) { const m = lo + ((hi - lo) >> 1); if (c() < 0) hi = m; else lo = m + 1; }
+    for (let i = k; i > lo; i--) a[i] = a[i - 1];
+    a[lo] = v;
+  }
+  return a;
+}
+
 // 產生一關。回傳事件清單（依距離排序）
 function genStage(s, seed, opts) {
   opts = opts || {};
@@ -110,8 +131,8 @@ function genStage(s, seed, opts) {
   const airy = opts.airy != null ? opts.airy : (s >= 16 && s <= 18);  // 天空的新怪物
   const wet = opts.wet != null ? opts.wet : s >= 19;                 // 海底的新怪物和大氣泡
   let trenchN = 0;
-  // 洗牌：sort 裡面丟亂數的話，每種瀏覽器比較的次數不一樣，同一個種子會洗出不同的關卡；海底開始改用自己洗的（前面的關卡不動，免得變樣）
-  const mix = a => { if (!wet) return a.sort(() => R() - 0.5); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  // 洗牌：第 19 關以後和海底用一般的洗牌；其他的用 mixV8，和以前 Chrome 排出來的一模一樣，每種瀏覽器都相同
+  const mix = a => { if (!wet) return mixV8(a, R); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   let specGiven = 0;
   const len = opts.len || 400 + s * 28;
   const spd = 7 + s * 0.12;
