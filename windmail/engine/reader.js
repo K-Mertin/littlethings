@@ -36,7 +36,7 @@
   </div>
   <div id="toast" role="status"></div><div id="cover"></div><div id="sheet" role="dialog" aria-modal="true" hidden></div>`;
   function gi(id) {   // 介面圖示（線條）
-    const p = {
+    const p = (art.gi || {})[id] || {
       menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', skip: '<path d="M4 6l7 6-7 6zM12 6l7 6-7 6z"/>', back: '<path d="M9 7L4 12l5 5M4 12h10a5 5 0 010 10h-2" transform="translate(0 -3)"/>',
       book: '<path d="M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM5 18a2 2 0 012-2h12M9 8h6"/>', voice: '<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/>',
       mute: '<path d="M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', play: '<path d="M7 5l12 7-12 7z" fill="currentColor"/>', star: '<path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/>',
@@ -47,6 +47,7 @@
   }
   const bgEl = $('#bg'), castEl = $('#cast'), textEl = $('#text'), optEl = $('#opts'), scr = $('#scroll'), sheet = $('#sheet'), cover = $('#cover'), more = $('#more');
   document.documentElement.classList.add('flow-' + (ui.flow || 'page'));
+  if (art.mount) art.mount(app);   // 各款可以在舞台上多疊東西（顆粒、霧、紙紋）
   function applyCfg() {
     document.documentElement.style.setProperty('--fs', [.9, 1, 1.18, 1.4, 1.65][cfg.size]);
     A.config({ voice: cfg.voice, music: cfg.music, sfx: cfg.sfx });
@@ -57,6 +58,7 @@
   let st = null, stage = null, page = [], log = [], mode = 'title', opts = [], picked = -1, skipping = false, turn = 0;
   const newStage = () => ({ bg: '', music: '', cast: [] });
   function drawBg(id, now) {
+    app.dataset.bg = id || '';
     if (!id) { bgEl.innerHTML = ''; return; }
     const f = art.bg[id], n = el('div', 'layer' + (now ? '' : ' in'), svg(f ? f() : '', '0 0 1200 1000', '', 'xMidYMid slice'));
     n.dataset.id = id; bgEl.appendChild(n);
@@ -65,6 +67,7 @@
   }
   const SLOT = { left: 24, center: 50, right: 76 };
   function drawCast(speaker) {
+    app.dataset.who = speaker || ''; app.dataset.side = (stage.cast.find(c => c.who === speaker) || {}).side || '';
     const keep = new Set();
     for (const c of stage.cast) {
       const def = art.char[c.who]; if (!def) continue;
@@ -289,12 +292,13 @@
   function enterChapter(id) {
     st.at = st.ip; save.ch[id] = { v: clone(st.v) }; where();
     const c = meta.chapters[chIndex(id)];
-    mode = 'cover'; A.stopVoice(); A.sfx(ui.chapterSfx || 'bell');
+    mode = 'cover'; A.stopVoice(); A.sfx(ui.chapterSfx || 'bell'); preload(id);
     cover.className = 'on chap'; cover.innerHTML = `<div class="art">${svg((art.bg[c.cover || meta.cover] || (() => ''))(), '0 0 1200 1000', '', 'xMidYMid slice')}</div><div class="in"><small>${chName(id)}</small><h1>${esc(c.title)}</h1><button class="big" type="button">${gi('play')}<span>開始</span></button></div>`;
     if (cfg.voice) A.speak(chName(id) + '，' + c.title);
     save.cur = Object.assign(snap(), { log: log.slice(-160) }); store();
     cover.querySelector('.big').onclick = () => { A.wake(); A.stopVoice(); hideCover(); mode = 'say'; pump(); };
   }
+  const preload = id => ((art.files || {})[id] || []).forEach(u => { new Image().src = u; });   // 這一章的點陣圖先抓好，翻頁才不會閃
   function hideCover() { cover.className = ''; cover.innerHTML = ''; app.classList.remove('titled'); }
   function startChapter(id) {
     const comp = S.chapters.find(c => c.id === id), s = save.ch[id]; if (!comp || !s) return;
@@ -335,7 +339,7 @@
   function resumeCur() {
     if (!S.scenes[save.cur.st.sc]) { const ids = Object.keys(save.ch); return ids.length ? startChapter(ids[ids.length - 1]) : newGame(); }   // 改版後場景不見了：從那一章開頭接
     const s = save.cur, sc = S.scenes[s.st.sc]; if (s.st.ip > sc.ops.length) s.st.ip = 0;
-    load(s);
+    load(s); preload(sc.ch);
   }
   // 第一次玩：三張圖教怎麼玩（不識字也看得懂）
   function how(then) {
@@ -351,6 +355,7 @@
     draw();
   }
   function howPic(k) {
+    if (art.how) return art.how(k);
     const hand = (x, y) => `<g class="hh" transform="translate(${x} ${y})"><path d="M0 0c-6-9 4-16 10-8l12 18V-18c0-10 14-10 14 0v26l22 6c8 2 11 9 9 16l-6 26H26z" fill="#fff" stroke="#333" stroke-width="4" stroke-linejoin="round"/></g>`;
     const book = `<rect x="30" y="20" width="240" height="160" rx="14" fill="#fff" stroke="#333" stroke-width="5"/><rect x="42" y="32" width="216" height="80" rx="8" fill="var(--accent)" opacity=".5"/>`;
     if (k === 'tap') return svg(`${book}<path d="M54 132h150M54 152h110" stroke="#999" stroke-width="7" stroke-linecap="round"/>${hand(200, 140)}`, '0 0 300 220');

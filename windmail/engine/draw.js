@@ -72,5 +72,7 @@
   }
   // 固定亂數，畫背景用（每次畫都一樣）
   const rnd = s => () => { s = Math.imul(s ^ s >>> 15, 1 | s); s = s + Math.imul(s ^ s >>> 7, 61 | s) ^ s; return ((s ^ s >>> 14) >>> 0) / 4294967296; };
-  root.SKD = { person, shade, lg, rg, rnd, id, FACE };
+  // 點陣圖放進場景：art.bg 的畫布是 1200×1000
+  const img = (src, w, h, x, y) => `<image href="${src}" x="${x || 0}" y="${y || 0}" width="${w || 1200}" height="${h || 1000}" preserveAspectRatio="xMidYMid slice"/>`;
+  root.SKD = { img, person, shade, lg, rg, rnd, id, FACE };
 })(typeof self !== 'undefined' ? self : this);
