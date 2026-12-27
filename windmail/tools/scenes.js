@@ -141,5 +141,5 @@
     },
   };
   function env(p, x, y, k, r, c = C.cream) { p.g(`translate(${x} ${y}) rotate(${r}) scale(${k})`, () => p.shape('M-74-48L72-54L78 46L-70 52Z', c, 10).ink('M-72-46L4 12L70-52', 9).shape('M-8 8C-14-12 14-16 18 2C20 20-4 24-8 8Z', C.tom, 6)); }
-  window.SCENES = S;
+  window.SCENES = S; window.SCENEKIT = { N, C, all, house, mill, cloud, swirl, grass, flower, loaf, bun, bag, env };   // scenes2.js 接著用
 })();

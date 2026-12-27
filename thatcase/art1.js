@@ -1,25 +1,35 @@
 // 那個案子的新畫風：三色特別色印在沒有塗佈的紙上（給大人看的雜誌插圖）。
-// 圖由 tools/press/ 印好放在 img/；這支檔案蓋掉 art.js、art2.js 裡第一章用到的東西和全部的小圖示。
+// 圖由 tools/press/ 印好放在 img/；十章的房間、人物、照片、圖示、結局都在這裡。
 // 介面會用到的字（給字型工具看的）：接下頁　請擇一勾選　內部刊物　非賣品　目錄　第＿頁，共＿頁　大概可以股份有限公司　傳閱後請歸檔　本期
 (function () {
   'use strict';
-  const A = window.STORY.art, { img } = SKD, U = 'img/';
+  const A = window.STORY.art = { bg: {}, icon: {}, photo: {}, char: {} }, { img } = SKD, U = 'img/';
   const K = '#1d2331', B = '#b04e38', G = '#b0a696', P = '#eae3d4';
 
   // ---------- 房間 ----------
-  for (const n of ['cover', 'lobby', 'office', 'seat', 'meeting', 'pantry', 'tree', 'night', 'exit']) A.bg[n] = () => img(`${U}r-${n}.webp`);
+  const ROOMS = 'cover lobby office seat meeting pantry tree night exit waiting behind e_liver wall14 doors closet parking finance boxes loop bank workshop stairs28 rooftop camp campnight roombin backdoor review mirror gmscreen gmroom launch0 launch1 launch2 launch3 small1 small2 small3 hillside feast e_boss e_tree gate e_ontime lobbynight e_real e_mail'.split(' ');
+  for (const n of ROOMS) A.bg[n] = () => img(`${U}r-${n}.webp`);
+  for (const n of ['a1', 'a2', 'a3', 'b1', 'b2', 'b3', 'c1', 'c2', 'c3', 'chair']) A.photo[n] = () => img(`${U}p-${n}.webp`, 600, 600);
 
   // ---------- 人：身體一張，表情是疊上去的一小塊 [x, y, 寬, 高] ----------
-  const FACE = /*people*/{"hao":{"calm":null,"smile":[251.7,119.2,85.0,124.2],"happy":[249.2,115.0,92.5,140.0],"sad":[251.7,115.8,88.3,124.2],"worry":[250.0,93.3,123.3,146.7],"shock":[250.8,105.0,89.2,149.2],"think":[250.0,115.0,90.0,125.0],"tired":[250.0,118.3,90.8,121.7]},"mei":{"calm":null,"smile":[288.3,123.3,93.3,117.5],"happy":[242.5,120.8,144.2,201.7],"worry":[290.0,116.7,92.5,122.5],"shock":[289.2,110.0,92.5,142.5],"think":[290.0,120.0,92.5,119.2]},"zhe":{"calm":null,"smile":[229.2,45.8,192.5,235.8]},"kai":{"calm":null,"smile":[295.0,117.5,97.5,125.0],"happy":[295.0,115.0,102.5,137.5],"sad":[294.2,115.0,95.8,123.3],"worry":[287.5,104.2,101.7,134.2],"shock":[293.3,105.0,95.8,147.5],"think":[294.2,115.0,95.8,124.2]},"joy":{"calm":null,"smile":[277.5,130.8,93.3,110.8],"happy":[277.5,123.3,102.5,130.0],"sad":[277.5,123.3,95.0,117.5],"worry":[277.5,121.7,98.3,119.2],"shock":[276.7,113.3,95.0,140.0]},"quan":{"calm":null,"smile":[284.2,148.3,95.8,113.3],"happy":[277.5,141.7,110.0,132.5],"sad":[279.2,141.7,100.8,111.7],"worry":[280.0,140.0,94.2,115.0],"shock":[280.0,137.5,100.0,134.2],"think":[280.0,141.7,100.0,116.7]},"tree":{"calm":null,"happy":0,"sad":0}}/*end*/;
+  const FACE = /*people*/{"hao":{"calm":null,"smile":[251.7,119.2,85.0,124.2],"happy":[249.2,115.0,92.5,140.0],"sad":[251.7,115.8,88.3,124.2],"worry":[250.0,93.3,123.3,146.7],"shock":[250.8,105.0,89.2,149.2],"think":[250.0,115.0,90.0,125.0],"tired":[250.0,118.3,90.8,121.7]},"mei":{"calm":null,"smile":[288.3,123.3,93.3,117.5],"happy":[242.5,120.8,144.2,201.7],"worry":[290.0,116.7,92.5,122.5],"shock":[289.2,110.0,92.5,142.5],"think":[290.0,120.0,92.5,119.2]},"zhe":{"calm":null,"smile":[229.2,45.8,192.5,235.8]},"kai":{"calm":null,"smile":[295.0,117.5,97.5,125.0],"happy":[295.0,115.0,102.5,137.5],"sad":[294.2,115.0,95.8,123.3],"worry":[287.5,104.2,101.7,134.2],"shock":[293.3,105.0,95.8,147.5],"think":[294.2,115.0,95.8,124.2]},"joy":{"calm":null,"smile":[277.5,130.8,93.3,110.8],"happy":[277.5,123.3,102.5,130.0],"sad":[277.5,123.3,95.0,117.5],"worry":[277.5,121.7,98.3,119.2],"shock":[276.7,113.3,95.0,140.0]},"quan":{"calm":null,"smile":[284.2,148.3,95.8,113.3],"happy":[277.5,141.7,110.0,132.5],"sad":[279.2,141.7,100.8,111.7],"worry":[280.0,140.0,94.2,115.0],"shock":[280.0,137.5,100.0,134.2],"think":[280.0,141.7,100.0,116.7]},"tree":{"calm":null,"happy":0,"sad":0},"fang":{"calm":null,"think":[283.3,134.2,93.3,111.7],"shock":[281.7,127.5,95.8,134.2],"smile":[280.8,136.7,95.8,115.0]},"mo":{"calm":null,"smile":[248.3,136.7,86.7,118.3],"happy":[243.3,135.8,104.2,131.7],"shock":[245.0,128.3,91.7,139.2],"think":[245.0,133.3,91.7,123.3],"tired":[243.3,136.7,93.3,118.3],"sad":[244.2,133.3,92.5,123.3]},"yi":{"calm":null,"smile":[283.3,145.8,92.5,115.0],"tired":[282.5,145.8,96.7,106.7],"shock":[282.5,132.5,96.7,140.0],"sad":[282.5,141.7,96.7,113.3]},"yu":{"calm":null,"smile":[277.5,135.0,94.2,118.3],"tired":[275.8,126.7,105.0,115.0],"shock":[275.8,121.7,96.7,134.2],"worry":[275.0,125.8,105.8,113.3],"sad":[275.8,131.7,95.8,107.5]},"gm":{"calm":null,"smile":[263.3,144.2,133.3,120.0],"happy":[260.0,141.7,136.7,136.7],"think":[260.8,140.8,135.8,120.8],"shock":[260.8,135.0,136.7,140.8]}}/*end*/;
   const SAME = { angry: 'worry', sly: 'think', aside: 'smile', stern: 'calm', tired: 'sad', sad: 'worry', think: 'calm', shock: 'worry', happy: 'smile', worry: 'calm', smile: 'happy' };
-  const HEAD = { hao: '225 60 190 190', mei: '232 62 190 190', zhe: '230 100 190 190', kai: '236 62 190 190', joy: '230 76 190 190', quan: '236 70 190 190', tree: '180 90 300 300' };
-  const TALL = { hao: 95, mei: 92, zhe: 92, kai: 95, joy: 93, quan: 95, tree: 97 };
+  const HEAD = { hao: '225 60 190 190', mei: '232 62 190 190', zhe: '230 100 190 190', kai: '236 62 190 190', joy: '230 76 190 190', quan: '236 70 190 190', tree: '180 90 300 300', fang: '235 72 190 190', mo: '215 82 200 200', yi: '235 76 190 190', yu: '229 72 190 190', gm: '225 96 210 210' };
+  const TALL = { hao: 95, mei: 92, zhe: 92, kai: 95, joy: 93, quan: 95, tree: 97, fang: 92, mo: 96, yi: 93, yu: 92, gm: 95 };
   for (const w in FACE) A.char[w] = { h: TALL[w], vb: `0 0 640 ${w === 'kai' ? 866 : 900}`, face: HEAD[w], draw: f => {
     let n = 0; while (!(f in FACE[w]) && n++ < 6) f = SAME[f] || 'calm';
     const r = FACE[w][f], body = u => img(U + u + '.webp', 640, 900);
     return r === 0 ? body(`${w}-${f}`) : body(w) + (r ? img(`${U}${w}-${f}.webp`, r[2], r[3], r[0], r[1]) : '');
   } };
-  A.files = { c1: ['lobby', 'office', 'seat', 'meeting', 'pantry', 'tree', 'night', 'exit'].map(n => 'r-' + n).concat(Object.keys(FACE), ...Object.entries(FACE).map(([w, e]) => Object.keys(e).filter(k => e[k] !== null).map(k => `${w}-${k}`))).map(n => `${U}${n}.webp`) };
+  // 每一章先抓好的圖：直接從故事稿裡讀這一章會用到誰、哪裡
+  A.files = {}; const T = window.STORY.texts, face = (w, f) => { let n = 0; while (!(f in FACE[w]) && n++ < 6) f = SAME[f] || 'calm'; return FACE[w][f] === null || !(f in FACE[w]) ? w : `${w}-${f}`; };
+  for (const c in T) {
+    const s = T[c].text, f = new Set();
+    for (const m of s.matchAll(/~bg (\w+)/g)) if (ROOMS.includes(m[1])) f.add('r-' + m[1]);
+    for (const m of s.matchAll(/~photo (\w+)/g)) f.add('p-' + m[1]);
+    for (const m of s.matchAll(/(?:~show |@)(\w+)(?: (\w+))?/g)) if (FACE[m[1]]) f.add(m[1]).add(face(m[1], m[2] || 'calm'));
+    A.files[c] = [...f].map(n => `${U}${n}.webp`);
+  }
 
   // ---------- 小圖示：一塊印歪的色、一筆墨線 ----------
   const c = (d, f) => `<path transform="translate(3 2.5)" d="${d}" fill="${f || B}"/>`, l = (d, w) => `<path d="${d}" fill="none" stroke="${K}" stroke-width="${w || 3.4}" stroke-linecap="round" stroke-linejoin="round"/>`, k = d => `<path d="${d}" fill="${K}"/>`;

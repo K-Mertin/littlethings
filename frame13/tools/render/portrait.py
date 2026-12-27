@@ -190,7 +190,7 @@ def yue(e):
     return g + '</g>'
 
 PEOPLE = {'ho': (ho, ['calm', 'shock', 'worry', 'smile', 'sad', 'think', 'angry']), 'man': (man, list(EXP)), 'wei': (wei, list(EXP))}
-FLIP = {'wei'}
+FLIP = {'wei', 'qing', 'yue2'}
 
 def svg():
     os.makedirs(OUT, exist_ok=True)
@@ -203,7 +203,7 @@ def prints():
     import numpy as np
     from PIL import Image, ImageFilter
     from scipy.ndimage import gaussian_filter, map_coordinates
-    here = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../img'))
+    here = os.environ.get('IMG') or os.path.abspath(os.path.join(os.path.dirname(__file__), '../../img'))
     H, Wd = 1344, 960
     r = np.random.default_rng(13); n = lambda s, a=1: (lambda z: (z - z.mean()) / z.std() * a)(gaussian_filter(r.standard_normal((H, Wd)), s))
     dx, dy = n(9, 1.1) + n(2.4, .32), n(9, 1.1) + n(2.4, .32)                       # 邊緣歪一點，像木炭
@@ -244,4 +244,6 @@ def f13():
     x = (b * (1 - .45 * sh)) * (1 - a) + m[..., :3] * a
     Image.fromarray(x.clip(0, 255).astype('uint8')).save(f'{raw}/f13.png')
 
-if __name__ == '__main__': {'svg': svg, 'print': prints, 'f13': f13}[sys.argv[1]]()
+if __name__ == '__main__':
+    from portrait2 import PEOPLE2; PEOPLE.update(PEOPLE2)
+    {'svg': svg, 'print': prints, 'f13': f13}[sys.argv[1]]()

@@ -1,26 +1,28 @@
-// 第一章的新畫面：場景用 Blender 打光算圖，人物手畫光影，一起洗成銀鹽照片（tools/render/）。
-// 在 art.js、art2.js 後面載入，蓋掉同名的圖；還沒重畫的舊圖先收掉顏色，免得和新的打架。
+// 整部的畫面：場景用 Blender 打光算圖，人物手畫光影，一起洗成銀鹽照片（tools/render/）。
+// 介面圖示和舞台效果也在這裡。
 (function () {
   'use strict';
-  const A = window.STORY.art, P = n => `img/${n}.webp`, im = SKD.img;
-  const NEW = ['cover', 'street', 'station', 'noodle', 'studio', 'backroom', 'darkroom', 'door', 'nightstreet'];
-  for (const k in A.bg) { const old = A.bg[k]; A.bg[k] = () => `<g style="filter:grayscale(.82) contrast(1.12) brightness(.78)">${old()}</g>`; }
-  for (const k of NEW) A.bg[k] = () => im(P(k));
+  const A = window.STORY.art = { bg: {}, icon: {}, photo: {}, char: {} }, P = n => `img/${n}.webp`, im = SKD.img;
+  const BG = 'cover street station noodle studio backroom darkroom door nightstreet tower cafe platform dorm dormin zhukeng archive noodle2 pit hotel hotelyard hoteldine hotelroom balcony fire bridge tunnelmouth tunnel letters harbor harbor2 gallery stopclock plaza wall doornight fin14'.split(' ');
+  for (const k of BG) A.bg[k] = () => im(P(k));
   A.bg.black = () => '<rect width="1200" height="1000" fill="#030303"/>';
 
   // 人：每個人幾張底片，其他表情找最像的一張
-  const FACES = { ho: ['calm', 'shock', 'worry', 'smile', 'sad', 'think', 'angry'], man: ['calm', 'happy', 'angry', 'sad', 'shock', 'think', 'smile', 'worry'], wei: ['calm', 'smile', 'happy', 'shock', 'worry', 'sad', 'think', 'angry'] };
-  const CH1 = { ho: ['calm', 'shock', 'worry'], man: ['calm', 'happy', 'angry', 'sad', 'shock', 'think'], wei: ['calm', 'smile', 'happy', 'shock'] };
+  const FACES = {
+    ho: ['calm', 'shock', 'worry', 'smile', 'sad', 'think', 'angry'], man: ['calm', 'happy', 'angry', 'sad', 'shock', 'think', 'smile', 'worry'], wei: ['calm', 'smile', 'happy', 'shock', 'worry', 'sad', 'think', 'angry'],
+    qing: ['calm', 'smile', 'happy', 'worry', 'sad', 'shock', 'think', 'angry'], shui: ['calm', 'smile', 'think', 'worry', 'sad'], du: ['calm', 'smile', 'worry', 'think', 'sad', 'angry'], yue2: ['calm', 'smile', 'sad'],
+  };
   const NEAR = { smile: ['calm', 'happy'], happy: ['smile', 'calm'], sad: ['worry', 'calm'], worry: ['sad', 'think', 'calm'], angry: ['worry', 'calm'], think: ['calm'], tired: ['worry', 'sad', 'calm'], sly: ['smile', 'calm'], stern: ['calm'], shock: ['calm'], aside: ['calm'] };
   const pick = (w, f) => FACES[w].includes(f) ? f : (NEAR[f] || ['calm']).find(x => FACES[w].includes(x)) || 'calm';
-  const VIEW = { ho: '150 120 330 330', man: '130 90 380 380', wei: '150 110 340 340' };
+  const VIEW = { ho: '150 120 330 330', man: '130 90 380 380', wei: '150 110 340 340', qing: '140 120 340 340', shui: '140 110 350 350', du: '140 110 350 350', yue2: '140 110 350 350' };
   for (const w in FACES) A.char[w] = { h: 92, y: -5, vb: '0 0 640 896', face: VIEW[w], draw: f => im(P(`${w}_${pick(w, f)}`), 640, 896) };
 
   // 照片、線索的小照片
-  for (const k of ['f13', 'f09', 'f07', 'sheet']) A.photo[k] = () => im(P('p_' + k), 600, 600);
+  for (const k of ['f13', 'f09', 'f09b', 'f07', 'sheet', 'f04', 'f03', 'f06', 'f08', 'f08b', 'f12', 'grow', 'f14']) A.photo[k] = () => im(P('p_' + k), 600, 600);
+  A.photo.p_qing = () => im(P('p_qing'), 600, 600);
   const ic = (k, f) => { A.icon[k] = () => im(P(f), 100, 100); };
-  for (const k of ['film', 'book', 'paper', 'note', 'money', 'cane', 'train', 'clock']) ic(k, 'ic_' + k);
-  A.icon.photo = () => im(P('p_f13'), 100, 100);
+  for (const k of 'film book paper note money cane train clock lantern ruler coat tin button contract timetable timebook car chronicle repay postcard carve ledger tape letter will f04 f08 f09 f13 ring brother'.split(' ')) ic(k, 'ic_' + k);
+  ic('photo', 'ic_f13');
 
   // 介面圖示：細一點，歪一點，像用針筆畫的
   A.gi = {
@@ -42,6 +44,18 @@
 
   // 舞台上疊的東西
   A.mount = app => { const d = document.createElement('div'); d.id = 'air'; d.innerHTML = '<i class="fog"></i><i class="fog b"></i><i class="lamp"></i><i class="grain"></i><i class="dust"></i>'; app.querySelector('#stage').appendChild(d); };
-  const all = [...NEW, ...Object.entries(CH1).flatMap(([w, l]) => l.map(f => `${w}_${f}`)), 'p_sheet', 'p_f13', 'p_f09', 'p_f07', 'fog', 'grain'];
-  A.files = { c1: all.map(P) };
+  // 每一章用到的照片先抓好，翻頁才不會閃
+  const F = {
+    c1: 'cover street station ho_calm ho_shock ho_worry noodle man_calm man_happy man_angry man_sad man_shock man_think studio wei_smile wei_calm wei_shock wei_happy backroom darkroom p_sheet p_f07 p_f09 p_f13 door nightstreet',
+    c2: 'tower street studio noodle man_happy man_shock man_worry wei_smile wei_worry wei_sad wei_calm ho_calm ho_think ho_angry ho_sad station cafe qing_smile qing_worry qing_shock qing_sad qing_calm p_qing qing_think backroom',
+    c3: 'platform studio p_f09b noodle man_calm man_think man_happy man_sad man_shock man_worry dorm ho_calm ho_angry dormin ho_sad ho_think street zhukeng cafe qing_calm qing_worry qing_shock qing_think',
+    c4: 'pit studio p_f04 archive noodle2 man_calm shui_smile shui_think p_f03 man_think man_worry shui_calm shui_worry man_shock shui_sad man_angry man_sad noodle street wei_shock wei_worry wei_smile darkroom p_f06 wei_calm',
+    c5: 'hotel studio p_f08 p_f08b wei_smile du_calm hotelyard du_smile wei_worry du_think hoteldine du_sad wei_calm wei_shock wei_sad hotelroom balcony wei_angry wei_think fire nightstreet ho_sad du_worry',
+    c6: 'dorm noodle man_sad man_calm man_think dormin ho_calm ho_think ho_sad station ho_smile bridge tower ho_shock ho_worry street qing_worry qing_sad qing_shock',
+    c7: 'tunnelmouth dormin qing_sad ho_sad qing_worry qing_think ho_worry qing_smile street qing_calm tunnel studio p_f12 ho_calm cafe backroom',
+    c8: 'letters backroom studio p_grow cafe qing_shock qing_sad qing_worry harbor man_calm man_sad man_think street qing_think',
+    c9: 'gallery ho_calm wei_worry du_calm du_smile du_sad wei_think wei_shock du_think wei_angry wei_sad du_worry qing_worry stopclock wei_calm street',
+    c10: 'plaza tower ho_calm ho_think street man_calm wei_calm wei_worry studio qing_worry qing_calm wall darkroom qing_shock cafe qing_think qing_smile du_calm du_worry du_sad man_sad man_shock yue2_calm ho_sad yue2_smile yue2_sad doornight p_f14',
+  };
+  A.files = {}; for (const c in F) A.files[c] = [...F[c].split(' '), 'fog', 'grain'].map(P);
 })();

@@ -24,6 +24,7 @@ def mat(c):
 def add(o, c):
     o.data.materials.clear(); o.data.materials.append(mat(c)); return o
 def quiet(o): o['q'] = 1; return o   # 不描線，只留色塊
+def lit(o): o['q'] = 1; o.pass_index = 2; return o   # 自己會亮的東西（螢幕、燈箱）：暗處也不壓陰影
 def box(x, y, z, sx, sy, sz, c=P, rz=0, bev=0, q=0):
     """x,y 是中心、z 是底。"""
     bpy.ops.mesh.primitive_cube_add(size=1, location=(x, y, z + sz / 2), rotation=(0, 0, math.radians(rz))); o = bpy.context.object; o.scale = (sx, sy, sz); bpy.ops.object.transform_apply(location=False, rotation=False)
@@ -88,6 +89,7 @@ def override(kind):
     if kind == 'clay': b = n.nodes.new('ShaderNodeBsdfDiffuse'); b.inputs[0].default_value = (.8, .8, .8, 1); n.links.new(b.outputs[0], o.inputs[0]); return m
     e = n.nodes.new('ShaderNodeEmission'); n.links.new(e.outputs[0], o.inputs[0])
     if kind == 'normal': g = n.nodes.new('ShaderNodeNewGeometry'); n.links.new(g.outputs['Normal'], e.inputs[0])
+    if kind == 'lit': i = n.nodes.new('ShaderNodeObjectInfo'); q = n.nodes.new('ShaderNodeMath'); q.operation = 'GREATER_THAN'; q.inputs[1].default_value = 1.5; n.links.new(i.outputs['Object Index'], q.inputs[0]); n.links.new(q.outputs[0], e.inputs[0])
     if kind == 'ids':
         i = n.nodes.new('ShaderNodeObjectInfo'); c = n.nodes.new('ShaderNodeCameraData'); x = n.nodes.new('ShaderNodeCombineColor'); n.links.new(i.outputs['Random'], x.inputs[0]); n.links.new(c.outputs['View Distance'], x.inputs[1]); n.links.new(i.outputs['Object Index'], x.inputs[2]); n.links.new(x.outputs[0], e.inputs[0])
     return m
@@ -95,10 +97,10 @@ def override(kind):
 
 def shoot(name, spp=14):
     s = bpy.context.scene; v = s.view_layers[0]; out = {}
-    for kind in ('flat', 'normal', 'ids', 'clay'):
+    for kind in ('flat', 'normal', 'ids', 'clay') + (('lit',) if any(o.pass_index == 2 for o in s.objects) else ()):
         for o in s.objects:
             if o.get('q'): o.hide_render = kind in ('normal', 'ids')
-        v.material_override = None if kind == 'flat' else override(kind); s.cycles.samples = {'flat': 12, 'clay': spp}.get(kind, 1); s.cycles.use_denoising = kind == 'clay'; s.cycles.pixel_filter_type = 'BLACKMAN_HARRIS' if kind in ('flat', 'clay') else 'BOX'; s.cycles.filter_width = 1.2 if kind in ('flat', 'clay') else .01
+        v.material_override = None if kind == 'flat' else override(kind); s.cycles.samples = {'flat': 12, 'lit': 6, 'clay': spp}.get(kind, 1); s.cycles.use_denoising = kind == 'clay'; s.cycles.pixel_filter_type = 'BLACKMAN_HARRIS' if kind in ('flat', 'clay') else 'BOX'; s.cycles.filter_width = 1.2 if kind in ('flat', 'clay') else .01
         p = 50 if kind == 'clay' else 100; s.render.resolution_percentage = p; s.cycles.use_adaptive_sampling = kind == 'clay'; s.cycles.adaptive_threshold = .08; w, h = W * p // 100, H * p // 100
         s.render.filepath = f'/tmp/rooms/_{name}_{kind}.exr'; bpy.ops.render.render(write_still=True); im = bpy.data.images.load(s.render.filepath); a = np.empty(w * h * 4, 'f'); im.pixels.foreach_get(a); out[kind] = a.reshape(h, w, 4)[::-1, :, :3].copy()
     np.savez_compressed(OUT + name, **out)

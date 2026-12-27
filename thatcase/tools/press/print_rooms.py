@@ -6,6 +6,7 @@ from press import *
 
 def plates(name, lo=.16, mid=.42, gain=1.0, line=1.0, shade=1.0, sunset=0, night=0):
     z = np.load(f'/tmp/rooms/{name}.npz'); L = z['clay'].mean(2); L = np.maximum(nd.zoom(L, 2, order=1), 0); v = z['ids']; air = (v[..., 1] < .001) | (not night) & ((np.abs(v[..., 0] - v[..., 1]) < 1e-4) & (np.abs(v[..., 0] - v[..., 2]) < 1e-4)); L = L / np.percentile(L[~air], 92) * gain; f = np.clip(z['flat'], 0, 1); f[air] = 0; L[air] = 1; h, w = L.shape
+    if 'lit' in z.files: q = z['lit'][..., 0]; L = np.maximum(L, q); f = np.where((air & (q > .5))[..., None], np.clip(z['flat'], 0, 1), f); air = air & (q < .5)
     n = z['normal']; i = z['ids']; e = np.zeros((h, w))
     for dy, dx in ((0, 1), (1, 0)):
         a = np.roll(n, (dy, dx), (0, 1)); who = i[..., 2] > .5; nn = (np.abs(n - a).sum(2) > .5) & ~who; ii = np.abs(i[..., 0] - np.roll(i[..., 0], (dy, dx), (0, 1))) > .002; d = i[..., 1]; r = np.roll(d, (dy, dx), (0, 1)); dd = np.abs(d - r) > .06 * np.minimum(d, r)
@@ -35,7 +36,14 @@ def cover(p):
     return p
 
 
-CFG = {'exit': dict(sunset=1), 'night': dict(shade=.55, night=1)}
+CFG = {'exit': dict(sunset=1), 'night': dict(shade=.55, night=1), 'rooftop': dict(sunset=1), 'gate': dict(sunset=1), 'e_ontime': dict(sunset=1)}
+def room(n):
+    p = plates(n, **CFG.get(n, {}))
+    if n == 'cover': return cover(p)
+    import stills
+    return stills.with_tree(p) if n == 'e_tree' else stills.with_gm(p) if n == 'gmscreen' else p
+
+
 if __name__ == '__main__':
     for n in sys.argv[1:]:
-        p = plates(n, **CFG.get(n, {})); p = cover(p) if n == 'cover' else p; press(p, pitch=5.2, wob=.8, seed=sum(map(ord, n))).save(f'/tmp/rooms/{n}.png')
+        p = room(n); press(p, pitch=5.2, wob=.8, seed=sum(map(ord, n))).save(f'/tmp/rooms/{n}.png')

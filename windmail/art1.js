@@ -1,13 +1,13 @@
-// 風的小郵差：第一章的手繪卡通（新畫風）。蓋過 art.js 裡同名的角色、圖示和背景；其他章節還是用原本的圖。
+// 風的小郵差：手繪卡通的共用畫法、第一章的角色和背景、介面的塗鴉。第二章以後的在 art3.js。
 (function () {
   'use strict';
-  const A = window.STORY.art, { pen, oval, box, INK } = BRUSH; let FR = 3;
+  const A = window.STORY.art = { bg: {}, char: {}, icon: {}, photo: {} }, { pen, oval, box, INK } = BRUSH; let FR = 3;
   const C = { tom: '#e8472f', mus: '#f7b91c', sky: '#4fb3d3', cream: '#fff2d2', skin: '#ffd2a1', hair: '#6b2f20', teal: '#1f8f80', blue: '#958fab', wing: '#6d6687', hat: '#2f86bd', hat2: '#1f6190', deep: '#2b5f8a', pink: '#f58f7c', ink: INK };
   const P = (o = {}) => pen(Object.assign({ frames: FR, w: 9, tex: 'wmtex' }, o));
 
   // ---------- 小禾：大頭、麵條手腳、大雨披，頭上一根毛會跟著心情動 ----------
-  const he = face => {
-    const M = {
+  const he = want => {
+    const face = { sly: 'smile', tired: 'sad', grumpy: 'angry', sleep: 'calm' }[want] || want, M = {
       calm: { tilt: -2, sx: 1, sy: 1, L: 'M112 372C84 396 74 420 78 446', R: 'M292 372C318 396 330 418 326 446', lick: 'M196 34C186 8 206-18 236-10C222-4 218 14 226 32Z', legs: 0 },
       smile: { tilt: 5, sx: 1.03, sy: .98, L: 'M112 366C82 388 62 392 44 380', R: 'M292 372C322 392 332 420 322 446', lick: 'M196 34C180 4 208-26 246-8C224-6 220 14 228 32Z', legs: 0 },
       happy: { tilt: -6, sx: 1.06, sy: 1.02, up: -34, L: 'M116 330C70 316 40 270 30 214', R: 'M288 330C334 316 366 274 380 218', lick: 'M194 34C184-6 194-40 210-56C216-30 222-8 226 32Z', legs: 1 },
@@ -16,7 +16,7 @@
       shock: { tilt: 0, sx: .92, sy: 1.2, up: -10, L: 'M116 340C78 344 40 330 12 296', R: 'M288 340C328 344 364 330 392 294', lick: 'M200 34C196-10 200-50 208-78C216-50 222-10 222 34Z', legs: 1 },
       angry: { tilt: 3, sx: 1.1, sy: .9, dy: 14, L: 'M112 360C70 366 62 400 92 424', R: 'M292 360C336 366 344 400 312 424', lick: 'M192 36C188 6 178-8 164-22C190-22 204-10 212 2C220-10 238-16 254-14C236 0 232 14 230 34Z', legs: 0 },
       think: { tilt: -11, sx: 1, sy: 1, L: 'M112 372C84 396 74 420 78 446', R: 'M286 366C340 352 326 286 286 268', lick: 'M196 34C190 6 200-34 236-38C270-40 274 0 246 2C240-2 256-20 240-22C222-22 218 6 224 32Z', legs: 0 },
-    }[{ sly: 'smile', tired: 'sad', grumpy: 'angry', sleep: 'calm' }[face] || face] || null;
+    }[face] || null;
     const m = M || { tilt: 0, sx: 1, sy: 1, L: 'M112 372C84 396 74 420 78 446', R: 'M292 372C318 396 330 418 326 446', lick: 'M196 34C186 8 206-18 236-10C222-4 218 14 226 32Z', legs: 0 }, f = M ? face : 'calm';
     const p = P({ seed: 11 }), up = m.up || 0, dy = m.dy || 0;
     p.g(`translate(0 ${up})`, () => {
@@ -277,7 +277,7 @@
   A.files = Object.assign(A.files || {}, { c1: bgs.map(U).concat(U('grain')) });
   Object.assign(A, { gi, logo, how, mount });
 
-  window.WM1 = { P, C, he, gu, mill, baker, ma };
+  window.WM1 = { P, C, he, gu, mill, baker, ma, still, mini, ic, envl, note, U };   // art3.js 接著用
   Object.assign(A.char, {
     he: { h: 74, vb: '-20 -84 440 660', face: '70 30 264 230', draw: he },
     gu: { h: 54, vb: '-24 -92 448 526', face: '100 60 200 190', draw: gu },

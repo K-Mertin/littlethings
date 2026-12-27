@@ -4,7 +4,7 @@ from mathutils import Vector
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.environ.get('OUT', '/tmp/f13/raw'); os.makedirs(OUT, exist_ok=True)
 FONT = '/home/claude/fonts/f13-serif900.ttf'
 def reset():
-    bpy.ops.wm.read_factory_settings(use_empty=True); s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.device = 'CPU'; s.render.threads_mode = 'FIXED'; s.render.threads = 2
+    bpy.ops.wm.read_factory_settings(use_empty=True); s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.device = 'CPU'; s.render.threads_mode = 'FIXED'; s.render.threads = int(os.environ.get('T', 2))
     s.cycles.use_denoising = True; s.cycles.max_bounces = 6; s.cycles.volume_bounces = 1; s.cycles.caustics_reflective = False; s.cycles.caustics_refractive = False; s.cycles.sample_clamp_indirect = 3; s.cycles.adaptive_threshold = .035; s.cycles.volume_biased = True
     s.view_settings.view_transform = 'AgX'; s.render.image_settings.color_mode = 'RGBA'; return s
 def mat(name, col=.5, rough=.6, bump=0, scale=8, var=0, metal=0, spec=.5, emit=0, sss=0, detail=6, stretch=(1, 1, 1), rvar=0, coat=0, trans=0):

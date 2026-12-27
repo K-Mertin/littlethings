@@ -2,7 +2,7 @@
 import sys, os, math, numpy as np
 from PIL import Image, ImageFilter
 from scipy.ndimage import gaussian_filter as G, uniform_filter as U, map_coordinates, zoom
-FONT = '/home/claude/fonts/f13-serif900.ttf'; HERE = os.path.dirname(os.path.abspath(__file__)); RAW = os.environ.get('OUT', '/tmp/f13/raw'); IMG = os.path.abspath(HERE + '/../../img'); os.makedirs(IMG, exist_ok=True)
+FONT = '/home/claude/fonts/f13-serif900.ttf'; HERE = os.path.dirname(os.path.abspath(__file__)); RAW = os.environ.get('OUT', '/tmp/f13/raw'); IMG = os.environ.get('IMG') or os.path.abspath(HERE + '/../../img'); os.makedirs(IMG, exist_ok=True)
 def load(n, size=None):
     a = Image.open(f'{RAW}/{n}.png').convert('RGBA'); a = a.resize(size, Image.LANCZOS) if size else a; return np.asarray(a, np.float32) / 255
 lum = lambda a: a[..., 0] * .30 + a[..., 1] * .59 + a[..., 2] * .11
@@ -38,12 +38,13 @@ def expose(x, seed, lo=None, hi=None, g=1., toe=.5, kw=5, kmix=.7, grain=.036, h
     return y + scratches(y.shape, seed + 5, dust=dust) * .5
 SET = {   # 每張底片的曝光：lo hi 是黑白兩端，g 越大越暗
  'street': dict(g=1.15, kw=3, toe=.55, over=.22, vig=.6), 'station': dict(g=1.15, toe=.55, over=.25, vig=.6), 'nightstreet': dict(g=1.15, kw=3, toe=.4, over=.15, hal=.2), 'cover': dict(g=1.0, toe=.6), 'door': dict(g=1.1, toe=.5), 'studio': dict(g=.9), 'backroom': dict(g=.82), 'noodle': dict(g=.95), 'darkroom': dict(g=1.0),
+ 'tower': dict(hal=.18, over=0), 'dormin': dict(g=.85), 'archive': dict(g=.95), 'pit': dict(g=1.1, toe=.6, over=.15), 'hotel': dict(g=.85), 'zhukeng': dict(g=1.1, kw=3, over=.18), 'hotelyard': dict(g=1.1, over=.15), 'fire': dict(g=1.1, kw=3, toe=.6, vig=.55), 'hoteldine': dict(g=.85), 'hotelroom': dict(g=.85), 'plaza': dict(kw=3, g=1.1, over=.12), 'wall': dict(kw=3), 'gallery': dict(kw=3), 'stopclock': dict(g=1.1, over=.12), 'letters': dict(kw=3), 'harbor2': dict(kw=3),
 }
 def bg(n, W=1200, H=1002, q=62):
-    a = load(n, (W, H)); x = lum(a); x = x[:1000]; a = a[:1000]; seed = sum(map(ord, n)); y = expose(x, seed, **SET.get(n, {})); c = tone(y)
-    if n == 'darkroom': c = tone(y, RSH, RMID, RHI)
+    a = load(n, (W, H)); x = lum(a); x = x[:1000]; a = a[:1000]; n in ('doornight', 'fin14') and x.__setitem__(slice(0, 16), x[17:18]); seed = sum(map(ord, n)); y = expose(x, seed, **SET.get(n, {})); c = tone(y)
+    if n in ('darkroom', 'fire'): c = tone(y, RSH, RMID, RHI)
     else:   # 只留紅色：安全燈的光
-        r = np.clip((a[..., 0] - np.maximum(a[..., 1], a[..., 2]) * 1.25 - .01) * 5, 0, 1); r = G(r, 4)[..., None] if n in ('door', 'studio', 'backroom') else 0
+        r = np.clip((a[..., 0] - np.maximum(a[..., 1], a[..., 2]) * 1.25 - .01) * 5, 0, 1); r = G(r, 4)[..., None] if n in ('door', 'studio', 'backroom', 'dormin') else 0
         c = c * (1 - r) + tone(y * 1.15, RSH, RMID, RHI) * r
     save(c, n, q)
 def save(c, n, q=62, alpha=None):
@@ -54,7 +55,15 @@ def char(n, W=640, H=896, q=58):
     y = expose(bgv, seed, kw=3, kmix=.45, vig=0, grain=.055, hal=.22, soft=1.0, dust=8, toe=.4, **CH[who]); Y = np.linspace(0, 1, H)[:, None]; y = y * (1 - .75 * np.clip((Y - .55) / .45, 0, 1) ** 1.2)
     e = noise(al.shape, seed + 3, 2.2) * .10; al = np.clip((G(al, 1.3) - .5 + e * .8) * 2.6 + .5, 0, 1) * (a[..., 3] > .01); al = G(al, .7); X = np.linspace(0, 1, W)[None]; al = al * np.clip(np.minimum(X, 1 - X) / .07, 0, 1) ** .8   # 邊緣像炭筆擦過
     save(tone(y), n, q, al)
-def icon(n, q=55): x = lum(load(n, (200, 200))); y = expose(x, sum(map(ord, n)), kw=2, kmix=.4, over=.1, g=.9, grain=.05, vig=.3, dust=6); save(tone(y), n, q)
+def icon(n, q=62):
+    a = load(n, (200, 200)); y = expose(lum(a), sum(map(ord, n)), kw=2, kmix=.4, over=.1, g=.9, grain=.05, vig=.3, dust=6); c = tone(y)
+    if n[3:] in ('coat', 'button', 'tin', 'ruler', 'repay', 'contract'): r = np.clip((a[..., 0] - np.maximum(a[..., 1], a[..., 2]) * 1.6 - .015) * 8, 0, 1)[..., None]; c = c * (1 - r) + tone(np.clip(y * (.62 if n[3:] == 'coat' else 1.35), 0, 1), RSH, RMID, RHI) * r
+    save(c, n, q)
+CUT = {'ic_ring': ('f13', .50, .76, .22), 'ic_brother': ('f08', .135, .485, .22), 'ic_f13': ('f13', .1, .06, .8), 'ic_f09': ('f09', .1, .1, .8), 'ic_f08': ('f08', .08, .1, .84), 'ic_f04': ('f04', .33, .3, .62)}
+def cut(n):   # 線索縮圖：從原來那張照片剪一塊
+    src, x, y, w = CUT[n]; im = Image.open(f'{RAW}/{src}.png'); W = im.width; im = im.convert('RGB').crop((int(x * W), int(y * W), int((x + w) * W), int((y + w) * W))).resize((200, 200), Image.LANCZOS)
+    if n == 'ic_ring': from PIL import ImageDraw; ImageDraw.Draw(im).line([(100, 115), (111, 129)], fill=(255, 250, 235), width=5)
+    v = expose(lum(np.asarray(im, float) / 255), sum(map(ord, n)), **{**dict(kw=0, g=.95, over=.06, toe=.5, grain=.045, vig=.2, dust=5), **{k: q for k, q in PG.get(src, {}).items() if k in ('g', 'over')}}); save(tone(v), n, 66)
 PG = {'f13': dict(g=.9, over=.02, kw=0, soft=.35, grain=.036, hal=.2), 'f09': dict(g=1.0, over=.05), 'f07': dict(g=1.0)}
 def print_(n, S=600, seed=None, **k): x = lum(load(n, (S, S))); return expose(x, seed or sum(map(ord, n)), **{**dict(g=.95, over=.04, toe=.6, kw=3, kmix=.35, hal=.25, vig=.35, grain=.045, dust=45, soft=.6), **PG.get(n, {}), **k})
 def photo(n):
@@ -62,11 +71,10 @@ def photo(n):
     save(tone(print_(n)), 'p_' + n, 60)
 def sheet():   # 接觸印樣：十二格的底片，多出一格
     from PIL import ImageDraw, ImageFont
-    S = 640; y = np.full((S, S), .035, np.float32); c, gx, gy, x0, y0 = 134, 150, 156, 26, 14; names = ['s1', 's2', 's3', 's4', 's5', 'noodle', 'f07', 's8', 'f09', 's10', 'ic_book', 'ic_book', 'f13']; r = np.random.default_rng(5); pos = []
+    S = 640; y = np.full((S, S), .035, np.float32); c, gx, gy, x0, y0 = 134, 150, 156, 26, 14; names = ['s1', 's2', 'f03', 'f04', 's5', 'f06', 'f07', 'f08', 'f09', 's10', 'f11', 'f12', 'f13']; r = np.random.default_rng(5); pos = []
     for i, n in enumerate(names):
         q, w = divmod(i, 4); x, t = x0 + w * gx + int(r.integers(-1, 2)), y0 + q * gy; pos.append((x, t)); a = lum(load(n))
-        if n == 'noodle': h = a.shape[0]; a = a[:, int(h * .1):int(h * 1.1)]
-        if n == 'ic_book': a = a if i == 10 else a[:, ::-1]
+        if n in ('f04', 'f11', 'f12'): a = np.asarray(Image.fromarray(a).resize((46, 46), Image.LANCZOS))   # 小圖上看得到有字，讀不出來
         im = np.asarray(Image.fromarray(a).resize((c, c), Image.LANCZOS)); y[t:t + c, x:x + c] = np.clip(expose(im, i + 3, g=.95, over=.02, kw=0, grain=.03, hal=.1, vig=.3, soft=.35, dust=3), .05, 1)
     y = y + noise(y.shape, 4, .7) * .012; y += scratches(y.shape, 8, dust=80) * .4; k = Image.fromarray(np.clip(tone(y), 0, 255).astype(np.uint8)); d = ImageDraw.Draw(k); f = ImageFont.truetype(FONT, 13)
     for i, (x, t) in enumerate(pos): d.text((x + 3, t + c + 1), str(i + 1), font=f, fill=(196, 182, 146)); d.text((x + 60, t + c + 1), 'SAFETY' if i % 3 == 0 else '12 EXP' if i % 3 == 1 else '', font=ImageFont.truetype(FONT, 9), fill=(110, 104, 88))
@@ -81,4 +89,4 @@ def extra():   # 霧、顆粒、灰塵、紙紋（可以左右接起來的小圖
     p = G(r.normal(size=(300, 300)), 1.1, mode='wrap'); p2 = G(r.normal(size=(300, 300)), 26, mode='wrap'); p = 246 + p / p.std() * 2.6 + p2 / p2.std() * 5; save(np.clip(p, 0, 255)[..., None] * np.array([1, .995, .98]), 'paper', 50)
 if __name__ == '__main__':
     if sys.argv[1] == 'extra': extra()
-    for n in sys.argv[2:]: {'bg': bg, 'char': char, 'icon': icon, 'photo': photo}[sys.argv[1]](n)
+    for n in sys.argv[2:]: {'bg': bg, 'char': char, 'icon': icon, 'cut': cut, 'photo': photo}[sys.argv[1]](n)
