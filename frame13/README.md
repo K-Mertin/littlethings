@@ -4,5 +4,5 @@
 
 - 十章和八個結局都寫好了；大綱、那一晚的時間表、分支圖在 `tools/OUTLINE.md`（有雷）。
 - 引擎、故事稿寫法、檢查工具：`tools/story/README.md`。改完跑 `node tools/story/sync.mjs --check && node tools/story/check.mjs frame13`。
-- 圖和照片全部是 SVG：`art.js`（第一章和共用零件）、`art2.js`（第二章以後）。
+- 第一章和封面是照片：Blender 算圖再洗成銀鹽的樣子，`img/` 是成品，做法在 `tools/render/README.md`，`art1.js` 接進遊戲。第二章以後還是 SVG（`art.js`、`art2.js`），由 `art1.js` 先收掉顏色。
 - 存檔 localStorage `frame13:v1`。
