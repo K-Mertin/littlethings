@@ -398,6 +398,7 @@ const UI = {
   achToast(a, isNew) {
     if (Main.state !== 'play') return;
     const d = document.createElement('div'); d.className = 'toast ach';
+    this.placeToasts();
     d.innerHTML = `${this.img(Art.icon('medal'), 2)}<span><small>成就解鎖</small><b>${a.n}</b>${isNew ? `<em>傳承點數 +${a.pt}</em>` : ''}</span>`;
     this.toasts.appendChild(d);
     while (this.toasts.children.length > 3) this.toasts.firstChild.remove();
@@ -676,9 +677,19 @@ const UI = {
   },
 
   // ---------- 提示 ----------
+  // 提示橫幅不要蓋到左上角的目標卡：直拿時排在卡片下面，橫拿時移到卡片右邊
+  placeToasts() {
+    const g = $('#goal'), r = g && !g.hidden && g.getBoundingClientRect(), t = this.toasts.style;
+    t.top = t.left = t.width = '';
+    if (!r || !r.width) return;
+    const room = innerWidth - r.right - 20;                                  // 卡片右邊還有多寬
+    if (innerWidth / 2 - 260 > r.right) return;                              // 平板、電腦：本來就碰不到
+    if (room >= 320) { t.left = Math.round(r.right + 10 + room / 2) + 'px'; t.width = Math.min(520, room) + 'px'; }
+    else t.top = Math.round(r.bottom + 7) + 'px';
+  },
   toast(t, k = '') {
     if (Main.state !== 'play') return;
-    const d = document.createElement('div'); d.className = 'toast ' + k; d.textContent = t;
+    const d = document.createElement('div'); d.className = 'toast ' + k; d.textContent = t; this.placeToasts();
     this.toasts.appendChild(d);
     while (this.toasts.children.length > 3) this.toasts.firstChild.remove();
     setTimeout(() => d.classList.add('out'), 3200); setTimeout(() => d.remove(), 3700);

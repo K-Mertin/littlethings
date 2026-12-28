@@ -59,6 +59,7 @@ function startClash(n) {
   AU.music(G.L.theme.bgm, false);
   Save.d.clast = n; Save.save();
   const el = $('#ruleBanner');
+  $('#ruleHow').textContent = ''; el.classList.remove('long', 'low');
   el.querySelector('.rt').textContent = `大軍對決 ${n}`;
   el.querySelector('.rn').textContent = G.L.name;
   el.querySelector('.rd').textContent = (n === 1 ? '移動砲台把小兵送進兩邊走廊變多，再把紅軍的戰線推回去，推到敵方基地就贏！' : '') + (G.L.tip || '');
@@ -117,7 +118,12 @@ function startStage(n) {
   el.querySelector('.rd').textContent = (n <= 2 ? '左右移動砲台，讓小兵穿過 ×2、+ 門變多，把敵方基地打爆！' : '') + (G.L.tip || '');
   if (G.L.boss && typeof Bake !== 'undefined' && Bake.prepBoss) Bake.prepBoss(G.L.boss);   // 有 3D 就用烤好的頭目，沒有就用平面的
   el.hidden = false; el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
-  UI.ruleT = 2.8;
+  // 新機關的關卡：還沒過關以前，牌子上多一排會動的圖解，多停一下
+  const how = $('#ruleHow'), hs = !Save.d.dstars[n] && window.HowStrip && HOW_STRIPS[DSTAGES[n - 1].how];
+  how.textContent = '';
+  if (hs) { how.appendChild(HowStrip.make(hs[0], hs[1])); HowStrip.wake(); }
+  el.classList.toggle('long', !!hs); el.classList.toggle('low', !!hs && !!G.L.boss);   // 頭目登場在上面，牌子放低一點才看得到
+  UI.ruleT = hs ? 5 : 2.8;
 }
 // ---------- 無盡守城 ----------
 function startEndless() {
@@ -132,6 +138,7 @@ function startEndless() {
 }
 function segBanner(title, desc) {
   const el = $('#ruleBanner');
+  $('#ruleHow').textContent = ''; el.classList.remove('long', 'low');
   el.querySelector('.rt').textContent = title;
   el.querySelector('.rn').textContent = G.L.name;
   el.querySelector('.rd').textContent = desc;
@@ -166,8 +173,8 @@ function finishEndless() {
   show('result'); refreshCoins();
 }
 function featText(D) {
-  if (D.boss) return `頭目・${D.swap ? '換弱點' : '弱點 ' + DEF_CLS[D.weak].ico}${D.roul ? '・轉盤' : ''}${D.gey ? '・火口' : ''}${D.wind ? '・強風' : ''}`;
-  return `${D.rows} 排門${D.slide ? '・會動' : ''}${D.roul ? '・轉盤' : ''}${D.red ? '・✕ 門' : ''}${D.wall ? '・牆' : ''}${D.bomb ? '・砲擊' : ''}${D.pow ? '・強化門' : ''}${D.gey ? '・火口' : ''}${D.gap ? '・斷橋' : ''}${D.wind ? '・強風' : ''}${D.bolt ? '・雷擊' : ''}`;
+  if (D.boss) return `頭目・${D.swap ? '換弱點' : '弱點 ' + DEF_CLS[D.weak].ico}${D.roul ? '・轉盤' : ''}${D.gey ? '・火口' : ''}${D.wind ? '・強風' : ''}${D.whirl ? '・漩渦' : ''}`;
+  return `${D.rows} 排門${D.slide ? '・會動' : ''}${D.roul ? '・轉盤' : ''}${D.red ? '・✕ 門' : ''}${D.wall ? '・牆' : ''}${D.bomb ? '・砲擊' : ''}${D.pow ? '・強化門' : ''}${D.gey ? '・火口' : ''}${D.gap ? '・斷橋' : ''}${D.wind ? '・強風' : ''}${D.bolt ? '・雷擊' : ''}${D.trench ? '・大氣泡' : ''}${D.whirl ? '・漩渦' : ''}${D.ink ? '・墨汁' : ''}`;
 }
 // 大軍對決關卡的花樣（新的排前面，最多 4 個）
 function clashFeat(C) {
@@ -194,8 +201,8 @@ function buildLevels() {
   }
 
   const groups = [];
-  DSTAGES.forEach((D, i) => { const key = D.boss ? 'boss' : D.mix ? 'mix' : D.theme, g = groups[groups.length - 1]; if (g && g.key === key) g.list.push(i + 1); else groups.push({ key, theme: D.theme, list: [i + 1] }); });
-  box.innerHTML = groups.map(gr => `<div class="themeRow"><h3>${gr.key === 'boss' ? '第四部 · 頭目之戰' : gr.key === 'mix' ? '進階 · 混合戰場' : THEMES[gr.theme].name}</h3><div class="tiles">${gr.list.map(n => {
+  DSTAGES.forEach((D, i) => { const key = D.sea ? 'sea' : D.boss ? 'boss' : D.mix ? 'mix' : D.theme, g = groups[groups.length - 1]; if (g && g.key === key) g.list.push(i + 1); else groups.push({ key, theme: D.theme, list: [i + 1] }); });
+  box.innerHTML = groups.map(gr => `<div class="themeRow"><h3>${gr.key === 'sea' ? '第五部 · 海底王國' : gr.key === 'boss' ? '第四部 · 頭目之戰' : gr.key === 'mix' ? '進階 · 混合戰場' : THEMES[gr.theme].name}</h3><div class="tiles">${gr.list.map(n => {
     const D = DSTAGES[n - 1], un = Save.dUnlocked(n), st = Save.d.dstars[n] || 0;
     return `<button class="tile t-${THEMES[D.theme].id}" data-stage="${n}" ${un ? '' : 'disabled'}>
       <span class="n">${un ? n : '🔒'}</span><span class="nm">${D.name}</span><span class="rl">${featText(D)}</span>
@@ -312,6 +319,18 @@ function handleEvents() {
       case 'zap': AU.sfx('zap'); G.shake = Math.max(G.shake, 0.25); break;
       case 'fall': AU.sfx('fall'); break;
       case 'enheal': AU.sfx('heal'); break;
+      // 海底
+      case 'dboard': AU.sfx('bump', 24); break;
+      case 'dsail': AU.sfx('bubble'); break;
+      case 'dpop': AU.sfx('pop'); break;
+      case 'dwhirlwarn': AU.sfx('warn'); tipOnce('dwhirl', '漩渦要出現了！小兵會被捲走，怪物也會', 3); break;
+      case 'dwhirl': AU.sfx('whirl'); break;
+      case 'swallow': AU.sfx('swallow'); break;
+      case 'dink': AU.sfx('ink'); tipOnce('dink', '墨汁飛過來了！走進去會黏住，小兵變很慢', 3); break;
+      case 'dinkland': AU.sfx('land'); break;
+      case 'dpuff': AU.sfx('puff'); break;
+      case 'dtent': AU.sfx('warn'); tipOnce('dtent', '觸手要壓下來了！換到有箭頭的那一邊', 2.6); break;
+      case 'dtentslam': AU.sfx('slam'); vibrate(40); break;
     }
   }
   G.q.length = 0;
@@ -337,6 +356,7 @@ function tips() {
     if (o.t === 'gate' && o.k === 'pow') { tipOnce('dpow', '黃色的強化門：人數不變，但穿過的小兵會變成兩倍強！', 3.4); break; }
     if (o.t === 'gate' && o.roul) { tipOnce('droul', '轉盤門的數字會一直換，下面有寫下一個是什麼', 3.2); break; }
     if (o.t === 'en' && o.k === 'eagle') { tipOnce('deagle', '疾風鷹飛很快！砲台的機槍會優先打會飛的怪', 3); break; }
+    if (o.t === 'dtrench' && G.t > 6) { tipOnce('dtrench', '海溝沒有橋！對準亮起來的大氣泡，小兵就會坐著飛過去', 3.4); break; }
     if (o.t === 'dgap') { tipOnce('dgap', '雲海上只有木板橋，小兵沒走在橋上會掉下去', 3.2); break; }
     if (o.t === 'dwall') { tipOnce('dwall', '中間有一道牆，要打破才能過去', 3); break; }
     if (o.t === 'geyser' && o.warn) { tipOnce('dgey', '火口冒煙就要噴火了，小兵和怪物經過都會被燒掉', 3.2); break; }

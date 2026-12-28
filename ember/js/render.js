@@ -38,6 +38,9 @@ function padRoom() {
 function camTarget() {
   const g = G(), P = g.P, R = g.W.rooms[g.roomIdx], [ml, mr, mb] = padRoom(), vh = VH - mb;
   let tx = P.x - VW / 2 + P.face * 40, ty = P.y - 20 - vh / 2;
+  // 頭目出場時站在畫面外面（空殼之王離入口很遠）：先看牠一眼，再回到主角身上
+  const b = g.fight && g.fight.boss;
+  if (b && b.st === 'intro' && b.t < 1.25 && !P.dead && Math.abs(b.x + b.w / 2 - P.x) > VW / 2 - 2 * T) { tx = b.x + b.w / 2 - VW / 2; ty = b.y + b.h - 20 - vh / 2; }
   const rx = R.x * T, ry = R.y * T, rw = R.w * T, rh = R.h * T;
   const lo = rx - ml, hi = rx + rw - VW + mr;
   tx = hi <= lo ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, tx));
@@ -412,12 +415,14 @@ function drawPlayer(P, t) {
   const blink = (Math.floor(t * 0.7) % 5 === 0 && (t * 0.7 % 1) < 0.08) ? 0.2 : 1;
   ctx.fillStyle = '#ffe9b0';
   ctx.beginPath(); ctx.ellipse(f * 2 - 2, -24, 1.4, 2 * blink, 0, 0, 7); ctx.ellipse(f * 2 + 2.6, -24, 1.4, 2 * blink, 0, 0, 7); ctx.fill();
-  // 燈籠（拿在後面那隻手）
+  // 燈籠（拿在後面那隻手；結局把燈送出去以後就沒有了）
+  if (!P.noLamp) {
   const lx = -f * 9, ly = -11 + Math.sin(t * 4) * 1.2 + (run ? Math.sin(P.anim * 14) * 1.5 : 0);
   ctx.strokeStyle = '#4a3a2a'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-f * 5, -14); ctx.lineTo(lx, ly - 5); ctx.stroke();
   ctx.fillStyle = '#3a2c1e'; ctx.fillRect(lx - 3.5, ly - 5, 7, 2); ctx.fillRect(lx - 3.5, ly + 5, 7, 2);
   const lg = ctx.createRadialGradient(lx, ly + 1, 0.5, lx, ly + 1, 6); lg.addColorStop(0, '#fff6d0'); lg.addColorStop(0.5, '#ffb84a'); lg.addColorStop(1, 'rgba(255,140,40,.2)');
   ctx.fillStyle = lg; ctx.fillRect(lx - 3, ly - 3, 6, 8);
+  }
   // 劍
   if (P.atkT <= 0) { ctx.strokeStyle = '#a9b0c8'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(f * 6, -12); ctx.lineTo(f * 10, 2); ctx.stroke(); }
   // 回復中
@@ -537,6 +542,11 @@ function drawBoss(b, t) {
     const king = b.type === 'king';
     const h = b.h, w = b.w;
     const wind = b.st === 'dashwind' || (b.st === 'swipe' && ((b.t % (0.36)) / 0.36) < 0.45) || b.st === 'pillars' || b.st === 'rain';
+    if (king && !flash) {   // 王座很暗：背後一圈暗紫色的光，黑色的身體才看得出來
+      const gl = ctx.createRadialGradient(cx, by - h * 0.5, 6, cx, by - h * 0.5, h * 0.95);
+      gl.addColorStop(0, 'rgba(150,96,220,.42)'); gl.addColorStop(0.55, 'rgba(110,64,180,.2)'); gl.addColorStop(1, 'rgba(90,50,160,0)');
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, by - h * 0.5, h * 0.95, 0, 7); ctx.fill();
+    }
     // 披風
     ctx.fillStyle = king ? (flash ? '#fff' : '#2a1240') : (flash ? '#fff' : '#1a1f2e');
     ctx.beginPath(); ctx.moveTo(cx - w * 0.35, by - h * 0.78); ctx.lineTo(cx - f * w * 0.8 + Math.sin(t * 3) * 3, by); ctx.lineTo(cx + f * w * 0.2, by); ctx.closePath(); ctx.fill();
@@ -700,8 +710,8 @@ function drawHint(text, x, y) {
 EM.hintKeys = () => {
   const g = G(), P = g.P, out = new Set();
   for (const h of g.W.hints) {
-    if (h.room !== g.roomIdx || Math.abs(P.x - h.x) > 200 || Math.abs(P.y - h.y) > 260) continue;
-    if ((h.need && g.save.abil[h.need]) || (h.have && !g.save.abil[h.have])) continue;
+    if (h.room !== g.roomIdx || Math.abs(P.x - h.x) > (h.r || 200) || Math.abs(P.y - h.y) > 260) continue;
+    if ((h.need && g.save.abil[h.need]) || (h.have && !g.save.abil[h.have]) || (h.sigil && !g.sigilOpen)) continue;
     for (const m of h.text.matchAll(/\{(\w+)\}/g)) out.add(m[1]);
   }
   return out;
@@ -721,7 +731,7 @@ function drawHp(x, y, full, k = 1) {
   ctx.restore();
 }
 // 圖解用：把畫法借給一塊小畫布
-EM.withCtx = (g, fn) => { const keep = ctx, km = mk; ctx = g; mk = 1; try { fn({ player: drawPlayer, enemy: drawEnemy, fire: drawFire, wind: drawWind, item: mapItem, blade: drawBlade, tile: tileSprite, cap: drawCap, hp: drawHp, mapFlame, mapYou, mapBoss, mapItem }); } finally { ctx = keep; mk = km; } };
+EM.withCtx = (g, fn) => { const keep = ctx, km = mk; ctx = g; mk = 1; try { fn({ player: drawPlayer, enemy: drawEnemy, fire: drawFire, wind: drawWind, item: mapItem, blade: drawBlade, tile: tileSprite, mask: maskAt, decor: drawDecor, cap: drawCap, hp: drawHp, mapFlame, mapYou, mapBoss, mapItem }); } finally { ctx = keep; mk = km; } };
 
 // ───────────── 主繪圖 ─────────────
 EM.render = function (dt) {
@@ -822,6 +832,8 @@ EM.render = function (dt) {
     if (!vis(bn.x, bn.y)) continue;
     drawFire(bn, g.save.bench === bn.id, t);
   }
+  // 通關以後，爐心在王座上安靜地燒著（站過去按 ↑ 可以再看一次結局）
+  if (Wd.heart && g.save.done && vis(Wd.heart.x, Wd.heart.y)) EM.drawHeart(ctx, Wd.heart.x, Wd.heart.y - 96, 17, 1, t);
   // 石碑
   for (const tb of Wd.tablets) {
     if (!vis(tb.x, tb.y)) continue;
@@ -880,16 +892,16 @@ EM.render = function (dt) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const h of Wd.hints) {
     if (h.room !== g.roomIdx || !vis(h.x, h.y, 0)) continue;
-    if ((h.need && g.save.abil[h.need]) || (h.have && !g.save.abil[h.have])) continue;
+    if ((h.need && g.save.abil[h.need]) || (h.have && !g.save.abil[h.have]) || (h.sigil && !g.sigilOpen)) continue;
     const d = Math.abs(P.x - h.x);
-    if (d > 260) continue;
+    if (d > (h.r || 260)) continue;
     if (P.interact && Math.abs(P.interact.ref.x - h.x) < 150 && Math.abs(P.interact.ref.y - h.y - 60) < 20) continue;   // 站到篝火、石碑旁邊時只留那顆按鍵的小牌子，不要疊在一起
-    ctx.globalAlpha = Math.max(0, 1 - d / 260) * 0.9;
+    ctx.globalAlpha = Math.max(0, 1 - d / (h.r || 260)) * 0.9;
     drawHint(h.text, h.x, h.y);
   }
   ctx.globalAlpha = 1;
   if (P.interact && !P.dead && !g.dialog) {
-    const it = P.interact.ref, label = P.interact.kind === 'bench' ? (P.restedAt === it.id && EM.canTravel() ? '傳送' : '休息') : '閱讀';
+    const it = P.interact.ref, label = P.interact.kind === 'bench' ? (P.restedAt === it.id && EM.canTravel() ? '傳送' : '休息') : P.interact.kind === 'heart' ? '再看一次結局' : '閱讀';
     ctx.font = `700 13px ${FONT}`; const w = ctx.measureText(label).width + 44, up = Math.sin(t * 5) * 1.5;
     ctx.fillStyle = 'rgba(10,8,18,.8)'; rr(ctx, it.x - w / 2, it.y - 68, w, 28, 14); ctx.fill();
     drawCap('up', it.x - w / 2 + 16, it.y - 54 + up, 10, true);
@@ -925,6 +937,7 @@ function drawLighting(g, A, cx, cy, s, t, vis) {
   for (const it of Wd.items) if (vis(it.x, it.y, 200)) light(it.x, it.y, it.kind === 'ability' ? 220 : 110, 0.9);
   for (const d of Wd.decor) if ((d.kind === 'fungus' || d.kind === 'furnace' || d.kind === 'waterfall' || d.kind === 'throne') && vis(d.x, d.y, 200)) light(d.x, d.y - 20, d.kind === 'furnace' ? 200 : d.kind === 'waterfall' ? 150 : 110, 0.7);
   for (const d of Wd.decor) if ((d.kind === 'crystal' || d.kind === 'moonbeam') && vis(d.x, d.y, 300)) { if (d.kind === 'crystal') light(d.x, d.y - 16, 105, 0.7); else for (let k = 0; k < (d.len || 8); k += 3) light(d.x, d.y - k * T, 90, 0.5); }
+  if (Wd.heart && g.save.done && vis(Wd.heart.x, Wd.heart.y, 300)) light(Wd.heart.x, Wd.heart.y - 80, 260);
   for (const m of g.blades) light(m.x, m.y, 60, 0.7);
   for (const tb of Wd.tablets) if (vis(tb.x, tb.y, 100)) light(tb.x, tb.y - 18, 70, 0.6);
   for (const p of g.proj) if (p.t >= 0) light(p.x, p.y, p.kind === 'ring' ? 220 : p.kind === 'pillar' ? 140 : 60, 0.8);

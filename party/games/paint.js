@@ -619,9 +619,9 @@
         // each player's share of their team's floor: the cells they were the last to paint
         for (const e of this.es) e.mine = 0;
         for (let k = 0; k < this.total; k++) { const w = this.painter[k]; if (w >= 0) this.es[w].mine++; }
-        return { teamScores: [this.cnt[0], this.cnt[1]], teamText: t => this.teamScore(t), rows: this.es.slice().sort((a, b) => b.mine - a.mine).map(e => ({ p: e.p, key: e.mine, line: `幫忙塗了 ${Math.round(e.mine / this.total * 100)}%` })) };
+        return { teamScores: [0, 1].map(t => Math.round(this.cnt[t] / this.total * 100)), teamText: t => this.teamScore(t), rows: this.es.slice().sort((a, b) => b.mine - a.mine).map(e => ({ p: e.p, key: e.mine, line: `幫忙塗了 ${Math.round(e.mine / this.total * 100)}%` })) };
       }
-      return { rows: this.es.slice().sort((a, b) => this.cnt[b.oid] - this.cnt[a.oid]).map(e => ({ p: e.p, key: this.cnt[e.oid], line: `塗了 ${this.pct(e)}%` })) };
+      return { rows: this.es.slice().sort((a, b) => this.cnt[b.oid] - this.cnt[a.oid]).map(e => ({ p: e.p, key: this.pct(e), line: `塗了 ${this.pct(e)}%` })) };
     }
   }
   GAMES.push({

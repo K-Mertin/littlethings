@@ -6,6 +6,8 @@
 <title>彩虹倒水瓶</title>
 <link rel="stylesheet" href="mini.css">
 <style>.mg-stage{padding:6px}.pour-demo{display:block;margin:.2em auto .4em;width:min(100%,330px);height:auto}
+/* 橫拿手機（很矮）：說明圖小一點，整張圖才不會被黏在下面的「開始」按鈕擋住 */
+@media (max-height:500px){.pour-demo{width:min(100%,230px);margin:.1em auto .2em}}
 .pour-ch{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:.5em;flex-wrap:wrap;text-align:left;font-weight:900;font-size:calc(15px * var(--ui));color:#7a4a1c;margin:calc(8px * var(--ui)) 0 0;padding:0 2px calc(2px * var(--ui));border-bottom:2px dashed #f0dcae}
 .pour-ch:first-child{margin-top:0}.pour-ch small{font-weight:700;font-size:.82em;color:#a0784a}
 /* 每章 10 關＝一排 5 個、剛好兩排（大字模式和很窄的螢幕維持原本的自動排法） */
@@ -343,7 +345,7 @@ function snapshot() { return { b: bottles.map(b => b.slice()), h: hid.map(b => b
 const vis = i => bottles[i].map((v, k) => hid[i][k] ? -1 : v);   // what the player can see (-1 = ❓)
 function reveal() { hid.forEach((h, i) => { if (h.length) h[h.length - 1] = false; }); }
 function startLevel(lv, fresh = true) {
-  level = lv; const L = LV(lv); cap = L.k;
+  winTok++; level = lv; const L = LV(lv); cap = L.k;
   if (fresh || !puzzle) puzzle = makePuzzle(L.c, cap, L.e, L);
   R = { ...puzzle.rs, caps: puzzle.rs.caps.slice(), tags: puzzle.rs.tags && puzzle.rs.tags.slice(), tap: puzzle.rs.tap && puzzle.rs.tap.slice(), big: puzzle.rs.big && puzzle.rs.big.slice(), fin: puzzle.rs.fin && puzzle.rs.fin.slice(), wait: puzzle.rs.wait || 0, flip: puzzle.rs.flip && puzzle.rs.flip.slice() }; lockOpen = R.lock < 0;
   bottles = puzzle.b.map(b => b.slice()); gone = bottles.map(() => false);
@@ -353,7 +355,7 @@ function startLevel(lv, fresh = true) {
   slosh = bottles.map(() => 0); stuck = false; winT = 0; idleT = 0; hero.cheer = 0; hero.oops = 0;
   layout(); hud(); state = 'play'; MG.hide();
   // the first time a new way to play shows up, explain it once (in the menu language)
-  const NEWS = { small: ['🥛 小瓶子', '空瓶子比較矮，裝不下一整瓶。只能拿來暫放，最後要清空喔！'], one: ['💧 細口瓶', '瓶口很細，每次只會倒過去一格。要多倒幾次才能把同顏色搬完。'],
+  const NEWS = { m: ['❓ 神秘瓶', '瓶子裡只看得到<b>最上面</b>的顏色，下面是 ❓。把上面的水倒走，下面的顏色就會跑出來！'], small: ['🥛 小瓶子', '空瓶子比較矮，裝不下一整瓶。只能拿來暫放，最後要清空喔！'], one: ['💧 細口瓶', '瓶口很細，每次只會倒過去一格。要多倒幾次才能把同顏色搬完。'],
     tag: ['🏷️ 顏色標籤', '每個瓶子下面有顏色標籤，要倒滿<b>和標籤一樣的顏色</b>才會蓋上蓋子。倒錯顏色的話，標籤會搖一搖。'], lock: ['🔒 鎖住的瓶子', '有一個瓶子被鎖住了，不能倒進去也不能倒出來。先完成任何一瓶，鎖就會打開！'],
     ice: ['🧊 結冰的水', '有些水結冰了，冰塊<b>倒不出來</b>。把<b>一樣顏色</b>的水倒在冰上面，冰就會融化！'],
     bucket: ['🪣 大水桶', '大水桶很寬，可以裝<b>兩瓶</b>的水，什麼顏色都能放。它不會蓋蓋子，最後要把它<b>倒空</b>喔！'],
@@ -454,20 +456,22 @@ function checkStuck() {
 
   stuck = true; MG.toast(`${MG.WORDS.stuck}  ↶ ➕`, 2600);
 }
+let winTok = 0;   // 每一次過關一個號碼：晚 1.5 秒才開的過關視窗，要確定還是同一次過關才開
 function win() {
+  const tok = ++winTok;
   state = 'over'; winT = 0; stuck = false; MG.sfx('win'); setTimeout(() => MG.sfx('yay'), 250);
   const rec = MG.record('pour', level);
   const dn = doneLevels(); if (!dn.includes(level)) { dn.push(level); MG.store.set('pour.done', dn); }
   MG.fx.burst(cv.lw / 2, cv.lh * 0.4, { n: 50, colors: COLORS, shape: 'star', speed: 320, up: 180, size: 7 });
-  setTimeout(() => MG.panel({
+  setTimeout(() => { if (tok !== winTok || state !== 'over' || MG.panelOpen()) return; MG.panel({
     title: `第 ${level} 關完成！`,
     html: `<p>用了 ${moves} 步，全部倒好了 ^_^</p>` + (level < LEVELS.length ? `<p>下一關：${lvName(level + 1)}</p>` + (LV(level + 1).m && !LV(level).m ? '<p>❓ 神秘瓶：下面的顏色要倒開才看得到喔！</p>' : '') + (LV(level + 1).e < 2 && LV(level).e >= 2 ? '<p>下一關只有一個空瓶，要想清楚再倒！</p>' : '') : '<p>你是倒水大師！可以一直玩新的題目喔</p>') + (rec.isNew ? '<p class="new">新紀錄！^_^</p>' : ''),
     buttons: [
-      { label: level < LEVELS.length ? '下一關' : '再來一題', on: () => { MG.store.set('pour.pickLevel', Math.min(level + 1, LEVELS.length)); startLevel(Math.min(level + 1, LEVELS.length)); } },
+      { label: level < LEVELS.length ? '下一關' : '再來一題', on: () => { const n = Math.min(level + 1, LEVELS.length); MG.store.set('pour.pickLevel', n); MG.stamp('pour', 'L' + n); startLevel(n); } },   // 蓋 🎟️ 章：選關畫面上的 🆕 小紅點才會消失
       { label: '這關換一題', alt: true, on: () => startLevel(level) },
       { label: '選關卡', alt: true, on: menu },
     ],
-  }), 1500);
+  }); }, 1500);
 }
 function undo() {
   if (anim) return;
@@ -548,13 +552,14 @@ cv.addEventListener('pointerup', e => {           // drag from one bottle and le
   if (j >= 0 && j !== i && sel === i) tryPour(i, j);
 });
 addEventListener('keydown', e => {
-  if (state !== 'play') return;
+  if (state !== 'play' || MG.panelOpen()) return;   // 說明視窗開著（第一次的新玩法說明）的時候，按鍵不能動到後面的瓶子
   idleT = 0;
   if (e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') undo();
   if (e.key === 'h' || e.key === 'H') showHint();
   if ((e.key === 'f' || e.key === 'F') && sel >= 0 && isFlip(R, sel) && !anim) { doFlip(sel); return; }   // 🙃 選好翻轉瓶再按 F
   const n = parseInt(e.key, 10); const idx = e.key === '0' ? 9 : n - 1;
-  if (!isNaN(n) && idx < bottles.length && !gone[idx]) { if (sel < 0) { if (bottles[idx].length && fz(outOf(bottles[idx], idx))) brrr(idx); else if (bottles[idx].length && isFin(R, idx)) finNo(idx); else if (bottles[idx].length) { sel = idx; MG.sfx('tick'); } } else if (sel === idx) sel = -1; else tryPour(sel, idx); }
+  if (!isNaN(n) && idx < bottles.length && !gone[idx] && anim) finishPour();   // 按很快：先把還在倒的那一次倒完（不然那一次會不見、步數卻算了）
+  if (!isNaN(n) && idx < bottles.length && !gone[idx] && !(fade[idx] > 0)) { if (sel < 0) { if (bottles[idx].length && fz(outOf(bottles[idx], idx))) brrr(idx); else if (bottles[idx].length && isFin(R, idx)) finNo(idx); else if (bottles[idx].length) { sel = idx; MG.sfx('tick'); } } else if (sel === idx) sel = -1; else tryPour(sel, idx); }
 });
 
 // ---------- drawing ----------
@@ -707,9 +712,10 @@ function bubbles(y, rw, seed, bub) {
   }
   x.globalAlpha = 1;
 }
-// 玻璃瓶的外形（瓶身＋瓶頸）
+// 玻璃瓶的外形（瓶身＋瓶頸）· NW：瓶頸的半寬（💧 細口瓶的關卡比較細，一看就知道「每次只倒一格」）
+let NW = 13;
 function glassPath(H, w2) {
-  x.beginPath(); x.moveTo(-13, -H - NECK); x.lineTo(-13, -H - 2); x.quadraticCurveTo(-13, -H + 1, -w2 + 8, -H + 2); x.quadraticCurveTo(-w2, -H + 3, -w2, -H + 11); x.lineTo(-w2, -18); x.quadraticCurveTo(-w2, 0, -w2 + 18, 0); x.lineTo(w2 - 18, 0); x.quadraticCurveTo(w2, 0, w2, -18); x.lineTo(w2, -H + 11); x.quadraticCurveTo(w2, -H + 3, w2 - 8, -H + 2); x.quadraticCurveTo(13, -H + 1, 13, -H - 2); x.lineTo(13, -H - NECK);
+  x.beginPath(); x.moveTo(-NW, -H - NECK); x.lineTo(-NW, -H - 2); x.quadraticCurveTo(-NW, -H + 1, -w2 + 8, -H + 2); x.quadraticCurveTo(-w2, -H + 3, -w2, -H + 11); x.lineTo(-w2, -18); x.quadraticCurveTo(-w2, 0, -w2 + 18, 0); x.lineTo(w2 - 18, 0); x.quadraticCurveTo(w2, 0, w2, -18); x.lineTo(w2, -H + 11); x.quadraticCurveTo(w2, -H + 3, w2 - 8, -H + 2); x.quadraticCurveTo(NW, -H + 1, NW, -H - 2); x.lineTo(NW, -H - NECK);
 }
 // done: false / true / 蓋上蓋子後過了多久（0…1，軟木塞會「啵」地塞進去）· sl: 水面晃動 · seed: 泡泡的位置 · bub: 正在倒進來
 function drawBottle(segs, done, happy, tilt = 0, H = bh(), fun = false, sl = 0, seed = 0, bub = 0) {
@@ -731,18 +737,18 @@ function drawBottle(segs, done, happy, tilt = 0, H = bh(), fun = false, sl = 0, 
   x.fillStyle = 'rgba(255,255,255,.62)'; x.beginPath(); x.roundRect(-w2 + 7, -H + 12, 5.5, H - 34, 3); x.fill();
   x.beginPath(); x.roundRect(-w2 + 7.5, -17, 4.5, 6, 2.2); x.fill();
   x.fillStyle = 'rgba(255,255,255,.5)'; x.beginPath(); x.roundRect(w2 - 11, -H + 14, 3, 13, 1.5); x.fill();
-  x.beginPath(); x.roundRect(-8, -H - NECK + 3, 3, NECK - 5, 1.5); x.fill();
+  x.beginPath(); x.roundRect(5 - NW, -H - NECK + 3, 3, NECK - 5, 1.5); x.fill();
   // 玻璃的厚度（裡面一圈淡淡的白）＋有顏色的外框
   x.lineJoin = 'round'; x.lineCap = 'round'; glassPath(H, w2);
   x.strokeStyle = 'rgba(255,255,255,.42)'; x.lineWidth = 7; x.stroke();
   x.strokeStyle = '#62779c'; x.lineWidth = 2.8; x.stroke();
   // 瓶口的圓邊
-  x.fillStyle = '#c9d6ea'; x.beginPath(); x.roundRect(-17, -H - NECK - 5.5, 34, 8, 4); x.fill(); x.stroke();
-  x.fillStyle = 'rgba(255,255,255,.8)'; x.beginPath(); x.roundRect(-13, -H - NECK - 4, 15, 2.4, 1.2); x.fill();
+  x.fillStyle = '#c9d6ea'; x.beginPath(); x.roundRect(-NW - 4, -H - NECK - 5.5, NW * 2 + 8, 8, 4); x.fill(); x.stroke();
+  x.fillStyle = 'rgba(255,255,255,.8)'; x.beginPath(); x.roundRect(-NW, -H - NECK - 4, NW + 2, 2.4, 1.2); x.fill();
   if (fun) drawFunnel(H, done);
   if (done) {                                        // 軟木塞：從上面「啵」地塞進去
     const p = done === true ? 1 : Math.min(1, done / 0.14), e = 1 - (1 - p) * (1 - p), cy = -H - NECK - 5 - (1 - e) * 26 + (p >= 1 ? 0 : Math.sin(p * 3.1) * 2);
-    x.save(); x.translate(0, cy);
+    x.save(); x.translate(0, cy); if (NW < 13) x.scale(0.72, 1);   // 細口瓶的軟木塞也細一點
     x.fillStyle = '#c08a52'; x.strokeStyle = '#7a5530'; x.lineWidth = 2.2;
     x.beginPath(); x.moveTo(-10, 2); x.lineTo(-12.5, -10); x.quadraticCurveTo(-12.5, -15, -7, -15); x.lineTo(7, -15); x.quadraticCurveTo(12.5, -15, 12.5, -10); x.lineTo(10, 2); x.closePath(); x.fill(); x.stroke();
     x.fillStyle = 'rgba(255,235,200,.55)'; x.beginPath(); x.roundRect(-8.5, -12.5, 4, 11, 2); x.fill();
@@ -752,7 +758,7 @@ function drawBottle(segs, done, happy, tilt = 0, H = bh(), fun = false, sl = 0, 
 }
 // 🔽 a funnel bottle: a big teal funnel in its neck and a "down only" arrow on the glass
 function drawFunnel(H, done) {
-  const y = -H - NECK, top = y - 18, wt = 30, wb = 10;
+  const y = -H - NECK, top = y - 18, wt = 30, wb = Math.min(10, NW - 1);
   x.lineJoin = 'round';
   x.fillStyle = '#4fd1c5'; x.strokeStyle = '#1f7f78'; x.lineWidth = 2.6;
   x.beginPath(); x.moveTo(-wt, top); x.lineTo(wt, top); x.lineTo(wb, y + 4); x.lineTo(wb - 1, y + 12); x.lineTo(-wb + 1, y + 12); x.lineTo(-wb, y + 4); x.closePath(); x.fill(); x.stroke();
@@ -865,6 +871,53 @@ const DEMO = {
     g.fillStyle = '#ffe0c2'; g.strokeStyle = '#b07a50'; g.lineWidth = 2; g.beginPath(); g.roundRect(-5, -16, 10, 22, 5); g.fill(); g.stroke(); g.beginPath(); g.roundRect(-11, 2, 22, 18, 8); g.fill(); g.stroke(); g.restore();
     g.fillStyle = '#ffd23f'; for (const [px, py, r] of [[262, 30, 6], [206, 40, 4.5], [270, 58, 4]]) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; g.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr); } g.fill(); }
   },
+  // ❓ 神秘瓶：只看得到最上面一層；把上面的倒走，下面的顏色就出來了
+  m: g => {
+    const s = 0.7, H4 = bh(4), bot = (cx, b) => { g.save(); g.translate(cx, 150); g.scale(s, s); drawBottle(segsOf(b), false, false, 0, H4); g.restore(); };
+    bot(40, [-1, -1, 0]); bot(104, [0]); demoArrow(g, 40, 50, 102, 70);
+    demoNext(g, 152);
+    bot(206, [-1, 3]); bot(268, [0, 0]);
+    demoStars(g, [[182, 70, 6], [232, 62, 5], [214, 46, 4]]);
+  },
+  // 🥛 小瓶子：矮矮的空瓶只裝得下兩格
+  small: g => {
+    const s = 0.7, bot = (cx, b, k) => { g.save(); g.translate(cx, 150); g.scale(s, s); drawBottle(segsOf(b), false, false, 0, bh(k)); g.restore(); };
+    bot(40, [1, 2, 0, 0], 4); bot(104, [], 2); demoArrow(g, 40, 38, 102, 78);
+    demoNext(g, 152);
+    bot(206, [1, 2], 4); bot(268, [0, 0], 2);
+    // 矮瓶子旁邊的「2」：兩格就滿了
+    g.fillStyle = '#ff9f1c'; g.strokeStyle = '#a85e00'; g.lineWidth = 2.5; g.beginPath(); g.arc(268, 70, 12, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = '#fff'; g.font = '900 16px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('2', 268, 71);
+  },
+  // 💧 細口瓶：細細的瓶口，一次只倒過去一格（同顏色有三格，也只過去一格）
+  one: g => {
+    const s = 0.7, H4 = bh(4), bot = (cx, b) => { g.save(); g.translate(cx, 150); g.scale(s, s); drawBottle(segsOf(b), false, false, 0, H4); g.restore(); };
+    NW = 7.5;
+    try { bot(40, [1, 0, 0, 0]); bot(104, []); bot(206, [1, 0, 0]); bot(268, [0]); } finally { NW = 13; }
+    demoArrow(g, 40, 38, 102, 52); demoNext(g, 152);
+    // 箭頭上面一滴紅色的水＝只有一格
+    g.fillStyle = COLORS[0]; g.strokeStyle = '#a3202e'; g.lineWidth = 2; g.beginPath(); g.moveTo(71, 4); g.quadraticCurveTo(80, 17, 71, 24); g.quadraticCurveTo(62, 17, 71, 4); g.fill(); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(68.5, 17, 1.8, 3, 0.3, 0, 7); g.fill();
+  },
+  // 🏷️ 顏色標籤：倒滿和標籤一樣的顏色才會蓋上蓋子；顏色不一樣，標籤會搖搖頭
+  tag: g => {
+    const s = 0.7, H4 = bh(4), bot = (cx, b, done) => { g.save(); g.translate(cx, 128); g.scale(s, s); drawBottle(segsOf(b), done, done, 0, H4); g.restore(); };
+    bot(78, [0, 0, 0, 0], true); bot(222, [4, 4, 4, 4], false);
+    drawTag(78, 145, 0, false, 10); drawTag(222, 145, 0, true, 10);
+    g.lineCap = 'round'; g.lineWidth = 7;
+    g.strokeStyle = '#2fa84f'; g.beginPath(); g.moveTo(118, 70); g.lineTo(128, 81); g.lineTo(146, 58); g.stroke();
+    g.strokeStyle = '#e8404e'; g.beginPath(); g.moveTo(256, 58); g.lineTo(278, 80); g.moveTo(278, 58); g.lineTo(256, 80); g.stroke();
+    demoStars(g, [[44, 40, 6], [110, 30, 5], [52, 92, 4]]);
+  },
+  // 🔒 鎖住的瓶子：任何一瓶倒好（蓋上蓋子），鎖就打開
+  lock: g => {
+    const s = 0.66, H4 = bh(4), bot = (cx, b, o = {}) => { g.save(); g.translate(cx, 152); g.scale(s, s); drawBottle(segsOf(b), !!o.done, !!o.done, 0, H4); if (o.lock) drawLock(H4); g.restore(); };
+    bot(40, [0, 0, 0, 0], { done: true }); bot(108, [1, 3, 2], { lock: true });
+    demoStars(g, [[16, 46, 5], [66, 36, 6], [62, 84, 4]]);
+    demoNext(g, 166);
+    bot(240, [1, 3, 2]);
+    g.fillStyle = '#2f8a48'; g.font = '900 24px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🔓', 240, 30);
+  },
   wait: g => {
     const s = 0.66, H4 = bh(4), bot = (cx, b, left) => { g.save(); g.translate(cx, 152); g.scale(s, s); drawBottle(segsOf(b), false, false, 0, H4); if (left != null) drawWait(H4, left); g.restore(); };
     bot(44, [1, 3, 2, 0], 3); bot(150, [1, 3, 2, 0], 1); bot(256, [1, 3, 2, 0], null);
@@ -872,6 +925,8 @@ const DEMO = {
     g.fillStyle = '#2f8a48'; g.font = '900 18px system-ui,sans-serif'; g.fillText('🔓', 256, 14);
   },
 };
+const demoNext = (g, cx) => { g.fillStyle = '#c99a5a'; g.font = '900 30px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('➜', cx, 100); };
+function demoStars(g, list) { g.fillStyle = '#ffd23f'; for (const [px, py, r] of list) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; g.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr); } g.fill(); } }
 function demoArrow(g, x0, y0, x1, y1, col = '#ff9f1c') { g.strokeStyle = col; g.lineWidth = 4; g.lineCap = 'round'; g.setLineDash([2, 8]); g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo((x0 + x1) / 2, Math.min(y0, y1) - 30, x1, y1); g.stroke(); g.setLineDash([]); g.fillStyle = col; g.beginPath(); g.moveTo(x1, y1 + 9); g.lineTo(x1 - 7, y1 - 3); g.lineTo(x1 + 7, y1 - 3); g.fill(); }
 const demoCache = {};
 function demoImg(k) {
@@ -1100,6 +1155,10 @@ function draw() {
   const W = cv.lw, H = cv.lh;
   backdrop(W, H);
   if (!bottles.length) return;
+  NW = R.one ? 7.5 : 13;               // 💧 細口瓶的關卡：每個瓶子的瓶頸都細細的
+  try { drawShelf(); } finally { NW = 13; }   // 圖解、說明圖都用一般的瓶頸
+}
+function drawShelf() {
   let animBits = null;
   if (anim && !anim.flip) {
     const T = anim.t, mv = Math.min(1, T / 0.22), pr = Math.max(0, Math.min(1, (T - 0.22) / 0.4)), back = Math.max(0, Math.min(1, (T - 0.66) / 0.2));
@@ -1255,8 +1314,8 @@ function drawLock(H) {
   x.fillStyle = '#7a5200'; x.beginPath(); x.arc(0, y + 1, 3, 0, 7); x.fill(); x.fillRect(-1.3, y + 1, 2.6, 6);
 }
 // 🏷️ the colour label under a bottle (wobbles red when the bottle is full of the wrong colour)
-function drawTag(cx, cy, c, wrong) {
-  const r = Math.max(10, 12 * scale), wob = wrong ? Math.sin(t * 12) * 3 : 0;
+function drawTag(cx, cy, c, wrong, r = Math.max(10, 12 * scale)) {
+  const wob = wrong ? Math.sin(t * 12) * 3 : 0;
   x.save(); x.translate(cx + wob, cy);
   x.fillStyle = '#fff'; x.strokeStyle = wrong ? '#d0404e' : '#c99a5a'; x.lineWidth = 2.5; x.beginPath(); x.roundRect(-r * 1.25, -r, r * 2.5, r * 2, r * 0.6); x.fill(); x.stroke();
   x.fillStyle = COLORS[c]; x.beginPath(); x.arc(0, 0, r * 0.72, 0, 7); x.fill();
@@ -1350,7 +1409,7 @@ window.PRT = { get state() { return state; }, get sel() { return sel; }, floats:
 
 MG.loop(dt => {
   t += dt; MG.fx.step(dt);
-  if (state === 'play') idleT += dt;
+  if (state === 'play' && !MG.panelOpen()) idleT += dt;   // 說明視窗開著不算「很久沒動」
   for (let i = 0; i < slosh.length; i++) slosh[i] *= Math.pow(0.12, dt);
   if (state === 'over') {                        // 過關：彩色的星星一波一波地放
     const k0 = Math.floor(winT / 0.32); winT += dt;

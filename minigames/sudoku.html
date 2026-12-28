@@ -24,6 +24,7 @@ const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-s
 // n: 3 (rows + columns), 4 (2×2 rooms), 6 (2×3 rooms) · set: the pictures · blanks: empty cells to fill
 // sc: the little story / scene · pre: a quick warm-up first (odd = 🧐 which one is different, miss = ❓ who is missing)
 // more: extra boards after the first one (fields override) · night: an evening scene
+// swap = 🔄 every seat is taken but m pairs of friends sat in each other's seats: tap one, then the other, to swap them back (m = pairs)
 const LEVELS = [
   { t: 'warm', n: 3, set: 'fruit', sc: 'market', more: [{ set: 'sweet', sc: 'bakery' }] },
   { t: 'row1', n: 3, set: 'fruit', sc: 'garden', pre: 'odd' },
@@ -75,10 +76,20 @@ const LEVELS = [
   { t: 'fix', n: 6, set: 'fruit', m: 4, sc: 'orchard', pre: 'odd' },
   { t: 'grand', n: 4, set: 'animal', sc: 'farm', pre: 'miss', boards: [{ t: 'spot', blanks: 8, night: 1 }, { t: 'fix', set: 'vehicle', sc: 'city', m: 3 }, { t: 'diag', set: 'sweet', sc: 'bakery', blanks: 9 }] },
   { t: 'grand', n: 6, set: 'fruit', sc: 'garden', pre: 'odd', boards: [{ t: 'fix', n: 4, m: 3 }, { t: 'spot', set: 'sea', sc: 'sea', blanks: 14, night: 1 }, { t: 'diag', set: 'dino', sc: 'dino', blanks: 13 }, { t: 'queue', set: 'weather', sc: 'sky', blanks: 14 }] },
+  // ---- 第四波（第 49 關起）：🔄 換位子（格子坐滿了，有 m 對朋友互相坐錯，點一個再點另一個把它們換回來）
+  { t: 'swap', n: 4, set: 'animal', m: 1, sc: 'bus' },
+  { t: 'swap', n: 4, set: 'fruit', m: 2, sc: 'market' },
+  { t: 'swap', n: 4, set: 'dino', m: 2, sc: 'dino', pre: 'odd' },
+  { t: 'swap', n: 4, set: 'sweet', m: 2, sc: 'bakery', night: 1 },
+  { t: 'swap', n: 6, set: 'vehicle', m: 2, sc: 'city', night: 1 },
+  { t: 'swap', n: 6, set: 'sea', m: 2, sc: 'sea', pre: 'miss' },
+  { t: 'swap', n: 6, set: 'shape', m: 3, sc: 'toys' },
+  { t: 'grand', n: 4, set: 'animal', sc: 'farm', pre: 'odd', boards: [{ t: 'swap', m: 2 }, { t: 'gift', set: 'sea', sc: 'sea', blanks: 9 }, { t: 'swap', n: 6, set: 'weather', sc: 'sky', m: 2 }] },
 ];
-const TYPE = { warm: ['🔍', '找找少了誰'], row1: ['☝️', '每排少一個'], std: ['▦', '圖案數獨'], color: ['🎨', '只看顏色'], shadow: ['👤', '影子關'], jig: ['🧩', '拼圖房間'], queue: ['🚌', '排隊入座'], reveal: ['🖼️', '翻開大圖畫'], gift: ['🎁', '驚喜禮物'], spot: ['🔦', '手電筒'], fix: ['🕵️', '抓淘氣鬼'], diag: ['🌈', '彩虹斜線'], grand: ['🏆', '大挑戰'] };
+const FRESH_FROM = 49;   // 🆕 第四波的新關卡（還沒玩過的關卡按鈕上有小紅點）
+const TYPE = { warm: ['🔍', '找找少了誰'], row1: ['☝️', '每排少一個'], std: ['▦', '圖案數獨'], color: ['🎨', '只看顏色'], shadow: ['👤', '影子關'], jig: ['🧩', '拼圖房間'], queue: ['🚌', '排隊入座'], reveal: ['🖼️', '翻開大圖畫'], gift: ['🎁', '驚喜禮物'], spot: ['🔦', '手電筒'], fix: ['🕵️', '抓淘氣鬼'], diag: ['🌈', '彩虹斜線'], swap: ['🔄', '換位子'], grand: ['🏆', '大挑戰'] };
 const SETS = { fruit: ['🍎', '水果'], animal: ['🐱', '動物'], color: ['🎨', '顏色'], shape: ['⭐', '形狀'], number: ['🔢', '數字'], vehicle: ['🚗', '交通工具'], sea: ['🐠', '海洋'], dino: ['🦕', '恐龍'], sweet: ['🧁', '點心'], weather: ['🌤️', '天氣'] };
-const MARK = { warm: '🔍', row1: '☝️', std: '', color: '🎨', shadow: '👤', jig: '🧩', queue: '🚌', reveal: '🖼️', gift: '🎁', spot: '🔦', fix: '🕵️', diag: '🌈', grand: '🏆' };
+const MARK = { warm: '🔍', row1: '☝️', std: '', color: '🎨', shadow: '👤', jig: '🧩', queue: '🚌', reveal: '🖼️', gift: '🎁', spot: '🔦', fix: '🕵️', diag: '🌈', swap: '🔄', grand: '🏆' };
 // the list of things to do in a level: an optional warm-up, then one or more boards
 function stepsOf(L) {
   const base = { ...L }; delete base.more; delete base.boards; delete base.pre;
@@ -193,6 +204,41 @@ function fixCount(n, shown, groups, m) {
   };
   rec(m); return seen.size;
 }
+// 🔄 畫面上的格子最多「兩格互換」m 次就全對，一共有幾種結果？
+// 有衝突的兩格，最後至少有一格要換掉 → 只要試「把它和另一格互換」；同樣的樣子剩下的次數不比上次多就不再算一次
+function swapCount(n, shown, groups, m, sol = null) {   // sol：只有這一種、而且就是它，才回 1（換錯的樣子剛好也全對，不算）
+  const PP = peersOf(shown.length, groups), v = shown.slice(), seen = new Set(), memo = new Map();
+  const rec = left => {
+    const key = v.join(); if ((memo.get(key) ?? -1) >= left) return; memo.set(key, left);
+    // 互不相干的衝突對：每一對至少要改一格，一次互換最多改兩格 → 至少要換 ⌈對數 / 2⌉ 次，不夠就不用再試
+    let a = -1, b = -1, pairs = 0; const used = new Uint8Array(v.length);
+    for (let i = 0; i < v.length; i++) { if (used[i]) continue; const j = PP[i].find(q => !used[q] && v[q] === v[i]); if (j == null) continue; used[i] = used[j] = 1; pairs++; if (a < 0) { a = i; b = j; } }
+    if (a < 0) { seen.add(key); return; }
+    if (Math.ceil(pairs / 2) > left) return;
+    for (const c of [a, b]) for (let d = 0; d < v.length; d++) {
+      if (v[d] === v[c]) continue;
+      [v[c], v[d]] = [v[d], v[c]]; rec(left - 1); [v[c], v[d]] = [v[d], v[c]];
+      if (seen.size > 1) return;
+    }
+  };
+  rec(m); return sol && !(seen.size === 1 && seen.has(sol.join())) ? 0 : seen.size;
+}
+// 🔄 挑 m 對（同一橫排或同一直排、圖案不一樣、不重複用到同一格）互換；要「換 m 次以內」只有一種改法才算數
+function makeSwaps(n, sol, groups, m) {
+  const cells = sol.length;
+  for (let mm = m; mm >= 1; mm--) for (let tries = 0; tries < 300; tries++) {
+    const shown = sol.slice(), used = new Set(), pairs = [];
+    for (const a of MG.shuffle([...Array(cells).keys()])) {
+      if (pairs.length >= mm) break; if (used.has(a)) continue;
+      const r = (a / n) | 0, c = a % n;
+      const opts = [...Array(cells).keys()].filter(b => b !== a && !used.has(b) && sol[b] !== sol[a] && (((b / n) | 0) === r || b % n === c));
+      if (!opts.length) continue;
+      const b = MG.pick(opts); used.add(a); used.add(b); pairs.push([a, b]); shown[a] = sol[b]; shown[b] = sol[a];
+    }
+    if (pairs.length === mm && swapCount(n, shown, groups, mm, sol) === 1) return { shown, pairs };
+  }
+  return null;
+}
 function makePuzzle(L) {
   const n = L.n, warm = L.t === 'warm', rows = warm ? 3 : n, cols = n, cells = rows * cols;
   let rooms = [];
@@ -226,6 +272,8 @@ function makePuzzle(L) {
     if (!imp) { const i = Math.floor(Math.random() * cells); imp = new Map([[i, (sol[i] + 1) % n]]); }
     for (const i of imp.keys()) given[i] = -1;
     var imp0 = imp;
+  } else if (L.t === 'swap') {   // 🔄 每一格都坐滿（全部算題目），畫面上是換錯的樣子
+    var sw = makeSwaps(n, sol, groups, L.m || 1);
   } else {
     const want = Math.min(L.blanks, cells - n);
     let blanks = 0;
@@ -237,6 +285,7 @@ function makePuzzle(L) {
   }
   const Pz = { n, rows, cols, cells, rooms, groups, sol, given, set: L.set, t: L.t };
   if (L.t === 'fix') { Pz.imp0 = imp0; Pz.imp = new Set(imp0.keys()); }
+  if (L.t === 'swap') { if (sw) { Pz.shown = sw.shown; Pz.pairs = sw.pairs; } else return makePuzzle({ ...L, t: 'std', blanks: n * 2 }); }   // 萬一挑不到（不會發生）：改成一般數獨
   if (L.t === 'spot') { Pz.qCells = solveOrder(Pz); Pz.spotI = 0; }
   if (L.t === 'queue') { Pz.qCells = solveOrder(Pz); Pz.queue = Pz.qCells.map(i => sol[i]); }
   if (L.t === 'gift') { const gv = given.map((v, i) => v >= 0 ? i : -1).filter(i => i >= 0); Pz.wrapped = new Set(gv); Pz.bonus = MG.pick(gv); }
@@ -702,6 +751,7 @@ let land = [], cheerA = [];   // 落地動畫（1→0）、這一格現在跳多
 let critters = [], peek = null, winFx = null, notes = [], flyers = [];
 let G = null;   // layout
 let impCue = -1, idleT = 0;   // 幾秒沒碰了（給淘氣鬼的小提示用）
+let swapPick = -1, swapAnim = [], swapCue = -1;   // 🔄 點起來等著換的那一格、正在換位子的動畫 {a, b, ka, kb, t}、好久沒動時偷偷扭一下的那一格
 const stars = () => { const s = MG.store.get('sudoku.stars', {}); return s && typeof s === 'object' ? s : {}; };
 const stickers = () => { const s = MG.store.get('sudoku.stickers', {}); return s && typeof s === 'object' ? s : {}; };
 const isWon = () => state === 'won' || state === 'done' || state === 'stepwin';
@@ -711,7 +761,7 @@ let U = 1;
 function layout() {
   const W = cv.lw, H = cv.lh; if (!P) return;
   U = Math.max(1, Math.min(1.45, Math.min(W, H) / 430)) * MG.textScale;
-  const pad = 10, gap = 12, nP = P.n + (P.t === 'spot' ? 0 : 1), warm = P.t === 'warm';
+  const pad = 10, gap = 12, nP = P.t === 'swap' ? 0 : P.n + (P.t === 'spot' ? 0 : 1), warm = P.t === 'warm';   // 🔄 換位子不用選圖案：沒有下面那排
   const [et, eb] = FRAME_EX[SC.frame] || [0, 0];
   const shelfGap = c => warm ? c * 0.42 : 0;
   // the cell size that fits w × h: wooden frame (≈ 0.14 cell each side), shelf gaps and frame extras (bus wheels, awning) included
@@ -725,7 +775,7 @@ function layout() {
     // palette: one row, or two rows when the slots would get too small
     let pr = 1, ps = Math.min(100 * U, (W - pad * 2 - (nP - 1) * 10) / nP);
     if (ps < 62) { pr = 2; ps = Math.min(100 * U, (W - pad * 2 - (Math.ceil(nP / 2) - 1) * 10) / Math.ceil(nP / 2)); }
-    const palH = pr * ps + (pr - 1) * 10;
+    const palH = nP ? pr * ps + (pr - 1) * 10 : 0;
     const heroR = Math.min(64 * U, W * 0.13), botH = Math.max(btnH, heroR * 2.15);
     let cell = fitCell(W - pad * 2, H - pad * 2 - stripMin - palH - botH - gap * 4);
     cell = Math.max(24, cell);
@@ -764,8 +814,9 @@ function layout() {
     const heroR = Math.min(86 * U, ph * 0.14, pw * 0.24), heroH = heroR * 2.3;
     const palAvail = ph - heroH - btnH - gap * 3;
     let best = null;
+    if (!nP) best = { c: 1, rows: 0, s: 0 };
     for (let c = 1; c <= nP; c++) { const rows = Math.ceil(nP / c), s = Math.min((pw - (c - 1) * 12) / c, (palAvail - (rows - 1) * 12) / rows, 112 * U); if (!best || s > best.s + 0.5) best = { c, rows, s }; }
-    const palH = best.rows * best.s + (best.rows - 1) * 12;
+    const palH = nP ? best.rows * best.s + (best.rows - 1) * 12 : 0;
     const spare = Math.max(0, ph - heroH - palH - btnH), sg = Math.min(spare / 4, 50 * U);
     let y = top + (spare - sg * 2) / 2;
     g.hero = { x: px0 + pw / 2, y: y + heroH * 0.48, r: heroR }; y += heroH + sg;
@@ -1135,6 +1186,7 @@ const NEWS = {
   spot: ['🔦 手電筒', '<b>手電筒照到哪一格</b>，就從旁邊選出那一格該放的圖案！一次只要想一格，照完全部就過關。'],
   fix: ['🕵️ 抓淘氣鬼', '格子都坐滿了，可是有幾個<b>淘氣鬼坐錯位子</b>！找找看哪一排有<b>兩個一樣的</b>，點坐錯的那一個把它請走，再放上對的圖案。'],
   diag: ['🌈 彩虹斜線', '這關多了兩條<b>彩虹斜線</b>：斜線上的格子也要每種圖案<b>各一個</b>喔！'],
+  swap: ['🔄 換位子', '格子都坐滿了，可是有幾對朋友<b>互相坐錯了位子</b>！找找看哪一排有<b>兩個一樣的</b>，點坐錯的那一個，再點要跟它換的朋友，兩個就會換回來。'],
   grand: ['🏆 大挑戰', '這一關有<b>好幾個任務</b>連在一起：暖身、排隊、禮物、大圖畫……最上面的小圓點會告訴你做到第幾個。'],
 };
 function introKeys() {
@@ -1145,17 +1197,19 @@ function introKeys() {
     keys.push(S.t === 'warm' ? 'warm' : 'grid');
     if (S.t !== 'warm' && S.n >= 4 && S.t !== 'jig') keys.push('box');
     if (S.n === 6 && S.t !== 'warm') keys.push('six');
-    if (['color', 'shadow', 'jig', 'queue', 'reveal', 'gift', 'spot', 'fix', 'diag'].includes(S.t)) keys.push(S.t);
+    if (['color', 'shadow', 'jig', 'queue', 'reveal', 'gift', 'spot', 'fix', 'diag', 'swap'].includes(S.t)) keys.push(S.t);
   }
   return [...new Set(keys)];
 }
 function startLevel(lv) {
   level = Math.max(1, Math.min(LEVELS.length, lv)); L = LEVELS[level - 1]; steps = stepsOf(L); stepI = 0; hints = 0; oops = 0;
+  MG.stamp('sudoku', 'L' + level);   // 「下一關」「這關再玩一次」也要蓋章，🆕 小紅點才會不見（開始畫面的「開始」本來就蓋過了，再蓋一次不會多算）
   startStep(true);
   const fresh1 = introKeys().filter(k => !MG.store.get('sudoku.seen.' + k, false));
   if (fresh1.length) {
     fresh1.forEach(k => MG.store.set('sudoku.seen.' + k, true));
-    MG.panel({ title: fresh1.slice(-2).map(k => NEWS[k][0]).join('＋'), html: fresh1.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
+    const pic = NEWS_PICK.find(k => fresh1.includes(k));   // 說明圖：用最重要的那個新玩法
+    MG.panel({ title: fresh1.slice(-2).map(k => NEWS[k][0]).join('＋'), html: fresh1.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: pic ? NEWS_HOW[pic] : null, buttons: [{ label: '開始', on: () => MG.hide() }] });
   }
 }
 function fakeP(S) { const n = S.n, cells = n * n; return { n, rows: n, cols: n, cells, rooms: [], groups: [], sol: Array(cells).fill(0), given: Array(cells).fill(0), set: S.set, t: 'quiz' }; }
@@ -1165,6 +1219,7 @@ function resetExtras() {
   if (P.t === 'spot') P.spotI = 0;
   if (P.imp0) P.imp = new Set(P.imp0.keys());
 }
+const swapLeft = () => P.t === 'swap' ? cur.filter((v, i) => v !== P.sol[i]).length / 2 : 0;   // 🔄 還有幾對沒換回來
 function startStep(fresh = true) {
   B = steps[stepI]; SC = SCENE[B.sc] || SCENE.orchard;
   if (B.kind === 'board') { if (fresh || !P || P._st !== B) { P = makePuzzle(B); P._st = B; } else resetExtras(); Q = null; }
@@ -1172,6 +1227,8 @@ function startStep(fresh = true) {
   peers = peersOf(P.cells, P.groups);
   cur = P.given.slice(); sel = -1; brush = null; drag = null; hinted = new Set(); idleT = 0;
   if (P.imp0) for (const [i, k] of P.imp0) if (P.imp.has(i)) cur[i] = k;
+  if (P.shown) cur = P.shown.slice();
+  swapPick = -1; swapAnim = [];
   pop = cur.map(() => 0); shake = cur.map(() => 0); wave = cur.map(() => 0); flip = cur.map(() => 0); P.unwrapT = cur.map(() => 0);
   flashes = []; floats = []; notes = []; land = []; palPop = Array(P.n + 1).fill(0); winT = 0; winFx = null; qShake = 0;
   heroMood = 'happy'; heroT = 0;
@@ -1182,6 +1239,7 @@ function hud() {
   MG.stat('level', `第 ${level} 關`);
   if (Q) { MG.stat('info', `${Q.kind === 'odd' ? '🧐' : '❓'} ${Q.round + 1}/${Q.rounds}`); return; }
   if (P.imp && P.imp.size) { MG.stat('info', `🕵️ ${P.imp.size}`); return; }
+  if (P.t === 'swap') { const n = swapLeft(); MG.stat('info', n ? `🔄 ${n}` : '✅'); return; }
   const left = cur.filter(v => v < 0).length; MG.stat('info', left ? `${P.t === 'queue' ? '🚌' : '⬜'} ${left}` : '✅');
 }
 const filled = () => cur.every(v => v >= 0);
@@ -1209,6 +1267,28 @@ function seat(i) {   // 🚌 the friend at the front of the line sits down here 
   if (P.sol[i] !== k) { oops++; shake[i] = 0.4; qShake = 0.5; MG.sfx('boing'); say(q.x + q.s / 2, q.y, MG.WORDS.tryAgain, '#e0507a'); mood('ouch', 0.8); return; }
   P.queue.shift(); MG.sfx('jump'); place(i, k);
   if (brush != null) brush = P.queue.length ? P.queue[0] : null;
+}
+// 🔄 兩格互換：只有「換完兩個都坐對」才換得過去，不然搖一搖
+function trySwap(a, b, quiet = false) {
+  swapPick = -1;
+  if (state !== 'play' || a === b || a < 0 || b < 0) return false;
+  const qa = cellXY(a), qb = cellXY(b), mx = (qa.x + qb.x + qa.s) / 2, my = Math.min(qa.y, qb.y);
+  if (cur[a] === cur[b]) { shake[a] = shake[b] = 0.25; MG.sfx('tick'); return false; }
+  if (cur[a] !== P.sol[b] || cur[b] !== P.sol[a]) { if (!quiet) { oops++; shake[a] = shake[b] = 0.45; MG.sfx('boing'); say(mx, my, MG.WORDS.tryAgain, '#e0507a'); mood('ouch', 0.8); } return false; }
+  swapAnim.push({ a, b, ka: cur[a], kb: cur[b], t: 0 });
+  [cur[a], cur[b]] = [cur[b], cur[a]]; hud();
+  if (!quiet) { MG.sfx('whoosh'); MG.sfx('jump'); }
+  const P0 = P;
+  setTimeout(() => {   // 兩個都坐好了才冒星星
+    if (P !== P0 || cur[a] !== P.sol[a]) return;
+    for (const i of [a, b]) { const q = cellXY(i); pop[i] = 1; MG.fx.burst(q.x + q.s / 2, q.y + q.s / 2, { n: 10, colors: [SYM_COL[P.set][cur[i]][1], '#fff', '#ffd23f'], speed: 120, up: 60, size: 4, shape: 'star' }); }
+    if (!quiet) MG.sfx('pop');
+  }, 420);
+  let combo = 0;
+  for (const g of P.groups) if ((g.includes(a) || g.includes(b)) && g.every(j => cur[j] === P.sol[j])) { combo++; flashes.push({ cells: g, t: 0, d: 0.35 + combo * 0.12 }); }
+  if (!quiet) { if (combo) { setTimeout(() => MG.sfx('match', combo + (P.n === 6 ? 1 : 0)), 380); say(mx, my, MG.praise(Math.min(5, combo + 1)), '#ff7a00'); } else say(mx, my, 'Swap! 🔄', '#ff7a00'); mood('wow', 0.8); }
+  if (cur.every((v, i) => v === P.sol[i])) boardDone();
+  return true;
 }
 function place(i, k, how = 'tap') {
   if (state !== 'play' || i < 0 || P.given[i] >= 0) { if (i >= 0 && P.given[i] >= 0) { shake[i] = 0.3; MG.sfx('tick'); } return; }
@@ -1275,9 +1355,9 @@ function win() {
   const K = stickers(), newSticker = !K[level]; K[level] = 1; MG.store.set('sudoku.stickers', K);
   MG.record('sudoku', level);
   const sk = stickerOf(level), url = stickerURL(sk.set, sk.k, 96);
-  const msg = { spot: '手電筒把每一格都照亮了！', fix: '淘氣鬼都抓到了，大家都坐對位子！', diag: '彩虹斜線也排好了！', shadow: '影子都變回彩色了！', reveal: '大圖畫全部翻開了！', queue: '大家都坐好位子了！', gift: '禮物全部打開了！' }[P.t] || (L.t === 'grand' ? '大挑戰全部完成！' : '每一排都排好了 ^_^');
+  const msg = { swap: '大家都換回自己的位子了！', spot: '手電筒把每一格都照亮了！', fix: '淘氣鬼都抓到了，大家都坐對位子！', diag: '彩虹斜線也排好了！', shadow: '影子都變回彩色了！', reveal: '大圖畫全部翻開了！', queue: '大家都坐好位子了！', gift: '禮物全部打開了！' }[P.t] || (L.t === 'grand' ? '大挑戰全部完成！' : '每一排都排好了 ^_^');
   setTimeout(() => {
-    if (state !== 'won' && state !== 'done') return;
+    if ((state !== 'won' && state !== 'done') || MG.panelOpen()) return;   // 已經開始別局、或按了 ☰ 選關：過關視窗不要蓋上去
     const next = level < LEVELS.length;
     MG.panel({
       title: `第 ${level} 關完成！`,
@@ -1296,6 +1376,13 @@ function win() {
 function hint() {
   if (state !== 'play') return;
   if (Q) { Q.glow = 1.6; MG.sfx('sparkle'); return; }
+  if (P.t === 'swap') {   // 🔄 幫忙換好一對（點起來的那一格坐錯的話，先換它）
+    const wrong = cur.map((v, i) => v !== P.sol[i] ? i : -1).filter(i => i >= 0); if (!wrong.length) return;
+    const a = wrong.includes(swapPick) ? swapPick : wrong[0], b = wrong.find(j => cur[j] === P.sol[a] && cur[a] === P.sol[j]); if (b == null) return;
+    hints++; MG.sfx('sparkle'); MG.sfx('flip');
+    for (const i of [a, b]) { const q = cellXY(i); MG.fx.burst(q.x + q.s / 2, q.y + q.s / 2, { n: 14, colors: ['#ffd23f', '#fff', '#ffe98a'], shape: 'star', speed: 150, up: 80, size: 5 }); }
+    hinted.add(a); hinted.add(b); trySwap(a, b); return;
+  }
   if (P.t === 'queue') {
     const k = P.queue[0]; if (k == null) return;
     const target = P.qCells.find(i => cur[i] < 0 && P.sol[i] === k); if (target == null) return;
@@ -1337,6 +1424,12 @@ function tapPal(slot) {
   brush = brush === k ? null : k; MG.sfx(brush == null ? 'tick' : 'flip');
 }
 function tapCell(i) {
+  if (P.t === 'swap') {   // 🔄 先點一個（它會跳起來），再點另一個：兩個互換
+    if (swapPick < 0) { swapPick = i; pop[i] = 1; MG.sfx('flip'); }
+    else if (swapPick === i) { swapPick = -1; MG.sfx('tick'); }
+    else trySwap(swapPick, i);
+    return;
+  }
   if (P.wrapped && P.wrapped.has(i)) { unwrap(i); return; }
   if (P.t === 'spot') { if (i !== spotCell()) { shake[i] = 0.2; } MG.sfx('tick'); spotShake = 0.3; return; }
   if (P.imp && P.imp.size) {
@@ -1367,18 +1460,19 @@ cv.addEventListener('pointerdown', e => {
     drag = { k, slot: s, from: -1, x: p.x, y: p.y, x0: p.x, y0: p.y, moved: false, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch {} return;
   }
   const i = hitCell(p);
+  if (i >= 0 && P.t === 'swap') { drag = { k: cur[i], slot: -1, from: i, swap: true, x: p.x, y: p.y, x0: p.x, y0: p.y, moved: false, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch {} return; }
   if (i >= 0) {
     if (P.t !== 'queue' && P.t !== 'spot' && !(P.imp && P.imp.has(i)) && P.given[i] < 0 && cur[i] >= 0 && brush == null) { drag = { k: cur[i], slot: -1, from: i, x: p.x, y: p.y, x0: p.x, y0: p.y, moved: false, id: e.pointerId }; try { cv.setPointerCapture(e.pointerId); } catch {} return; }
     tapCell(i); return;
   }
   if (tapBackground(p)) return;
   // a tap on the empty background puts things down
-  if (sel >= 0 || brush != null) { sel = -1; brush = null; MG.sfx('tick'); }
+  if (sel >= 0 || brush != null || swapPick >= 0) { sel = -1; brush = null; swapPick = -1; MG.sfx('tick'); }
 });
 cv.addEventListener('pointermove', e => {
   if (!drag || drag.id !== e.pointerId) return;
   const p = cv.logical(e); drag.x = p.x; drag.y = p.y;
-  if (!drag.moved && Math.hypot(p.x - drag.x0, p.y - drag.y0) > 12) { drag.moved = true; MG.sfx('flip'); if (drag.from >= 0) sel = -1; }
+  if (!drag.moved && Math.hypot(p.x - drag.x0, p.y - drag.y0) > 12) { drag.moved = true; MG.sfx('flip'); if (drag.from >= 0) sel = -1; if (drag.swap) swapPick = drag.from; }
 });
 const endDrag = e => {
   if (!drag || drag.id !== e.pointerId) return;
@@ -1386,6 +1480,7 @@ const endDrag = e => {
   if (state !== 'play') return;
   if (!d.moved) { if (d.slot >= 0) tapPal(d.slot); else tapCell(d.from); return; }
   const i = hitCell({ x: d.x, y: d.y });
+  if (d.swap) { if (i >= 0 && i !== d.from) trySwap(d.from, i); else swapPick = -1; return; }   // 🔄 拖到另一格上：兩個互換
   if (i >= 0 && P.imp && P.imp.has(i)) { catchImp(i); return; }
   if (P.t === 'queue') { if (i >= 0) { if (P.wrapped && P.wrapped.has(i)) return; seat(i); } return; }
   if (d.from >= 0) {   // moving a picture: drop it on another spot, or off the board to take it away
@@ -1402,8 +1497,10 @@ addEventListener('keydown', e => {
   if (state !== 'play' || MG.panelOpen()) return;
   if (Q) { const n = parseInt(e.key, 10); if (n >= 1 && n <= Q.items.length) answerQuiz(n - 1); else if (e.key === 'h' || e.key === 'H') hint(); return; }
   const mv = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
-  if (mv) { e.preventDefault(); if (sel < 0) sel = cur.findIndex(v => v < 0); else { const r = Math.max(0, Math.min(P.rows - 1, ((sel / P.cols) | 0) + mv[0])), c = Math.max(0, Math.min(P.cols - 1, sel % P.cols + mv[1])); sel = r * P.cols + c; } MG.sfx('tick'); return; }
+  if (mv) { e.preventDefault(); if (sel < 0) sel = Math.max(0, cur.findIndex(v => v < 0)); else { const r = Math.max(0, Math.min(P.rows - 1, ((sel / P.cols) | 0) + mv[0])), c = Math.max(0, Math.min(P.cols - 1, sel % P.cols + mv[1])); sel = r * P.cols + c; } MG.sfx('tick'); return; }
   if (P.t === 'queue' && sel >= 0 && (e.key === 'Enter' || e.key === ' ' || /^[1-6]$/.test(e.key))) { e.preventDefault(); seat(sel); return; }
+  // Enter／空白鍵：🔄 點起來／互換、🕵️ 請走淘氣鬼、🎁 打開禮物（格子都滿的關卡用鍵盤也玩得了）
+  if (sel >= 0 && (e.key === 'Enter' || e.key === ' ') && (P.t === 'swap' || (P.imp && P.imp.has(sel)) || (P.wrapped && P.wrapped.has(sel)))) { e.preventDefault(); const i = sel; tapCell(i); if (P.t !== 'swap') sel = i; return; }
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= P.n && sel >= 0) { place(sel, n - 1); return; }
   if ((e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') && sel >= 0) { place(sel, -1); return; }
@@ -1472,14 +1569,18 @@ function drawStrip() {
     if (done) { x.fillStyle = '#fff'; drawStarG(x, cx, cy, dr * 0.6); }
   }
   // the title (and on a tall card: stickers & friends found)
-  const how = P.t === 'spot' ? '🔦 燈照到的格子要放誰？' : P.t === 'fix' && P.imp.size ? '🕵️ 誰坐錯位子了？點它！' : P.t === 'diag' ? '🌈 彩虹斜線也要每種一個' : '';
+  const how = P.t === 'swap' && swapLeft() ? '🔄 坐錯了，換回來！' : P.t === 'spot' ? '🔦 燈照到的格子要放誰？' : P.t === 'fix' && P.imp.size ? '🕵️ 誰坐錯位子了？點它！' : P.t === 'diag' ? '🌈 彩虹斜線也要每種一個' : '';
   const title = Q ? (Q.kind === 'odd' ? '🧐 哪一個不一樣？' : '❓ 架子上少了誰？') : how || (L.t === 'grand' ? '🏆 ' : '') + SC.title;
   const tx = ix + ir + 10, tw = s.x + s.w - 14 - dw - tx, two = s.h > 74;
   let fs = Math.round(Math.min(s.h * (two ? 0.27 : 0.36), 24 * U)); x.font = `900 ${fs}px ${FONT}`;
   while (fs > 11 && x.measureText(title).width > tw) { fs--; x.font = `900 ${fs}px ${FONT}`; }
   x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = '#5a3a18';
   x.fillText(title, tx, s.y + s.h * (two ? 0.38 : 0.5));
-  if (two) { const fs2 = Math.round(Math.min(s.h * 0.2, 17 * U)); x.font = `800 ${fs2}px ${FONT}`; x.fillStyle = '#9a7a52'; x.fillText(`📒 ${Object.keys(stickers()).length}/${LEVELS.length}　👀 ${MG.store.get('sudoku.friends', 0) | 0}　${TYPE[L.t][0]} 第 ${level} 關`, tx, s.y + s.h * 0.7); }
+  if (two) {   // 第二行也要縮到放得下（大字模式在窄手機上會超出卡片）
+    const t2 = `📒 ${Object.keys(stickers()).length}/${LEVELS.length}　👀 ${MG.store.get('sudoku.friends', 0) | 0}　${TYPE[L.t][0]} 第 ${level} 關`; let fs2 = Math.round(Math.min(s.h * 0.2, 17 * U)); x.font = `800 ${fs2}px ${FONT}`;
+    while (fs2 > 10 && x.measureText(t2).width > tw) { fs2--; x.font = `800 ${fs2}px ${FONT}`; }
+    x.fillStyle = '#9a7a52'; x.fillText(t2, tx, s.y + s.h * 0.7);
+  }
 }
 function drawQueue() {
   const q = P.queue, sl = G.pal; if (!q.length) { const p0 = sl[0]; x.globalAlpha = 0.6; x.font = `900 ${Math.round(p0.s * 0.4)}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('✅', p0.x, p0.y); x.globalAlpha = 1; return; }
@@ -1547,7 +1648,7 @@ function draw() {
     for (let i = 0; i < P.cells; i++) {
       const wrapped = P.wrapped && P.wrapped.has(i), q = cellXY(i);
       if (wrapped) { const sp = giftSprite(q.s, i), wob = Math.sin(t * 3 + i) * 0.04 + (shake[i] > 0 ? Math.sin(shake[i] * 50) * 0.1 : 0); x.save(); x.translate(q.x + q.s / 2, q.y + q.s / 2); x.rotate(wob); x.drawImage(sp.c, -q.s / 2, -q.s / 2, q.s, q.s); x.restore(); drawLid(q.x + q.s / 2, q.y + q.s * 0.36 + Math.sin(t * 3 + i) * 1.5, q.s, i, wob); continue; }
-      const k = drag && drag.from === i && drag.moved ? -1 : cur[i]; if (k < 0) continue;
+      const k = (drag && drag.from === i && drag.moved) || swapAnim.some(w => w.a === i || w.b === i) ? -1 : cur[i]; if (k < 0) continue;
       let cx = q.x + q.s / 2, cy = q.y + q.s / 2, sc = 1, rot = 0;
       if (shake[i] > 0) { cx += Math.sin(shake[i] * 55) * q.s * 0.07 * (shake[i] / 0.5); rot = Math.sin(shake[i] * 40) * 0.12 * (shake[i] / 0.5); }
       let sq = 0, lift = 0; const ld = land[i] || 0, ch = cheerA[i] || 0;
@@ -1555,6 +1656,12 @@ function draw() {
       else if (pop[i] > 0) sc = 1 + Math.sin(pop[i] * Math.PI) * 0.22;
       if (ch > 0) { lift += ch * q.s * 0.16; sq -= ch * 0.07; }
       const isImp = P.imp && P.imp.has(i);
+      if (i === swapPick && !won) {   // 🔄 點起來的那一個：跳高高、腳下一圈亮亮的
+        const pu = 0.5 + Math.sin(t * 6) * 0.5, m = q.s * 0.06; x.fillStyle = `rgba(120,220,140,${0.25 + pu * 0.2})`; x.strokeStyle = `rgba(40,170,80,${0.7 + pu * 0.3})`; x.lineWidth = Math.max(3, q.s * 0.06);
+        x.beginPath(); x.roundRect(q.x + m, q.y + m, q.s - m * 2, q.s - m * 2, q.s * 0.2); x.fill(); x.stroke();
+        lift += q.s * 0.12 + Math.abs(Math.sin(t * 5)) * q.s * 0.06;
+      }
+      if (P.t === 'swap' && idleT > 9 && i === swapCue && swapPick < 0 && (idleT % 3.2) < 0.7) { rot = Math.sin(idleT * 28) * 0.13; sc *= 1.06; }   // 好久沒動：一個坐錯的偷偷扭一下
       if (isImp && idleT > 9 && i === impCue && (idleT % 3.2) < 0.7) { rot = Math.sin(idleT * 28) * 0.13; sc *= 1.06; }   // 好久沒動：一個淘氣鬼偷偷扭一下
       if (won) { const w = wave[i]; if (w > 0 && w < 0.6) { cy -= Math.sin(w / 0.6 * Math.PI) * q.s * 0.22; sc *= 1 + Math.sin(w / 0.6 * Math.PI) * 0.12; } else if (w >= 0.6) cy += Math.sin(t * 5 + i * 0.7) * q.s * 0.03; }
       else if (P.given[i] < 0 && !isImp) cy += Math.sin(t * 2 + i * 1.3) * q.s * 0.012;   // placed pictures breathe a little
@@ -1578,6 +1685,14 @@ function draw() {
     }
     if (state === 'play' && idleT > 7 && sel < 0 && !drag && P.t !== 'queue' && P.t !== 'spot' && !(P.imp && P.imp.size)) { const i = cur.indexOf(-1); if (i >= 0) { const q = cellXY(i), bob = Math.abs(Math.sin(t * 3.2)) * q.s * 0.1; drawHand(q.x + q.s * 0.66 + bob * 0.5, q.y + q.s * 0.78 + bob, Math.max(22, q.s * 0.42)); } }
     for (const f of flyers) putSym(f.set, f.k, f.x, f.y, f.r, false, Math.max(0.2, f.life / 1.2), (1.2 - f.life) * 9, Math.min(1, f.life * 2));
+    for (const w of swapAnim) {   // 🔄 兩個朋友跳起來交換位子：一個從上面、一個從下面繞過去
+      const p = Math.min(1, w.t / 0.42), e2 = p * p * (3 - 2 * p), qa = cellXY(w.a), qb = cellXY(w.b), hop = Math.sin(p * Math.PI) * G.cell * 0.45;
+      const ax = qa.x + qa.s / 2, ay = qa.y + qa.s / 2, bx = qb.x + qb.s / 2, by = qb.y + qb.s / 2, horiz = Math.abs(ax - bx) >= Math.abs(ay - by);
+      for (const [k, x0, y0, x1, y1, sd] of [[w.ka, ax, ay, bx, by, -1], [w.kb, bx, by, ax, ay, 1]]) {
+        const px = x0 + (x1 - x0) * e2 + (horiz ? 0 : sd * hop), py = y0 + (y1 - y0) * e2 + (horiz ? sd * hop : 0);
+        putSym(P.set, k, px, py, symR, false, 1 + Math.sin(p * Math.PI) * 0.18, Math.sin(p * Math.PI * 2) * 0.2, 1, 'happy');
+      }
+    }
     if (peek) drawPeekFound();
   }
   // palette (or the queue)
@@ -1654,21 +1769,262 @@ const HOW = [
   (g, H) => howSudoku(g, H, [2, 0], ['c', 0], H.k(0.15, 0.55)),   // 這一直排少了 🍇 → 拖進去
   '⭐',
 ];
-function menu() {
-  state = 'menu';
-  const S = stars(), K = stickers(), got = Object.keys(K).map(Number).filter(n => n >= 1 && n <= LEVELS.length).sort((a, b) => a - b);
-  const book = got.length ? `<div class="sd-book">${got.map(n => { const s = stickerOf(n), u = stickerURL(s.set, s.k, 64); return u ? `<img src="${u}" alt="" width="34" height="34">` : ''; }).join('')}</div>` : '<p class="sd-small">每過一關就能拿到一張貼紙喔！</p>';
-  MG.choose({
-    id: 'sudoku', title: '圖案數獨', how: HOW,
-    html: `<p>把圖案放進空格：<b>每一橫排、每一直排</b>，每種圖案都要剛好一個！點空格再點下面的圖案，或直接拖過去。放錯了會搖一搖，換一個就好，不會失敗 ^_^</p>` +
-      `<p>坐校車、種菜園、麵包店、海底學校、恐龍公園……${LEVELS.length} 關有 🚌 排隊入座、🖼️ 翻開大圖畫、🎁 驚喜禮物、🔦 手電筒、🕵️ 抓淘氣鬼、🌈 彩虹斜線、🧐 暖身小遊戲，還有 🏆 大挑戰！看到有朋友從框框後面偷看，快點它！</p>` +
-      `<p class="sd-small">📒 我的貼紙 ${got.length} / ${LEVELS.length}　👀 找到躲貓貓朋友 ${MG.store.get('sudoku.friends', 0) | 0} 次</p>` + book,
-    levels: { count: LEVELS.length, max: LEVELS.length, label: n => `${n}（${TYPE[LEVELS[n - 1].t][0]} ${lvName(n)}）${S[n] ? ' ' + '⭐'.repeat(S[n]) : ''}`, short: n => `${n}${MARK[LEVELS[n - 1].t]}${S[n] ? '✓' : ''}` },
-    keys: '點空格再點圖案，或把圖案拖進去　電腦：<kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> 選格子、<kbd>1</kbd>～<kbd>6</kbd> 放圖案、<kbd>H</kbd> 提示',
-    playing: () => state === 'play' || state === 'stepwin',
-    start: (m, lv) => startLevel(lv),
-  });
+// ---------- 圖解：每種玩法第一次的說明視窗（MG.panel 的 how），用遊戲裡真的圖案畫 ----------
+function hSym(g, set, k, cx, cy, r, o = {}) {
+  const sp = sprite(set, k, r, !!o.sil, o.ex || 'idle'); g.save(); g.globalAlpha = o.a == null ? 1 : o.a; g.translate(cx, cy); if (o.rot) g.rotate(o.rot); const sc = o.sc || 1; g.scale(sc, sc); g.drawImage(sp.c, -sp.w / 2, -sp.w / 2, sp.w, sp.w); g.restore();
 }
+const H4 = [[0, 1, 2, 3], [2, 3, 0, 1], [1, 0, 3, 2], [3, 2, 1, 0]];          // 4×4（2×2 小房間）
+const H4D = [[0, 1, 2, 3], [2, 3, 0, 1], [3, 2, 1, 0], [1, 0, 3, 2]];         // 4×4，兩條斜線也各一個
+const H4J = [[0, 1, 2, 3], [1, 3, 0, 2], [2, 0, 3, 1], [3, 2, 1, 0]], H4JR = ['0001', '2011', '2231', '2333'];   // 4×4 拼圖房間
+// 小棋盤：n×n、左上角 (bx, by)、每格 cs；v(r, c) → 圖案（-1 空格、null 不畫）；o.tint(r, c) 底色、o.rooms 粗線、o.sil 影子、o.hl 亮起來的格子
+function hBoard(g, set, n, bx, by, cs, v, o = {}) {
+  const W = cs * n;
+  g.fillStyle = o.frame || '#c98a4e'; g.beginPath(); g.roundRect(bx - 4, by - 4, W + 8, W + 8, 7); g.fill();
+  g.fillStyle = '#fffaf0'; g.beginPath(); g.roundRect(bx, by, W, W, 4); g.fill();
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const tc = o.tint && o.tint(r, c); if (tc) { g.fillStyle = tc; g.fillRect(bx + c * cs, by + r * cs, cs, cs); }
+    if (o.hl && o.hl(r, c)) { const pu = o.H && !o.H.still ? 0.5 + Math.sin(o.H.p * Math.PI * 6) * 0.5 : 1; g.fillStyle = `rgba(255,205,60,${0.4 + pu * 0.25})`; g.fillRect(bx + c * cs, by + r * cs, cs, cs); }
+  }
+  g.strokeStyle = '#e3cfa8'; g.lineWidth = 1; g.beginPath(); for (let i = 1; i < n; i++) { g.moveTo(bx + i * cs, by); g.lineTo(bx + i * cs, by + W); g.moveTo(bx, by + i * cs); g.lineTo(bx + W, by + i * cs); } g.stroke();
+  if (o.rooms) {   // 小房間的粗線
+    g.strokeStyle = '#b07a45'; g.lineWidth = 2.2; g.lineCap = 'round'; g.beginPath();
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const k = o.rooms(r, c); if (c < n - 1 && o.rooms(r, c + 1) !== k) { g.moveTo(bx + (c + 1) * cs, by + r * cs); g.lineTo(bx + (c + 1) * cs, by + (r + 1) * cs); } if (r < n - 1 && o.rooms(r + 1, c) !== k) { g.moveTo(bx + c * cs, by + (r + 1) * cs); g.lineTo(bx + (c + 1) * cs, by + (r + 1) * cs); } }
+    g.stroke();
+  }
+  if (o.under) o.under(g);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const k = v(r, c), cx = bx + (c + 0.5) * cs, cy = by + (r + 0.5) * cs;
+    if (k === -1) { g.strokeStyle = 'rgba(170,125,70,.55)'; g.setLineDash([2, 2]); g.lineWidth = 1.2; g.beginPath(); g.roundRect(cx - cs * 0.34, cy - cs * 0.34, cs * 0.68, cs * 0.68, 3); g.stroke(); g.setLineDash([]); }
+    else if (k != null && k >= 0) hSym(g, set, k, cx, cy, cs * 0.34, { sil: o.sil && o.sil(r, c) });
+  }
+}
+const hCell = (bx, by, cs, r, c) => [bx + (c + 0.5) * cs, by + (r + 0.5) * cs];
+// 下面那排可以選的圖案（ks）
+function hPal(g, set, ks, y = 88.5, r = 6.5, o = {}) {
+  const step = r * 3.1, w = ks.length * step, x0 = 50 - w / 2 + step / 2;
+  g.fillStyle = o.bg || '#fff3d6'; g.strokeStyle = '#d9b27a'; g.lineWidth = 1.2; g.beginPath(); g.roundRect(x0 - step / 2 - 1, y - r * 1.45, w + 2, r * 2.9, r * 1.3); g.fill(); g.stroke();
+  ks.forEach((k, i) => { if (k != null) hSym(g, set, k, x0 + i * step, y, r, { sil: o.sil }); });
+  return ks.map((_, i) => [x0 + i * step, y]);
+}
+// 拖過去：圖案跟著手從 from 走到 to，放好以後框一圈綠色
+function hMove(g, H, set, k, from, to, r, a = 0.15, b = 0.55, ring = true) {
+  const p = H.k(a, b), [fx, fy] = from, [tx, ty] = to;
+  if (p >= 1) { hSym(g, set, k, tx, ty, r, { sc: 1 + (H.still ? 0 : Math.max(0, 0.25 - (H.p - b - 0.05) * 1.2)), ex: 'happy' }); if (ring) { g.strokeStyle = '#4cc96a'; g.lineWidth = 2.4; g.beginPath(); g.roundRect(tx - r * 1.4, ty - r * 1.4, r * 2.8, r * 2.8, 4); g.stroke(); } }
+  else if (p > 0) hSym(g, set, k, fx + (tx - fx) * p, fy + (ty - fy) * p, r, { sc: 1.15 });
+}
+const hBg = (g, c = '#f3e3c4') => { g.fillStyle = c; g.fillRect(0, 0, 100, 100); };
+const hShelf = (g, y, x0 = 16, w = 68) => { g.fillStyle = '#d9a066'; g.strokeStyle = '#8a5a2b'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(x0, y, w, 4, 2); g.fill(); g.stroke(); };
+function hGift(g, cx, cy, s, i, open = 0) {   // 🎁 小禮物（open 0→1 蓋子飛走）
+  const C = [['#ff8ac2', '#ffe36b'], ['#7cc4ff', '#ff8a8a'], ['#9be59b', '#c08cff']][i % 3];
+  g.fillStyle = C[0]; g.strokeStyle = 'rgba(90,40,60,.6)'; g.lineWidth = 1; g.beginPath(); g.roundRect(cx - s * 0.36, cy - s * 0.22, s * 0.72, s * 0.58, 2); g.fill(); g.stroke();
+  g.fillStyle = C[1]; g.fillRect(cx - s * 0.07, cy - s * 0.22, s * 0.14, s * 0.58);
+  g.save(); g.translate(cx + open * s * 0.5, cy - s * 0.22 - open * s * 0.7); g.rotate(open * 1.4);
+  g.fillStyle = C[0]; g.beginPath(); g.roundRect(-s * 0.42, -s * 0.13, s * 0.84, s * 0.15, 2); g.fill(); g.stroke(); g.fillStyle = C[1]; g.fillRect(-s * 0.07, -s * 0.13, s * 0.14, s * 0.15);
+  for (const sd of [-1, 1]) { g.beginPath(); g.ellipse(sd * s * 0.1, -s * 0.19, s * 0.1, s * 0.06, sd * 0.5, 0, 7); g.fill(); }
+  g.restore();
+}
+function hCover(g, cx, cy, s, flip = 0) {   // 🖼️ 蓋住大圖畫的小卡片（flip 0→1 翻開）
+  const sx = Math.abs(Math.cos(flip * Math.PI / 2)); if (sx < 0.04) return;
+  g.save(); g.translate(cx, cy); g.scale(sx, 1); g.fillStyle = '#8fb8ff'; g.strokeStyle = '#3f6fc0'; g.lineWidth = 1.2; g.beginPath(); g.roundRect(-s * 0.44, -s * 0.44, s * 0.88, s * 0.88, 3); g.fill(); g.stroke();
+  g.fillStyle = '#fff'; g.font = `900 ${s * 0.5}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 0, s * 0.03); g.restore();
+}
+const HOW3 = (r, c) => HSOL[r][c];
+const NEWS_HOW = {
+  // 🔍 每一層架子都要有全部的圖案：看看少了誰，拖進空格
+  warm: [0, 1].map(row => (g, H) => {
+    hBg(g, '#fbecd2'); const S = [[0, 1, 2], [2, 0, 1], [1, 2, 0]], gap = row === 0 ? 2 : 0;
+    for (let r = 0; r < 3; r++) { hShelf(g, 10 + r * 22 + 8); for (let c = 0; c < 3; c++) { const cx = 30 + c * 20, cy = 10 + r * 22; if (r === row && c === gap) { g.strokeStyle = 'rgba(232,164,0,.8)'; g.setLineDash([2, 2]); g.lineWidth = 1.4; g.beginPath(); g.arc(cx, cy, 7.5, 0, 7); g.stroke(); g.setLineDash([]); } else if (r > row || r < row || c !== gap) hSym(g, 'fruit', S[r][c], cx, cy, 7); } }
+    const P = hPal(g, 'fruit', [0, 1, 2], 88.5), want = S[row][gap];
+    hMove(g, H, 'fruit', want, P[want], [30 + gap * 20, 10 + row * 22], 7, 0.15, 0.55, false); H.drag([P[want], [30 + gap * 20, 10 + row * 22]], { a: 0.15, b: 0.55, size: 0.75 });
+  }).concat('⭐'),
+  grid: HOW,
+  // 🟨 小房間：顏色一樣的四格裡，也要每種一個
+  box: [[0, 1], [3, 2]].map(([er, ec]) => (g, H) => {
+    hBg(g); const bx = 18, by = 4, cs = 16, inRoom = (r, c) => ((r >> 1) === (er >> 1)) && ((c >> 1) === (ec >> 1));
+    hBoard(g, 'shape', 4, bx, by, cs, (r, c) => r === er && c === ec ? -1 : H4[r][c], { H, tint: (r, c) => ((r >> 1) + (c >> 1)) % 2 ? '#e8f6ff' : '#fff3cf', hl: inRoom, rooms: (r, c) => (r >> 1) * 2 + (c >> 1) });
+    const P = hPal(g, 'shape', [0, 1, 2, 3], 88.5, 6), want = H4[er][ec], to = hCell(bx, by, cs, er, ec);
+    hMove(g, H, 'shape', want, P[want], to, 5.5); H.drag([P[want], to], { a: 0.15, b: 0.55, size: 0.75 });
+  }).concat('⭐'),
+  // 🎨 長得一樣的糖果，只看顏色
+  color: [[0, 2], [2, 1]].map(([er, ec]) => (g, H) => {
+    hBg(g, '#fbe6f2'); const bx = 17, by = 5, cs = 22;
+    hBoard(g, 'color', 3, bx, by, cs, (r, c) => r === er && c === ec ? -1 : HSOL[r][c], { frame: '#e890bc', H, hl: (r) => r === er });
+    const P = hPal(g, 'color', [0, 1, 2], 88.5, 6.5, { bg: '#ffeaf4' }), want = HSOL[er][ec], to = hCell(bx, by, cs, er, ec);
+    hMove(g, H, 'color', want, P[want], to, 7.5); H.drag([P[want], to], { a: 0.15, b: 0.55, size: 0.75 });
+  }).concat('⭐'),
+  // 👤 題目變成影子：看形狀猜是誰；全部放好影子變回彩色
+  shadow: [
+    (g, H) => { hBg(g, '#e6e0f4'); const bx = 17, by = 5, cs = 22, to = hCell(bx, by, cs, 1, 1);
+      hBoard(g, 'fruit', 3, bx, by, cs, (r, c) => r === 1 && c === 1 ? -1 : HSOL[r][c], { frame: '#7a6aa8', sil: () => true });
+      const P = hPal(g, 'fruit', [0, 1, 2], 88.5); hMove(g, H, 'fruit', HSOL[1][1], P[HSOL[1][1]], to, 7.5); H.drag([P[HSOL[1][1]], to], { a: 0.15, b: 0.55, size: 0.75 }); },
+    (g, H) => { hBg(g, '#e6e0f4'); const bx = 17, by = 5, cs = 22, k = H.k(0.2, 0.6);
+      hBoard(g, 'fruit', 3, bx, by, cs, () => null, { frame: '#7a6aa8' });
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { const [cx, cy] = hCell(bx, by, cs, r, c); if (r === 1 && c === 1) { hSym(g, 'fruit', HSOL[r][c], cx, cy, 7.5); continue; } hSym(g, 'fruit', HSOL[r][c], cx, cy, 7.5, { sil: true, a: 1 - k }); hSym(g, 'fruit', HSOL[r][c], cx, cy, 7.5, { a: k, ex: 'happy', sc: 1 + Math.sin(k * Math.PI) * 0.15 }); }
+      for (const [x0, y0] of [[12, 84], [50, 90], [88, 84]]) H.spark(x0, y0, 5, k); },
+    '⭐',
+  ],
+  // 🧩 拼圖房間：看粗線和顏色，每個歪歪的房間也要每種一個
+  jig: [[0, 2], [3, 1]].map(([er, ec]) => (g, H) => {
+    hBg(g); const bx = 18, by = 4, cs = 16, rm = (r, c) => +H4JR[r][c], my = rm(er, ec);
+    hBoard(g, 'shape', 4, bx, by, cs, (r, c) => r === er && c === ec ? -1 : H4J[r][c], { H, tint: (r, c) => ROOM_TINT[rm(r, c)], hl: (r, c) => rm(r, c) === my, rooms: rm });
+    const P = hPal(g, 'shape', [0, 1, 2, 3], 88.5, 6), want = H4J[er][ec], to = hCell(bx, by, cs, er, ec);
+    hMove(g, H, 'shape', want, P[want], to, 5.5); H.drag([P[want], to], { a: 0.15, b: 0.55, size: 0.75 });
+  }).concat('⭐'),
+  // 6️⃣ 六種圖案：長長的 2×3 小房間
+  six: [
+    (g, H) => { hBg(g); const bx = 17, by = 14, cs = 22, v = [[0, 1, 2], [3, 4, 5]];
+      g.fillStyle = '#c98a4e'; g.beginPath(); g.roundRect(bx - 4, by - 4, cs * 3 + 8, cs * 2 + 8, 7); g.fill(); g.fillStyle = '#fff3cf'; g.beginPath(); g.roundRect(bx, by, cs * 3, cs * 2, 4); g.fill();
+      g.strokeStyle = '#e3cfa8'; g.lineWidth = 1; g.beginPath(); for (let i = 1; i < 3; i++) { g.moveTo(bx + i * cs, by); g.lineTo(bx + i * cs, by + cs * 2); } g.moveTo(bx, by + cs); g.lineTo(bx + cs * 3, by + cs); g.stroke();
+      for (let r = 0; r < 2; r++) for (let c = 0; c < 3; c++) { const [cx, cy] = hCell(bx, by, cs, r, c); if (r === 1 && c === 2) { g.strokeStyle = 'rgba(170,125,70,.55)'; g.setLineDash([2, 2]); g.lineWidth = 1.2; g.beginPath(); g.roundRect(cx - 7.5, cy - 7.5, 15, 15, 3); g.stroke(); g.setLineDash([]); } else hSym(g, 'number', v[r][c], cx, cy, 7.5); }
+      const P = hPal(g, 'number', [0, 1, 2, 3, 4, 5], 84, 4.6), to = hCell(bx, by, cs, 1, 2);
+      hMove(g, H, 'number', 5, P[5], to, 7.5); H.drag([P[5], to], { a: 0.15, b: 0.55, size: 0.7 }); },
+    '⭐',
+  ],
+  // ➡️ 一關有好幾盤：上面的小圓點一顆一顆亮起來
+  stage: [0, 1].map(st => (g, H) => {
+    hBg(g, '#fbecd2'); const k = H.k(0.25, 0.6), slide = st ? (1 - k) * 60 : 0;
+    for (let i = 0; i < 3; i++) { const on = i < st || (i === st && k >= 1); g.fillStyle = on ? '#ffc93a' : i === st ? '#fff3c4' : '#efe6d6'; g.strokeStyle = on ? '#c98a00' : '#cbb89a'; g.lineWidth = 1.5; g.beginPath(); g.arc(34 + i * 16, 10, 5.5, 0, 7); g.fill(); g.stroke(); if (on) H.star(34 + i * 16, 10, 3.5, '#fff'); }
+    g.save(); g.translate(slide, 0); const bx = 23, by = 24, cs = 18;
+    hBoard(g, st ? 'animal' : 'fruit', 3, bx, by, cs, (r, c) => HSOL[r][c], {});
+    if (k >= 1) { g.strokeStyle = '#4cc96a'; g.lineWidth = 3; g.beginPath(); g.roundRect(bx - 4, by - 4, cs * 3 + 8, cs * 3 + 8, 7); g.stroke(); H.spark(bx + cs * 3 + 4, by - 2, 6); }
+    g.restore();
+  }).concat('⭐'),
+  // 🧐 找出和大家不一樣的那一個
+  odd: [
+    (g, H) => { hBg(g, '#fbecd2'); const it = [0, 0, 0, 1], pos = [[30, 30], [70, 30], [30, 70], [70, 70]], k = H.k(0.4, 0.55);
+      it.forEach((s2, i) => { const [cx, cy] = pos[i]; g.fillStyle = i === 3 && k >= 1 ? '#fff3b0' : '#fff'; g.strokeStyle = i === 3 && k >= 1 ? '#e8a400' : '#d9b07a'; g.lineWidth = i === 3 && k >= 1 ? 2.5 : 1.5; g.beginPath(); g.roundRect(cx - 16, cy - 16, 32, 32, 8); g.fill(); g.stroke(); hSym(g, 'animal', s2, cx, cy, 11, { ex: i === 3 && k >= 1 ? 'happy' : 'idle' }); });
+      H.tap(70, 72, { at: 0.4 }); },
+    '⭐',
+  ],
+  // ❓ 架子上少了誰？從下面選出來
+  miss: [
+    (g, H) => { hBg(g, '#fbecd2'); const sh = [0, -1, 2], k = H.k(0.45, 0.75);
+      hShelf(g, 38, 14, 72); sh.forEach((s2, i) => { const cx = 28 + i * 22; if (s2 >= 0) hSym(g, 'animal', s2, cx, 27, 9); else { g.strokeStyle = 'rgba(232,164,0,.8)'; g.setLineDash([2, 2]); g.lineWidth = 1.4; g.beginPath(); g.arc(cx, 27, 9, 0, 7); g.stroke(); g.setLineDash([]); } });
+      const opts = [3, 1, 4];
+      opts.forEach((s2, i) => { const cx = 28 + i * 22, cy = 74; g.fillStyle = '#fff'; g.strokeStyle = '#d9b07a'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(cx - 10, cy - 10, 20, 20, 5); g.fill(); g.stroke(); if (!(i === 1 && k > 0)) hSym(g, 'animal', s2, cx, cy, 7.5); });
+      if (k > 0) hSym(g, 'animal', 1, 50, 74 + (27 - 74) * k, 7.5 + k * 1.5, { ex: 'happy' });
+      H.tap(50, 76, { at: 0.35 }); },
+    '⭐',
+  ],
+  // 🚌 排隊入座：最前面那一位要坐哪裡？點它的位子
+  queue: [
+    (g, H) => { hBg(g, '#dff1ff'); const bx = 23, by = 4, cs = 18, gaps = [[0, 2], [1, 0]], to = hCell(bx, by, cs, 0, 2), k = H.k(0.45, 0.75);
+      hBoard(g, 'fruit', 3, bx, by, cs, (r, c) => gaps.some(([a, b]) => a === r && b === c) ? -1 : HSOL[r][c], { frame: '#f2b200' });
+      g.strokeStyle = 'rgba(200,160,100,.35)'; g.lineWidth = 10; g.lineCap = 'round'; g.beginPath(); g.moveTo(30, 88); g.lineTo(72, 88); g.stroke();
+      const pu = H.still ? 1 : 0.5 + Math.sin(H.p * Math.PI * 6) * 0.5;
+      if (k < 1) { g.fillStyle = `rgba(255,214,90,${0.35 + pu * 0.25})`; g.strokeStyle = '#e8b84a'; g.lineWidth = 1.5; g.beginPath(); g.roundRect(22, 79, 18, 18, 5); g.fill(); g.stroke(); }
+      hSym(g, 'fruit', HSOL[1][0], k < 1 ? 50 : 31, 88, 6);
+      if (k > 0) hSym(g, 'fruit', HSOL[0][2], 31 + (to[0] - 31) * k, 88 + (to[1] - 88) * k - Math.sin(k * Math.PI) * 14, 6.5, { ex: 'happy' });
+      H.tap(to[0], to[1], { at: 0.35 }); },
+    '⭐',
+  ],
+  // 🖼️ 放對一個，下面的大圖畫就翻開一小塊
+  reveal: [
+    (g, H) => { hBg(g, '#dff1ff'); const bx = 17, by = 5, cs = 22, to = hCell(bx, by, cs, 1, 1), f = H.k(0.6, 0.8);
+      hBoard(g, 'fruit', 3, bx, by, cs, () => null, { frame: '#3a9ad8', under: gg => { gg.save(); gg.beginPath(); gg.rect(bx, by, cs * 3, cs * 3); gg.clip(); gg.fillStyle = '#bff0ff'; gg.fillRect(bx, by, cs * 3, cs * 3); hSym(gg, 'sea', 3, bx + cs * 1.5, by + cs * 1.5, cs * 1.25); gg.restore(); } });
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { const [cx, cy] = hCell(bx, by, cs, r, c); if (r === 1 && c === 1) continue; if ((r + c) % 2) hCover(g, cx, cy, cs); else { g.fillStyle = 'rgba(255,252,244,.85)'; g.beginPath(); g.roundRect(cx - cs * 0.45, cy - cs * 0.45, cs * 0.9, cs * 0.9, 3); g.fill(); hSym(g, 'fruit', HSOL[r][c], cx, cy, 7); } }
+      hCover(g, to[0], to[1], cs, f);
+      const P = hPal(g, 'fruit', [0, 1, 2], 88.5); const p = H.k(0.15, 0.5); if (p > 0 && p < 1) hSym(g, 'fruit', HSOL[1][1], P[HSOL[1][1]][0] + (to[0] - P[HSOL[1][1]][0]) * p, P[HSOL[1][1]][1] + (to[1] - P[HSOL[1][1]][1]) * p, 7.5);
+      else if (p >= 1 && f < 1) hSym(g, 'fruit', HSOL[1][1], to[0], to[1], 7.5, { a: 1 - f });
+      H.drag([P[HSOL[1][1]], to], { a: 0.15, b: 0.5, size: 0.75 }); },
+    (g, H) => { hBg(g, '#dff1ff'); const k = H.k(0.1, 0.5); g.fillStyle = '#3a9ad8'; g.beginPath(); g.roundRect(13, 9, 74, 74, 7); g.fill(); g.fillStyle = '#bff0ff'; g.fillRect(17, 13, 66, 66);
+      hSym(g, 'sea', 3, 50, 46, 27 * (0.9 + k * 0.1), { ex: 'happy' }); g.strokeStyle = `rgba(150,120,80,${0.6 * (1 - k)})`; g.lineWidth = 1; g.beginPath(); for (let i = 1; i < 3; i++) { g.moveTo(17 + i * 22, 13); g.lineTo(17 + i * 22, 79); g.moveTo(17, 13 + i * 22); g.lineTo(83, 13 + i * 22); } g.stroke();
+      for (const [x0, y0] of [[10, 90], [50, 93], [90, 90]]) H.spark(x0, y0, 5, k); },
+    '⭐',
+  ],
+  // 🎁 題目包成禮物：點一下打開看是誰
+  gift: [
+    (g, H) => { hBg(g, '#ffe8f0'); const bx = 17, by = 5, cs = 22, op = H.k(0.38, 0.65), at = hCell(bx, by, cs, 0, 0);
+      hBoard(g, 'fruit', 3, bx, by, cs, (r, c) => r === 2 && c === 1 ? -1 : null, { frame: '#e8609a' });
+      let gi = 0; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) { if (r === 2 && c === 1) continue; const [cx, cy] = hCell(bx, by, cs, r, c); if (r === 0 && c === 0) { if (op > 0) hSym(g, 'fruit', HSOL[0][0], cx, cy, 7.5 * Math.min(1, op * 1.5), { ex: 'happy' }); if (op < 1) hGift(g, cx, cy, cs, gi, op); } else hGift(g, cx, cy, cs, gi); gi++; }
+      H.tap(at[0], at[1] + 2, { at: 0.35 }); },
+    (g, H) => { hBg(g, '#ffe8f0'); const bx = 17, by = 5, cs = 22, to = hCell(bx, by, cs, 2, 1);
+      hBoard(g, 'fruit', 3, bx, by, cs, (r, c) => r === 2 && c === 1 ? -1 : HSOL[r][c], { frame: '#e8609a' });
+      const P = hPal(g, 'fruit', [0, 1, 2], 88.5), want = HSOL[2][1]; hMove(g, H, 'fruit', want, P[want], to, 7.5); H.drag([P[want], to], { a: 0.15, b: 0.55, size: 0.75 }); },
+    '⭐',
+  ],
+  // 🔦 燈照到哪一格，就選那一格的圖案
+  spot: [
+    (g, H) => { hBg(g, '#2a2f5a'); const bx = 17, by = 5, cs = 22, er = 1, ec = 2, to = hCell(bx, by, cs, er, ec), want = HSOL[er][ec], k = H.k(0.45, 0.7);
+      hBoard(g, 'fruit', 3, bx, by, cs, (r, c) => r === er && c === ec ? null : HSOL[r][c], {});
+      g.fillStyle = 'rgba(20,24,70,.5)'; g.beginPath(); g.rect(bx, by, cs * 3, cs * 3); g.roundRect(to[0] - cs / 2 + 1, to[1] - cs / 2 + 1, cs - 2, cs - 2, 3); g.fill('evenodd');
+      const pu = H.still ? 1 : 0.5 + Math.sin(H.p * Math.PI * 6) * 0.5; g.strokeStyle = `rgba(255,236,140,${0.7 + pu * 0.3})`; g.lineWidth = 2.5; g.beginPath(); g.roundRect(to[0] - cs / 2 + 1, to[1] - cs / 2 + 1, cs - 2, cs - 2, 3); g.stroke();
+      if (k <= 0) { g.fillStyle = 'rgba(90,58,24,.5)'; g.font = `900 12px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', to[0], to[1] + 1); }
+      const P = hPal(g, 'fruit', [0, 1, 2], 88.5); if (k > 0) hSym(g, 'fruit', want, P[want][0] + (to[0] - P[want][0]) * k, P[want][1] + (to[1] - P[want][1]) * k, 7.5, { ex: 'happy' });
+      H.tap(P[want][0], P[want][1], { at: 0.35 }); },
+    '⭐',
+  ],
+  // 🕵️ 有人坐錯位子：同一排有兩個一樣的，點坐錯的那一個請它走，再放對的
+  fix: [
+    (g, H) => { hBg(g); const bx = 17, by = 5, cs = 22, at = hCell(bx, by, cs, 0, 2), k = H.k(0.4, 0.8);
+      hBoard(g, 'fruit', 3, bx, by, cs, (r, c) => r === 0 && c === 2 ? null : HSOL[r][c], { tint: (r, c) => r === 0 && (c === 0 || c === 2) ? 'rgba(255,150,165,.45)' : null });
+      if (k <= 0) hSym(g, 'fruit', 0, at[0], at[1], 7.5, { ex: 'oops', rot: H.still ? 0 : Math.sin(H.p * 40) * 0.12 });
+      else hSym(g, 'fruit', 0, at[0] + k * 22, at[1] - Math.sin(k * Math.PI) * 26 + k * 10, 7.5 * (1 - k * 0.5), { rot: k * 6, a: 1 - k });
+      H.tap(at[0], at[1], { at: 0.35 }); },
+    (g, H) => { hBg(g); const bx = 17, by = 5, cs = 22, to = hCell(bx, by, cs, 0, 2);
+      hBoard(g, 'fruit', 3, bx, by, cs, (r, c) => r === 0 && c === 2 ? -1 : HSOL[r][c], {});
+      const P = hPal(g, 'fruit', [0, 1, 2], 88.5), want = HSOL[0][2]; hMove(g, H, 'fruit', want, P[want], to, 7.5); H.drag([P[want], to], { a: 0.15, b: 0.55, size: 0.75 }); },
+    '⭐',
+  ],
+  // 🌈 兩條彩虹斜線上，也要每種一個
+  diag: [[0, 0], [1, 2]].map(([er, ec]) => (g, H) => {
+    hBg(g); const bx = 18, by = 4, cs = 16, onD = (r, c) => r === c || r + c === 3;
+    hBoard(g, 'shape', 4, bx, by, cs, (r, c) => r === er && c === ec ? -1 : H4D[r][c], { H, hl: (r, c) => er === ec ? r === c : r + c === 3, rooms: (r, c) => (r >> 1) * 2 + (c >> 1),
+      under: gg => { gg.save(); gg.globalAlpha = 0.3; gg.lineWidth = 5; gg.strokeStyle = '#ff6a6a'; gg.beginPath(); gg.moveTo(bx, by); gg.lineTo(bx + cs * 4, by + cs * 4); gg.stroke(); gg.strokeStyle = '#4ea8f5'; gg.beginPath(); gg.moveTo(bx + cs * 4, by); gg.lineTo(bx, by + cs * 4); gg.stroke(); gg.restore(); } });
+    void onD; const P = hPal(g, 'shape', [0, 1, 2, 3], 88.5, 6), want = H4D[er][ec], to = hCell(bx, by, cs, er, ec);
+    hMove(g, H, 'shape', want, P[want], to, 5.5); H.drag([P[want], to], { a: 0.15, b: 0.55, size: 0.75 });
+  }).concat('⭐'),
+  // 🏆 大挑戰：好幾個任務連在一起，小圓點一顆一顆亮
+  grand: [
+    (g, H) => { hBg(g, '#fbecd2'); const icons = [[0, 'odd'], [1, 'board'], [2, 'gift']];
+      icons.forEach(([i, kind]) => { const cx = 20 + i * 30, cy = 44, on = H.still || H.p > 0.2 + i * 0.25;
+        g.fillStyle = '#fff'; g.strokeStyle = on ? '#e8a400' : '#d9b07a'; g.lineWidth = on ? 2.5 : 1.5; g.beginPath(); g.roundRect(cx - 12, cy - 12, 24, 24, 6); g.fill(); g.stroke();
+        if (kind === 'odd') { hSym(g, 'animal', 0, cx - 5, cy - 5, 4); hSym(g, 'animal', 0, cx + 5, cy - 5, 4); hSym(g, 'animal', 1, cx, cy + 5, 4); }
+        else if (kind === 'board') { for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) hSym(g, 'fruit', (r + c) % 2, cx - 5 + c * 10, cy - 5 + r * 10, 3.8); }
+        else hGift(g, cx, cy + 2, 18, 0);
+        g.fillStyle = on ? '#ffc93a' : '#efe6d6'; g.strokeStyle = on ? '#c98a00' : '#cbb89a'; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, 70, 5, 0, 7); g.fill(); g.stroke(); if (on) H.star(cx, 70, 3.2, '#fff');
+        if (i < 2) H.arrow(cx + 14, cy, cx + 17, cy, { head: 4, width: 2 }); });
+    },
+    (g, H) => { hBg(g, '#fff8dc'); const j = H.still ? 0 : Math.abs(Math.sin(H.p * Math.PI * 2)) * 6; H.emoji('🏆', 50, 50 - j, 46); for (const [x0, y0] of [[16, 20], [84, 22], [18, 82], [82, 80]]) H.spark(x0, y0, 6); },
+    '😀',
+  ],
+  // 🔄 換位子：兩個朋友互相坐錯了（同一直排出現兩個一樣的），點一個、再點另一個，就換回來
+  swap: [
+    (g, H) => { hBg(g); const bx = 17, by = 5, cs = 22, A = hCell(bx, by, cs, 0, 0), up = H.k(0.38, 0.55);
+      hBoard(g, 'fruit', 3, bx, by, cs, (r, c) => r === 0 && c < 2 ? null : HSOL[r][c], { tint: (r, c) => c < 2 && ((r === 0) || HSOL[r][c] === HSOL[0][1 - c]) ? 'rgba(255,150,165,.4)' : null });
+      if (up > 0) { g.fillStyle = 'rgba(120,220,140,.45)'; g.strokeStyle = 'rgba(40,170,80,.95)'; g.lineWidth = 2; g.beginPath(); g.roundRect(A[0] - cs / 2 + 1.5, A[1] - cs / 2 + 1.5, cs - 3, cs - 3, 4); g.fill(); g.stroke(); }
+      hSym(g, 'fruit', HSOL[0][1], A[0], A[1] - up * 4 - (up >= 1 && !H.still ? Math.abs(Math.sin(H.p * 14)) * 1.5 : 0), 7.5, { ex: 'oops' });
+      const B = hCell(bx, by, cs, 0, 1); hSym(g, 'fruit', HSOL[0][0], B[0], B[1], 7.5, { ex: 'oops' });
+      H.tap(A[0], A[1], { at: 0.35 }); },
+    (g, H) => { hBg(g); const bx = 17, by = 5, cs = 22, A = hCell(bx, by, cs, 0, 0), B = hCell(bx, by, cs, 0, 1), k = H.k(0.42, 0.72), hop = Math.sin(k * Math.PI) * 12;
+      hBoard(g, 'fruit', 3, bx, by, cs, (r, c) => r === 0 && c < 2 ? null : HSOL[r][c], { tint: (r, c) => k < 1 && r === 0 && c < 2 ? 'rgba(255,150,165,.35)' : null });
+      if (k <= 0) { g.fillStyle = 'rgba(120,220,140,.45)'; g.strokeStyle = 'rgba(40,170,80,.95)'; g.lineWidth = 2; g.beginPath(); g.roundRect(A[0] - cs / 2 + 1.5, A[1] - cs / 2 + 1.5, cs - 3, cs - 3, 4); g.fill(); g.stroke(); }
+      const ex = k >= 1 ? 'happy' : 'oops';
+      hSym(g, 'fruit', HSOL[0][1], A[0] + (B[0] - A[0]) * k, A[1] - (k <= 0 ? 4 : 0) - hop, 7.5, { ex });
+      hSym(g, 'fruit', HSOL[0][0], B[0] + (A[0] - B[0]) * k, B[1] + hop, 7.5, { ex });
+      if (k >= 1) { g.strokeStyle = '#4cc96a'; g.lineWidth = 2.2; g.beginPath(); g.roundRect(bx + 1, by + 1, cs * 3 - 2, cs - 2, 4); g.stroke(); }
+      H.tap(B[0], B[1], { at: 0.32 }); },
+    '⭐',
+  ],
+};
+// 第一次的說明視窗放哪一張圖：真正的新玩法優先
+const NEWS_PICK = ['swap', 'fix', 'diag', 'spot', 'gift', 'reveal', 'queue', 'jig', 'shadow', 'color', 'odd', 'miss', 'six', 'box', 'warm', 'grid', 'stage', 'grand'];
+// ☰ 選關會一直用第一次給 MG.choose 的那一份設定，所以星星、貼紙要每次打開時現算（不然 ☰ 看到的是舊的）
+const MENU = {
+  id: 'sudoku', title: '圖案數獨', how: HOW,
+  get html() {
+    const K = stickers(), got = Object.keys(K).map(Number).filter(n => n >= 1 && n <= LEVELS.length).sort((a, b) => a - b);
+    const book = got.length ? `<div class="sd-book">${got.map(n => { const s = stickerOf(n), u = stickerURL(s.set, s.k, 64); return u ? `<img src="${u}" alt="" width="34" height="34">` : ''; }).join('')}</div>` : '<p class="sd-small">每過一關就能拿到一張貼紙喔！</p>';
+    return `<p>把圖案放進空格：<b>每一橫排、每一直排</b>，每種圖案都要剛好一個！點空格再點下面的圖案，或直接拖過去。放錯了會搖一搖，換一個就好，不會失敗 ^_^</p>` +
+      `<p>坐校車、種菜園、麵包店、海底學校、恐龍公園……${LEVELS.length} 關有 🚌 排隊入座、🖼️ 翻開大圖畫、🎁 驚喜禮物、🔦 手電筒、🕵️ 抓淘氣鬼、🌈 彩虹斜線、🔄 換位子、🧐 暖身小遊戲，還有 🏆 大挑戰！看到有朋友從框框後面偷看，快點它！</p>` +
+      `<p class="sd-small">📒 我的貼紙 ${got.length} / ${LEVELS.length}　👀 找到躲貓貓朋友 ${MG.store.get('sudoku.friends', 0) | 0} 次</p>` + book;
+  },
+  levels: { count: LEVELS.length, max: LEVELS.length, fresh: n => n >= FRESH_FROM, label: n => { const S = stars(); return `${n}（${TYPE[LEVELS[n - 1].t][0]} ${lvName(n)}）${S[n] ? ' ' + '⭐'.repeat(S[n]) : ''}`; }, short: n => `${n}${MARK[LEVELS[n - 1].t]}${stars()[n] ? '✓' : ''}` },
+  keys: '點空格再點圖案，或把圖案拖進去　電腦：<kbd>←</kbd><kbd>↑</kbd><kbd>→</kbd><kbd>↓</kbd> 選格子、<kbd>1</kbd>～<kbd>6</kbd> 放圖案、<kbd>Enter</kbd> 點一下（換位子、淘氣鬼、禮物）、<kbd>H</kbd> 提示',
+  playing: () => state === 'play' || state === 'stepwin',
+  start: (m, lv) => startLevel(lv),
+};
+function menu() { state = 'menu'; MG.choose(MENU); }
 // a sample board behind the start panel
 { const lv0 = Math.min(MG.store.get('sudoku.pickLevel', 1), LEVELS.length); L = LEVELS[lv0 - 1]; level = lv0; steps = stepsOf(L); stepI = steps.findIndex(s => s.kind === 'board'); B = steps[stepI]; SC = SCENE[B.sc]; P = makePuzzle(B); P._st = B; peers = peersOf(P.cells, P.groups); cur = P.given.slice(); pop = cur.map(() => 0); shake = cur.map(() => 0); wave = cur.map(() => 0); flip = cur.map(() => 0); P.unwrapT = cur.map(() => 0); palPop = Array(P.n + 1).fill(0); layout(); spawnCritters(); }
 menu();
@@ -1678,16 +2034,16 @@ window.SDKT = {
   get state() { return state; }, get level() { return level; }, levels: LEVELS.length, LEVELS,
   start: lv => startLevel(lv), menu: () => menu(),
   step: () => ({ i: stepI, n: steps.length, kind: B.kind, t: B.t, set: B.set, sc: B.sc }),
-  puzzle: () => P && P.t !== 'quiz' && { n: P.n, rows: P.rows, cols: P.cols, t: P.t, set: P.set, given: P.given.slice(), sol: P.sol.slice(), groups: P.groups.map(g => g.slice()), rooms: P.rooms.map(g => g.slice()), queue: P.queue ? P.queue.slice() : null, imp: P.imp ? [...P.imp] : null, spot: spotCell(), order: P.qCells ? P.qCells.slice() : null, wrapped: P.wrapped ? [...P.wrapped] : null, bonus: P.bonus },
+  puzzle: () => P && P.t !== 'quiz' && { n: P.n, rows: P.rows, cols: P.cols, t: P.t, set: P.set, given: P.given.slice(), sol: P.sol.slice(), groups: P.groups.map(g => g.slice()), rooms: P.rooms.map(g => g.slice()), queue: P.queue ? P.queue.slice() : null, imp: P.imp ? [...P.imp] : null, spot: spotCell(), order: P.qCells ? P.qCells.slice() : null, wrapped: P.wrapped ? [...P.wrapped] : null, bonus: P.bonus, shown: P.shown ? P.shown.slice() : null, pairs: P.pairs ? P.pairs.map(q => q.slice()) : null },
   quiz: () => Q && { kind: Q.kind, ans: Q.ans, round: Q.round, rounds: Q.rounds, items: Q.items.slice(), shelf: Q.shelf ? Q.shelf.slice() : null },
   quizAt(i) { const r = quizRects().items[i]; return this.toClient(r.x, r.y); }, answer: i => answerQuiz(i),
   cur: () => cur.slice(), get sel() { return sel; }, get brush() { return brush; }, get hints() { return hints; }, get oops() { return oops; }, bad: () => [...badSet()],
   countSolutions: () => countSolutions(P.n, P.given, P.groups, 3),
   solveCheck: (lv, tries = 5) => { const out = []; for (const S of stepsOf(LEVELS[lv - 1]).filter(s => s.kind === 'board')) for (let k = 0; k < tries; k++) { const q = makePuzzle(S); const ok = q.sol.every((v, i) => q.given[i] < 0 || q.given[i] === v) && q.groups.every(g => new Set(g.map(i => q.sol[i])).size === g.length); let qok = true; if (q.qCells) { qok = q.qCells.length === q.given.filter(v => v < 0).length && new Set(q.qCells).size === q.qCells.length && q.qCells.every(i => q.given[i] < 0); } const shown = q.given.slice(); if (q.imp0) for (const [i, k] of q.imp0) shown[i] = k; out.push({ t: S.t, n: q.n, given: q.given.slice(), shown, sol: q.sol.slice(), groups: q.groups.map(g => g.slice()), m: S.m | 0, fix: q.imp0 ? fixCount(q.n, shown, q.groups, S.m) : null, order: q.qCells ? q.qCells.slice() : null, unique: countSolutions(q.n, q.given, q.groups, 3), ok: ok && qok, blanks: q.given.filter(v => v < 0).length }); } return out; },
-  skip() { if (state === 'stepwin') nextStep(); }, tapCell: i => tapCell(i), fixCount: (sh, g, m) => fixCount(P.n, sh, g, m),
+  skip() { if (state === 'stepwin') nextStep(); }, trySwap: (a, b) => trySwap(a, b), get swapPick() { return swapPick; }, swapLeft: () => swapLeft(), swapCount: (sh, m) => swapCount(P.n, sh, P.groups, m), get anim() { return swapAnim.length; }, tapCell: i => tapCell(i), fixCount: (sh, g, m) => fixCount(P.n, sh, g, m),
   place: (i, k) => place(i, k), seat: i => seat(i), hint: () => hint(), unwrap: i => unwrap(i), findFriend: () => findFriend(),
   peekAt() { if (!peek || peek.found) return null; return this.toClient(peek.x, peek.y + peek.r * 0.95 - peek.r * 1.25); }, get peekH() { return peekH(); },
-  win() { if (Q) { answerQuiz(Q.ans); return; } if (P.t === 'queue') { while (P.queue.length && state === 'play') { const k = P.queue[0], i = P.qCells.find(j => cur[j] < 0 && P.sol[j] === k); seat(i); } return; } if (P.imp) [...P.imp].forEach(i => catchImp(i, true)); if (P.t === 'spot') { while (state === 'play' && spotCell() >= 0) place(spotCell(), P.sol[spotCell()]); return; } for (let i = 0; i < P.cells; i++) if (P.given[i] < 0 && cur[i] !== P.sol[i]) place(i, P.sol[i]); },
+  win() { if (Q) { answerQuiz(Q.ans); return; } if (P.t === 'swap') { for (const [a, b] of P.pairs) if (state === 'play' && cur[a] !== P.sol[a]) trySwap(a, b, true); return; } if (P.t === 'queue') { while (P.queue.length && state === 'play') { const k = P.queue[0], i = P.qCells.find(j => cur[j] < 0 && P.sol[j] === k); seat(i); } return; } if (P.imp) [...P.imp].forEach(i => catchImp(i, true)); if (P.t === 'spot') { while (state === 'play' && spotCell() >= 0) place(spotCell(), P.sol[spotCell()]); return; } for (let i = 0; i < P.cells; i++) if (P.given[i] < 0 && cur[i] !== P.sol[i]) place(i, P.sol[i]); },
   toClient(lx, ly) { const rc = cv.getBoundingClientRect(), B0 = 3; return { x: rc.left + B0 + lx * (rc.width - 2 * B0) / cv.lw, y: rc.top + B0 + ly * (rc.height - 2 * B0) / cv.lh }; },
   cellAt(i) { const q = cellXY(i); return this.toClient(q.x + q.s / 2, q.y + q.s / 2); }, palAt(k) { const s = P.t === 'queue' ? G.pal[0] : G.pal.find(p => p.k === k); return this.toClient(s.x, s.y); },
   btnAt(id) { const b = G.btns.find(b => b.id === id); return this.toClient(b.x + b.w / 2, b.y + b.h / 2); }, layout: () => JSON.parse(JSON.stringify(G)),
@@ -1705,9 +2061,11 @@ MG.loop(dt => {
   qShake = Math.max(0, qShake - dt); spotShake = Math.max(0, spotShake - dt); idleT += dt;
   if (P && P.t === 'spot' && state === 'play') { sel = spotCell(); brush = null; }
   if (P && P.imp && P.imp.size && !P.imp.has(impCue)) impCue = [...P.imp][0];
+  for (const w of swapAnim) w.t += dt; if (swapAnim.length) swapAnim = swapAnim.filter(w => w.t < 0.42);
+  if (P && P.t === 'swap' && (swapCue < 0 || cur[swapCue] === P.sol[swapCue])) swapCue = cur.findIndex((v, i) => v !== P.sol[i]);
   for (const f of flyers) { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 900 * dt; f.life -= dt; } if (flyers.length) flyers = flyers.filter(f => f.life > 0);
   if (winFx) winFx.t += dt;
-  if (peek) { if (!peek.found) peek.t += dt; else peek.jt += dt; }
+  if (peek) { if (!peek.found) { if (!MG.panelOpen()) peek.t += dt; } else peek.jt += dt; }   // 說明視窗開著時，躲貓貓的朋友先不出來
   if (Q) { for (let i = 0; i < Q.shake.length; i++) { Q.shake[i] = Math.max(0, Q.shake[i] - dt); Q.pop[i] = Math.max(0, Q.pop[i] - dt * 2.5); } Q.glow = Math.max(0, Q.glow - dt); if (Q.doneT > 0) { Q.doneT -= dt; if (Q.doneT <= 0 && state === 'play') quizNext(); } }
   heroBounce = Math.max(0, heroBounce - dt * 1.6); if (heroT > 0) { heroT -= dt; if (heroT <= 0) heroMood = 'happy'; }
   if (state === 'stepwin') { winT += dt; if (winT > 2.1 && !MG.panelOpen()) nextStep(); }

@@ -69,6 +69,7 @@ function buildBg(th) {
   const r = rng(th.id.length * 97 + 7);
   if (th.id === 'volcano') bgVolcano(g, CW, hy, r);
   else if (th.id === 'sky') bgSky(g, CW, hy, r);
+  else if (th.id === 'sea') bgSea(g, CW, hy, r);
   else if (th.id === 'night') {
     for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(255,255,255,${0.3 + r() * 0.7})`; g.fillRect(r() * CW, r() * hy * 0.8, 1.5 * R.dpr, 1.5 * R.dpr); }
     g.fillStyle = radial(g, CW * 0.78, hy * 0.3, hy * 0.18, '#fff8e0', '#e8d8a0', 0, 0); ell(g, CW * 0.78, hy * 0.3, hy * 0.12, hy * 0.12); g.fill();
@@ -199,7 +200,7 @@ function drawGround(g, th, dist) {
     g.fillRect(0, b.y, R.W, a.y - b.y + 1);
   }
   const GT = groundTex();
-  texBands(g, zNear, Math.min(zFar, 70), dist, GT.grass, null, null, 1);
+  texBands(g, zNear, Math.min(zFar, 70), dist, th.wet ? GT.road : GT.grass, null, null, 1);
   // 路面
   const nl = P(-ROAD, zNear, 0), nr = P(ROAD, zNear, 0), fl = P(-ROAD, zFar, 0), fr = P(ROAD, zFar, 0);
   g.fillStyle = th.road[0]; quad(g, nl, nr, fr, fl);
@@ -368,7 +369,7 @@ function drawBoss(g, b, t) {
     const set = b.phase > 1 ? BK.r : BK.n;
     F = set[b.dead ? 0 : raise ? 4 : b.atk > 0 ? (ap > 0.7 ? 5 : 6) : (Math.floor(Math.abs(b.ph) * 4 / Math.PI) & 3)];
   }
-  const BW = F ? Math.ceil(F.wh * u * F.width / F.height) : Math.ceil(6.4 * u), BH = F ? Math.ceil(F.wh * u) : Math.ceil(6.2 * u);
+  const BW = F ? Math.ceil(F.wh * u * F.width / F.height) : Math.ceil((b.k === 'kraken' ? 6.8 : 6.4) * u), BH = F ? Math.ceil(F.wh * u) : Math.ceil(6.2 * u);
   if (BW < 4 || BH < 4) return;
   if (!R.bossCv) { R.bossCv = mkCanvas(8, 8); R.bossSil = mkCanvas(8, 8); }
   const C = R.bossCv, S = R.bossSil;
@@ -718,12 +719,14 @@ function drawEnemy(g, o) {
   const fi = Math.floor(o.ph / (Math.PI / 2)) & 3;
   const spr = o.hit > 0 ? A.fl[fi] : A.fr[fi];
   const p0 = P(o.x, o.z, 0), p = o.fly ? P(o.x, o.z, 0.9 + 0.15 * Math.sin(o.ph * 0.5)) : p0;
-  const h = spr.wh ? spr.wh * o.h / ENEMIES[o.art || o.k].h * p.s : o.h * 1.12 * p.s, w = h * spr.width / spr.height;
+  const h = spr.wh ? spr.wh * o.h / ENEMIES[o.art || o.k].h * p.s : o.h * 1.12 * p.s, w0 = h * spr.width / spr.height;
+  const w = w0 * (o.pop > 0 ? 1 + 0.35 * Math.sin(o.pop * 3.1) : o.wh > 0 ? 0.35 + 0.65 * Math.abs(Math.cos(G.t * 7 + o.id)) : 1);   // 河豚鼓起來、被漩渦捲著轉
   if (p.y - h > R.H + 50 || p.x + w < 0 || p.x - w > R.W) return;
   drawShadow(g, p0.x, p0.y, o.r * 2.4 * p0.s * (o.fly ? 0.7 : 1));
   if (o.k === 'healer' && o.atk > 0) { g.globalCompositeOperation = 'lighter'; const gs = h * 1.6; g.globalAlpha = o.atk / 0.4; g.drawImage(ART.glowW, p.x - gs / 2, p.y - h * 0.6 - gs / 2, gs, gs); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
   g.drawImage(spr, p.x - w / 2, p.y - h * (1 - (spr.foot || 0)), w, h);
-  if ((o.k === 'brute' || o.k === 'shield' || o.k === 'healer' || o.k === 'magma') && o.hp < o.max) {
+  if (G.trench && o.z < G.trench.z + G.trench.len + 0.4 && o.z > G.trench.z - 0.4) { const s = h * 0.62; g.drawImage(ART.bubble, p.x - s, p.y - h * 0.5 - s, s * 2, s * 2); }   // 怪物過海溝也坐小氣泡
+  if ((o.k === 'brute' || o.k === 'shield' || o.k === 'healer' || o.k === 'magma' || o.k === 'crab') && o.hp < o.max) {
     const bw = o.r * 1.7 * p.s, bh = Math.max(4, 0.13 * p.s), by = p.y - h - 0.12 * p.s;
     g.fillStyle = 'rgba(10,10,20,.7)'; rr(g, p.x - bw / 2 - 1, by - 1, bw + 2, bh + 2, bh); g.fill();
     g.fillStyle = o.hp < o.max * 0.35 ? '#ff4040' : '#ffb03a'; rr(g, p.x - bw / 2, by, bw * clamp(o.hp / o.max, 0.02, 1), bh, bh / 2); g.fill();

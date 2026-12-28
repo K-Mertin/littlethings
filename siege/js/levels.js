@@ -26,6 +26,10 @@ const THEMES = [
     sky: ['#4f9cff', '#9fd0ff', '#eaf6ff'], far: '#d6e8fb', far2: '#bcd6f4',
     side: ['#f6f9ff', '#e9f1fd'], road: ['#a08a6c', '#957f62'], kerb: ['#ffffff', '#ffc83d'], line: '#fff4c0',
     decor: ['cloudpuff', 'floatrock', 'balloon', 'cloudpuff', 'skytower', 'floatrock'], fog: 'rgba(236,246,255,', bgm: 5, airy: true },
+  { id: 'sea', name: '海底王國',
+    sky: ['#8ff0f2', '#2fa6d4', '#13609e'], far: '#1c6c9c', far2: '#124d7c',
+    side: ['#2f93a4', '#2a889b'], road: ['#4d7f9c', '#467590'], kerb: ['#ff8f86', '#fff0dc'], line: '#e6fff4',
+    decor: ['coral', 'kelp', 'coral', 'clam', 'ruin', 'kelp', 'wreck'], fog: 'rgba(24,116,170,', bgm: 6, wet: true },
 ];
 
 const STAGES = [
@@ -72,10 +76,12 @@ const BOSSES = {
   mech:     { name: '機械魔王', r: 2.2, h: 4.8 },
   dragon:   { name: '熔岩炎龍', r: 2.4, h: 4.6 },
   thunder:  { name: '雷霆巨鷹', r: 2.3, h: 4.4 },   // 萬軍守城第 24 關
+  kraken:   { name: '章魚大王', r: 2.3, h: 4.3 },   // 萬軍守城第 27 關
 };
 
 const startN = s => 6 + s * 2;
-const themeOf = s => THEMES[Math.min(THEMES.length - 1, Math.floor((s - 1) / 3))];
+const RUN_THEMES = 6;   // 下面這些跑步關卡的產生器（千軍突圍留下來的）只用前六個世界，海底只給守城關卡用
+const themeOf = s => THEMES[Math.min(RUN_THEMES - 1, Math.floor((s - 1) / 3))];
 
 // 預期的每位士兵每秒傷害（不含強化）
 function genDps(wid, lv) { const w = WEAPONS[wid]; return w.rate * w.dmg * (w.n > 1 ? w.n * 0.8 : 1) * (1 + (w.eff - 1) * 0.5) * lvMult(lv); }
@@ -361,7 +367,7 @@ function featsOf(rule) { const st = STAGES.find(x => x.rule === rule); return st
 
 function legStage(leg, seed, carry) {
   const R = rng((seed || 1) * 131 + leg * 977 + 7);
-  const theme = THEMES[leg % THEMES.length];
+  const theme = THEMES[leg % RUN_THEMES];
   const list = THEME_RULES[theme.id];
   const rule = leg === 0 ? 'crate' : list[Math.floor(R() * list.length)];
   const sv = Math.min(12, 2 + leg * 2);
@@ -372,7 +378,7 @@ function legStage(leg, seed, carry) {
 function todayKey(d) { d = d || new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
 function dailyStage(key) {
   const R = rng(key * 31 + 17);
-  const nw = key >= 20261029 ? THEMES.length : 4;   // 火山世界從 10/29 開始加入每日挑戰
+  const nw = key >= 20261029 ? RUN_THEMES : 4;   // 火山世界從 10/29 開始加入每日挑戰
   const theme = THEMES[Math.floor(R() * nw)];
   const list = THEME_RULES[theme.id];
   const rule = list[Math.floor(R() * list.length)];

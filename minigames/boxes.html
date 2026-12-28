@@ -13,7 +13,9 @@
 <script>
 'use strict';
 MG.init({ id: 'boxes', title: '推箱子', stats: ['level', 'moves'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d'), stageEl = document.getElementById('stage');
+const cv = document.getElementById('cv'), stageEl = document.getElementById('stage');
+// x：現在畫在哪張畫布上（說明圖會暫時借去畫小場景，畫完換回來）
+let x = cv.getContext('2d');
 const FONT = '"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif';
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 
@@ -24,6 +26,7 @@ const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1];
 // k key · D door · f fruit · c hidden bonus star (not needed to win) · P button · G gate (open while every button is pressed)
 // > v < ^ conveyor arrows · 1 2 3 teleport pairs · o rolling ball
 // x bomb box · X big rock (only a bomb box breaks it) · J spring pad (a box landing on it hops over the next cell) · 4 5 6 paint puddles red / yellow / blue (a box passing takes the colour)
+// = 🍪 餅乾地板：噗噗走過去、離開的那一下就碎掉，變成一個洞（之後跟地洞一樣，推一個箱子進去就變小橋）
 const ARROW = { '>': 0, 'v': 1, '<': 2, '^': 3 };
 function parseLevel(rows) {
   const H = rows.length, W = Math.max(...rows.map(r => r.length)), N = W * H;
@@ -49,7 +52,8 @@ function parseLevel(rows) {
     if (ch === '&') L.h0[1] = p;
     if (ch === '~' || ch === ':') L.ice[p] = 1;
     if (ch === ':') L.goal[p] = 0;
-    if (ch === 'O' || ch === 'W' || ch === 'X') { L.hole[p] = L.holes.length; L.holes.push(p); L.wet.push(ch === 'W' ? 1 : ch === 'X' ? 2 : 0); }
+    // wet：0 地洞 · 1 小河 · 2 大石頭 · 3 餅乾地板（一開始是地板，碎掉以後才是洞）
+    if (ch === 'O' || ch === 'W' || ch === 'X' || ch === '=') { L.hole[p] = L.holes.length; L.holes.push(p); L.wet.push(ch === 'W' ? 1 : ch === 'X' ? 2 : ch === '=' ? 3 : 0); }
     if (ch === 'D') { L.door[p] = L.doors.length; L.doors.push(p); }
     if (ch === 'k') { L.key[p] = L.keys.length; L.keys.push(p); }
     if (ch === 'f') { L.fruit[p] = L.fruits.length; L.fruits.push(p); }
@@ -72,14 +76,17 @@ function parseLevel(rows) {
   for (let p = 0; p < N; p++) if (!L.wall[p] && !seen[p]) L.out[p] = 1;
   L.kind = { color: L.bc.some(c => c > 0), ice: L.ice.some(Boolean), hole: L.wet.some(w => !w), key: L.keys.length > 0, two: L.h0.length > 1, fruit: L.fruits.length > 0,
     water: L.wet.some(w => w === 1), plate: L.plates.length > 0, arrow: L.arrow.some(a => a >= 0), port: L.ports.length > 0, ball: L.ball.some(b => b === 1),
-    bomb: L.wet.some(w => w === 2), spring: L.spring.some(Boolean), paint: L.paint.some(Boolean) };
+    bomb: L.wet.some(w => w === 2), spring: L.spring.some(Boolean), paint: L.paint.some(Boolean), crumb: L.wet.some(w => w === 3) };
   return L;
 }
-const initState = L => ({ h: L.h0.slice(), b: L.b0.slice(), c: L.bc.slice(), f: 0, k: 0, d: 0, e: 0, kh: 0 });
-const cloneS = s => ({ h: s.h.slice(), b: s.b.slice(), c: s.c.slice(), f: s.f, k: s.k, d: s.d, e: s.e, kh: s.kh });
+// q：哪幾塊餅乾地板已經碎了（跟 f 一樣用地洞的編號當位元）
+const initState = L => ({ h: L.h0.slice(), b: L.b0.slice(), c: L.bc.slice(), f: 0, k: 0, d: 0, e: 0, kh: 0, q: 0 });
+const cloneS = s => ({ h: s.h.slice(), b: s.b.slice(), c: s.c.slice(), f: s.f, k: s.k, d: s.d, e: s.e, kh: s.kh, q: s.q | 0 });
 function stepCell(L, p, d) { const x = p % L.W + DX[d], y = ((p / L.W) | 0) + DY[d]; return x < 0 || y < 0 || x >= L.W || y >= L.H ? -1 : y * L.W + x; }
 const boxAt = (s, p) => s.b.indexOf(p);
-const holeOpen = (L, s, p) => L.hole[p] >= 0 && !(s.f >> L.hole[p] & 1);
+// 一個打開的洞：還沒被箱子填起來；餅乾地板要先碎掉才算洞
+const holeOpen = (L, s, p) => L.hole[p] >= 0 && !(s.f >> L.hole[p] & 1) && (L.wet[L.hole[p]] !== 3 || (s.q >> L.hole[p] & 1) === 1);
+const crumbWhole = (L, s, p) => L.hole[p] >= 0 && L.wet[L.hole[p]] === 3 && !(s.q >> L.hole[p] & 1);
 const doorShut = (L, s, p) => L.door[p] >= 0 && !(s.d >> L.door[p] & 1);
 // the gates are open while every button has a box or a hero standing on it
 function gateOpen(L, s) { for (const p of L.plates) if (!s.b.includes(p) && !s.h.includes(p)) return false; return true; }
@@ -117,11 +124,11 @@ function travel(L, ns, bi, b, d, ev) {
 function move(L, s, hi, d) {
   const p = s.h[hi], n = stepCell(L, p, d);
   if (n < 0 || L.wall[n] || L.out[n]) return { fail: 'wall' };
-  if (holeOpen(L, s, n)) return { fail: ['hole', 'water', 'rock'][L.wet[L.hole[n]]] };
+  if (holeOpen(L, s, n)) return { fail: ['hole', 'water', 'rock', 'hole'][L.wet[L.hole[n]]] };
   if (s.h.includes(n)) return { fail: 'hero' };
   const bi = boxAt(s, n);
   if (bi < 0 && gateShut(L, s, n)) return { fail: 'gate' };
-  const ns = cloneS(s), ev = { s: ns, push: -1, path: null, tj: -1, fill: -1, key: false, door: false, fruit: false, tele: null };
+  const ns = cloneS(s), ev = { s: ns, push: -1, path: null, tj: -1, fill: -1, key: false, door: false, fruit: false, tele: null, crumb: -1 };
   if (doorShut(L, s, n)) { if (!s.kh) return { fail: 'door' }; ns.kh--; ns.d |= 1 << L.door[n]; ev.door = true; }
   if (bi >= 0) {
     const b = stepCell(L, n, d);
@@ -130,6 +137,8 @@ function move(L, s, hi, d) {
     ev.push = bi;
   }
   ns.h[hi] = n;
+  // 🍪 噗噗離開的餅乾地板碎掉（上面停著箱子就不會碎）
+  if (crumbWhole(L, ns, p) && !ns.b.includes(p)) { ns.q |= 1 << L.hole[p]; ev.crumb = p; }
   const q = L.portTo[n];
   if (q >= 0 && !ns.h.includes(q) && !ns.b.includes(q)) { ns.h[hi] = q; ev.tele = [n, q]; }
   const m = ns.h[hi];
@@ -142,7 +151,7 @@ function isWon(L, s) { return L.goals.every(g => goalOK(L, s, g)) && s.e === (1 
 function stateKey(L, s) {
   // heroes, then every box as kind·256 + cell (sorted: two boxes of one kind are the same), then the small masks
   const b = s.b.map((p, i) => (s.c[i] + 4 * L.ball[i]) * 256 + p + 1).sort((a, c) => a - c);
-  return String.fromCharCode(...s.h, 0, ...b, 0, s.f, s.k, s.d, s.e, s.kh);
+  return String.fromCharCode(...s.h, 0, ...b, 0, s.f, s.k, s.d, s.e, s.kh, s.q | 0);
 }
 // breadth-first search over every move → the shortest list of [hero, dir] that wins (null = no way; .full tells if the search finished)
 function solve(L, s0, limit = 400000) {
@@ -536,7 +545,66 @@ const LEVELS = [
     '#   #  1  #',
     '# 1 # Y   #',
     '###########'] },
+  // ↓ 第 47 關起：🍪 餅乾地板（題目由解題器挑過：每一題都解得開，最少步數的解法一定要推箱子填餅乾洞）
+  { th: 5, nm: '餅乾小路', min: 18, m: [
+    '##########',
+    '# c #    #',
+    '#   # $  #',
+    '# .@=$   #',
+    '#   #    #',
+    '##########'] },
+  { th: 0, nm: '兩扇餅乾門', min: 29, m: [
+    '############',
+    '#  @#..#   #',
+    '#   = $# $ #',
+    '#   # $=   #',
+    '#c  #  #   #',
+    '############'] },
+  { th: 5, nm: '兩塊餅乾', min: 30, m: [
+    '##########',
+    '#   #    #',
+    '# .$== $ #',
+    '# @ # $c #',
+    '#   #    #',
+    '##########'] },
+  { th: 3, nm: '餅乾和地洞', min: 26, m: [
+    '###########',
+    '#.   #    #',
+    '#    = $O #',
+    '# c @# $$ #',
+    '#    #    #',
+    '###########'] },
+  { th: 4, nm: '餅乾和鑰匙', min: 28, m: [
+    '###########',
+    '#  @#  #c #',
+    '#   =  D  #',
+    '#  $#$ #k #',
+    '#.  #  #  #',
+    '###########'] },
+  { th: 2, nm: '冰上餅乾', min: 25, m: [
+    '###########',
+    '#    #    #',
+    '#  ~~=~~$ #',
+    '# . @#  $ #',
+    '#    #c$  #',
+    '###########'] },
+  { th: 1, nm: '餅乾那邊的水果', min: 28, m: [
+    '##########',
+    '# c #  f #',
+    '#  $=    #',
+    '#.  #  $ #',
+    '#@  # f  #',
+    '##########'] },
+  { th: 5, nm: '餅乾大魔王', min: 41, m: [
+    '############',
+    '#    #  c  #',
+    '# $  =  #  #',
+    '# $  # $G .#',
+    '#  @ # P#  #',
+    '############'] },
 ];
+
+const OLD_LEVELS = 46;   // 第 47 關起是 🍪 餅乾地板的新關卡（還沒玩過的有 🆕 小紅點）
 
 // ---------- 🔀 換一題 variants, one list per level (same order as LEVELS): same things to do and about as hard; min = fewest moves (checked by the solver in the tests) ----------
 const VARS = [
@@ -816,6 +884,46 @@ const VARS = [
     { min: 44, m: ['###########', '#@  # R c #', '#   #x4 $ #', '#   X     #', '#   # 5   #', '#  $##J####', '#   #  1  #', '# 1 # Y   #', '###########'] },
     { min: 44, m: ['###########', '#@  #   c #', '# x # 4   #', '#  $X  R  #', '# $ # 5   #', '#   ##J####', '#   #  1  #', '# 1 # Y   #', '###########'] },
   ],
+  [ // 47
+    { min: 18, m: ['##########', '#   #    #', '#   #$ c #', '#  .= $  #', '#  @#    #', '##########'] },
+    { min: 19, m: ['##########', '#  @# c  #', '#   #$   #', '#  .=$   #', '#   #    #', '##########'] },
+    { min: 22, m: ['##########', '#   #    #', '#  $# $c #', '# .@=    #', '#   #    #', '##########'] },
+  ],
+  [ // 48
+    { min: 30, m: ['############', '#   # .#   #', '#  $=  #$$ #', '#   #. =   #', '# @ #  #  c#', '############'] },
+    { min: 32, m: ['############', '#. @#c #   #', '# $ =. #$  #', '#   #  =$  #', '#   #  #   #', '############'] },
+    { min: 33, m: ['############', '#   #. #   #', '#.$ = $#   #', '#@  #  =$  #', '#   #  # c #', '############'] },
+  ],
+  [ // 49
+    { min: 30, m: ['##########', '#   #  c #', '# . ==$  #', '#   # $$ #', '#  @#    #', '##########'] },
+    { min: 30, m: ['##########', '#  @#    #', '#   ==$  #', '# . #$ $ #', '# c #    #', '##########'] },
+    { min: 30, m: ['##########', '#@  #    #', '#  .== $ #', '#   #$$  #', '#   #  c #', '##########'] },
+  ],
+  [ // 50
+    { min: 27, m: ['###########', '#    #    #', '# @ $=  O #', '#   c# $$ #', '# .  #    #', '###########'] },
+    { min: 27, m: ['###########', '#    #  c #', '# @ $=  O #', '#  . #$$  #', '#    #    #', '###########'] },
+    { min: 25, m: ['###########', '# . @#    #', '#    = $O #', '#    # $$ #', '#   c#    #', '###########'] },
+  ],
+  [ // 51
+    { min: 29, m: ['###########', '#c  #  #  #', '#@ .=  D  #', '#  k#$ #$ #', '#   #  #  #', '###########'] },
+    { min: 31, m: ['###########', '#c  # .#  #', '# $$=k D  #', '# @ #  #  #', '#   #  #  #', '###########'] },
+    { min: 34, m: ['###########', '#@  #  #  #', '#  $=k D  #', '# . #c #$ #', '#   #  #  #', '###########'] },
+  ],
+  [ // 52
+    { min: 25, m: ['###########', '#    #  c$#', '#. ~~=~~$ #', '#   @# $  #', '#    #    #', '###########'] },
+    { min: 28, m: ['###########', '#    #    #', '# .~~=~~  #', '#    # $$ #', '#@$  #c   #', '###########'] },
+    { min: 28, m: ['###########', '# @  #    #', '#  ~~=~~$c#', '#.   #  $ #', '#  $ #    #', '###########'] },
+  ],
+  [ // 53
+    { min: 28, m: ['##########', '#. c#  f #', '#   =    #', '#  $# $  #', '#@  # f  #', '##########'] },
+    { min: 28, m: ['##########', '# . #  f #', '#c@ =    #', '#  $# $  #', '#   # f  #', '##########'] },
+    { min: 28, m: ['##########', '#   #  f #', '# c@=    #', '#  $# $  #', '# . # f  #', '##########'] },
+  ],
+  [ // 54
+    { min: 41, m: ['############', '#.   #    c#', '#   $=  #$ #', '#@   #  GP #', '# $  #  #  #', '############'] },
+    { min: 41, m: ['############', '#.   #     #', '# @c$=  #P #', '#    # $G$ #', '#    #  #  #', '############'] },
+    { min: 38, m: ['############', '#  . #  $ P#', '#@  $=  #  #', '#    #  G$ #', '#    # c#  #', '############'] },
+  ],
 ];
 
 const THEMES = [
@@ -856,6 +964,7 @@ const KINDS = [
   ['spring', '🦘', '彈簧墊', '箱子推上綠色的彈簧墊，就會<b>咚～跳過一格</b>！可以跳過矮牆、小河和別的箱子。噗噗自己走上去不會跳喔。'],
   ['paint', '🖌️', '油漆', '箱子<b>推過油漆</b>，就會變成油漆的顏色！想一想：要先塗成什麼顏色，才能配上一樣顏色的星星？'],
   ['ball', '⚽', '滾滾球', '球輕輕一推就會<b>一直滾</b>，撞到東西才停下來。想一想，要先在哪裡擋住它？'],
+  ['crumb', '🍪', '餅乾地板', '餅乾地板<b>走過一次就會碎掉</b>，變成一個洞！想再走回來，就推一個箱子<b>進洞裡當小橋</b>。先想好要怎麼走喔。'],
 ];
 const PL = LEVELS.map(lv => parseLevel(lv.m));
 // the same level turned on its side (x ↔ y), so a wide room can fill a tall phone screen and the other way round.
@@ -878,7 +987,7 @@ const PV = PUZ.map((a, i) => a.map((_, v) => v ? null : { P: PL[i], T: PLT[i] })
 function puzzle(n, v) { if (!PV[n - 1][v]) { const P = parseLevel(PUZ[n - 1][v].m); PV[n - 1][v] = { P, T: transposeL(P) }; } return PV[n - 1][v]; }
 const varCount = n => PUZ[n - 1].length;
 const varOf = n => { const v = MG.store.get('boxes.var', {})[n] | 0; return v >= 0 && v < varCount(n) ? v : 0; };
-const mapS = (F, s) => ({ h: s.h.map(p => mapP(F, p)), b: s.b.map(p => mapP(F, p)), c: s.c, f: s.f, k: s.k, d: s.d, e: s.e, kh: s.kh });
+const mapS = (F, s) => ({ h: s.h.map(p => mapP(F, p)), b: s.b.map(p => mapP(F, p)), c: s.c, f: s.f, k: s.k, d: s.d, e: s.e, kh: s.kh, q: s.q | 0 });
 const kindsOf = n => KINDS.filter(k => PL[n - 1].kind[k[0]]);
 const markOf = n => { const k = kindsOf(n); return k.length ? k[k.length - 1][1] : ''; };
 const COLS = [null, { a: '#ff8a8a', b: '#f04d55', d: '#a8222c', l: '#ffd3d3' }, { a: '#ffe27a', b: '#ffc21a', d: '#a87400', l: '#fff3c2' }, { a: '#8cc8ff', b: '#3d8bf0', d: '#1d4f9e', l: '#d6ebff' }];
@@ -889,6 +998,9 @@ let W = 400, H = 600, land = false, U = 1, cs = 40, ox = 0, oy = 0, btns = [], p
 let anim = null, queue = [], walk = [], bump = null, floats = [], hint = null, plan = null, stuckT = 0, winT = 0, pressed = null, pressT = 0, repeat = null;
 let face = [0, 0], squashT = [0, 0], happyT = [], sparkT = 0, hintCount = 0;
 let bonusGot = new Set(), friends = [], decor = [], critters = [], ambient = [], flyby = null, halfDone = false, gateT = 0;
+// runId：每開始一關／重來／復原就換一個號碼，晚一點才出現的「Thanks!」、灰塵、飛過去的小鳥就不會跑到新的一局裡
+let runId = 0;
+let crumbT = new Map();   // 🍪 哪一塊餅乾什麼時候碎的（畫碎掉的動畫用）
 const bonusMap = () => MG.store.get('boxes.bonus', {});
 const stars = () => MG.store.get('boxes.stars', {});
 
@@ -916,7 +1028,14 @@ function layout() {
     btns.push({ id: 'hint', label: '💡 提示', x: px, y: by + bh + g, w: bw, h: bh });
     if (two) btns.push({ id: 'swap', label: '👥 換人', x: px + bw + g, y: by + bh + g, w: bw, h: bh }, { id: 'var', label: '🔀 換一題', x: px, y: by + 2 * (bh + g), w: pw, h: bh });
     else btns.push({ id: 'var', label: '🔀 換一題', x: px + bw + g, y: by + bh + g, w: bw, h: bh });
-    const top = by + (two ? 3 : 2) * bh + (two ? 2 : 1) * g + 14, avail = panelR.y + panelR.h - top - 10, ps = Math.round(Math.min(s, (avail - 8) / 3));
+    let top = by + (two ? 3 : 2) * bh + (two ? 2 : 1) * g + 14, avail = panelR.y + panelR.h - top - 10, ps = Math.round(Math.min(s, (avail - 8) / 3));
+    if (ps < 44) {
+      // 矮矮的橫拿手機：方向鍵原本只剩 20px 左右按不到 → 關卡資訊改成一條細細的、按鈕矮一點排兩排，方向鍵才夠大
+      const g2 = 6, bh2 = 42, ih = 40; info = { x: px, y: panelR.y + 8, w: pw, h: ih, strip: true }; btns = [];
+      const ids = two ? [['undo', 'reset', 'hint'], ['swap', 'var']] : [['undo', 'reset'], ['hint', 'var']], LB = { undo: '↩️ 復原', reset: '🔄 重來', hint: '💡 提示', swap: '👥 換人', var: '🔀 換一題' };
+      ids.forEach((row, r) => { const w2 = (pw - g2 * (row.length - 1)) / row.length; row.forEach((id, i) => btns.push({ id, label: LB[id], x: px + i * (w2 + g2), y: info.y + ih + g2 + r * (bh2 + g2), w: w2, h: bh2 })); });
+      top = info.y + ih + g2 + 2 * (bh2 + g2) + 4; avail = panelR.y + panelR.h - top - 6; ps = Math.round(Math.min(s, (avail - 8) / 3));
+    }
     mkPad(panelR.x + PW / 2, top + avail / 2, ps);
     A = { x: 10, y: 10, w: panelR.x - 18, h: H - 20 };
   } else {
@@ -950,6 +1069,7 @@ function layout() {
 }
 function turnTo(N) {
   if (anim) finishAnim();
+  crumbT = new Map();
   const F = L; L = N; queue = []; walk = []; hint = null; plan = null; bump = null; bumpBox = null;
   if (S.h.length && F.N === N.N) { S = mapS(F, S); hist = hist.map(h => ({ ...h, s: mapS(F, h.s) })); }
 }
@@ -964,14 +1084,17 @@ const TH = () => THEMES[LEVELS[level - 1].th];
 
 // ---------- flow ----------
 function startLevel(n, v) {
-  level = n; vari = v == null ? varOf(n) : Math.max(0, Math.min(varCount(n) - 1, v)); L = puzzle(n, vari).P; S = initState(L); act = 0; moves = 0; hist = []; anim = null; queue = []; walk = []; bump = null; floats = []; hint = null; plan = null; stuckT = 0; winT = 0; hintCount = 0;
-  happyT = L.b0.map(() => 0); face = [0, 0]; squashT = [0, 0]; bonusGot = new Set(); flyby = null; halfDone = false; ambient = [];
+  runId++; level = n; vari = v == null ? varOf(n) : Math.max(0, Math.min(varCount(n) - 1, v)); L = puzzle(n, vari).P; S = initState(L); act = 0; moves = 0; hist = []; anim = null; queue = []; walk = []; bump = null; floats = []; hint = null; plan = null; stuckT = 0; winT = 0; hintCount = 0;
+  happyT = L.b0.map(() => 0); face = [0, 0]; squashT = [0, 0]; bonusGot = new Set(); flyby = null; halfDone = false; ambient = []; crumbT = new Map();
   state = 'play'; MG.hide(); MG.fx.clear(); layout(); hud();
-  if (!(info && info.strip && L.kind.two)) MG.toast(`第 ${n} 關${vari ? `（第 ${vari + 1} 題）` : ''}　Go! 🚀 ${markOf(n) || TH().ic}`, 1800);
+  MG.stamp('boxes', 'L' + n);   // 🎟️ 不管從哪裡開始（選關、下一關、再玩一次）都蓋章，🆕 小紅點才會消失
   const fresh = kindsOf(n).filter(k => !MG.store.get('boxes.seen.' + k[0], false));
+  // 「Go!」小提示：有新玩法說明視窗的時候不出現（不然會蓋住說明的標題）
+  if (!fresh.length && !(info && info.strip && L.kind.two)) MG.toast(`第 ${n} 關${vari ? `（第 ${vari + 1} 題）` : ''}　Go! 🚀 ${markOf(n) || TH().ic}`, 1800);
   if (fresh.length) {
     fresh.forEach(k => MG.store.set('boxes.seen.' + k[0], true));
-    MG.panel({ title: fresh.map(k => `${k[1]} ${k[2]}`).join('＋'), html: fresh.map(k => `<p>${k[3]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
+    const pic = fresh.slice().reverse().find(k => KIND_HOW[k[0]]);   // 一次有好幾種新玩法時，畫這一關最新的那一種（和關卡上的小圖示一樣）
+    MG.panel({ title: fresh.map(k => `${k[1]} ${k[2]}`).join('＋'), html: fresh.map(k => `<p>${k[3]}</p>`).join(''), how: pic ? { panels: KIND_HOW[pic[0]], label: pic[2] + '的圖解' } : null, buttons: [{ label: '開始', on: () => MG.hide() }] });
   }
 }
 // 🔀 換一題: the next puzzle of this level (round and round), remembered for next time
@@ -988,20 +1111,31 @@ const filled = () => L.goals.filter(g => goalOK(L, S, g)).length;
 const eaten = () => { let n = 0; for (let i = 0; i < L.fruits.length; i++) if (S.e >> i & 1) n++; return n; };
 function snapshot() { return { s: cloneS(S), moves, act }; }
 function undo() {
-  finishAnim(); queue = []; walk = [];
+  finishAnim(); queue = []; walk = []; runId++;
   const h = hist.pop(); if (!h) { MG.sfx('miss'); say(heroXY(act), '⏮️', '#8a7a62'); return; }
   S = h.s; moves = h.moves; act = h.act; hint = null; stuckT = 0; hud(); MG.sfx('place'); MG.sfx('whoosh');
 }
 function restart() {
   finishAnim(); queue = []; walk = [];
   if (moves === 0 && !hist.length) { MG.sfx('miss'); return; }
-  hist.push(snapshot()); S = initState(L); act = 0; moves = 0; hint = null; stuckT = 0; hud(); MG.sfx('whoosh'); MG.toast('Again! 🔄');
+  runId++; hist.push(snapshot()); S = initState(L); act = 0; moves = 0; hint = null; stuckT = 0; hud(); MG.sfx('whoosh'); MG.toast('Again! 🔄');
 }
 function swapHero(i) {
   if (!L.kind.two) return;
   const n = i == null ? 1 - act : i; if (n === act) return;
   finishAnim(); queue = []; walk = []; act = n; squashT[n] = 0.3; MG.sfx('jump'); MG.sfx('pop');
   say(heroXY(n), n ? '💗' : '💚', n ? '#e0508a' : '#2f9a48');
+}
+// 一步的動畫（遊戲裡和說明圖共用）：噗噗走一格；推箱子時箱子一段一段走（推、滑、輸送帶、傳送、彈跳、掉進洞）
+function animFor(Lx, r, hi, d, old) {
+  const a = { hi, d, from: old.h[hi], to: r.s.h[hi], t: 0, dur: r.tele ? 0.36 : 0.15, ev: r, old, tele: r.tele };
+  if (r.push >= 0) {
+    // every leg of the box's trip: the push, then slides / belt rides (quick), a teleport jump (a bit longer)
+    const path = [old.b[r.push], ...r.path], segs = path.slice(1).map((c, i) => i === 0 ? 0.17 : r.tj === i + 1 ? 0.28 : r.hops && r.hops.includes(i + 1) ? 0.34 : 0.085);
+    a.box = { bi: r.push, path, segs, tj: r.tj, hops: r.hops || null, fell: r.s.b[r.push] < 0, hole: r.fill >= 0 ? Lx.holes[r.fill] : -1 };
+    a.dur = Math.max(a.dur, 0.17); a.boxDur = segs.reduce((q, w) => q + w, 0) + (a.box.fell ? 0.12 : 0);
+  }
+  return a;
 }
 // one step for the active hero (or queue it while something is still moving)
 function tryMove(d, hi = act) {
@@ -1012,20 +1146,23 @@ function tryMove(d, hi = act) {
   if (r.fail) { walk = []; queue = []; failBump(hi, d, r.fail); return false; }
   hist.push(snapshot()); if (hist.length > 3000) hist.shift();
   const from = S.h[hi], old = S, g0 = L.plates.length ? gateOpen(L, old) : true; S = r.s; moves++; hud(); hint = hint && hint.keep ? hint : null;
-  anim = { hi, d, from, to: S.h[hi], t: 0, dur: r.tele ? 0.36 : 0.15, ev: r, old, tele: r.tele };
+  anim = animFor(L, r, hi, d, old);
+  if (r.crumb >= 0) crumbT.set(r.crumb, t);
   if (r.push >= 0) {
-    // every leg of the box's trip: the push, then slides / belt rides (quick), a teleport jump (a bit longer)
-    const path = [old.b[r.push], ...r.path], segs = path.slice(1).map((c, i) => i === 0 ? 0.17 : r.tj === i + 1 ? 0.28 : r.hops && r.hops.includes(i + 1) ? 0.34 : 0.085);
-    anim.box = { bi: r.push, path, segs, tj: r.tj, hops: r.hops || null, fell: r.s.b[r.push] < 0, hole: r.fill >= 0 ? L.holes[r.fill] : -1 };
-    anim.dur = Math.max(anim.dur, 0.17); anim.boxDur = segs.reduce((a, b) => a + b, 0) + (anim.box.fell ? 0.12 : 0);
+    const path = anim.box.path;
     MG.sfx('place'); if (path.length > 2) MG.sfx('whoosh');
     if (L.ball[r.push] === 1) { MG.sfx('boing'); }
     if (r.hops) setTimeout(() => { MG.sfx('boing'); MG.sfx('jump'); }, 150);
     if (r.path.some(c => L.arrow[c] >= 0)) { MG.sfx('tick'); setTimeout(() => MG.sfx('tick'), 90); setTimeout(() => MG.sfx('tick'), 180); }
     if (r.tj > 0) setTimeout(() => { MG.sfx('jump'); MG.sfx('sparkle'); }, 170);
   } else MG.sfx('step');
-  puff(from, d, r.push >= 0 ? 5 : 2); if (r.push >= 0) { puff(old.b[r.push], d, 4); if (r.path.length > 1) setTimeout(() => { if (S.b[r.push] >= 0) puff(S.b[r.push], (d + 2) % 4, 5); }, anim.boxDur * 1000); }
+  puff(from, d, r.push >= 0 ? 5 : 2); if (r.push >= 0) { puff(old.b[r.push], d, 4); if (r.path.length > 1) { const rid = runId; setTimeout(() => { if (rid === runId && S.b[r.push] >= 0) puff(S.b[r.push], (d + 2) % 4, 5); }, anim.boxDur * 1000); } }
   if (r.tele) { MG.sfx('jump'); setTimeout(() => MG.sfx('sparkle'), 120); }
+  if (r.crumb >= 0) {   // 🍪 腳下的餅乾碎掉了：咔滋！
+    MG.sfx('pop'); setTimeout(() => MG.sfx('hit'), 60); const c = cellC(r.crumb);
+    MG.fx.burst(c.x, c.y, { n: 18, colors: ['#e9a94f', '#c47a2c', '#7a4320', '#ffe0a0'], shape: 'sq', speed: 150, up: 110, size: cs * 0.07, life: 0.6, grav: 260 });
+    say(c, 'Crunch! 🍪', '#a8601c');
+  }
   if (L.plates.length) { const g1 = gateOpen(L, S); if (g1 !== g0) { anim.gate = g1; gateT = 0.5; MG.sfx(g1 ? 'good' : 'flip'); } }
   if (r.door) { MG.sfx('flip'); MG.sfx('good'); say(cellC(S.h[hi]), 'Open! 🚪', '#8a5a20'); }
   return true;
@@ -1052,7 +1189,7 @@ function landed(a) {
   if (r.push >= 0) {
     const bi = r.push, p = S.b[bi];
     if (r.fill >= 0 && L.wet[r.fill] === 2) { MG.sfx('hit'); MG.sfx('whoosh'); setTimeout(() => { MG.sfx('pop'); MG.sfx('good'); }, 110); const c = cellC(L.holes[r.fill]); MG.fx.burst(c.x, c.y, { n: 26, colors: ['#9a8f84', '#c9bfb2', '#ffd23f', '#ff8a3a', '#fff'], shape: 'sq', speed: 260, up: 170, size: cs * 0.09 }); say(c, 'Boom! 💥', '#e0602a'); }
-    else if (r.fill >= 0 && L.wet[r.fill]) { MG.sfx('whoosh'); MG.sfx('boing'); setTimeout(() => MG.sfx('good'), 120); const c = cellC(L.holes[r.fill]); MG.fx.burst(c.x, c.y, { n: 22, colors: ['#5cc8ff', '#ffffff', '#2f9ad8', '#bfe9ff'], speed: 190, up: 160, size: cs * 0.07 }); say(c, 'Splash! 💦', '#2f8ad8'); }
+    else if (r.fill >= 0 && L.wet[r.fill] === 1) { MG.sfx('whoosh'); MG.sfx('boing'); setTimeout(() => MG.sfx('good'), 120); const c = cellC(L.holes[r.fill]); MG.fx.burst(c.x, c.y, { n: 22, colors: ['#5cc8ff', '#ffffff', '#2f9ad8', '#bfe9ff'], speed: 190, up: 160, size: cs * 0.07 }); say(c, 'Splash! 💦', '#2f8ad8'); }
     else if (r.fill >= 0) { MG.sfx('boing'); MG.sfx('good'); const c = cellC(L.holes[r.fill]); MG.fx.burst(c.x, c.y, { n: 16, colors: ['#c98d4c', '#ffe7a8', '#8a5a20'], shape: 'sq', speed: 160, up: 90, size: cs * 0.08 }); say(c, 'Bridge! 🌉', '#8a5a20'); }
     else if (p >= 0 && L.goal[p] >= 0) {
       if (goalOK(L, S, p)) {
@@ -1060,9 +1197,9 @@ function landed(a) {
         MG.sfx('match', n); MG.sfx('sparkle');
         MG.fx.burst(c.x, c.y - cs * 0.1, { n: 20, colors: ['#ffd23f', '#fff', '#ff9cc2', S.c[bi] ? COLS[S.c[bi]].b : '#ffb02e'], shape: 'star', speed: 200, up: 120, size: cs * 0.1 });
         const fr = friends.find(f => f.g === p);
-        if (fr) { fr.happy = 2.2; const fc = friendXY(fr); setTimeout(() => { MG.sfx('pop'); say({ x: fc.x, y: fc.y - cs * 0.2 }, 'Thanks! ' + ANIMOJI[fr.kind], '#e0508a'); MG.fx.burst(fc.x, fc.y - cs * 0.2, { n: 10, colors: ['#ff6f9a', '#ffb3cc', '#fff'], speed: 120, up: 120, size: cs * 0.07 }); }, 260); }
+        if (fr) { fr.happy = 2.2; const fc = friendXY(fr), rid = runId; setTimeout(() => { if (rid !== runId) return; MG.sfx('pop'); say({ x: fc.x, y: fc.y - cs * 0.2 }, 'Thanks! ' + ANIMOJI[fr.kind], '#e0508a'); MG.fx.burst(fc.x, fc.y - cs * 0.2, { n: 10, colors: ['#ff6f9a', '#ffb3cc', '#fff'], speed: 120, up: 120, size: cs * 0.07 }); }, 260); }
         else say(c, n === L.goals.length ? MG.WORDS.great : MG.praise(Math.min(5, n + 1)), '#ff7a00');
-        if (!halfDone && n < L.goals.length && n * 2 >= L.goals.length) { halfDone = true; setTimeout(startFlyby, 500); }
+        if (!halfDone && n < L.goals.length && n * 2 >= L.goals.length) { halfDone = true; const rid = runId; setTimeout(() => { if (rid === runId) startFlyby(); }, 500); }
       } else { MG.sfx('miss'); say(cellC(p), '🎨❓', '#7a52d0'); }
     }
     else if (a.box && a.box.tj > 0 && p >= 0) say(cellC(p), 'Zoom! 🌀', '#7a52d0');
@@ -2065,6 +2202,49 @@ function drawHole(p) {
   // rim pebbles
   x.fillStyle = '#b9a07a'; for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2 + 0.3; dot(x, c.x + Math.cos(a) * cs * 0.41, c.y + Math.sin(a) * cs * 0.37, cs * 0.045); }
 }
+// 🍪 餅乾地板：一整塊有巧克力豆的大餅乾；噗噗站上去會裂開、離開就碎掉掉進去，剩下一個洞（填了箱子就是小橋）
+function cookie(g, cx, cy, R0, seed, crack) {
+  const h = (seed * 2654435761 >>> 0) / 4294967296 * 6.28, lw = Math.max(1.4, R0 * 0.08);
+  const edge = k => R0 * (1 + 0.05 * Math.sin(k * 5 + h) + 0.03 * Math.sin(k * 9 + h * 2));
+  g.fillStyle = 'rgba(90,50,20,.28)'; g.beginPath(); g.ellipse(cx, cy + R0 * 0.16, R0 * 1.02, R0 * 0.9, 0, 0, 7); g.fill();
+  g.fillStyle = '#b8702c'; g.beginPath(); for (let k = 0; k <= 20; k++) { const a = k / 20 * Math.PI * 2, r = edge(a); g.lineTo(cx + Math.cos(a) * r, cy + R0 * 0.08 + Math.sin(a) * r * 0.9); } g.closePath(); g.fill();
+  const gr = g.createRadialGradient(cx - R0 * 0.3, cy - R0 * 0.35, R0 * 0.1, cx, cy, R0 * 1.05); gr.addColorStop(0, '#ffd58a'); gr.addColorStop(0.55, '#eaa652'); gr.addColorStop(1, '#c9822f');
+  g.fillStyle = gr; g.strokeStyle = '#8a4e1e'; g.lineWidth = lw; g.lineJoin = 'round';
+  g.beginPath(); for (let k = 0; k <= 20; k++) { const a = k / 20 * Math.PI * 2, r = edge(a); g.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.9); } g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = 'rgba(255,240,200,.55)'; g.beginPath(); g.ellipse(cx - R0 * 0.32, cy - R0 * 0.38, R0 * 0.3, R0 * 0.13, -0.5, 0, 7); g.fill();
+  // 巧克力豆
+  for (const [dx, dy, r] of [[-0.42, 0.1, 0.13], [0.1, -0.42, 0.12], [0.4, 0.12, 0.14], [-0.08, 0.42, 0.12], [0.02, 0.02, 0.1], [-0.4, -0.28, 0.08]]) {
+    g.fillStyle = '#5a2e14'; g.beginPath(); g.ellipse(cx + dx * R0, cy + dy * R0, r * R0, r * R0 * 0.8, h + dx, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.ellipse(cx + dx * R0 - r * R0 * 0.3, cy + dy * R0 - r * R0 * 0.3, r * R0 * 0.32, r * R0 * 0.2, 0, 0, 7); g.fill();
+  }
+  if (crack > 0) {   // 裂痕：站在上面時出現，提醒「離開就會碎掉喔」
+    g.strokeStyle = `rgba(90,40,10,${0.5 + 0.4 * crack})`; g.lineWidth = Math.max(1.4, R0 * 0.08); g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(cx - R0 * 0.9, cy - R0 * 0.1); g.lineTo(cx - R0 * 0.35, cy + R0 * 0.05); g.lineTo(cx - R0 * 0.1, cy - R0 * 0.3); g.lineTo(cx + R0 * 0.4, cy - R0 * 0.15); g.lineTo(cx + R0 * 0.85, cy - R0 * 0.45);
+    g.moveTo(cx - R0 * 0.1, cy - R0 * 0.3); g.lineTo(cx + R0 * 0.05, cy + R0 * 0.35); g.lineTo(cx + R0 * 0.3, cy + R0 * 0.75); g.stroke();
+  }
+}
+function drawCrumb(p) {
+  const c = cellC(p), i = L.hole[p], whole = !(S.q >> i & 1), filling = anim && anim.box && anim.box.hole === p;
+  if (whole) { const on = S.h.includes(p), wob = on ? Math.sin(t * 18) * cs * 0.008 : 0; cookie(x, c.x + wob, c.y, cs * 0.42, p, on ? 0.6 + 0.4 * Math.sin(t * 6) : 0); return; }
+  drawHole(p);
+  if ((S.f >> i & 1) && !filling) return;
+  // 洞口一圈餅乾屑
+  x.fillStyle = '#d08a3a'; for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + 0.8; dot(x, c.x + Math.cos(a) * cs * 0.4, c.y + Math.sin(a) * cs * 0.36, cs * 0.04); }
+  x.fillStyle = '#5a2e14'; for (const a of [1.9, 4.6]) dot(x, c.x + Math.cos(a) * cs * 0.38, c.y + Math.sin(a) * cs * 0.34, cs * 0.03);
+  // 剛碎掉：四塊餅乾往下掉、越來越小
+  const k = crumbT.has(p) ? (t - crumbT.get(p)) / 0.45 : 1;
+  if (k >= 0 && k < 1) {
+    x.save(); x.beginPath(); x.ellipse(c.x, c.y, cs * 0.5, cs * 0.46, 0, 0, 7); x.clip();
+    for (let j = 0; j < 4; j++) {
+      const a = j * Math.PI / 2 + 0.6, sc = 1 - k * 0.8, ox2 = Math.cos(a) * cs * (0.12 + k * 0.1), oy2 = Math.sin(a) * cs * (0.1 + k * 0.08) + k * k * cs * 0.15;
+      x.save(); x.globalAlpha = 1 - k * 0.6; x.translate(c.x + ox2, c.y + oy2); x.rotate((j % 2 ? 1 : -1) * k * 1.2); x.scale(sc, sc);
+      x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, cs * 0.3, a - 0.75, a + 0.75); x.closePath(); x.fillStyle = j % 2 ? '#e09a48' : '#c9822f'; x.fill();
+      x.strokeStyle = '#8a4e1e'; x.lineWidth = Math.max(1, cs * 0.03); x.stroke(); x.fillStyle = '#5a2e14'; dot(x, Math.cos(a) * cs * 0.16, Math.sin(a) * cs * 0.16, cs * 0.04);
+      x.restore();
+    }
+    x.restore();
+  }
+}
 function drawDoor(p) {
   const X = cellX(p), Y = cellY(p), open = S.d >> L.door[p] & 1;
   if (open) {
@@ -2396,7 +2576,7 @@ function drawInfo(th) {
     const label = `第 ${level} 關`, w0 = 0;
     void w0;
     x.fillStyle = 'rgba(255,255,255,.88)'; rr(x, info.x, info.y, info.w, info.h, info.h / 2); x.fill(); x.strokeStyle = th.card; x.lineWidth = 2.5; x.stroke();
-    const n = cnt.length + 1, cw = info.w / n, sz = Math.round(Math.min(20, info.h * 0.46) * MG.textScale), vc = varCount(level);
+    const n = cnt.length + 1, cw = info.w / n, sz = Math.round(Math.min(20 * MG.textScale, info.h * 0.5)), vc = varCount(level);   // 大字模式也要塞得進細條（兩行字不疊在一起）
     if (vc > 1) {             // 第 2/5 題 under the level
       txt(label, info.x + cw / 2, info.y + info.h * 0.36, Math.round(sz * 0.86), th.ink, 'center', 900);
       txt(`第 ${vari + 1}/${vc} 題`, info.x + cw / 2, info.y + info.h * 0.74, Math.round(sz * 0.6), '#8a7a62', 'center', 800);
@@ -2426,16 +2606,12 @@ function drawInfo(th) {
   const n = cnt.length, cw = info.w / n, sz = Math.round(24 * k * MG.textScale);
   cnt.forEach((c, i) => drawCount(c, info.x + cw * (i + 0.5), info.y + 124 * k, sz, cw - 6));
 }
-function draw() {
-  const px = cv._mgScale || 1;
-  if (layerKey !== `${W}x${H}:${px}:${level}:${vari}`) buildLayer();
-  x.drawImage(layer, 0, 0, W, H);
-  const th = TH();
-  drawDecor();
+// 地上的東西和站著的東西（遊戲畫面和說明圖共用）
+function drawThings() {
   // floor things
   for (let p = 0; p < L.N; p++) if (L.arrow[p] >= 0) drawBelt(p);
   for (let p = 0; p < L.N; p++) { if (L.paint[p]) drawPaint(p); else if (L.spring[p]) drawSpring(p); }
-  L.holes.forEach((p, i) => L.wet[i] === 1 ? drawWater(p) : L.wet[i] === 2 ? (rockDone(p) && drawRock(p)) : drawHole(p));
+  L.holes.forEach((p, i) => L.wet[i] === 1 ? drawWater(p) : L.wet[i] === 2 ? (rockDone(p) && drawRock(p)) : L.wet[i] === 3 ? drawCrumb(p) : drawHole(p));
   for (const p of L.plates) drawPlate(p);
   for (const p of L.ports) drawPortal(p);
   for (const p of L.goals) drawGoal(p);
@@ -2451,6 +2627,14 @@ function draw() {
   S.b.forEach((p, i) => { const at = boxXY(i); if (at) items.push({ y: at.front ? 1e6 : at.y - cs / 2 + 0.2, f: () => drawBox(i, at) }); });
   S.h.forEach((p, i) => { const at = heroXY(i); items.push({ y: at.y - cs / 2 + 0.3, f: () => drawHero(i) }); });
   items.sort((a, b) => a.y - b.y).forEach(it => it.f());
+}
+function draw() {
+  const px = cv._mgScale || 1;
+  if (layerKey !== `${W}x${H}:${px}:${level}:${vari}`) buildLayer();
+  x.drawImage(layer, 0, 0, W, H);
+  const th = TH();
+  drawDecor();
+  drawThings();
   drawHint();
   MG.fx.draw(x);
   drawAmbient();
@@ -2527,6 +2711,97 @@ function howPush(g, H, from, done) {   // from = 噗噗在第幾格；往右推�
   H.swipe(30, 84, 70, 84, { a: 0.1, b: 0.3, size: 0.75 });
 }
 const HOW = [(g, H) => howPush(g, H, 0, false), (g, H) => howPush(g, H, 1, true), '⭐'];
+// ---------- 每種新玩法第一次的說明圖：借遊戲自己的畫法（地板、牆、箱子、噗噗、機關），在 100×100 的小格子裡演一小段 ----------
+// sc = { lv: 借哪一關的佈景, m: 小地圖（和關卡一樣的字）, pre: 先走好的步, go: 這一格要演的步 }
+// 步驟：R D L U 往右／下／左／上走一步（碰到箱子就推）；0 / 1 小手點一下換人（噗噗／粉紅噗噗）
+const howCache = new Map();
+function howPrep(sc) {
+  let R = howCache.get(sc); if (R) return R;
+  const P = parseLevel(sc.m), steps = []; let s = initState(P), a = 0, fc = [1, 1];
+  const run = (str, rec) => {
+    for (const ch of str) {
+      if (ch === '0' || ch === '1') { if (rec) steps.push({ tap: +ch }); a = +ch; continue; }
+      const d = 'RDLU'.indexOf(ch), r = move(P, s, a, d);
+      if (r.fail) throw new Error(`說明圖走不過去：${sc.m.join('/')} ${ch} ${r.fail}`);
+      if (d % 2 === 0) fc[a] = d ? -1 : 1;
+      if (rec) steps.push({ hi: a, d, r, an: animFor(P, r, a, d, s), face: fc.slice() });
+      s = r.s;
+    }
+  };
+  run(sc.pre || ''); const s0 = s, a0 = a, f0 = fc.slice(); run(sc.go || '', true);
+  let tt = 0.45;
+  for (const st of steps) { st.t0 = tt; st.len = st.tap != null ? 0.3 : Math.max(st.an.dur, st.an.boxDur || 0); tt += st.len + (st.tap != null ? 0.15 : 0.22); }
+  R = { P, s0, a0, f0, steps, total: tt, layer: null, lw: 0 };
+  howCache.set(sc, R); return R;
+}
+// 畫小場景的時候，把遊戲用的這些變數暫時換成小場景的（畫完一定換回來）
+function howWith(fn) {
+  const sv = [x, cs, ox, oy, L, S, t, level, state, anim, bump, bumpBox, hint, act, happyT, gateT, winT, squashT, face, stuckT, bonusGot, crumbT, friends];
+  try { return fn(); } finally { [x, cs, ox, oy, L, S, t, level, state, anim, bump, bumpBox, hint, act, happyT, gateT, winT, squashT, face, stuckT, bonusGot, crumbT, friends] = sv; }
+}
+const HOW_BOARD = { x: 4, y: 5, w: 92, h: 70 };   // 小場景放在上面，下面留給小手滑一下
+function howScene(sc) {
+  return (g, H) => {
+    const R = howPrep(sc), P = R.P, k = Math.max(1, R.total / 2.1), T = H.still ? 1e6 : H.t * k;   // 太長的演快一點
+    const c0 = Math.min(HOW_BOARD.w / P.W, HOW_BOARD.h / (P.H + 0.25)), bx = HOW_BOARD.x + (HOW_BOARD.w - c0 * P.W) / 2, by = HOW_BOARD.y + (HOW_BOARD.h - c0 * (P.H + 0.25)) / 2 + c0 * 0.2;
+    // 這個時間點：盤面、誰在走、正在演哪一步
+    let s = R.s0, a = R.a0, an = null, fc = R.f0; const hp = [], cr = new Map();
+    for (const st of R.steps) {
+      if (T < st.t0) break;
+      if (st.tap != null) { a = st.tap; continue; }
+      s = st.r.s; a = st.hi; fc = st.face;
+      if (st.r.crumb >= 0) cr.set(st.r.crumb, st.t0);
+      if (T < st.t0 + st.len) an = { ...st.an, t: T - st.t0 };
+      else if (st.r.push >= 0 && s.b[st.r.push] >= 0 && goalOK(P, s, s.b[st.r.push])) hp.push([st.r.push, T - st.t0 - st.len]);
+    }
+    const th = THEMES[LEVELS[sc.lv - 1].th];
+    H.bg(th.bg[0], th.bg[1]);
+    howWith(() => {
+      x = g; cs = c0; ox = bx; oy = by; L = P; level = sc.lv; t = T; state = 'play'; anim = an; bump = null; bumpBox = null; hint = null; act = a;
+      happyT = P.b0.map(() => 0); for (const [bi, dt] of hp) happyT[bi] = Math.max(0, 1 - dt * 1.6);
+      gateT = 0; winT = 0; squashT = [0, 0]; face = fc.slice(); stuckT = 0; bonusGot = new Set(); crumbT = cr; friends = [];
+      // 地板和牆：和遊戲裡同一套畫法，先畫好存起來
+      const want = g.canvas.width;
+      if (!R.layer || R.lw !== want) {
+        S = R.s0;
+        const c = R.layer || document.createElement('canvas'); c.width = c.height = want;
+        const g2 = c.getContext('2d'); g2.setTransform(want / 100, 0, 0, want / 100, 0, 0); g2.clearRect(0, 0, 100, 100);
+        x = g2; paintFloor(g2, th, mulberry(sc.lv * 7 + 3)); paintWalls(g2, th); x = g;
+        R.layer = c; R.lw = want;
+      }
+      g.drawImage(R.layer, 0, 0, 100, 100);
+      S = s; drawThings();
+    });
+    // 小手：點一下換人，或滑一下（第一步的方向）
+    const c = q => ({ x: bx + (q % P.W + 0.5) * c0, y: by + ((q / P.W) | 0) * c0 + c0 / 2 });
+    const tp = R.steps.find(st => st.tap != null), mv = R.steps.find(st => st.tap == null);
+    if (tp) { const q = c((tp === R.steps[0] ? R.s0 : s).h[tp.tap]); H.tap(q.x, q.y, { at: Math.min(0.8, (tp.t0 + 0.12) / k / 2.4), size: 0.8 }); }
+    else if (mv) {
+      const b = Math.min(0.8, mv.t0 / k / 2.4), d = mv.d, hor = d % 2 === 0, sg = d < 2 ? 1 : -1;
+      if (hor) H.swipe(50 - sg * 18, 89, 50 + sg * 18, 89, { a: Math.max(0.02, b - 0.17), b, size: 0.8 });
+      else H.swipe(50, 89 - sg * 9, 50, 89 + sg * 9, { a: Math.max(0.02, b - 0.17), b, size: 0.8 });
+    }
+  };
+}
+// 每種新玩法：2～3 格小場景＋最後的 ⭐（地圖都在測試裡檢查過走得通）
+const KIND_HOW = {
+  color: [{ lv: 6, m: ['####', '@rR#', ' bB#'], go: 'R' }, { lv: 6, m: ['####', '@rR#', ' bB#'], pre: 'R', go: 'LDR' }],
+  ice: [{ lv: 7, m: ['#####', '@$~~.', '#####'], go: 'R' }, { lv: 7, m: ['#####', '@$~~.', '#####'], pre: 'R', go: 'R' }],
+  hole: [{ lv: 8, m: ['#####', '@$O$.', '#####'], go: 'R' }, { lv: 8, m: ['#####', '@$O$.', '#####'], pre: 'R', go: 'RR' }],
+  key: [{ lv: 9, m: ['#####', '@kD$.', '#####'], go: 'R' }, { lv: 9, m: ['#####', '@kD$.', '#####'], pre: 'R', go: 'RR' }],
+  two: [{ lv: 10, m: ['#####', '&$~:@', '#####'], go: '1' }, { lv: 10, m: ['#####', '&$~:@', '#####'], pre: '1', go: 'R' }],
+  fruit: [{ lv: 11, m: ['####', '@$.#', ' f #'], go: 'R' }, { lv: 11, m: ['####', '@$.#', ' f #'], pre: 'R', go: 'D' }],
+  water: [{ lv: 25, m: ['#####', '@$W$.', '#####'], go: 'R' }, { lv: 25, m: ['#####', '@$W$.', '#####'], pre: 'R', go: 'RR' }],
+  plate: [{ lv: 26, m: ['#####', '@$P##', '   G '], go: 'R' }, { lv: 26, m: ['#####', '@$P##', '   G '], pre: 'R', go: 'DRRR' }],
+  arrow: [{ lv: 27, m: ['#@###', '#$  #', '#>>>.'], go: 'D' }, { lv: 27, m: ['#@###', '#$  #', '#>>>.'], pre: 'D', go: 'D' }],
+  ball: [{ lv: 28, m: ['#####', '@o. #', '#####'], go: 'R' }, { lv: 28, m: ['#####', '@o.$#', '#####'], go: 'R' }],
+  port: [{ lv: 29, m: ['######', '@1#1$.', '######'], go: 'R' }, { lv: 29, m: ['######', '@1#1$.', '######'], pre: 'R', go: 'R' }],
+  bomb: [{ lv: 37, m: ['#####', '@xX$.', '#####'], go: 'R' }, { lv: 37, m: ['#####', '@xX$.', '#####'], pre: 'R', go: 'RR' }],
+  spring: [{ lv: 39, m: ['#####', '@$J#.', '#####'], go: 'R' }, { lv: 39, m: ['#####', '@$J#.', '#####'], pre: 'R', go: 'R' }],
+  paint: [{ lv: 41, m: ['####', '@$4R', '####'], go: 'R' }, { lv: 41, m: ['####', '@$4R', '####'], pre: 'R', go: 'R' }],
+  crumb: [{ lv: 47, m: ['####', ' $=@', '    '], go: 'LD' }, { lv: 47, m: ['####', ' $=@', '    '], pre: 'LDLLU', go: 'RRR' }],
+};
+for (const k in KIND_HOW) KIND_HOW[k] = [...KIND_HOW[k].map(howScene), '⭐'];
 function menu() {
   state = 'menu';
   MG.choose({
@@ -2535,8 +2810,9 @@ function menu() {
       `<p>推錯了沒關係，按 ↩️ 復原想退幾步都可以，卡住了就按 💡 提示 ^_^ 每一關都有好幾題，按 🔀 換一題就能玩不一樣的題目！</p>` +
       `<p>後面有 🎨 彩色禮物、🧊 滑溜溜的冰、🕳️ 地洞、🔑 鑰匙門、👥 兩個好朋友、🍓 撿水果，還有 💧 小河、🔘 機關按鈕、➡️ 輸送帶、🌀 傳送門、⚽ 滾滾球！</p>` +
       `<p>新的關卡：💥 用砰砰炸彈炸開大石頭、🦘 彈簧墊讓箱子跳過牆、🖌️ 推過油漆換顏色，最後還有兩關大魔王！</p>` +
+      `<p>✨ 第 47 關起：🍪 <b>餅乾地板</b>，走過一次就碎掉變成洞，要推一個箱子進去當小橋才回得來！</p>` +
       `<p>去 🏖️ 沙灘、🏰 城堡、🍭 糖果工廠、🐮 農場幫動物朋友送箱子，每一關都藏著一顆 🌟 隱藏星星喔！</p>`,
-    levels: { count: LEVELS.length, max: LEVELS.length, label: lvLabel, short: n => `${n}${markOf(n)}${stars()[n] ? '✓' : ''}` },
+    levels: { count: LEVELS.length, max: LEVELS.length, label: lvLabel, short: n => `${n}${markOf(n)}${stars()[n] ? '✓' : ''}`, fresh: n => n > OLD_LEVELS && !stars()[n] },
     keys: '滑一下／點格子／方向鍵走路　<kbd>Z</kbd> 復原　<kbd>R</kbd> 重來　<kbd>H</kbd> 提示　<kbd>N</kbd> 換一題　<kbd>Tab</kbd> 換人',
     playing: () => state === 'play',
     start: (m, lv) => startLevel(lv),

@@ -85,12 +85,25 @@
     vw = innerWidth; vh = innerHeight;
     cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
     // 橫拿的手機：操作列搬到右邊排成一欄，場地就能用滿下面的高度
-    const bar = isTouch && vh < 480 && vw > vh * 1.55, sar = bar ? (parseFloat(getComputedStyle($('hud')).paddingRight) || 10) - 10 : 0;
-    document.body.classList.toggle('sidebar', bar);
+    const bar = isTouch && vh < 480 && vw > vh * 1.55, cs = getComputedStyle($('menu'));
+    const sal = (parseFloat(cs.paddingLeft) || 16) - 16, sar = (parseFloat(cs.paddingRight) || 16) - 16;   // 瀏海的寬度（選關畫面的內距是 16px＋瀏海）
     const RIGHT = bar ? 146 + sar : 0;
+    const MG = Art.MARGIN;                                  // 外框寬度也要放得下
+    // 上面那排（選關、愛心、子彈…）也可以搬到左邊排成一欄，場地就能從最上面用到最下面；螢幕太窄、搬了反而變小就不搬
+    const LW = 140, fit = (w, h) => Math.min(w / (C.W + MG * 2), h / (C.H + MG * 2));
+    const sTop = fit(vw - 16 - RIGHT, vh - TOP - 10), sCol = fit(vw - RIGHT - sal - LW - 14, vh - 16);
+    const col = bar && sCol > sTop * 1.03;      // 不看這關有沒有提示，才不會這一關排左邊、下一關又跑回上面
+    document.body.classList.toggle('sidebar', bar); document.body.classList.toggle('hudcol', col);
+    if (col) {
+      portrait = false; s = sCol;
+      const free = vw - RIGHT - sal - LW - 6 - (C.W + MG * 2) * s;
+      ox = sal + LW + 6 + free / 2 + MG * s; oy = (vh - (C.H + MG * 2) * s) / 2 + MG * s;
+      $('tip').classList.add('side'); $('tip').classList.remove('tight');
+      document.documentElement.style.setProperty('--side', LW + sal + 'px');
+      return;
+    }
     const aw = vw - 16 - RIGHT, ah = vh - TOP - (bar ? 10 : BOTTOM);
     portrait = ah > aw * 1.1;
-    const MG = Art.MARGIN;                                  // 外框寬度也要放得下
     const ww = (portrait ? C.H : C.W) + MG * 2, wh = (portrait ? C.W : C.H) + MG * 2;
     s = Math.min(aw / ww, ah / wh);
     if (bar && def && def.tip) s = Math.min(s, Math.max(aw - 166, 300) / ww);   // 有提示的關卡：左邊留位子放提示

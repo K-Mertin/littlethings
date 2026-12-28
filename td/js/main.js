@@ -58,7 +58,7 @@ function layout() {
   const hud = $('hud').style, panel = $('panel').style;
   let s, ox, oy;
   if (portrait) {
-    const hudH = 46 + sa.t, minPH = 180 + sa.b;   // 面板要放得下「塔的資訊＋升級＋選攻擊目標」三排，加上手機底部的安全區
+    const hudH = 46 + sa.t, minPH = (H > 720 ? 208 : 196) + sa.b;   // 面板要放得下「塔的資訊＋升級＋選攻擊目標」三排，加上手機底部的安全區
     s = Math.min((W - 6 - sa.l - sa.r) / ROWS, (H - hudH - minPH - 6) / COLS);
     const mw = ROWS * s, mh = COLS * s;
     ox = (W - mw) / 2; oy = hudH + 2;

@@ -357,8 +357,8 @@ function RoomCtrl(room, resume, opt = {}) {
     }
     if (R.amb) A.fx(R.amb(C.view, C.s) || '');
     G.paint(svg, hots);
-    $('#rNo').textContent = `${G.rLabel(R)} · ${R.en}${C.ladder ? ` · 連關 ${C.ladder.i + 1}/${C.ladder.ids.length}` : C.daily ? ' · 今日謎題' : C.chal ? ' · 挑戰' : ''}`;
-    $('#rName').textContent = R.name + (v.title ? '　' + v.title : '');
+    $('#rNo').innerHTML = `${G.rLabel(R)}<span class="en"> · ${R.en}</span>${C.ladder ? ` · 連關 ${C.ladder.i + 1}/${C.ladder.ids.length}` : C.daily ? ' · 今日謎題' : C.chal ? ' · 挑戰' : ''}`;
+    $('#rName').innerHTML = v.title ? `<span class="rn">${R.name}　</span>${v.title}` : R.name;   // 窄手機看特寫時只留特寫的名字（.rn／.en 收起來），才不會被切掉
     $('#clock').textContent = fmtTime(C.time);
     $('#hintN').textContent = C.chal ? '✕' : C.hc;
     $('#hearts').hidden = true; $('#bMemo').hidden = false; $('#bHint').hidden = false;

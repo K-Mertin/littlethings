@@ -1226,7 +1226,7 @@ function finishSong() {
         (isNew && old ? '<p class="new">這首歌的新紀錄！</p>' : '') + `<p>已經學會 ${count} / ${SONGS.length} 首歌</p>`,
       buttons: [
         { label: '再彈一次', on: () => startSong(song) },
-        { label: '下一首', alt: true, on: () => { const n = (song + 1) % SONGS.length; MG.store.set('piano.pickLevel', n + 1); startSong(n); } },
+        { label: '下一首', alt: true, on: () => { const n = (song + 1) % SONGS.length; MG.store.set('piano.pickLevel', n + 1); MG.stamp('piano', 'L' + (n + 1)); startSong(n); } },   // 從這裡進新歌也要蓋 🎟️、拿掉 🆕
         { label: '選歌', alt: true, on: menu },
       ],
     });
@@ -1836,6 +1836,56 @@ document.addEventListener('click', e => {
   }
 });
 
+// ---------- 開始畫面的圖解（給還不認字的孩子）：手指按琴鍵會響 → 按發光的鍵，光跳到下一個鍵 → 噗噗好開心 ----------
+const HOW_PC = [0, 2, 4, 5, 7];   // 圖上的 5 個白鍵：Do Re Mi Fa Sol
+function howPiano(g, H, o = {}) {   // o.down = 按下去的鍵（0～4）、o.glow = 發光的鍵、o.ga = 發光亮度
+  H.bg('#fff0fa', '#e3efff');
+  g.fillStyle = 'rgba(255,255,255,.35)'; for (let xx = 4; xx < 100; xx += 14) g.fillRect(xx, 0, 6, 40);
+  const gr = g.createLinearGradient(0, 36, 0, 96); gr.addColorStop(0, '#ff97a5'); gr.addColorStop(0.3, '#ff7388'); gr.addColorStop(1, '#c43a55');
+  g.fillStyle = gr; rr(g, 4, 36, 92, 60, 8); g.fill(); g.strokeStyle = '#a82a46'; g.lineWidth = 1.5; g.stroke();
+  const kw = 17, x0 = 7.5, y0 = 43, kh = 49;
+  HOW_PC.forEach((pc, i) => {
+    const c = COL[pc], dn = o.down === i, kx = x0 + i * kw, ky = y0 + (dn ? 1.5 : 0);
+    g.fillStyle = c[1]; rr(g, kx + 0.5, y0 + 2, kw - 1, kh, [0, 0, 3, 3]); g.fill();   // 鍵的前緣
+    const kg = g.createLinearGradient(0, ky, 0, ky + kh); if (dn) { kg.addColorStop(0, c[0]); kg.addColorStop(1, c[1]); } else { kg.addColorStop(0, '#fffdf7'); kg.addColorStop(1, c[0]); }
+    g.fillStyle = kg; rr(g, kx + 0.5, ky, kw - 1, kh - 1.5, [0, 0, 3, 3]); g.fill();
+    g.strokeStyle = 'rgba(90,60,80,.35)'; g.lineWidth = 0.8; g.stroke();
+    g.fillStyle = dn ? '#fff' : c[1]; dot(g, kx + kw / 2, ky + kh - 8, 4.6);   // 鍵上的彩色圓牌
+    g.strokeStyle = dn ? c[1] : '#fff'; g.lineWidth = 1.2; g.beginPath(); g.arc(kx + kw / 2, ky + kh - 8, 4.6, 0, 7); g.stroke();
+    const ga = o.glow === i ? o.ga : o.glow2 === i ? o.ga2 : 0;
+    if (ga > 0) {   // 發光的鍵：金色的框＋淡淡的金光，上面一顆閃閃的星
+      g.save(); g.globalAlpha = ga * 0.45; g.fillStyle = '#ffd54a'; rr(g, kx + 0.5, ky, kw - 1, kh - 1.5, [0, 0, 3, 3]); g.fill();
+      g.globalAlpha = ga; g.strokeStyle = '#ffb300'; g.lineWidth = 3; rr(g, kx + 2, ky + 1.5, kw - 4, kh - 4.5, [0, 0, 3, 3]); g.stroke(); g.restore();
+      H.spark(kx + kw / 2, y0 - 7 - (H.still ? 0 : Math.sin(H.p * Math.PI * 4) * 1.5), 6.5, ga);
+    }
+  });
+  for (const i of [1, 2, 4]) { g.fillStyle = '#3a2a3a'; rr(g, x0 + i * kw - 5, y0, 10, 28, [0, 0, 2, 2]); g.fill(); g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(x0 + i * kw - 3, y0 + 2, 1.4, 22); }
+  return i => ({ x: x0 + i * kw + kw / 2, y: y0 + kh * 0.62 });
+}
+function howNote(g, H, i, x0, y0, k) {   // 按下去後冒出來的彩色音符
+  if (k <= 0 || k >= 1) return;
+  g.save(); g.globalAlpha = Math.min(1, (1 - k) * 2.5); g.fillStyle = COL[HOW_PC[i]][2];
+  g.font = '900 17px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(i % 2 ? '♫' : '♪', x0 + Math.sin(k * 6) * 4, y0 - 8 - k * 26); g.restore();
+}
+const HOW_START = [
+  (g, H) => {   // 自由彈：哪個鍵都可以按，按下去就響
+    const at = howPiano(g, H, { down: H.still || (H.p > 0.3 && H.p < 0.62) ? 2 : -1 });
+    const q = at(2); H.tap(q.x, q.y, { at: 0.34 });
+    howNote(g, H, 2, q.x, 42, H.still ? 0.4 : (H.p - 0.34) / 0.6);
+  },
+  (g, H) => {   // 跟著彈：按發光的鍵，光就跳到下一個鍵
+    const first = H.still || H.p < 0.55;
+    const k = H.still ? 1 : first ? 1 : H.k(0.55, 0.7);
+    const at = howPiano(g, H, { glow: first ? 1 : 3, ga: first ? 1 : k, glow2: H.still ? 3 : -1, ga2: 0.55, down: H.still || (H.p > 0.3 && H.p < 0.55) ? 1 : -1 });
+    const q = at(1), r = at(3);
+    if (first) { H.tap(q.x, q.y, { at: 0.36 }); howNote(g, H, 1, q.x, 42, H.still ? 0.4 : (H.p - 0.36) / 0.5); }
+    else { H.hand(q.x + 9, q.y + 11, { alpha: Math.max(0, 1 - (H.p - 0.55) / 0.08) }); H.arrow(q.x + 3, 28, r.x - 3, 28, { bend: 8, head: 6, width: 3, color: '#ffb300', dash: H.still ? null : [3, 4] }); }
+    if (H.still) H.arrow(q.x + 3, 28, r.x - 3, 28, { bend: 8, head: 6, width: 3, color: '#ffb300' });
+  },
+  '😀',
+];
+
 // ---------- menu ----------
 function menu() {
   stopEverything(); runId++;
@@ -1845,7 +1895,7 @@ function menu() {
   const starMap = MG.store.get('piano.stars', {}) || {};
   MG.choose({
     onPause: () => releaseAll(),
-    levelsTitle: '跟著彈哪一首歌？', menuLabel: '☰ 選歌',
+    levelsTitle: '跟著彈哪一首歌？', menuLabel: '☰ 選歌', how: { panels: HOW_START, label: '圖解：按琴鍵會響；跟著彈就按發光的鍵' },
     id: 'piano', title: '噗噗小鋼琴',
     html: '<p>噗噗的玩具鋼琴！自由彈可以換樂器、錄音；跟著彈就按<b>發光的琴鍵</b>學兒歌，按錯也沒關係 ^_^</p><p><button type="button" class="mg-btn alt" id="myOpen">🎼 我的歌：自己輸入旋律</button></p>',
     picks: [

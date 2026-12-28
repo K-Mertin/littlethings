@@ -145,7 +145,7 @@ function drawHUD(c) {
     if (Wv < 760 || two) { c.textAlign = 'left'; c.strokeText(info, 14, top + 106 + ex); c.fillText(info, 14, top + 106 + ex); }
     else { c.textAlign = 'center'; c.strokeText(info, Wv / 2 + 40, top + 20); c.fillText(info, Wv / 2 + 40, top + 20); }
     if (W.boss && !W.boss.dead) {
-      const bw = Math.min(420, Wv - 120), bx = (Wv - bw) / 2, by = top + 120;
+      const bw = Math.min(420, Wv - 120), bx = (Wv - bw) / 2, by = top + 120 + (Wv < 760 || two ? 14 + ex : 0);   // 關卡名稱排在左邊時，魔王的名字往下讓一行
       c.font = '900 15px "Noto Sans TC",sans-serif'; c.fillStyle = '#ffcc33'; c.textAlign = 'left'; c.strokeText(W.boss.def.name, bx, by - 4); c.fillText(W.boss.def.name, bx, by - 4);
       bar(c, bx, by, bw, 12, W.boss.hp / W.boss.maxHp, W.boss.hpLag / W.boss.maxHp, '#ff4d3d');
     }
@@ -291,8 +291,8 @@ function buildMenu() {
   $('muteBtn').style.opacity = Sound.muted ? 0.45 : 1;
   syncMenu(); animateCards();
 }
-// 關卡按鈕依「第一部／第二部」分組，一次只顯示一組（手機直拿時一整排八顆太長）
-const PART_NAMES = { 1: '第一部・台灣老街', 2: '第二部・環島大冒險' };
+// 關卡按鈕依「第一部／第二部／第三部」分組，一次只顯示一組（手機直拿時全部排出來太長）
+const PART_NAMES = { 1: '第一部・台灣老街', 2: '第二部・環島大冒險', 3: '第三部・山和大海' };
 const stagePart = i => (STAGES[i] && STAGES[i].part) || 1;
 function buildStageRow() {
   const r = $('stageRow'); if (!r) return;
@@ -335,7 +335,7 @@ function syncMenu() {
   press('partRow', b => +b.dataset.part === showPart);
   document.querySelectorAll('#partRow .opt').forEach(b => {
     const n = +b.dataset.part, open = STAGES.some((_, i) => stagePart(i) === n && stageUnlocked(i));
-    b.classList.toggle('locked', !open); b.title = open ? '' : '先打通第一部';
+    b.classList.toggle('locked', !open); b.title = open ? '' : `先打通第${'一二三四'[n - 2]}部`;
   });
   document.querySelectorAll('#stageRow .opt').forEach(b => b.hidden = !!$('partRow') && +b.dataset.part !== showPart);
   // 0 computer fighters only makes sense when two people fight each other
@@ -469,7 +469,7 @@ function updateSkillButtons(force) {
 }
 
 /* ------------------------------ story scenes ------------------------------ */
-let storyQ = null;
+let storyQ = null, storyEndT = -9999;
 const BUDDY = { rex: 'yuki', yuki: 'rex', gan: 'kite', kite: 'gan' };
 function speaker(who) {
   if (who === 'hero') return W.players[0].id;
@@ -488,17 +488,19 @@ function drawStoryLine() {
   c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 180, 180);
   const custom = d.draw || (d.fly ? 'bat' : null);
   const fake = { def: d, look: d.look, clock: 10, state: 'idle', st: 0, face: 1, hold: null, vy: 0, inkT: 0, atk: null };
-  if (custom) { c.translate(90, 150); const k = 2.6 / Math.max(1, (d.size || 1) * 0.6); c.scale(k, k); if (d.fly) c.translate(0, -10); DRAWERS[custom](c, fake); }
+  if (custom) { c.translate(90, 150); const k = d.faceK || 2.6 / Math.max(1, (d.size || 1) * 0.6); c.scale(k, k); if (d.fly) c.translate(0, -10); DRAWERS[custom](c, fake); }
   else drawPortrait(c, d.look, 90, 98, 4.6);
 }
 function advanceStory() {
   if (!storyQ) return; storyQ.i++;
-  if (storyQ.i >= storyQ.lines.length) { const d = storyQ.done; storyQ = null; $('story').hidden = true; acc = 0; last = performance.now(); if (Lobby.net) Lobby.story({ on: false }); d && d(); }
+  if (storyQ.i >= storyQ.lines.length) { const d = storyQ.done; storyQ = null; storyEndT = performance.now(); $('story').hidden = true; acc = 0; last = performance.now(); if (Lobby.net) Lobby.story({ on: false }); d && d(); }
   else drawStoryLine();
 }
 $('story').addEventListener('pointerdown', e => { if (e.target.id === 'storySkip') return; e.preventDefault(); advanceStory(); });
 function skipStory() { if (!storyQ) return; storyQ.i = storyQ.lines.length - 1; advanceStory(); }
 $('storySkip').addEventListener('click', skipStory);
+// 點掉最後一句時，手指放開的那一下會落在底下剛出現的結算畫面上，沒看到分數就按到「下一關」或「再玩一次」：剛關掉劇情的那一下不算
+$('result').addEventListener('click', e => { if (performance.now() - storyEndT < 600) { e.preventDefault(); e.stopPropagation(); } }, true);
 addEventListener('keydown', e => { if (storyQ && ['Space', 'Enter', 'KeyJ', 'KeyK', 'Numpad1', 'Period', 'Escape'].includes(e.code)) { e.preventDefault(); if (e.code === 'Escape') { storyQ.i = storyQ.lines.length - 1; } advanceStory(); } }, true);
 
 /* ------------------------------ main loop ------------------------------ */

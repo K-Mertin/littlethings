@@ -26,7 +26,8 @@
 <script>
 'use strict';
 MG.init({ id: 'stairs', title: '噗噗下樓梯', stats: ['floor', 'best'] });
-const cv = document.getElementById('cv'), x = cv.getContext('2d');
+const cv = document.getElementById('cv');
+let x = cv.getContext('2d');   // 畫筆：說明視窗的圖會暫時借用（scene()），畫完馬上換回來
 // canvas = the stage's shape. The shaft (FW × FH) keeps its 360×560 feel; it gets wider (up to 1.7×, platforms + sideways speeds scale with it,
 // so crossing the shaft takes the same time; nothing vertical changes → same look-ahead and reaction time)
 // or taller, and spare room becomes HUD bands: left/right in landscape ('side'), below in portrait ('bottom').
@@ -123,8 +124,21 @@ const LEVELS = [
   { n: '大樹颳大風', th: 'jungle', g: 22, wind: 1, fr: 4, m: { normal: 3, spring: 1, fragile: 1 }, sp: [56, 0.8, 92], st: 0.25, mk: '🌬️' },
   { n: '月光冰塔', th: 'ice', g: 20, moon: 1, m: { normal: 3, ice: 2, spring: 1, blink: 1 }, sp: [46, 0.5, 72], st: 0.3, mk: '🌙' },
   { n: '糖果鈴鐺音樂會', th: 'candy', bell: 12, wind: 1, m: { normal: 3, spring: 1, left: 1, right: 1 }, sp: [52, 0.6, 80], st: 0.2, mk: '🎶' },
+  // ---- 第 47 關起（排在 ♾️ 第 46 格後面，舊存檔的關卡編號都不變）：☂️ 小雨傘慢慢飄、🎨 照氣球的顏色踩樓梯 ----
+  // umb = 樓梯上會有 ☂️ 雨傘，碰到就撐開、慢慢飄 · col = 照噗噗手上氣球的顏色，踩對幾個顏色樓梯就過關
+  { n: '小雨傘', th: 'cloud', g: 14, umb: 1, m: { normal: 4, spring: 1 }, sp: [50, 0.5, 76], st: 0.3, mk: '☂️' },
+  { n: '彩色樓梯', th: 'candy', col: 6, m: { normal: 3, spring: 1 }, sp: [44, 0.4, 62], st: 0.15, mk: '🎨' },
+  { n: '雨傘過刺刺', th: 'castle', g: 20, umb: 1, m: { normal: 3, spike: 2, spring: 1 }, sp: [56, 0.8, 90], st: 0.3, mk: '☂️' },
+  { n: '顏色工廠', th: 'factory', col: 8, m: { normal: 3, left: 1, right: 1 }, sp: [48, 0.5, 70], st: 0.15, mk: '🎨' },
+  { n: '雨傘救小雞', th: 'jungle', fr: 5, umb: 1, m: { normal: 3, spring: 1, fragile: 1, lift: 1 }, sp: [54, 0.7, 86], st: 0.2, mk: '☂️' },
+  { n: '海底彩色樓梯', th: 'sea', col: 10, m: { normal: 3, move: 1, lift: 1 }, sp: [50, 0.6, 78], st: 0.15, mk: '🎨' },
+  { n: '雨傘大風吹', th: 'ice', g: 24, umb: 1, wind: 1, m: { normal: 3, ice: 2, spring: 1 }, sp: [54, 0.8, 90], st: 0.3, mk: '☂️' },
+  { n: '彩虹大冒險', th: 'magic', col: 12, umb: 1, m: { normal: 3, spring: 1, blink: 1, move: 1, spike: 1 }, sp: [52, 0.7, 88], st: 0.2, mk: '🏆' },
 ];
-const ENDLESS = LEVELS.length + 1;
+// ♾️ 無限下樓一直是第 46 格（存檔裡的「上次選的關」、蓋過的章都用這個編號），新關卡從 47 開始排在它後面
+const OLD = 45, ENDLESS = OLD + 1, LAST = LEVELS.length + 1;
+const LV = n => n === ENDLESS ? null : LEVELS[n < ENDLESS ? n - 1 : n - 2];
+const nextLv = n => n === OLD ? ENDLESS + 1 : n === LAST || n === ENDLESS ? ENDLESS : n + 1;
 // the old ♾️ was number 25: a saved "next level" of 25 from before the new levels still means ♾️
 if (!MG.store.get('stairs.v2', false)) { if (MG.store.get('stairs.pickLevel', 1) === 25) MG.store.set('stairs.pickLevel', ENDLESS); MG.store.set('stairs.v2', true); }
 // …and the ♾️ was number 39 before the 🔔🌬️🌙 levels came in
@@ -138,7 +152,7 @@ const COLIC = { star: '⭐', candy: '🍬', berry: '🍓', pearl: '🐚' };
 const BUDIC = { kitten: '🐱', bunny: '🐰', chick: '🐣', fish: '🐟', penguin: '🐧', bear: '🐻', birdie: '🐦' };
 const starIc = () => COLIC[theme().col];
 const budIc = () => BUDIC[theme().bud];
-const lvName = n => n === ENDLESS ? '♾️ 無限下樓' : `${TH[LEVELS[n - 1].th].ic} ${LEVELS[n - 1].n}`;
+const lvName = n => n === ENDLESS ? '♾️ 無限下樓' : `${TH[LV(n).th].ic} ${LV(n).n}`;
 
 let wallOff = 0;
 let floats = [];
@@ -148,6 +162,14 @@ let P, plats, rise, spawnY, nextIdx, floor, state = 'ready', shake = 0, flash = 
 let idleT = 0;
 let rung = 0, windT = 0, windDir = 1, windOn = 0, windWarn = 0, windStreaks = [];
 let rescued = 0, rescuedList = [], hasKey = false, goalIdx = null, lampT = 0, winT = 0, lastFriend = 0, lastKey = 0, endTh = 0;
+// ☂️ umbT = 雨傘還撐多久（秒）· 🎨 painted = 踩對幾個、want = 氣球現在的顏色、wantT = 換顏色的小動畫、forceC = 下一個樓梯一定要是這個顏色
+let umbT = 0, lastUmb = 0, painted = 0, want = 0, wantT = 0, forceC = -1, runId = 0;
+// 🎨 顏色樓梯：紅 ❤️、黃 ⭐、藍 💧（顏色之外還有不同的圖案，分不太出顏色的小朋友也看得懂）
+const PAINT = [
+  { c: '#ff5a6e', l: '#ffc4cc', d: '#b02236', sh: 'heart', ic: '🔴', nm: '紅色' },
+  { c: '#ffcf2e', l: '#fff4a8', d: '#a87a00', sh: 'star', ic: '🟡', nm: '黃色' },
+  { c: '#4aa6ff', l: '#cbe6ff', d: '#1d5fae', sh: 'drop', ic: '🔵', nm: '藍色' },
+];
 const reqMet = () => (!L || !L.fr || rescued >= L.fr) && (!L || !L.key || hasKey);
 
 function reset() {
@@ -155,6 +177,7 @@ function reset() {
   plats = []; nextIdx = 0; floor = 0; rise = 70; t = 0; floats = []; wallOff = 0; stars = 0; MG.fx.clear();
   rung = 0; windT = 0; windDir = Math.random() < 0.5 ? -1 : 1; windOn = 0; windWarn = 0; windStreaks = [];
   rescued = 0; rescuedList = []; hasKey = false; goalIdx = null; lampT = 0; winT = 0; lastFriend = 0; lastKey = 0; endTh = 0; idleT = 0;
+  umbT = 0; lastUmb = 0; painted = 0; want = Math.floor(Math.random() * 3); wantT = 0; forceC = -1;
   addPlat(FW / 2 - PW / 2, 280, 'normal');
   spawnY = 280;
   while (spawnY < FH + GAP) spawnNext();
@@ -178,18 +201,22 @@ function pickType() {
   // levels: weighted mix, and never two tricky stairs in a row too often
   const prev = plats.length ? plats[plats.length - 1].type : 'normal';
   if ((prev === 'spike' || prev === 'blink' || prev === 'fragile') && Math.random() < 0.5) return 'normal';
+  // 🎨 顏色樓梯：下面一定要有一個「氣球的顏色」的樓梯；沒有的話，下一個就是它
+  if (L.col) { if (!wantAhead()) { forceC = want; return 'paint'; } if (Math.random() < 0.42) return 'paint'; }
   // 🔔 bell stairs: enough of them so the song can always be finished, never two in a row
   if (L.bell && prev !== 'bell' && rung + plats.filter(p => p.type === 'bell' && !p.used).length < L.bell + 2 && Math.random() < 0.32) return 'bell';
   let sum = 0; for (const k in L.m) sum += L.m[k];
   let r = Math.random() * sum; for (const k in L.m) { r -= L.m[k]; if (r <= 0) return k; }
   return 'normal';
 }
+const wantAhead = () => plats.some(p => p.type === 'paint' && p.c === want && !p.done && !p.gone && p.y > P.y + R);
 const onScreen = it => plats.reduce((n, p) => n + (p.item === it && !p.got ? 1 : 0), 0);
 // what sits above a new stair: a friend in a bubble, the 🔑, a lantern, a heart, a ⭐ — or nothing
 function pickItem(type, idx) {
   if (type === 'spike' || type === 'goal' || type === 'bell' || idx < 2) return null;
   if (L && L.fr && rescued + onScreen('friend') < L.fr && idx - lastFriend >= 2 && (Math.random() < 0.45 || idx - lastFriend >= 5)) { lastFriend = idx; return 'friend'; }
   if (L && L.key && !hasKey && idx >= 3 && !onScreen('key') && idx - lastKey >= 3 && (Math.random() < 0.5 || idx >= L.g - 2)) { lastKey = idx; return 'key'; }
+  if (L && L.umb && umbT < 1 && !onScreen('umb') && idx - lastUmb >= 4 && (Math.random() < 0.22 || idx - lastUmb >= 9)) { lastUmb = idx; return 'umb'; }
   if (L && L.dark && Math.random() < 0.1 && !onScreen('lamp')) return 'lamp';
   if (P && P.hp <= 6 && Math.random() < 0.07) return 'heart';
   if (!L) return Math.random() < 0.04 ? 'heart' : null;
@@ -198,12 +225,14 @@ function pickItem(type, idx) {
 function addPlat(px, py, type, w = PW) {
   const idx = nextIdx++, item = pickItem(type, idx);
   const pal = !item && type === 'normal' && idx > 2 && !(L && L.fr) && Math.random() < 0.13 ? (Math.random() < 0.5 ? -1 : 1) : 0;   // a little friend lives on this stair
+  const c = type === 'paint' ? (forceC >= 0 ? forceC : Math.floor(Math.random() * 3)) : -1; if (type === 'paint') forceC = -1;
   plats.push({ x: px, y: py, oy: py, w, type, idx, used: false, crumble: -1, gone: false, boing: 0, seed: Math.random() * 1000, item, got: false, pal, palT: 0,
-    vx: type === 'move' ? (Math.random() < 0.5 ? -1 : 1) * MG.rand(42, 60) * kx : 0, ph: Math.random() * 6.28, ly: 0 });
+    vx: type === 'move' ? (Math.random() < 0.5 ? -1 : 1) * MG.rand(42, 60) * kx : 0, ph: Math.random() * 6.28, ly: 0, c, done: false, nope: 0 });
 }
 const blinkOn = p => ((t + p.ph) % 3.2) < 2.2;          // 👻 magic stairs: 2.2 s there, 1 s gone
 function goalTxt() {
   if (L.bell) return `🔔 ${rung}/${L.bell}`;
+  if (L.col) return `${PAINT[want].ic} ${painted}/${L.col}`;
   if (L.star) return `${starIc()} ${stars}/${L.g}`;
   if (L.fr && rescued < L.fr) return `${budIc()} ${rescued}/${L.fr}`;
   if (L.key && !hasKey) return '🔑 0/1';
@@ -257,7 +286,8 @@ function autoDir() {   // test bot: head for the best stair below (but ride a sa
     if (p.type === 'blink' && !blinkOn(p)) continue;
     let s = -(p.y - P.y) * 0.5 - Math.abs(p.x + p.w / 2 - P.x) * 0.6;
     if (p.type === 'spike') s -= 400; if (p.type === 'goal') s += 600; if (p.type === 'fragile') s -= 30; if (p.type === 'bell' && !p.used) s += 380;
-    if (p.item && !p.got) s += { friend: 320, key: 360, star: 140, lamp: 90, heart: 80 }[p.item];
+    if (p.type === 'paint' && L && L.col && !p.done) s += p.c === want ? 380 : -40;
+    if (p.item && !p.got) s += { friend: 320, key: 360, star: 140, lamp: 90, heart: 80, umb: 200 }[p.item];
     if (P.on && p.x + p.w / 2 > P.on.x - 4 && p.x + p.w / 2 < P.on.x + P.on.w + 4) s -= 150;   // right under my own stair: hard to reach
     if (s > bs) { bs = s; best = p; }
   }
@@ -284,6 +314,9 @@ function collect(p, sx, sy) {
   } else if (it === 'lamp') {
     lampT = 9; MG.sfx('perfect'); say('Bright! 🏮', '#ffd27a', sx, sy - 18);
     MG.fx.burst(sx, sy, { n: 14, colors: ['#ffe9a0', '#ffb84a', '#fff'], speed: 140, up: 40, size: 4, shape: 'star', life: 0.7 });
+  } else if (it === 'umb') {   // ☂️ 撐開雨傘：慢慢飄 7 秒
+    umbT = 7; MG.sfx('pop'); snd('whoosh', 0, 200); say('Float! ☂️', '#ffd1ec', sx, sy - 18);
+    MG.fx.burst(sx, sy, { n: 14, colors: ['#ff6b8a', '#fff', '#6fc3ff', '#ffe36b'], speed: 140, up: 50, size: 4, shape: 'star', life: 0.7 });
   } else if (it === 'heart') {
     P.hp = Math.min(HPMAX, P.hp + 3); MG.sfx('good'); say('+3 ❤️', '#ff9aaa', sx, sy - 18);
     MG.fx.burst(sx, sy, { n: 10, colors: ['#ff7a8a', '#ffd1da', '#fff'], speed: 130, up: 50, size: 4, life: 0.6 });
@@ -307,7 +340,7 @@ function update(dt) {
   P.x += P.vx * dt; P.look = dir || (P.look || 0) * 0.9;
   wallOff += dy * 0.55;
   for (const p of plats) {
-    p.boing = Math.max(0, p.boing - dt); p.palT = Math.max(0, p.palT - dt);
+    p.boing = Math.max(0, p.boing - dt); p.palT = Math.max(0, p.palT - dt); if (p.nope) p.nope = Math.max(0, p.nope - dt);
     if (p.type === 'move') {   // ↔️ sliding stairs carry 噗噗 along
       p.x += p.vx * dt;
       if (p.x < 4) { p.x = 4; p.vx = Math.abs(p.vx); } else if (p.x > FW - p.w - 4) { p.x = FW - p.w - 4; p.vx = -Math.abs(p.vx); }
@@ -324,7 +357,8 @@ function update(dt) {
   P.inv = Math.max(0, P.inv - dt); P.ignoreT = Math.max(0, P.ignoreT - dt); if (!P.ignoreT) P.ignore = null;
   if (P.inv === 0 && P.face === 'ouch') P.face = 'happy';
   P.squash *= Math.pow(0.002, dt); P.joy = Math.max(0, (P.joy || 0) - dt);
-  lampT = Math.max(0, lampT - dt);
+  lampT = Math.max(0, lampT - dt); wantT = Math.max(0, wantT - dt);
+  if (umbT > 0) { umbT = Math.max(0, umbT - dt); if (!umbT) { MG.sfx('step'); say('Bye ☂️', '#fff'); } }
 
   // things above the stairs: touch to collect
   for (const p of plats) if (p.item && !p.got) {
@@ -342,7 +376,7 @@ function update(dt) {
   }
   if (!P.on) {
     const prevFeet = P.y + R;
-    const moon = L && L.moon;   // 🌙 moon levels: 噗噗 floats down slowly
+    const moon = (L && L.moon) || umbT > 0;   // 🌙 moon levels / ☂️ umbrella: 噗噗 floats down slowly
     P.vy = Math.min(moon ? 230 : 560, P.vy + (moon ? 520 : 1500) * dt);
     P.y += P.vy * dt;
     const feet = P.y + R;
@@ -373,7 +407,22 @@ function ringBell(p) {
   MG.note(f, 0.9, 0.12); MG.note(f * 2, 0.5, 0.04, 0.01);
   say(rung >= L.bell ? 'Ding dong! 🎶' : `Ding! 🔔 ${rung}`, '#ffe36b', p.x + p.w / 2, p.y - 46);
   MG.fx.burst(p.x + p.w / 2, p.y - 26, { n: 14, colors: ['#ffe36b', '#fff6a0', '#fff', '#ffb43a'], speed: 150, up: 70, size: 4.5, shape: 'star', life: 0.7 });
-  if (rung >= L.bell) { showHud(); setTimeout(() => { if (state === 'play') { BELL_SONG.slice(0, 7).forEach((q, i) => MG.note(q * 2, 0.4, 0.06, i * 0.14)); win(); } }, 80); }
+  const id = runId;   // 只算這一局：80ms 內換了別關，就不能讓新的那關過關
+  if (rung >= L.bell) { showHud(); setTimeout(() => { if (state === 'play' && runId === id) { BELL_SONG.slice(0, 7).forEach((q, i) => MG.note(q * 2, 0.4, 0.06, i * 0.14)); win(); } }, 80); }
+}
+// 🎨 a colour stair: the same colour as the balloon → it lights up and counts; another colour → just a little 「嗯？」 (nothing is lost)
+function paintStep(p) {
+  const cx = p.x + p.w / 2, C = PAINT[p.c];
+  if (p.c !== want) { if (!p.nope) { p.nope = 0.6; MG.sfx('tick'); say(`${PAINT[want].ic} ?`, '#fff', cx, p.y - 40); } return; }
+  p.done = true; painted++;
+  MG.note(BELL_SONG[(painted - 1) % BELL_SONG.length], 0.7, 0.1); MG.sfx('coin');
+  say(painted >= L.col ? 'Yay! 🎨' : `${C.ic} ${painted}`, C.l, cx, p.y - 44);
+  MG.fx.burst(cx, p.y - 6, { n: 18, colors: [C.c, C.l, '#fff', C.c], speed: 170, up: 80, size: 5, shape: 'star', life: 0.8 });
+  if (painted >= L.col) { showHud(); win(); return; }
+  // the balloon takes a new colour: one that a stair down below already has (if none, a new stair of that colour comes up soon)
+  const below = plats.filter(q => q.type === 'paint' && !q.done && !q.gone && q.y > P.y + 30);
+  const near = below.filter(q => q.y < FH + 10), pick = near.length ? near : below.sort((a, b) => a.y - b.y).slice(0, 1);
+  want = pick.length ? MG.pick(pick).c : Math.floor(Math.random() * 3); wantT = 0.6;
 }
 // 🌬️ wind: every few seconds a gust blows 噗噗 sideways; arrows on the wall warn first
 function stepWind(dt) {
@@ -421,7 +470,8 @@ function land(p) {
   if (p.type === 'spike') { if (!p.used) hurt(4); }
   else if (!p.used && P.hp < HPMAX) P.hp++;
   if (p.type === 'bell' && !p.used) ringBell(p);
-  if (p.type === 'spring') { P.on = null; P.vy = L && L.moon ? -330 : -560; P.squash = -0.2; p.boing = 0.35; MG.sfx('boing'); snd('jump'); say('Boing! 🚀', '#9ff0ff', P.x, p.y - 40); }
+  if (p.type === 'paint' && L && L.col && !p.done) paintStep(p);
+  if (p.type === 'spring') { P.on = null; P.vy = (L && L.moon) || umbT > 0 ? -330 : -560; P.squash = -0.2; p.boing = 0.35; MG.sfx('boing'); snd('jump'); say('Boing! 🚀', '#9ff0ff', P.x, p.y - 40); }
   if (p.type === 'spike' && !p.used) MG.fx.burst(P.x, p.y - 4, { n: 10, colors: ['#ff8fa3', '#ffd23f', '#fff'], speed: 160, shape: 'star', size: 5 });
   else if (p.type !== 'spike') MG.sfx('step');
   if (p.type === 'fragile' && p.crumble < 0) p.crumble = 0;
@@ -982,6 +1032,15 @@ function face(g, cx, cy, s, mood) {   // tiny face on a stair
 }
 function paintPlat(g, kind, th, w, rnd) {
   const h = VH;
+  if (kind.startsWith('paint')) {   // 🎨 a freshly painted plank (same look in every tower) with paint drips and its shape in the middle
+    const C = PAINT[+kind.slice(5)], hh = h + 3;
+    shadow(g, w, hh); slab(g, w, hh, [C.l, C.c, C.d], 7);
+    g.fillStyle = C.c; g.strokeStyle = C.d; g.lineWidth = 1.4;
+    for (const [dx, dl] of [[0.2, 7], [0.62, 10], [0.86, 5]]) { const cx = w * dx; g.beginPath(); g.moveTo(cx - 3.5, hh - 2); g.lineTo(cx - 3.5, hh + dl - 3); g.arc(cx, hh + dl - 3, 3.5, Math.PI, 0, true); g.lineTo(cx + 3.5, hh - 2); g.closePath(); g.fill(); g.stroke(); }
+    g.fillStyle = C.c; g.fillRect(4, hh - 3.2, w - 8, 2.4);   // hides the drips' top edge under the plank
+    for (const [mx, ms, a] of [[w / 2, 6.5, 1], [w * 0.2, 3.6, 0.75], [w * 0.8, 3.6, 0.75]]) { g.globalAlpha = a; g.fillStyle = '#fff'; g.strokeStyle = C.d; g.lineWidth = ms > 5 ? 2 : 1.4; mark(g, C.sh, mx, hh / 2 + 0.5, ms); g.fill(); g.stroke(); }
+    g.globalAlpha = 1; return;
+  }
   if (kind === 'normal') {
     if (th === 'cloud') {   // a puffy cloud
       const n = Math.max(4, Math.round(w / 18));
@@ -1145,6 +1204,13 @@ function drawPlat(p) {
     if (q) { x.save(); x.translate(px + pw / 2, py + VH); x.scale(1 + q * 0.3, 1 - q); x.drawImage(c, -pw / 2 - SPX, -VH - SPT, c.width / s, c.height / s); x.restore(); }
     else x.drawImage(c, px - SPX, py - SPT, c.width / s, c.height / s); };
   x.globalAlpha = blinkA;
+  if (p.type === 'paint') {
+    if (p.nope) px += Math.sin(p.nope * 45) * 2.5 * p.nope;   // the wrong colour: a little head-shake
+    if (p.done) { const gl = x.createRadialGradient(px + pw / 2, py + VH / 2, 4, px + pw / 2, py + VH / 2, pw * 0.65); gl.addColorStop(0, `rgba(255,255,255,${0.5 + Math.sin(t * 5 + p.ph) * 0.15})`); gl.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gl; x.fillRect(px - 20, py - pw * 0.5, pw + 40, pw); }
+    put('paint' + p.c);
+    if (p.done) { x.fillStyle = '#fff'; for (let i = 0; i < 3; i++) { const a = t * 2 + i * 2.1 + p.ph, s = 2.5 + Math.abs(Math.sin(t * 4 + i)) * 2.5; star5(x, px + pw / 2 + Math.cos(a) * pw * 0.42, py - 6 + Math.sin(a) * 7, s, 0.4); x.fill(); } }
+    x.globalAlpha = 1; return;
+  }
   if (p.type === 'bell') { put('normal'); x.fillStyle = p.used ? 'rgba(255,255,255,.12)' : `rgba(255,220,90,${0.35 + Math.sin(t * 4 + p.ph) * 0.12})`; rr(x, px, py, pw, VH, 5); x.fill(); drawBell(p, px, py, pw); x.globalAlpha = 1; return; }
   if (p.type === 'normal' || p.type === 'spike' || p.type === 'ice' || p.type === 'move' || p.type === 'blink' || p.type === 'lift' || p.type === 'goal') {
     if (p.type === 'lift') {   // balloons above the basket
@@ -1218,12 +1284,40 @@ function drawPlat(p) {
       x.beginPath(); x.moveTo(px + pw / 2, py); x.lineTo(px + pw / 2 - 3, py + VH * 0.35 * k); if (k > 0.4) x.lineTo(px + pw / 2 + 2.5, py + VH * 0.7 * k); if (k > 0.8) x.lineTo(px + pw / 2 - 1, py + VH + 2);
       x.moveTo(px + pw * 0.16, py); x.lineTo(px + pw * 0.16 + 4 * k, py + VH * 0.6 * k); x.moveTo(px + pw * 0.86, py); x.lineTo(px + pw * 0.86 - 5 * k, py + VH * 0.7 * k); x.stroke();
     }
-    if (p.crumble > 0 && Math.random() < 0.5) MG.fx.burst(px + MG.rand(5, pw - 5), py + VH, { n: 1, colors: ['#d9a05a'], speed: 20, up: -20, size: 2.5, shape: 'sq', life: 0.5 });
+    if (p.crumble > 0 && !HOWING && Math.random() < 0.5) MG.fx.burst(px + MG.rand(5, pw - 5), py + VH, { n: 1, colors: ['#d9a05a'], speed: 20, up: -20, size: 2.5, shape: 'sq', life: 0.5 });
   }
   x.globalAlpha = 1;
   // a little friend living on this stair (waves, hops when 噗噗 lands)
   if (p.pal) { const bx = px + (p.pal < 0 ? 13 : pw - 13), hop = p.palT > 0 ? Math.sin((0.6 - p.palT) / 0.6 * Math.PI) * 12 : Math.abs(Math.sin(t * 2 + p.seed)) * 1.5;
     buddy(x, bx, py - 10 - hop, 10.5, theme().bud, p.palT > 0 ? 'yay' : 'happy', Math.max(-1, Math.min(1, (P.x - bx) / 60)), t + p.seed); }
+}
+// 🎨 the three shapes (heart / star / drop) used on colour stairs and balloons
+function mark(g, sh, cx, cy, s) {
+  if (sh === 'heart') heartPath(g, cx, cy + s * 0.05, s * 0.78);
+  else if (sh === 'star') star5(g, cx, cy + s * 0.08, s * 1.12, 0.48);
+  else { g.beginPath(); g.moveTo(cx, cy - s * 1.1); g.bezierCurveTo(cx + s * 0.95, cy - s * 0.1, cx + s * 0.85, cy + s * 0.92, cx, cy + s * 0.92); g.bezierCurveTo(cx - s * 0.85, cy + s * 0.92, cx - s * 0.95, cy - s * 0.1, cx, cy - s * 1.1); g.closePath(); }
+}
+// 🎈 噗噗's balloon in the colour to look for (pop = the little puff when it changes colour)
+function balloon(cx, cy, r, ci, pop = 0, g = x) {
+  const C = PAINT[ci], k = 1 + (pop > 0 ? Math.sin(Math.min(1, pop / 0.6) * Math.PI) * 0.28 : 0);
+  g.save(); g.translate(cx, cy); g.scale(k, k); g.lineJoin = 'round';
+  g.fillStyle = C.d; g.beginPath(); g.moveTo(-r * 0.2, r * 1.08); g.lineTo(0, r * 0.9); g.lineTo(r * 0.2, r * 1.08); g.closePath(); g.fill();
+  g.fillStyle = lin(g, -r, r, C.l, C.c, C.d); g.strokeStyle = C.d; g.lineWidth = Math.max(1.2, r * 0.09); g.beginPath(); g.ellipse(0, 0, r * 0.88, r, 0, 0, 7); g.fill(); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(-r * 0.38, -r * 0.45, r * 0.16, r * 0.27, -0.5, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.lineWidth = Math.max(1, r * 0.1); mark(g, C.sh, 0, r * 0.06, r * 0.4); g.fill(); g.stroke();
+  g.restore();
+}
+// ☂️ an open umbrella: scalloped canopy in candy stripes, a hooked handle hl long
+function umbrella(g, cx, cy, r, hl = r * 1.2) {
+  g.save(); g.translate(cx, cy); g.lineJoin = 'round'; g.lineCap = 'round';
+  g.strokeStyle = '#6b4a22'; g.lineWidth = Math.max(1.5, r * 0.11); g.beginPath(); g.moveTo(0, -r * 0.2); g.lineTo(0, hl); g.arc(-r * 0.17, hl, r * 0.17, 0, Math.PI); g.stroke();
+  const n = 6, sc = r * 0.2, edge = () => { g.beginPath(); g.arc(0, 0, r, Math.PI, 0); for (let i = n; i > 0; i--) { const xa = -r + (2 * r * i) / n, xb = -r + (2 * r * (i - 1)) / n; g.quadraticCurveTo((xa + xb) / 2, -sc, xb, 0); } g.closePath(); };
+  g.save(); edge(); g.clip(); const cols = ['#ff6b8a', '#ffffff', '#6fc3ff', '#ffffff', '#ffd23f', '#ffffff'];
+  for (let i = 0; i < n; i++) { g.fillStyle = cols[i]; g.beginPath(); g.moveTo(0, -r * 0.02); g.arc(0, -r * 0.02, r * 1.3, Math.PI + i * Math.PI / n, Math.PI + (i + 1) * Math.PI / n); g.closePath(); g.fill(); }
+  g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.ellipse(-r * 0.42, -r * 0.58, r * 0.22, r * 0.12, -0.6, 0, 7); g.fill(); g.restore();
+  edge(); g.strokeStyle = '#8a2a44'; g.lineWidth = Math.max(1.3, r * 0.08); g.stroke();
+  g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(0, -r - r * 0.08, r * 0.1, 0, 7); g.fill(); g.stroke();
+  g.restore();
 }
 function drawDoor(cx, py) {   // 🚪 the exit door on the golden stair
   x.fillStyle = 'rgba(0,0,0,.25)'; rr(x, cx - 17, py - 46, 38, 46, [18, 18, 0, 0]); x.fill();
@@ -1253,6 +1347,7 @@ function itemSprite(kind) {
     g.beginPath(); g.arc(-7, 0, 8, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#8a5a00'; g.beginPath(); g.arc(-7, 0, 3, 0, 7); g.fill();
     g.fillStyle = lin(g, -3, 3, '#fff3a0', '#ffc93a', '#d99400'); rr(g, 0, -2.6, 16, 5.2, 2); g.fill(); g.stroke(); rr(g, 9, 2, 3.5, 5, 1); g.fill(); g.stroke(); rr(g, 13, 2, 3, 4, 1); g.fill(); g.stroke();
     g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.arc(-10, -3, 2, 0, 7); g.fill(); g.restore(); }
+  else if (kind === 'umb') umbrella(g, 0, -2, 14, 13);
   else if (kind === 'lamp') { g.strokeStyle = '#6b4a22'; g.lineWidth = 2; g.beginPath(); g.arc(0, -10, 5, Math.PI, 0); g.stroke();
     g.fillStyle = '#c8424b'; rr(g, -7, -10, 14, 3, 1.5); g.fill(); rr(g, -7, 10, 14, 3, 1.5); g.fill();
     g.fillStyle = lin(g, -8, 10, '#fff2b0', '#ffb84a', '#ff7a2a'); g.strokeStyle = '#a8401a'; g.lineWidth = 1.6; g.beginPath(); g.ellipse(0, 1.5, 10, 9.5, 0, 0, 7); g.fill(); g.stroke();
@@ -1279,7 +1374,7 @@ function drawItem(p) {
     return;
   }
   const kind = p.item === 'star' ? theme().col : p.item, sc = p.item === 'key' ? 1.15 : 1;
-  x.drawImage(glowSprite(p.item === 'key' ? '255,230,120' : p.item === 'lamp' ? '255,190,90' : p.item === 'heart' ? '255,150,170' : '255,240,150'), sx - 24, sy - 24, 48, 48);
+  x.drawImage(glowSprite(p.item === 'key' ? '255,230,120' : p.item === 'lamp' ? '255,190,90' : p.item === 'heart' || p.item === 'umb' ? '255,150,170' : '255,240,150'), sx - 24, sy - 24, 48, 48);
   x.drawImage(itemSprite(kind), sx - 20 * sc, sy - 20 * sc, 40 * sc, 40 * sc);
   if (p.item === 'key') { const a = Math.max(0, Math.sin(t * 3 + p.seed)); x.fillStyle = `rgba(255,255,255,${a})`; star5(x, sx + 12, sy - 12, 4, 0.3); x.fill(); }
 }
@@ -1319,12 +1414,18 @@ function drawHero() {
     x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 2.2; x.lineCap = 'round';
     for (const [ox, l] of [[-HR * 0.7, 12], [0, 18], [HR * 0.7, 12]]) { x.beginPath(); x.moveTo(P.x + ox, feet - HR * 2.25 - l); x.lineTo(P.x + ox, feet - HR * 2.25); x.stroke(); }
   }
-  if (P.inv > 0 && Math.floor(P.inv * 14) % 2) return;             // hurt: blink
-  MG.puPu(x, P.x, feet - HR, HR, mood, sq, { look: P.look || 0, arms: P.on && state !== 'won' ? false : 'up' });
-  if (scared && state === 'play' && P.face !== 'ouch') {   // a little sweat drop
+  if (L && L.col) {   // 🎈 the balloon in the colour to look for, on a string from 噗噗's hand
+    const bx = P.x - HR * 1.35, by = feet - HR * 3.05 + Math.sin(t * 2.2) * 3, hx = P.x - HR * 0.75, hy = feet - HR * 0.95;
+    x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(hx, hy); x.quadraticCurveTo(bx + 4 + Math.sin(t * 3) * 3, (hy + by) / 2, bx, by + 14.5); x.stroke();
+    balloon(bx, by, 13.5, want, wantT);
+  }
+  const hide = P.inv > 0 && Math.floor(P.inv * 14) % 2;            // hurt: blink
+  if (!hide) MG.puPu(x, P.x, feet - HR, HR, mood, sq, { look: P.look || 0, arms: P.on && state !== 'won' ? false : 'up' });
+  if (!hide && scared && state === 'play' && P.face !== 'ouch') {   // a little sweat drop
     const dx = P.x + HR * 0.95, dy = feet - HR * 1.7 + ((t * 26) % 9);
     x.fillStyle = 'rgba(150,215,255,.95)'; x.strokeStyle = 'rgba(40,110,180,.7)'; x.lineWidth = 1; x.beginPath(); x.moveTo(dx, dy - 5); x.quadraticCurveTo(dx + 4, dy + 1, dx, dy + 3); x.quadraticCurveTo(dx - 4, dy + 1, dx, dy - 5); x.fill(); x.stroke();
   }
+  if (umbT > 0 && (umbT > 1.5 || Math.floor(umbT * 8) % 2)) umbrella(x, P.x + HR * 0.55, feet - HR * 2.55 + Math.sin(t * 3) * 1.5, 25, HR * 1.5);   // ☂️ blinks when it is about to close
 }
 
 // ================= drawing the frame =================
@@ -1426,6 +1527,12 @@ function sideRects() {
   const D = { x: Rx, y: pad, w: cw, h: Math.round(H * 0.27) };
   const E = { x: Rx, y: D.y + D.h + gap, w: cw, h: Math.round(H * 0.17) };
   const F = { x: Rx, y: E.y + E.h + gap, w: cw, h: ay - gap - (E.y + E.h + gap) };
+  // 手機橫拿（畫面很矮）：六張小卡片放不下看得清楚的字 → 只留四張大一點的（地下幾層、目標；噗噗和血、收集），往下走的小塔和提示先收起來
+  if (H * cssK() < 430) {
+    const av = ay - gap - pad;
+    A.h = Math.round(av * 0.36); B.y = A.y + A.h + gap; B.h = av - A.h - gap; C.h = 0;
+    D.h = Math.round(av * 0.5); E.y = D.y + D.h + gap; E.h = av - D.h - gap; F.h = 0;
+  }
   return { pad, cw, bh, ay, Lx, Rx, A, B, C, D, E, F };
 }
 function bottomRects() {
@@ -1449,7 +1556,7 @@ function cardBg(g, r, T) {   // a cream sticker card with a rim in the tower's c
   g.fillStyle = 'rgba(120,70,20,.07)'; rr(g, r.x + 3.5, r.y + r.h - 12, r.w - 7, 8.5, [0, 0, 12.5, 12.5]); g.fill();
 }
 function makeBands() {
-  const th = thName(), key = [scl(), W, H, FX, FW, LAY, th, MG.big].join('|'); if (key === bandKey) return; bandKey = key;
+  const th = thName(), key = [scl(), W, H, FX, FW, LAY, th, MG.big, H * cssK() < 430].join('|'); if (key === bandKey) return; bandKey = key;
   let g; [bandC, g] = mkCanvas(W, H); const T = TH[th], rnd = rng(5);
   const paintBand = (x0, y0, w, h) => {
     const gr = g.createLinearGradient(0, y0, 0, y0 + h); gr.addColorStop(0, T.band[0]); gr.addColorStop(1, T.band[1]); g.fillStyle = gr; g.fillRect(x0, y0, w, h);
@@ -1491,6 +1598,7 @@ function goalRows() {
   if (!L) return [{ ic: '🏆', t: `最高 ${MG.best('stairs') ?? 0}`, p: -1 }, { ic: theme().ic, t: theme().nm, p: (floor % 20) / 20 }];
   const rows = [];
   if (L.bell) rows.push({ ic: '🔔', t: `${rung} / ${L.bell}`, p: rung / L.bell });
+  if (L.col) rows.push({ ic: PAINT[want].ic, t: `${painted} / ${L.col}`, p: painted / L.col });
   if (L.star) rows.push({ ic: starIc(), t: `${stars} / ${L.g}`, p: stars / L.g });
   if (L.fr) rows.push({ ic: budIc(), t: `${rescued} / ${L.fr}`, p: rescued / L.fr });
   if (L.key) rows.push({ ic: '🔑', t: hasKey ? '找到了！' : '找鑰匙', p: hasKey ? 1 : 0 });
@@ -1504,6 +1612,8 @@ function tipText() {
   if (L && L.fr && rescued < L.fr) return `碰一下泡泡，救出小朋友！還差 ${L.fr - rescued} 個`;
   if (L && L.key && !hasKey) return '先找到 🔑 鑰匙，🚪 門才會出現！';
   if (L && L.key && hasKey) return '有鑰匙了！往下找 🚪 門！';
+  if (L && L.col) return `跳到和氣球一樣顏色的樓梯！現在是 ${PAINT[want].ic} ${PAINT[want].nm}，還差 ${Math.max(0, L.col - painted)} 個`;
+  if (L && L.umb) return umbT > 0 ? '撐著雨傘，慢慢飄下去 ☂️' : '碰一下 ☂️ 雨傘，就可以慢慢飄喔！';
   if (L && L.bell) return `踩發亮的 🔔 鈴鐺樓梯，一起彈「小星星」！還差 ${Math.max(0, L.bell - rung)} 個`;
   if (L && L.wind) return windWarn ? `箭頭出來了，風要往${windDir < 0 ? '左 ⬅️' : '右 ➡️'}吹囉！` : '大風會把噗噗吹走，往反方向按住就好！🌬️';
   if (L && L.moon) return '月亮上好輕喔，噗噗會慢慢飄下去 🌙';
@@ -1525,7 +1635,8 @@ function drawBands() {
       txt(floor, A.x + A.w / 2, A.y + A.h * 0.55, f2, NUM);
       txt('層', A.x + A.w / 2, A.y + A.h - f1 * 1.0, f1, sub, 'center', 800); }
     // B: goals
-    { const rows = goalRows(), f = Math.min(cw * 0.125, TXT(17)), hh = f * 1.6, rh = Math.min(f * 2.6, (B.h - hh - 6) / rows.length);
+    // （手機橫拿時卡片很矮：字的大小也要看卡片高度，不然一行一行會疊在一起）
+    { const rows = goalRows(), f = Math.min(cw * 0.125, TXT(17), (B.h - 8) / (1.7 + rows.length * 1.25)), hh = f * 1.6, rh = Math.min(f * 2.6, (B.h - hh - 6) / rows.length);
       txt(L ? `第 ${level} 關目標` : '♾️ 無限下樓', B.x + B.w / 2, B.y + hh * 0.6, Math.min(f, cw * 0.115), sub, 'center', 900);
       rows.forEach((r, i) => { const ry = B.y + hh + 4 + i * rh + rh * 0.38;
         x.font = `${f * 1.15}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText(r.ic, B.x + 8 + f * 0.7, ry);
@@ -1533,10 +1644,12 @@ function drawBands() {
         if (r.p >= 0 && rh > f * 1.9) { const bw2 = B.w - 20, bh2 = Math.max(4, f * 0.32), by2 = ry + f * 0.75; x.fillStyle = 'rgba(70,40,100,.2)'; rr(x, B.x + 10, by2, bw2, bh2, bh2 / 2); x.fill(); x.fillStyle = r.p >= 1 ? '#4fc96a' : '#ffb21c'; rr(x, B.x + 10, by2, Math.max(bh2, bw2 * Math.min(1, r.p)), bh2, bh2 / 2); x.fill(); } }); }
     // C: depth meter — a little tower with 噗噗 sliding down to the finish
     if (C.h > 70) {
-      const f = Math.min(cw * 0.115, TXT(16)), top = C.y + f * 3.4, bot = C.y + C.h - f * 2.4, mx = C.x + C.w * 0.36;
+      const f = Math.min(cw * 0.115, TXT(16), C.h / 9), top = C.y + f * 3.4, bot = C.y + C.h - f * 2.4, mx = C.x + C.w * 0.36;
       let p, endLbl;
       if (!L) { p = (floor % 10) / 10; endLbl = `B${(Math.floor(floor / 10) + 1) * 10}`; }
       else if (L.star) { p = stars / L.g; endLbl = starIc(); }
+      else if (L.col) { p = painted / L.col; endLbl = '🎨'; }
+      else if (L.bell) { p = rung / L.bell; endLbl = '🔔'; }
       else if (!L.g) { p = rescued / L.fr; endLbl = budIc(); }
       else { p = Math.min(1, floor / L.g); endLbl = L.key ? '🚪' : '🏁'; }
       txt('往下走', C.x + C.w / 2, C.y + f * 1.1, f, sub, 'center', 800);
@@ -1554,15 +1667,15 @@ function drawBands() {
     }
     arrowBtn(S.Lx, S.ay, cw, S.bh, -1, dir < 0);
     // D: hero + hearts
-    { const pr = Math.min(cw * 0.18, 42, D.h * 0.2), hs = Math.min(cw / 12.5, 10, D.h * 0.066);
+    { const pr = Math.min(cw * 0.18, 42, D.h * 0.2), hs = Math.min(cw / 12.5, 10, D.h * 0.066), fd = Math.min(cw * 0.105, TXT(15), D.h * 0.1);
       const mood = state === 'won' ? 'wink' : P.face === 'ouch' ? 'ouch' : P.hp <= 3 && mode !== 'relax' ? 'wow' : 'happy';
       MG.puPu(x, D.x + D.w / 2, D.y + pr * 1.3 + 4, pr, mood, Math.sin(t * 3) * 0.03, { look: dir, arms: P.on ? false : 'up' });
       if (L && L.dark) x.drawImage(itemSprite('lamp'), D.x + D.w / 2 + pr * 0.9, D.y + pr * 1.2, pr * 0.8, pr * 0.8);
       const step = hs * 2.5, hx0 = D.x + D.w / 2 - step * 2, hy0 = D.y + pr * 2.5 + hs * 1.7;
       hearts(hx0, hy0, hs, 10, step, 2, true);
-      fitTxt(mode === 'relax' ? '🐢 不會輸喔' : `❤️ ${P.hp} / ${HPMAX}`, D.x + D.w / 2, Math.min(D.y + D.h - 9, hy0 + step * 1.05 + hs * 2.1), Math.min(cw * 0.105, TXT(15)), D.w - 12, P.hp <= 3 && mode !== 'relax' ? '#e0303a' : sub, 'center', 800); }
+      fitTxt(mode === 'relax' ? '🐢 不會輸喔' : `❤️ ${P.hp} / ${HPMAX}`, D.x + D.w / 2, Math.min(D.y + D.h - fd * 0.75, hy0 + step * 1.05 + hs * 1.6 + fd * 0.6), fd, D.w - 12, P.hp <= 3 && mode !== 'relax' ? '#e0303a' : sub, 'center', 800); }
     // E: friends / collection
-    { const f = Math.min(cw * 0.115, TXT(16));
+    { const f = Math.min(cw * 0.115, TXT(16), E.h * 0.2);
       if (L && L.fr) {
         txt(`救朋友 ${rescued}/${L.fr}`, E.x + E.w / 2, E.y + f * 1.1, f, INK, 'center', 900);
         const per = Math.min(L.fr, 4), rows = Math.ceil(L.fr / per), cs = Math.min((E.w - 12) / per, (E.h - f * 2.4) / rows), r2 = cs * 0.36;
@@ -1570,16 +1683,17 @@ function drawBands() {
           if (i < rescued) buddy(x, bx, by + Math.sin(t * 4 + i) * 1.5, r2, rescuedList[i], 'happy', 0, t + i);
           else { x.setLineDash([3, 3]); x.strokeStyle = 'rgba(70,40,100,.5)'; x.lineWidth = 1.5; x.beginPath(); x.arc(bx, by, r2, 0, 7); x.stroke(); x.setLineDash([]); txt('?', bx, by + 1, r2, 'rgba(70,40,100,.55)'); } }
       } else {
-        txt(L ? '收集' : (mode === 'relax' ? '🐢 慢慢玩' : '❤️ 一般'), E.x + E.w / 2, E.y + f * 1.1, f, sub, 'center', 800);
-        const cy = E.y + E.h * 0.58, ic = L ? starIc() : theme().ic, big = Math.min(E.h * 0.38, cw * 0.24);
+        txt(L ? (L.col ? '🎨 這個顏色' : '收集') : (mode === 'relax' ? '🐢 慢慢玩' : '❤️ 一般'), E.x + E.w / 2, E.y + f * 1.1, f, sub, 'center', 800);
+        const room = E.h - f * 2.2, cy = E.y + f * 2.1 + room / 2, ic = L ? starIc() : theme().ic, big = Math.min(room * 0.78, cw * 0.24);
         x.font = `${big}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000';
-        if (L && L.key) { x.fillText(ic, E.x + E.w * 0.25, cy); txt(`×${stars}`, E.x + E.w * 0.25, cy + big * 0.75, f, NUM); x.globalAlpha = hasKey ? 1 : 0.3; x.drawImage(itemSprite('key'), E.x + E.w * 0.68 - big * 0.6, cy - big * 0.6, big * 1.2, big * 1.2); x.globalAlpha = 1; if (!hasKey) txt('?', E.x + E.w * 0.68, cy, big * 0.6, INK); }
+        if (L && L.col) { const br = Math.min(big * 0.6, room * 0.4); balloon(E.x + E.w / 2, cy - br * 0.08, br, want, wantT); }
+        else if (L && L.key) { x.fillText(ic, E.x + E.w * 0.2, cy); txt(`×${stars}`, E.x + E.w * 0.42, cy, Math.min(big * 0.6, f * 1.1), NUM); x.globalAlpha = hasKey ? 1 : 0.3; x.drawImage(itemSprite('key'), E.x + E.w * 0.74 - big * 0.6, cy - big * 0.6, big * 1.2, big * 1.2); x.globalAlpha = 1; if (!hasKey) txt('?', E.x + E.w * 0.74, cy, big * 0.6, INK); }
         else { x.fillText(ic, E.x + E.w * 0.32, cy); txt(L ? `×${stars}` : `${floor % 20}/20`, E.x + E.w * 0.66, cy, Math.min(big * 0.8, TXT(20)), NUM); }
       } }
     // F: tip card with the tower's little mascot
-    if (F.h > 50) { const f = Math.min(cw * 0.108, TXT(15));
+    if (F.h > 50) { const f = Math.min(cw * 0.108, TXT(15), F.h / 5.2), lines = Math.max(1, Math.min(3, Math.floor((F.h - f * 3.4) / (f * 1.35)) + 1));
       fitTxt(`${T.ic} ${T.nm}`, F.x + F.w / 2, F.y + f * 1.2, f * 1.05, F.w - 16, INK, 'center', 900);
-      const nl = wrapTxt(tipText(), F.x + 10, F.y + f * 3, f, F.w - 20, sub, 1.35, 3);
+      const nl = wrapTxt(tipText(), F.x + 10, F.y + f * 3, f, F.w - 20, sub, 1.35, lines);
       const room = F.y + F.h - (F.y + f * 3 + nl * f * 1.35);
       if (room > 46) {   // the tower's friend bouncing on a mini stair
         const br = Math.min(24, room * 0.28, cw * 0.17), py = F.y + F.h - 12 - PH, pw = Math.min(F.w - 30, br * 4), px = F.x + (F.w - pw) / 2;
@@ -1608,7 +1722,8 @@ function drawBands() {
 }
 
 // ---------- flow ----------
-const rest = MG.barButton('休息一下', () => { if (state === 'play') gameOver(true); });
+// ☰ 開著的時候按「休息一下」：先把暫停的選單收掉（不然再按 ☰ 會「繼續玩」到一個已經結束的畫面，卡住）
+const rest = MG.barButton('休息一下', () => { if (state === 'play') { if (MG.panelOpen()) MG.hide(); gameOver(true); } });
 rest.el.innerHTML = '休息<span class="bx2">一下</span>';
 // the first time a new kind of stair (or a new way to play) shows up, explain it once
 const NEWS = {
@@ -1628,22 +1743,27 @@ const NEWS = {
   wind: ['🌬️ 大風吹', '這座塔會<b>颳大風</b>！牆上出現 ⬅️ ➡️ 箭頭，就是風要往那邊吹了，往<b>反方向</b>按住就不會被吹走。'],
   moon: ['🌙 月亮慢慢飄', '這裡像在月亮上一樣<b>好輕好輕</b>，噗噗會慢慢飄下去，在空中也可以慢慢左右移動找位置。'],
   lift: ['🎈 氣球電梯', '有氣球的籃子會<b>慢慢上上下下</b>。站在上面會一起動，等它往下的時候再跳，比較不會撞到刺刺！'],
+  umb: ['☂️ 小雨傘', '碰一下樓梯上的 <b>☂️ 雨傘</b>，噗噗就會撐開雨傘<b>慢慢飄</b>下去，比較好找位置。雨傘一閃一閃，就是快要收起來了！'],
+  col: ['🎨 顏色樓梯', '噗噗手上的<b>氣球</b>是什麼顏色，就跳到<b>一樣顏色</b>的樓梯上！（❤️ 紅色、⭐ 黃色、💧 藍色）踩對了氣球會換顏色，踩夠上面寫的數量就過關。踩錯了沒關係，再找一次就好。'],
 };
 function intro() {
-  const ks = [L.g || L.star ? 'goal' : '', ...Object.keys(L.m), L.star ? 'star' : '', L.fr ? 'rescue' : '', L.key ? 'key' : '', L.dark ? 'dark' : '', L.bell ? 'bell' : '', L.wind ? 'wind' : '', L.moon ? 'moon' : ''].filter(k => NEWS[k] && !MG.store.get('stairs.seen.' + k, false));
+  const ks = [L.g || L.star ? 'goal' : '', ...Object.keys(L.m), L.star ? 'star' : '', L.fr ? 'rescue' : '', L.key ? 'key' : '', L.dark ? 'dark' : '', L.bell ? 'bell' : '', L.wind ? 'wind' : '', L.moon ? 'moon' : '', L.umb ? 'umb' : '', L.col ? 'col' : ''].filter(k => NEWS[k] && !MG.store.get('stairs.seen.' + k, false));
   if (!ks.length) return false;
   ks.forEach(k => MG.store.set('stairs.seen.' + k, true));
-  MG.panel({ title: ks.map(k => NEWS[k][0]).join('＋'), html: ks.map(k => `<p>${NEWS[k][1]}</p>`).join(''), buttons: [{ label: '開始', on: () => MG.hide() }] });
+  MG.panel({ title: ks.map(k => NEWS[k][0]).join('＋'), html: ks.map(k => `<p>${NEWS[k][1]}</p>`).join(''), how: newsHow(ks), buttons: [{ label: '開始', on: () => MG.hide() }] });
   return true;
 }
 function goalLine(Lv) {
   if (Lv.bell) return `🔔×${Lv.bell}` + (Lv.wind ? '　🌬️' : '');
+  if (Lv.col) return `🎨×${Lv.col}` + (Lv.umb ? '　☂️' : '');
   if (Lv.star) return `${COLIC[TH[Lv.th].col]}×${Lv.g}`;
-  const a = []; if (Lv.fr) a.push(`${BUDIC[TH[Lv.th].bud]}×${Lv.fr}`); if (Lv.key) a.push('🔑'); if (Lv.g) a.push(`${Lv.key ? '🚪' : '🏁'} ${Lv.g} 層`); if (Lv.dark) a.push('🏮'); if (Lv.wind) a.push('🌬️'); if (Lv.moon) a.push('🌙');
+  const a = []; if (Lv.fr) a.push(`${BUDIC[TH[Lv.th].bud]}×${Lv.fr}`); if (Lv.key) a.push('🔑'); if (Lv.g) a.push(`${Lv.key ? '🚪' : '🏁'} ${Lv.g} 層`); if (Lv.dark) a.push('🏮'); if (Lv.wind) a.push('🌬️'); if (Lv.moon) a.push('🌙'); if (Lv.umb) a.push('☂️');
   return a.join('　');
 }
 function startLevel(n) {
-  level = n; L = n === ENDLESS ? null : LEVELS[n - 1];
+  level = n; L = LV(n); runId++;
+  // 「下一關」「再玩一次」也要蓋章，🆕 小紅點才會消失
+  MG.store.set('stairs.pickLevel', n); MG.stamp('stairs', ['L' + n, 'M' + mode]);
   reset(); state = 'play'; MG.hide(); rest.show(!L && mode === 'relax');
   keys.l = keys.r = false; touches.clear(); touchDir = 0;
   if (L && !intro()) MG.toast(`第 ${n} 關　${lvName(n)}　${goalLine(L)}`, 1800);
@@ -1655,12 +1775,14 @@ function win() {
   MG.fx.burst(P.x, P.y, { n: 44, colors: [...theme().conf, '#fff6a0'], speed: 280, up: 180, size: 6, shape: 'star', life: 1.1 });
   MG.fx.burst(FW / 2, FH * 0.4, { n: 30, colors: theme().conf, speed: 320, up: 120, size: 5, shape: 'sq', life: 1.4, grav: 300 });
   const cl = MG.store.get('stairs.cleared', {}); cl[level] = Math.max(cl[level] || 0, stars); MG.store.set('stairs.cleared', cl);
-  const nx = level < LEVELS.length ? level + 1 : ENDLESS, done = level;
+  const nx = nextLv(level), done = level;
   MG.store.set('stairs.pickLevel', nx);
-  setTimeout(() => state === 'won' && level === done && MG.panel({
+  // 1.3 秒後才跳出過關視窗：這中間打開了 ☰（或已經換到別關）就不要蓋上去
+  const id = runId;
+  setTimeout(() => state === 'won' && runId === id && !MG.panelOpen() && MG.panel({
     title: `第 ${level} 關完成！`,
-    html: `<div class="big">${L.bell ? `🔔 × ${rung} 🎶` : L.star ? `${starIc()} × ${stars}` : L.fr ? `${budIc()} × ${rescued}` : `${L.key ? '🚪' : '🏁'} 地下 ${floor} 層`}</div>` +
-      (L.fr ? `<p>救出了 ${rescued} 個小朋友，牠們好開心！</p>` : '') + (!L.star ? `<p>${starIc()} 收集了 ${stars} 個</p>` : `<p>到了地下 ${floor} 層</p>`) +
+    html: `<div class="big">${L.bell ? `🔔 × ${rung} 🎶` : L.col ? `🎨 × ${painted}` : L.star ? `${starIc()} × ${stars}` : L.fr ? `${budIc()} × ${rescued}` : `${L.key ? '🚪' : '🏁'} 地下 ${floor} 層`}</div>` +
+      (L.fr ? `<p>救出了 ${rescued} 個小朋友，牠們好開心！</p>` : '') + (L.col ? `<p>踩對了 ${painted} 個顏色樓梯：${PAINT.map(q => q.ic).join('')}</p>` : '') + (!L.star ? `<p>${starIc()} 收集了 ${stars} 個</p>` : `<p>到了地下 ${floor} 層</p>`) +
       `<p>${nx === ENDLESS ? '全部的塔都下完了！你好厲害！來試試 ♾️ 無限下樓吧 ^_^' : `下一關：${lvName(nx)}`}</p>`,
     buttons: [{ label: nx === ENDLESS ? '♾️ 無限下樓' : '下一關', on: () => startLevel(nx) }, { label: '再玩一次', alt: true, on: () => startLevel(level) }, { label: '選關卡', alt: true, on: menu }],
   }), 1300);
@@ -1671,7 +1793,7 @@ function gameOver(rested) {
   showHud();
   if (L) return MG.panel({
     title: '噗噗掉下去了！',
-    html: `<p>這次到了地下 ${floor} 層` + (L.star ? `，收集了 ${starIc()} ${stars} 個` : L.g ? `（終點在 ${L.g} 層）` : '') + (L.fr ? `，救了 ${rescued} 個小朋友` : '') + `</p><p>再試一次！覺得太難可以選 🐢 慢慢玩，不會輸喔。</p>`,
+    html: `<p>這次到了地下 ${floor} 層` + (L.star ? `，收集了 ${starIc()} ${stars} 個` : L.g ? `（終點在 ${L.g} 層）` : '') + (L.col ? `，踩對了 🎨 ${painted} / ${L.col} 個顏色樓梯` : '') + (L.bell ? `，🔔 ${rung} / ${L.bell}` : '') + (L.fr ? `，救了 ${rescued} 個小朋友` : '') + `</p><p>再試一次！覺得太難可以選 🐢 慢慢玩，不會輸喔。</p>`,
     buttons: [{ label: '再試一次', on: () => startLevel(level) }, { label: '選關卡', alt: true, on: menu }],
   });
   const rec = mode === 'relax' ? null : MG.record('stairs', floor);
@@ -1720,17 +1842,186 @@ const HOW = [
   },
   '⭐',
 ];
+// ---------- 說明視窗的圖：每種新樓梯／新玩法一兩格，直接用遊戲裡真的樓梯、道具和噗噗來畫 ----------
+// scene() 暫時把畫筆 x、時間 t、關卡 L 換成圖解的，畫完馬上換回來；一格 100×100 = 遊戲裡的 222×222
+let HOWING = false;
+const HU = 100 / HS;
+function scene(g, H, th, fn, o = {}) {
+  const sx = x, st = t, sL = L; x = g; t = H.t; L = { th, m: {}, ...o }; HOWING = true;
+  g.save(); g.scale(HS, HS);
+  try { const T = TH[th]; g.fillStyle = lin(g, 0, HU, T.far, T.band[1]); g.fillRect(0, 0, HU, HU); fn(); }
+  finally { g.restore(); x = sx; t = st; L = sL; HOWING = false; }
+}
+const fp = (type, px, py, o = {}) => ({ x: px, y: py, oy: py, w: 86, type, idx: 5, used: false, crumble: -1, gone: false, boing: 0, seed: 3, item: null, got: false, pal: 0, palT: 0, vx: 1, ph: 0, ly: 0, c: 0, done: false, nope: 0, ...o });
+const hp = (type, px, py, o) => drawPlat(fp(type, px, py, o));
+const hi = (item, px, py, o) => drawItem(fp('normal', px, py, { item, ...o }));
+const hh = (cx, feet, mood = 'happy', o = {}) => MG.puPu(x, cx, feet - HR, HR, mood, o.sq || 0, { arms: o.arms || false, look: o.look || 0 });
+const emo = (ch, cx, cy, size) => { x.font = `${size}px ${EMOJI}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#000'; x.fillText(ch, cx, cy); };
+function twinkle(cx, cy, r, col = '#ffe36b') { x.fillStyle = col; for (let i = 0; i < 5; i++) { const a = t * 2.5 + i * 1.257; star5(x, cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.6, 4 + Math.abs(Math.sin(t * 5 + i)) * 3, 0.42); x.fill(); } }
+function topSpikes(th) { const c = TH[th].ceil; x.fillStyle = c[2]; x.fillRect(0, 0, HU, 9); for (let i = 0; i < HU; i += 20) { x.fillStyle = c[1]; x.strokeStyle = c[2]; x.lineWidth = 1.5; x.beginPath(); x.moveTo(i, 8); x.lineTo(i + 10, 26); x.lineTo(i + 20, 8); x.fill(); x.stroke(); } }
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const fallTo = (k, y0, y1) => y0 + (y1 - y0) * k * k;   // falling speeds up
+const NEWS_HOW = {
+  goal: [(g, H) => scene(g, H, 'castle', () => {   // 走到樓梯外 → 掉到 🏁 金色終點 → 過關
+    const w = H.k(0.05, 0.35), f = H.k(0.35, 0.6), done = H.still || H.p >= 0.6;
+    hp('normal', 12, 78); hp('goal', 96, 172, { w: 116 });
+    hh(50 + 80 * w + 36 * f, fallTo(f, 78, 172), done ? 'yay' : f > 0 ? 'wow' : 'happy', { arms: f > 0 ? 'up' : false, look: 1 });
+    if (done) twinkle(154, 110, 52);
+  })],
+  star: [(g, H) => scene(g, H, 'candy', () => {   // 噗噗碰到 🍬 就收集起來
+    const k = H.k(0.08, 0.6), cx = 40 + 130 * k, got = H.still || cx > 140;
+    hp('normal', 8, 160, { w: 206 });
+    if (!got) hi('star', 112, 160);
+    hh(cx, 160, got ? 'yay' : 'happy', { look: 1, arms: got ? 'up' : false });
+    x.drawImage(itemSprite('candy'), 118, 12, 46, 46); txt(got ? '×1' : '×0', 186, 36, 30, '#fff');
+    if (got) twinkle(155, 120, 30, '#fff6a0');
+  })],
+  spring: [(g, H) => scene(g, H, 'cloud', () => {   // 踩到彈簧會彈好高（小心天花板的刺刺）
+    topSpikes('cloud');
+    const f = H.k(0, 0.22), b = clamp01((H.p - 0.22) / 0.6), up = H.still ? 0.55 : Math.sin(b * Math.PI);
+    hp('spring', 68, 160, { boing: !H.still && H.p > 0.22 && H.p < 0.35 ? 0.35 - (H.p - 0.22) * 2.6 : 0 });
+    const feet = H.p < 0.22 && !H.still ? fallTo(f, 60, 160) : 160 - 100 * up;
+    hh(111, feet, up > 0.2 ? 'wow' : 'happy', { arms: 'up' });
+    if (up > 0.15 || H.still) for (const ax of [56, 166]) { x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 5; x.setLineDash([4, 9]); x.beginPath(); x.moveTo(ax, 150); x.lineTo(ax, 80); x.stroke(); x.setLineDash([]); x.fillStyle = '#fff'; x.beginPath(); x.moveTo(ax - 10, 84); x.lineTo(ax, 66); x.lineTo(ax + 10, 84); x.fill(); }
+  })],
+  fragile: [(g, H) => scene(g, H, 'cave', () => {   // 餅乾樓梯踩上去會碎掉 → 快走開
+    const c = H.still ? 0.2 : clamp01((H.p - 0.12) / 0.36) * 0.38, f = H.k(0.48, 0.72), gone = c >= 0.38;
+    if (!gone) hp('fragile', 20, 88, { crumble: c > 0 ? c : -1 });
+    hp('normal', 118, 184);
+    hh(63 + 98 * f, fallTo(f, 88, 184), c > 0.05 && f < 1 ? 'wow' : 'happy', { arms: f > 0 && f < 1 ? 'up' : false, look: 1 });
+  })],
+  spike: [(g, H) => scene(g, H, 'castle', () => {   // 刺刺樓梯會痛（扣血）
+    const f = H.k(0, 0.35), hit = H.still || H.p > 0.35;
+    hp('spike', 68, 150);
+    hh(111, fallTo(f, 40, 150), hit ? 'ouch' : 'wow', { arms: 'up' });
+    if (hit) { x.fillStyle = `rgba(255,70,80,${H.still ? 0.2 : 0.3 * (1 - clamp01((H.p - 0.35) / 0.4))})`; x.fillRect(0, 0, HU, HU); emo('💔', 170, 70, 40); }
+  }), (g, H) => scene(g, H, 'castle', () => {   // 普通樓梯會補血
+    const f = H.k(0, 0.35), ok = H.still || H.p > 0.35;
+    hp('normal', 68, 150);
+    hh(111, fallTo(f, 40, 150), ok ? 'yay' : 'happy', { arms: f < 1 ? 'up' : false });
+    if (ok) { const k = H.still ? 0.5 : clamp01((H.p - 0.35) / 0.5); x.globalAlpha = 1 - k * 0.6; emo('❤️', 170, 96 - 40 * k, 42); x.globalAlpha = 1; txt('+', 140, 96 - 40 * k, 34, '#ff7a8a'); }
+  })],
+  left: [(g, H) => scene(g, H, 'factory', () => {   // 輸送帶會把噗噗往箭頭那邊送
+    const k = H.k(0.05, 0.85);
+    hp('left', 20, 150, { w: 180 });
+    hh(170 - 100 * k, 150, 'wow', { look: -1 });
+    x.strokeStyle = '#ffd34a'; x.lineWidth = 6; x.setLineDash([5, 10]); x.beginPath(); x.moveTo(180, 80); x.lineTo(60, 80); x.stroke(); x.setLineDash([]); x.fillStyle = '#ffd34a'; x.beginPath(); x.moveTo(64, 66); x.lineTo(40, 80); x.lineTo(64, 94); x.fill();
+  }), (g, H) => {   // 往反方向按住，就不會被送走
+    scene(g, H, 'factory', () => { hp('left', 20, 130, { w: 180 }); hh(112 + Math.sin(H.t * 12) * 2, 130, 'happy', { look: 1 }); });
+    howBtn(g, 58, 78, 34, 16, 1, true); H.hand(85, 88, { press: 1, size: 0.75 });
+  }],
+  ice: [(g, H) => scene(g, H, 'ice', () => {   // 冰樓梯很滑：噗噗會一直滑出去
+    const k = H.k(0.05, 0.5), f = H.k(0.5, 0.75), cx = 44 + 108 * k * k + 14 * f;
+    hp('ice', 10, 110, { w: 122 }); hp('normal', 120, 200);
+    hh(cx, fallTo(f, 110, 200), f > 0 && f < 1 ? 'wow' : k > 0.3 ? 'wow' : 'happy', { look: 1, arms: f > 0 && f < 1 ? 'up' : false });
+    if (k > 0.1 && f < 0.2) { x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 3; x.lineCap = 'round'; for (const [oy, l] of [[-30, 26], [-16, 36], [-2, 22]]) { x.beginPath(); x.moveTo(cx - 26, 110 + oy); x.lineTo(cx - 26 - l, 110 + oy); x.stroke(); } }
+  })],
+  move: [(g, H) => scene(g, H, 'jungle', () => {   // 會動的樓梯載著噗噗走 → 看準了再跳
+    const k = H.k(0.05, 0.55), f = H.k(0.58, 0.8), px = 18 + 92 * k;
+    hp('move', px, 92, { vx: 1 }); hp('normal', 112, 196);
+    hh(px + 43 + (f > 0 ? 12 * f : 0), f > 0 ? fallTo(f, 92, 196) : 92, f > 0 && f < 1 ? 'wow' : 'happy', { arms: f > 0 && f < 1 ? 'up' : false, look: 1 });
+  })],
+  blink: [(g, H) => scene(g, H, 'magic', () => {   // 魔法樓梯一閃一閃就要不見了 → 趕快離開
+    const w = H.k(0.3, 0.5), f = H.k(0.5, 0.72);
+    hp('blink', 16, 96, { ph: 0.6 }); hp('normal', 120, 196);
+    hh(56 + 62 * w + 44 * f, fallTo(f, 96, 196), f > 0 && f < 1 ? 'wow' : 'happy', { arms: f > 0 && f < 1 ? 'up' : false, look: 1 });
+  })],
+  rescue: [(g, H) => scene(g, H, 'jungle', () => {   // 碰一下泡泡 → 小雞出來，跟著噗噗
+    const k = H.k(0.08, 0.5), cx = 40 + 110 * k, got = H.still || H.p > 0.5;
+    hp('normal', 8, 160, { w: 206 });
+    if (!got) hi('friend', 112, 160);
+    else { const j = H.still ? 0 : Math.abs(Math.sin(H.t * 6)) * 10; buddy(x, cx - 38, 118 - j, 13, 'chick', 'yay', 1, H.t); twinkle(cx - 38, 110, 30, '#bff3ff'); }
+    hh(cx, 160, got ? 'yay' : 'happy', { look: 1 });
+  })],
+  key: [(g, H) => scene(g, H, 'sea', () => {   // 先找到 🔑 鑰匙
+    const k = H.k(0.08, 0.5), cx = 40 + 115 * k, got = H.still || H.p > 0.5;
+    hp('normal', 8, 160, { w: 206 });
+    if (!got) hi('key', 112, 160);
+    hh(cx, 160, got ? 'yay' : 'happy', { look: 1, arms: got ? 'up' : false });
+    if (got) { x.drawImage(itemSprite('key'), cx - 22, 64 + Math.sin(H.t * 5) * 3, 44, 44); twinkle(cx, 86, 34); }
+  }), (g, H) => scene(g, H, 'sea', () => {   // 🚪 門才會出現在下面 → 跳到門的樓梯上
+    const a = H.k(0, 0.25), f = H.k(0.35, 0.65), done = H.still || H.p > 0.65;
+    hp('normal', 12, 70); x.globalAlpha = a; hp('goal', 96, 176, { w: 116 }); x.globalAlpha = 1;
+    const cx = 54 + 100 * f, feet = fallTo(f, 70, 176);
+    hh(cx, feet, done ? 'yay' : 'happy', { look: 1, arms: f > 0 ? 'up' : false });
+    x.drawImage(itemSprite('key'), cx - 48, feet - 66, 30, 30);
+    if (done) twinkle(154, 118, 50);
+  }, { key: 1 })],
+  dark: [(g, H) => scene(g, H, 'castle', () => {   // 黑漆漆，只有燈籠附近看得到；撿到 🏮 會變亮
+    const k = H.k(0.08, 0.45), cx = 40 + 112 * k, got = H.still || H.p > 0.45;
+    hp('normal', 8, 150, { w: 206 }); hp('normal', 20, 60); hp('spike', 130, 52); hp('normal', 100, 212);
+    if (!got) hi('lamp', 112, 150);
+    hh(cx, 150, got ? 'yay' : 'happy', { look: 1 });
+    const r = got ? 70 + 60 * (H.still ? 1 : clamp01((H.p - 0.45) / 0.2)) : 70;
+    const gr = x.createRadialGradient(cx, 140, r * 0.3, cx, 140, r); gr.addColorStop(0, 'rgba(6,8,26,0)'); gr.addColorStop(1, 'rgba(6,8,26,.93)'); x.fillStyle = gr; x.fillRect(0, 0, HU, HU);
+    x.drawImage(itemSprite('lamp'), cx + 10, 120, 22, 22);
+    if (!got) hi('lamp', 112, 150);   // 能撿的東西在暗處也會發亮
+  })],
+  bell: [(g, H) => scene(g, H, 'castle', () => {   // 踩到鈴鐺樓梯 → 叮！一個音符
+    const f = H.k(0, 0.32), rang = H.still || H.p > 0.32;
+    hp('bell', 68, 160, { used: rang, ph: 1 });
+    hh(111, fallTo(f, 50, 160), rang ? 'yay' : 'happy', { arms: f < 1 ? 'up' : false });
+    if (rang) { const k = H.still ? 0.5 : clamp01((H.p - 0.32) / 0.6); for (let i = 0; i < 2; i++) { const kk = clamp01(k * 1.3 - i * 0.3); x.globalAlpha = 1 - kk * 0.8; x.lineWidth = 6; x.strokeStyle = '#6b4a22'; x.font = '900 40px system-ui,sans-serif'; x.strokeText('♪', 160 + i * 26, 110 - kk * 60); txt('♪', 160 + i * 26, 110 - kk * 60, 40, '#ffe36b'); } x.globalAlpha = 1; }
+  })],
+  wind: [(g, H) => {   // 牆上出現 ➡️ 箭頭 → 風往那邊吹 → 往反方向按住
+    const warn = !H.still && H.p < 0.35, blow = H.still || H.p >= 0.35;
+    scene(g, H, 'cloud', () => {
+      hp('normal', 16, 150, { w: 190 });
+      if (warn && Math.floor(H.t * 6) % 2) for (const yy of [56, 104]) emo('➡️', 52, yy, 34);
+      if (blow) { x.lineCap = 'round'; for (let i = 0; i < 5; i++) { const sx = ((H.t * 200 + i * 61) % 280) - 40, sy = 40 + i * 22; x.strokeStyle = 'rgba(60,110,190,.35)'; x.lineWidth = 6; x.beginPath(); x.moveTo(sx, sy); x.quadraticCurveTo(sx - 25, sy - 6, sx - 50, sy); x.stroke(); x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 3; x.stroke(); } }
+      hh(112 + (blow ? Math.sin(H.t * 9) * 2 : 0), 150, blow ? 'wow' : 'happy', { look: -1 });
+    });
+    if (blow) { howBtn(g, 6, 78, 34, 16, -1, true); H.hand(33, 88, { press: 1, size: 0.75 }); }
+  }],
+  moon: [(g, H) => scene(g, H, 'magic', () => {   // 月亮上好輕：噗噗慢慢飄下去
+    const k = H.k(0, 0.85), cx = 50 + 103 * k, feet = 54 + 132 * k;
+    emo('🌙', 190, 36, 38); hp('normal', 110, 186);
+    x.fillStyle = 'rgba(255,255,255,.6)'; for (let i = 1; i < 6; i++) { const kk = k - i * 0.09; if (kk <= 0) break; x.beginPath(); x.arc(50 + 103 * kk, 54 + 132 * kk - HR, 3, 0, 7); x.fill(); }
+    hh(cx, feet, k < 1 ? 'wink' : 'yay', { arms: k < 1 ? 'up' : false, look: 1 });
+  })],
+  lift: [(g, H) => scene(g, H, 'cloud', () => {   // 氣球籃子會慢慢上上下下，站在上面一起動
+    const y = 130 + Math.sin(H.p * Math.PI * 2) * (H.still ? 0 : 42);
+    hp('lift', 60, y);
+    hh(103, y, 'happy');
+    for (const [ax, d] of [[30, -1], [192, 1]]) { x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 4; x.setLineDash([3, 7]); x.beginPath(); x.moveTo(ax, 96); x.lineTo(ax, 166); x.stroke(); x.setLineDash([]); x.fillStyle = '#fff'; for (const [yy, s] of [[86, -1], [176, 1]]) { x.beginPath(); x.moveTo(ax - 9, yy - s * 6); x.lineTo(ax, yy + s * 8); x.lineTo(ax + 9, yy - s * 6); x.fill(); } }
+  })],
+  umb: [(g, H) => scene(g, H, 'castle', () => {   // 碰一下 ☂️ → 撐開雨傘，慢慢飄下去
+    const w = H.k(0.04, 0.3), e = H.k(0.3, 0.42), f = H.k(0.42, 0.95), got = H.still || H.p > 0.3;
+    hp('normal', 8, 88, { w: 116 }); hp('normal', 98, 204);
+    if (!got) hi('umb', 44, 88);
+    const cx = 34 + 56 * w + 30 * e + 30 * f, feet = f > 0 ? 88 + 116 * f : 88;
+    if (f > 0.05) { x.fillStyle = 'rgba(255,255,255,.55)'; for (let i = 1; i < 6; i++) { const kk = f - i * 0.1; if (kk <= 0) break; x.beginPath(); x.arc(120 + 30 * kk, 88 + 116 * kk - HR, 3, 0, 7); x.fill(); } }
+    hh(cx, feet, f > 0 && f < 1 ? 'wink' : got ? 'yay' : 'happy', { look: 1, arms: got && f < 1 ? 'up' : false });
+    if (got) umbrella(x, cx + HR * 0.55, feet - HR * 2.55, 25, HR * 1.5);
+  })],
+  col: [(g, H) => scene(g, H, 'candy', () => {   // 氣球是紅色 ❤️ → 跳到紅色的樓梯 → 亮晶晶，氣球換顏色
+    const w = H.k(0.06, 0.32), f = H.k(0.32, 0.55), done = H.still || H.p > 0.55, swap = !H.still && H.p > 0.72;
+    hp('normal', 66, 92); hp('paint', 4, 186, { w: 66, c: 2 }); hp('paint', 78, 190, { w: 66, c: 1 }); hp('paint', 152, 184, { w: 66, c: 0, done });
+    const cx = 110 + 70 * w + 5 * f, feet = fallTo(f, 92, 184);
+    const bx = cx - HR * 1.35, by = feet - HR * 3.05 + Math.sin(H.t * 3) * 3;
+    x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(cx - HR * 0.75, feet - HR * 0.95); x.lineTo(bx, by + 14.5); x.stroke();
+    balloon(bx, by, 14, swap ? 2 : 0, swap ? Math.max(0, 0.6 - (H.p - 0.72) * 3) : 0);
+    hh(cx, feet, done ? 'yay' : 'happy', { look: 1, arms: f > 0 && !done ? 'up' : false });
+    if (done && !swap) twinkle(185, 150, 40, '#fff');
+  })],
+};
+// 一種新玩法：它自己的圖（最多 3 格）＋ ⭐；好幾種一起來：每種第一格＋ ⭐
+function newsHow(keys) {
+  const ks = keys.filter(k => NEWS_HOW[k]); if (!ks.length) return null;
+  const panels = ks.length === 1 ? NEWS_HOW[ks[0]].slice(0, 3) : ks.slice(0, 3).map(k => NEWS_HOW[k][0]);
+  return { panels: [...panels, '⭐'], label: ks.map(k => NEWS[k][0]).join('、') + '的圖解' };
+}
 function menu() {
   state = 'ready'; rest.show(false);
   const cl = MG.store.get('stairs.cleared', {});
   MG.choose({
     id: 'stairs', title: '噗噗下樓梯', how: HOW,
-    html: `<p>天花板的刺刺一直往下壓，快跳到下面的樓梯上！一共 ${LEVELS.length} 關，最後一格是 ♾️ 無限下樓（每 20 層換一座塔）。</p>
-  <p>🏰 城堡、🍭 糖果工廠、🌳 大樹洞、🐠 海底塔、☁️ 雲朵塔…<br>新玩法：🫧 救朋友、🔑 鑰匙和門、🏮 黑漆漆提燈、🎈 氣球電梯，還有 🆕 🔔 踩鈴鐺彈歌、🌬️ 大風吹、🌙 月亮慢慢飄！</p>`,
+    html: `<p>天花板的刺刺一直往下壓，快跳到下面的樓梯上！一共 ${LEVELS.length} 關，還有 ♾️ 無限下樓（第 ${ENDLESS} 格，每 20 層換一座塔）。</p>
+  <p>🏰 城堡、🍭 糖果工廠、🌳 大樹洞、🐠 海底塔、☁️ 雲朵塔…<br>新玩法：🫧 救朋友、🔑 鑰匙和門、🏮 黑漆漆提燈、🎈 氣球電梯、🔔 踩鈴鐺彈歌、🌬️ 大風吹、🌙 月亮慢慢飄，還有 🆕 ☂️ 小雨傘慢慢飄、🎨 照氣球的顏色踩樓梯（第 47 關起）！</p>`,
     modes: [{ id: 'normal', label: '❤️ 一般', sub: '血用完就要重來' }, { id: 'relax', label: '🐢 慢慢玩', sub: '不會輸・掉下去會再回來' }],
-    levels: { count: ENDLESS, max: ENDLESS, label: n => n === ENDLESS ? `♾️ 無限下樓（最高 ${MG.best('stairs') ?? 0} 層）` : `${n}（${lvName(n)}・${goalLine(LEVELS[n - 1])}）${cl[n] != null ? ' ✓' : ''}`,
-      fresh: n => n >= 39 && n < ENDLESS,
-      short: n => n === ENDLESS ? '♾️' : `${n}${LEVELS[n - 1].mk || ''}${cl[n] != null ? '<small>✓</small>' : ''}` },
+    levels: { count: LAST, max: LAST, label: n => n === ENDLESS ? `♾️ 無限下樓（最高 ${MG.best('stairs') ?? 0} 層）` : `${n}（${lvName(n)}・${goalLine(LV(n))}）${cl[n] != null ? ' ✓' : ''}`,
+      fresh: n => n >= 39 && n !== ENDLESS,
+      short: n => n === ENDLESS ? '♾️' : `${n}${LV(n).mk || ''}${cl[n] != null ? '<small>✓</small>' : ''}` },
     keys: '電腦：<kbd>←</kbd><kbd>→</kbd> 或 <kbd>A</kbd><kbd>D</kbd>　手機：按住畫面左半邊或右半邊',
     playing: () => state === 'play',
     start: (m, lv) => { mode = m; startLevel(lv); },
@@ -1741,12 +2032,13 @@ reset();
 menu();
 // test hook: start any level, steer with a little bot, run faster, read the goals, win at once
 const HOOK = window.STR = { auto: false, fast: 1, start(n, m = 'normal') { mode = m; startLevel(n); }, get state() { return state; }, get level() { return level; }, get floor() { return floor; }, get stars() { return stars; },
-  get hp() { return P.hp; }, get count() { return ENDLESS; }, levels: LEVELS, types: () => plats.map(p => p.type), items: () => plats.filter(p => p.item && !p.got).map(p => p.item),
+  get hp() { return P.hp; }, get count() { return LAST; }, get endless() { return ENDLESS; }, lv: LV, levels: LEVELS, types: () => plats.map(p => p.type), items: () => plats.filter(p => p.item && !p.got).map(p => p.item),
   get rescued() { return rescued; }, get rung() { return rung; }, get hasKey() { return hasKey; }, get goalIdx() { return goalIdx; }, get theme() { return thName(); }, get lay() { return LAY; },
   win: () => win(), dbg: () => [Math.round(P.x), Math.round(P.y), P.on ? Math.round(P.on.y) : null, FH, plats.length], menu: () => menu() };
 MG.loop(dt => {
   if (state === 'play' && !MG.panelOpen()) { for (let i = 0; i < (HOOK.fast | 0 || 1) && state === 'play'; i++) update(dt); }
-  else { t += dt; if (state === 'won') winT += dt; MG.fx.step(dt); for (const f of floats) { f.y -= 34 * dt; f.life -= dt; } floats = floats.filter(f => f.life > 0); }
+  // 說明視窗、☰ 打開時（遊戲進行中）整個停住：時間也不走，閃爍樓梯、氣球電梯回來時不會跳一下
+  else if (state !== 'play') { t += dt; if (state === 'won') winT += dt; MG.fx.step(dt); for (const f of floats) { f.y -= 34 * dt; f.life -= dt; } floats = floats.filter(f => f.life > 0); }
   draw();
 });
 </script>

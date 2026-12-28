@@ -36,13 +36,17 @@ const DSTAGES = [
   { name: '冰霜王座', theme: 2, rows: 3, lvl: 11, boss: 'yeti', weak: 'ham', swap: 16, bh: 1.3, wf: 0.6, tip: '冰霜巨人會叫老鷹來幫忙，弓箭手打老鷹也特別快' },
   { name: '霓虹工廠', theme: 3, rows: 3, lvl: 12, boss: 'mech', weak: 'bow', swap: 15, bh: 2.4, wf: 0.7, roul: 1, tip: '機械魔王會發射飛彈，最後一排是轉盤門' },
   { name: '熔岩龍穴', theme: 4, rows: 3, lvl: 13, boss: 'dragon', weak: 'bow', swap: 14, bh: 0.75, wf: 0.62, gey: 1, tip: '熔岩炎龍飛起來時怕弓箭，趴下來時怕破甲' },
-  { name: '雷霆之巔', theme: 5, rows: 3, lvl: 14, boss: 'thunder', weak: 'bow', swap: 12, bh: 2.3, wf: 0.76, roul: 1, wind: 1, tip: '最後的頭目！雷霆巨鷹會劈雷、會颳風，弱點換得很快' },
+  { name: '雷霆之巔', theme: 5, rows: 3, lvl: 14, boss: 'thunder', weak: 'bow', swap: 12, bh: 2.3, wf: 0.76, roul: 1, wind: 1, tip: '天空的頭目！雷霆巨鷹會劈雷、會颳風，弱點換得很快' },
+  // 第五部：海底王國。sea 機關：trench 海溝＋大氣泡、whirl 漩渦、ink 噴墨汁（L 的說明在「海底的機關」）
+  { name: '珊瑚前哨', theme: 6, sea: 1, how: 'sea1', rows: 3, rowZ: [7, 21, 29], slide: 1, red: 1, lvl: 15, df: 0.75, trench: 1, tip: '海溝沒有橋！讓小兵搭上大氣泡，兩邊的氣泡輪流開船' },
+  { name: '沉船海灣', theme: 6, sea: 1, how: 'sea2', rows: 4, slide: 1, red: 1, lvl: 16, df: 1.45, pow: 1, roul: 1, whirl: 1, ink: 1, tip: '漩渦會把小兵捲走，怪物也會被捲；墨汁黏黏的，小兵會走很慢' },
+  { name: '深海王宮', theme: 6, sea: 1, how: 'sea3', rows: 3, lvl: 15, boss: 'kraken', weak: 'ham', swap: 14, bh: 0.85, wf: 0.52, whirl: 1, tip: '章魚大王舉起觸手要壓下來，換到有箭頭的那一邊！' },
 ];
 const DEF_CLASSIC = 18;   // 無盡守城只用前 18 關的地形，頭目關不放進去
 const DEF_Z_BOSS = 34;  // 頭目站的位置（基地前面）
 // 兵種相剋：🏹 弓箭手剋會飛的，🔨 破甲兵剋重甲；打錯了只剩一半力氣
 const DEF_CLS = { bow: { name: '弓箭手', ico: '🏹' }, ham: { name: '破甲兵', ico: '🔨' } };
-const DEF_ARMOR = { brute: 1, shield: 1, magma: 1, thrower: 1 };
+const DEF_ARMOR = { brute: 1, shield: 1, magma: 1, thrower: 1, crab: 1 };
 function defClsMul(u, e) {
   if (!u.c) return 1;
   if (e.t === 'boss') return e.weak === u.c ? 3 : 0.5;
@@ -58,6 +62,7 @@ const DEF_BOSS = {
   mech:     { throw: 'missile',  seq: ['throw', 'throw', 'summon', 'stomp'], sum: ['bomber', 'bomber', 'shield', 'shield'] },
   dragon:   { throw: 'fireball', seq: ['throw', 'summon', 'throw', 'stomp'], sum: ['bat', 'bat', 'bat', 'magma'] },
   thunder:  { throw: 'bolt',     seq: ['throw', 'summon', 'throw', 'stomp', 'throw'], sum: ['eagle', 'eagle', 'eagle', 'bomber'] },
+  kraken:   { throw: 'ink',      seq: ['throw', 'tent', 'summon', 'throw', 'tent'], sum: ['jelly', 'crab', 'jelly', 'crab', 'jelly'] },   // tent：觸手壓住半邊的路
 };
 
 // 砲台一次射出一小隊（3 個人）。門是對「整隊」算的：
@@ -84,7 +89,7 @@ function genDefense1(n, seed) {
   const R = rng(seed);
   const pick = a => a[Math.floor(R() * a.length)];
   const gates = [];
-  const rowZ = D.rows === 1 ? [18] : D.rows === 2 ? [13, 24] : D.rows === 3 ? [11, 20, 29] : [9, 16.5, 24, 31.5];
+  const rowZ = D.rowZ ? D.rowZ : D.rows === 1 ? [18] : D.rows === 2 ? [13, 24] : D.rows === 3 ? [11, 20, 29] : [9, 16.5, 24, 31.5];
   let slides = D.slide, reds = D.red, pows = D.pow || 0, rouls = D.roul || 0;
   rowZ.forEach((z, ri) => {
     // 每排 2～3 扇門，中間有空隙
@@ -111,6 +116,8 @@ function genDefense1(n, seed) {
     const z = (rowZ[0] + rowZ[1]) / 2, sd = R() < 0.5 ? -1 : 1;
     gates.push({ t: 'dgap', id: _uid++, sky: 1, z: z - 1.3, len: 2.6, bridges: [{ cx: -2.2 * sd, w: 1.5, amp: 0, f: 1, ph: 0, x: -2.2 * sd }, { cx: 1.7 * sd, w: 1.4, amp: D.lvl >= 14 ? 1.1 : 0.6, f: 0.7 + R() * 0.3, ph: R() * 6, x: 1.6 * sd }] });
   }
+  // 海溝：整條路斷了、沒有橋，兩邊的大氣泡輪流載小兵過去
+  if (D.trench) gates.push(seaTrench((rowZ[0] + rowZ[1]) / 2 - 1.5, R() * 8));
   // 預期：好好瞄準時每秒能送出多少小兵
   const rate = 5;
   // 轉盤門算預期時用比較保守的那一格（+n），不然會把大獎當成常態
@@ -146,8 +153,8 @@ function genDefense1(n, seed) {
     baseHp: Math.round(E * DEF_K.base * (26 + lvE * 2.2)),
     castle: 15,
     flow: E * DEF_K.flow * (D.df || 1) * (0.42 + lvE * DEF_K.ls),   // 怪物每秒的血量
-    bomb: !!D.bomb, wind: !!D.wind, bolt: !!D.bolt, airy: !!THEMES[D.theme].airy, tip: D.tip, idleGain: idle, bestGain: best,
-    dur: 0,
+    bomb: !!D.bomb || !!D.ink, wind: !!D.wind, bolt: !!D.bolt, airy: !!THEMES[D.theme].airy, tip: D.tip, idleGain: idle, bestGain: best,
+    dur: 0, wet: !!THEMES[D.theme].wet, ink: !!D.ink, whirl: D.whirl ? rowZ.slice(1).map((z, i) => lerp(rowZ[i], z, 0.64)) : null,   // 漩渦只出現在兩排門中間（靠後面那一排，才不會被前面的門擋住）
   };
 }
 
@@ -187,6 +194,7 @@ function genBossStage(n, seed, D) {
     bomb: false, wind: !!D.wind, bolt: false, airy: !!THEMES[D.theme].airy, tip: D.tip, idleGain: 0, bestGain: best, dur: 0,
     boss: D.boss, weak0: D.weak || 'ham', swap: D.swap || 0, homeZ: rowZ[rowZ.length - 1] + 2.5,
     bossHp: Math.round(E * DEF_K.base * DEF_K.bh * (26 + lvE * 2.2) * (D.bh || 1)),
+    wet: !!THEMES[D.theme].wet, ink: false, whirl: D.whirl ? rowZ.slice(1).map((z, i) => lerp(rowZ[i], z, 0.64)) : null,
   };
 }
 
@@ -221,6 +229,7 @@ function defNextSeg() {
 // 從 x 直直往前，一隊會變成原本的幾倍（看當下門的位置）
 function defPathGain(gates, x, t) {
   let S = DEF_SQUAD;
+  for (const g of gates) if (g.t === 'dtrench' && !seaDocks(g, t).some(b => b.on && Math.abs(x - b.x) <= SEA.dockW)) return 0;
   for (const g of gates) if (g.t === 'dgap' && !g.bridges.some(b => Math.abs(x - (b.cx + b.amp * Math.sin(t * b.f + b.ph))) <= b.w)) return 0;
   const gs = gates.filter(g => g.t === 'gate').sort((a, b) => a.z - b.z);
   for (const g of gs) {
@@ -245,7 +254,7 @@ function newDefense(n, opts) {
     shake: 0, flash: 0, kills: 0, sent: 0, peak: 0, endT: 0, sim: !!opts.sim,
     rule: 'none', N: 0, lost: 0,
     endless: opts.endless ? { seg: 1, t0: 0 } : null,
-    squadN: DEF_SQUAD, card: null, cardT: 18 - up.card * 3, cards: 0, picked: [], bombT: 9, gust: null, windT: 5, boltT: 4, freeze: 0, twin: 0,
+    squadN: DEF_SQUAD, card: null, cardT: 18 - up.card * 3, cards: 0, picked: [], bombT: 9, gust: null, windT: 5, boltT: 4, whirlT: 6, freeze: 0, twin: 0,
     boss: null,
   };
   if (L.boss) {
@@ -259,7 +268,7 @@ function newDefense(n, opts) {
 
 function defEnemy(k, x, z, hp) {
   const K = ENEMIES[k];
-  return { t: 'en', id: _uid++, k, art: K.art || k, x, z, hp, max: hp, r: K.r, h: K.h, spd: K.spd * 0.62 + 0.4, mass: 1, ph: Math.random() * 6, hit: 0, dead: 0, pow: k === 'brute' ? 4 : k === 'shield' || k === 'magma' ? 2 : 1, fly: K.fly };
+  return { t: 'en', id: _uid++, k, art: K.art || k, x, z, hp, max: hp, r: K.r, h: K.h, spd: K.spd * 0.62 + 0.4, mass: 1, ph: Math.random() * 6, hit: 0, dead: 0, pow: k === 'brute' ? 4 : k === 'shield' || k === 'magma' || k === 'crab' ? 2 : 1, fly: K.fly };
 }
 
 // 一波怪物：總血量依時間與關卡增加
@@ -274,7 +283,8 @@ function defWave() {
   const add = (k, hk) => { kinds.push(k); w += hk; };
   if (L.boss) {
     // 頭目關：空中一波、重甲一波輪流來，兵種要跟著換
-    if (G.waveN % 2) { for (let i = 2 + Math.floor(Math.random() * 2); i > 0; i--) add(L.hot ? 'bat' : 'eagle', 1); }
+    if (G.waveN % 2) { for (let i = 2 + Math.floor(Math.random() * 2); i > 0; i--) add(L.hot ? 'bat' : L.wet ? 'jelly' : 'eagle', 1); }
+    else if (L.wet) { add('crab', 3); if (G.waveN % 4 === 0) add('brute', 8); else if (Math.random() < 0.5) add('crab', 3); }
     else { add('shield', 3); if (G.waveN % 4 === 0) add('brute', 8); else if (Math.random() < 0.5) add('shield', 3); }
   }
   const big = !L.boss && lv >= 2 && G.waveN % 3 === 0;
@@ -291,6 +301,11 @@ function defWave() {
     if (lv >= 10 && Math.random() < 0.35) add('healer', 2);
     if (Math.random() < 0.35) add('magma', 3);
   }
+  if (L.wet && !L.boss) {
+    for (let i = 1 + Math.floor(Math.random() * 2); i > 0; i--) add('jelly', 1);
+    if (Math.random() < 0.5) add('crab', 3);
+    add('puffer', 2);
+  }
   const nSmall = L.boss ? 3 + Math.floor(Math.random() * 2) : 4 + Math.floor(Math.random() * 3) + Math.floor(Math.min(lv, 8) / 2);   // 後面的關卡怪物比較少、比較壯，不會一大群漏過去
   for (let i = 0; i < nSmall; i++) add(Math.random() < 0.25 && lv >= 2 ? 'runner' : 'grunt', 1);
   const unit = hpBudget / w;
@@ -298,7 +313,7 @@ function defWave() {
   const side = G.waveN % 2 ? 1 : -1;
   const cx = G.waveN % 5 === 0 ? (Math.random() - 0.5) * 1.2 : side * (2.4 + Math.random() * 1.0);
   kinds.forEach((k, i) => {
-    const hk = k === 'brute' ? 8 : k === 'shield' || k === 'splitter' || k === 'magma' ? 3 : k === 'healer' ? 2 : 1;
+    const hk = k === 'brute' ? 8 : k === 'shield' || k === 'splitter' || k === 'magma' || k === 'crab' ? 3 : k === 'healer' || k === 'puffer' ? 2 : 1;
     const x = clamp(cx + (Math.random() - 0.5) * 1.8, -PX_MAX, PX_MAX);
     G.objs.push(defEnemy(k, x, DEF_Z_BASE - 2 - (i % 4) * 0.9 - Math.random(), Math.max(1, Math.round(unit * hk))));
   });
@@ -373,8 +388,8 @@ function defStep(dt, input) {
       let bx = G.px, bz = 14 + Math.random() * 14, cnt = 0;
       for (let k = 0; k < G.units.length; k += 2) { const u = G.units[k]; if (u.z > 6 && u.z < 34) { let c = 0; for (let j = 0; j < G.units.length; j += 3) { const w = G.units[j]; if (Math.abs(w.x - u.x) < 1.4 && Math.abs(w.z - u.z) < 2) c++; } if (c > cnt) { cnt = c; bx = u.x; bz = u.z - 2; } } }
       const T = 1.7;
-      G.objs.push({ t: 'lob', id: _uid++, kind: 'missile', sx: 0, sz: DEF_Z_BASE - 1, sh: 5, tx: clamp(bx, -PX_MAX, PX_MAX), tz: clamp(bz, 6, 34), T, age: 0, rad: 1.25, x: 0, z: DEF_Z_BASE - 1, h: 5, def: 1 });
-      emit('dbomb');
+      G.objs.push({ t: 'lob', id: _uid++, kind: G.L.ink ? 'ink' : 'missile', sx: 0, sz: DEF_Z_BASE - 1, sh: 5, tx: clamp(bx, -PX_MAX, PX_MAX), tz: clamp(bz, 6, 34), T, age: 0, rad: G.L.ink ? SEA.inkR : 1.25, x: 0, z: DEF_Z_BASE - 1, h: 5, def: 1 });
+      emit(G.L.ink ? 'dink' : 'dbomb');
     }
   }
   for (let i = G.objs.length - 1; i >= 0; i--) {
@@ -385,6 +400,7 @@ function defStep(dt, input) {
     o.x = lerp(o.sx, o.tx, q); o.z = lerp(o.sz, o.tz, q); o.h = lerp(o.sh, 0, q) + 6 * q * (1 - q);
     if (o.age >= o.T) {
       G.objs.splice(i, 1);
+      if (o.kind === 'ink') { seaInkLand(o); continue; }
       if (fxOn()) FX.boom(o.tx, o.tz, o.rad * 0.8, true);
       emit('land', o);
       const U = G.units;
@@ -428,6 +444,7 @@ function defStep(dt, input) {
       }
     } else { o.flash -= dt; if (o.flash <= 0) G.objs.splice(i, 1); }
   }
+  if (G.L.wet) seaStep(dt);
   for (const o of G.objs) if (o.t === 'dgap') for (const b of o.bridges) b.x = b.cx + b.amp * Math.sin(G.t * b.f + b.ph);
   if (G.freeze > 0) G.freeze -= dt;
   if (G.twin > 0) G.twin -= dt;
@@ -459,6 +476,7 @@ function defStep(dt, input) {
     }
   } else if (o.t === 'pool') {
     o.life -= dt;
+    if (o.ink) continue;   // 墨汁不會打倒小兵，只會讓小兵走很慢（defUnitsMove）
     const U = G.units;
     for (let k = U.length - 1; k >= 0; k--) { const u = U[k]; if (!u.giant && Math.abs(u.x - o.x) < o.r && Math.abs(u.z - o.z) < o.r * 0.8) { U.splice(k, 1); defUnitGone(u); } }
   }
@@ -502,7 +520,8 @@ function defStep(dt, input) {
       if (o.atk > 0) o.atk -= dt;
     }
     if (G.freeze > 0 && !o.boss) { o.hit = Math.max(o.hit, 0.02); continue; }   // 冰凍：怪物停住
-    o.z -= o.spd * dt;
+    if (o.k === 'puffer') seaPuffer(o, dt);
+    o.z -= o.spd * (o.wh > 0 ? 0.25 : 1) * dt;
     o.ph += dt * (5 + o.spd);
     // 看到附近有小兵就衝過去打（兩邊的人會撞在一起）
     let tx = null, bd = 1e9;
@@ -535,10 +554,13 @@ function defUnitsMove(dt, endOnly) {
   const U = G.units, O = G.objs;
   const gates = O.filter(o => o.t === 'gate');
   const ens = O.filter(o => o.t === 'en' && !o.dead);
+  const sea = G.L.wet && !endOnly, trench = sea && O.find(o => o.t === 'dtrench'), inks = sea ? O.filter(o => o.t === 'pool' && o.ink) : null;
+  const tent = sea && G.boss && G.boss.tent && G.boss.tent.t <= 0 && G.boss.tent.down > 0 ? G.boss.tent : null;
   for (let i = U.length - 1; i >= 0; i--) {
     const u = U[i];
     const z0 = u.z;
-    u.z += u.spd * dt;
+    if (u.rd) seaRide(u, trench, dt);   // 在大氣泡裡：跟著氣泡走
+    else u.z += u.spd * (sea && !u.giant && inks.some(o => Math.abs(u.x - o.x) < o.r && Math.abs(u.z - o.z) < o.r * 0.9) ? SEA.inkSlow : 1) * dt;
     if (u.vx) { u.x = clamp(u.x + u.vx * dt, -ROAD + 0.3, ROAD - 0.3); u.vx *= Math.pow(0.5, dt); }
     u.ph += dt * 12;
     if (u.pop > 0) u.pop = Math.max(0, u.pop - dt * 3);
@@ -577,6 +599,12 @@ function defUnitsMove(dt, endOnly) {
       for (const o of O) if (o.t === 'dgap' && u.z > o.z && u.z < o.z + o.len && !o.bridges.some(b => Math.abs(u.x - b.x) <= b.w)) { fell = true; break; }
       if (fell) { U.splice(i, 1); defUnitGone(u); if (Math.random() < 0.05) emit('fall'); continue; }
     }
+    // 海溝：搭上岸邊的大氣泡才過得去，沒搭到就掉下去
+    if (trench && !u.giant && !u.rd && u.z > trench.z - SEA.shore && u.z < trench.z + trench.len) {
+      const k = trench.docks.findIndex(b => b.on && Math.abs(u.x - b.x) <= SEA.dockW);
+      if (k >= 0 && z0 < trench.z) seaBoard(u, trench, k);
+      else if (u.z > trench.z) { U.splice(i, 1); defUnitGone(u); if (Math.random() < 0.06) emit('fall'); if (fxOn() && Math.random() < 0.3) FX.swallow(u); continue; }
+    }
     // 撞到牆：把力氣都打在牆上
     if (!endOnly) {
       let wall = null;
@@ -607,8 +635,8 @@ function defUnitsMove(dt, endOnly) {
       }
       if (u.hp <= 0.001) { U.splice(i, 1); defUnitGone(u); continue; }
     }
-    // 打到頭目
-    if (bs && !bs.dead && Math.abs(u.z - bs.z) < 0.5 + bs.r * 0.35 && Math.abs(u.x - bs.x) < bs.r * 0.85 + u.r) {
+    // 打到頭目（章魚大王的觸手趴在地上的時候，打觸手也算）
+    if (bs && !bs.dead && (Math.abs(u.z - bs.z) < 0.5 + bs.r * 0.35 && Math.abs(u.x - bs.x) < bs.r * 0.85 + u.r || tent && u.z > SEA.tentZ0 && u.z < SEA.tentZ1 && Math.abs(u.x - tent.x) < 0.75 + u.r)) {
       let m = defClsMul(u, bs);
       if (bs.stun > 0) m *= 1.5;
       const d = u.hp * m;
@@ -681,6 +709,7 @@ function defBossStep(dt) {
       emit('bstomp', st);
     }
   }
+  if (b.tent) { seaTentStep(b, dt); b.x += clamp(-b.x, -1.2 * dt, 1.2 * dt); return; }   // 觸手舉著、壓著的時候不做別的事
   // 衝鋒：預告 → 衝向城 → 被打暈或撞城 → 走回去
   if (b.stun > 0) {
     b.stun -= dt;
@@ -730,6 +759,8 @@ function defBossStep(dt) {
   } else if (mv === 'stomp') {
     b.stomp = { warn: 1.1, x: b.x, z: b.z - 3.4, r: 3.2 };
     emit('bstompwarn', b);
+  } else if (mv === 'tent') {
+    seaTent(b);
   } else if (mv === 'summon') {
     b.atk = 0.35;
     const hp = G.L.flow * 1.3 / D.sum.length;
@@ -746,18 +777,125 @@ function defBossStep(dt) {
     for (const [tx0, tz0] of tg) {
       const tx = clamp(tx0, -PX_MAX, PX_MAX), tz = clamp(tz0, 6, 32);
       if (D.throw === 'bolt') G.objs.push({ t: 'bolt', id: _uid++, x: tx, z: tz + 1, r: 1.3, warn: 1.3, flash: 0 });
-      else G.objs.push({ t: 'lob', id: _uid++, kind: D.throw, sx: b.x, sz: b.z - 1, sh: b.h * 0.8, tx, tz, T: 1.6, age: 0, rad: 1.3, x: b.x, z: b.z - 1, h: b.h * 0.8, def: 1 });
+      else G.objs.push({ t: 'lob', id: _uid++, kind: D.throw, sx: b.x, sz: b.z - 1, sh: b.h * 0.8, tx, tz, T: 1.6, age: 0, rad: D.throw === 'ink' ? SEA.inkR : 1.3, x: b.x, z: b.z - 1, h: b.h * 0.8, def: 1 });
     }
     emit('bthrow', b);
   }
 }
 function defBossDie() {
   const b = G.boss;
-  b.hp = 0; b.dead = 1; b.deadAt = G.t; b.stomp = null; b.charge = null;
+  b.hp = 0; b.dead = 1; b.deadAt = G.t; b.stomp = null; b.charge = null; b.tent = null;
   G.st = 'winning'; G.endT = 2.8; G.shake = 1.2;
   for (const e of G.objs) if (e.t === 'en' && !e.dead) { e.dead = 1; if (fxOn()) FX.kill(e); }
   if (fxOn()) FX.bossdie(b);
   emit('bossdie', b);
+}
+
+// ---------- 海底的機關（第 25–27 關）----------
+// 大氣泡：海溝這一岸左右各有一個碼頭，輪流長出一顆大氣泡。小兵走進去就待在裡面，時間到氣泡飛過海溝、啵一聲把整群放下來。
+//   dockT 秒換一邊，新的一顆會先長出來 over 秒，所以任何時候都至少有一邊可以搭；快開船的時候氣泡會閃。
+// 漩渦：先冒小圈圈預告，再轉 life 秒；小兵被吸進中間就不見了，怪物會被絆住、一直扣血。
+// 墨汁：掉在地上一大攤，小兵走進去變很慢（不會消失）。
+// 觸手（章魚大王）：舉起來預告，壓住半邊的路，趴著的時候小兵打得到。
+const SEA = { dockW: 1.55, dockX: 2.05, dockT: 3.6, over: 1.2, fly: 1.1, shore: 1.5, inkR: 1.8, inkSlow: 0.3, whirlR: 1.9, whirlWarn: 1.6, whirlLife: 4.5, whirlGap: 5, whirlDmg: 0.28, tentZ0: 9, tentZ1: 31, tentX: 2.1, tentW: 1.95 };
+function seaTrench(z, ph) {
+  const o = { t: 'dtrench', id: _uid++, x: 0, z, len: 3, ph, docks: [] };
+  o.docks = seaDocks(o, 0);
+  return o;
+}
+// 兩個碼頭在時間 t 的樣子：on 可以搭、grow 長多大、q 飛到哪（0–1）、soon 快開船、hint 下一顆要從這裡冒出來
+function seaDocks(o, t) {
+  const P2 = SEA.dockT * 2, open = SEA.dockT + SEA.over;
+  return [-1, 1].map((sd, i) => {
+    const c = ((t + o.ph - i * SEA.dockT) % P2 + P2) % P2, on = c < open, fly = !on && c < open + SEA.fly;
+    return { x: sd * SEA.dockX, on, grow: on ? Math.min(1, 0.25 + c / 0.6) : fly ? 1 : 0, q: fly ? (c - open) / SEA.fly : 0, fly, soon: on && c > open - 0.9, hint: !on && !fly && c > P2 - 0.9 };
+  });
+}
+function seaBoard(u, o, k) {
+  const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 0.85;
+  u.rd = k + 1; u.rx = Math.cos(a) * r; u.rz = Math.sin(a) * r * 0.8; u.fh = 0; u.vx = 0;
+  if (G.t - (o.brdT || -9) > 0.3) { o.brdT = G.t; emit('dboard', o.docks[k]); }
+}
+function seaRide(u, o, dt) {
+  const b = o && o.docks[u.rd - 1];
+  if (!b || !(b.on || b.fly)) { u.rd = 0; u.fh = 0; u.vx = (Math.random() - 0.5) * 1.6; return; }   // 到對岸了，散開繼續跑
+  const cz = o.z - 1.1 + b.q * (o.len + 2.4), k = Math.min(1, dt * 9);
+  u.x += (b.x + u.rx - u.x) * k; u.z += (cz + u.rz - u.z) * (b.fly ? Math.min(1, dt * 30) : k);
+  u.fh += ((b.fly ? 0.7 + 0.8 * Math.sin(b.q * Math.PI) : 0.35) - u.fh) * k;
+}
+function seaStep(dt) {
+  const U = G.units;
+  for (const o of G.objs) if (o.t === 'dtrench') {
+    const was = o.docks;
+    o.docks = seaDocks(o, G.t);
+    o.docks.forEach((b, i) => {
+      if (b.fly && !was[i].fly) emit('dsail', b);
+      if (!b.fly && was[i].fly) { emit('dpop', b); if (fxOn()) FX.pop(b.x, o.z + o.len + 1.3, 0.8, 1); }
+    });
+  }
+  // 漩渦：預告 → 轉 → 消失
+  if (G.L.whirl) {
+    G.whirlT -= dt;
+    if (G.whirlT <= 0) {
+      G.whirlT = SEA.whirlWarn + SEA.whirlLife + SEA.whirlGap * (0.7 + Math.random() * 0.6);
+      G.objs.push({ t: 'dwhirl', id: _uid++, x: (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random() * 1.2), z: G.L.whirl[Math.floor(Math.random() * G.L.whirl.length)], r: SEA.whirlR, warn: SEA.whirlWarn, life: SEA.whirlLife });
+      emit('dwhirlwarn');
+    }
+    for (const e of G.objs) if (e.wh > 0) e.wh -= dt;
+    for (let i = G.objs.length - 1; i >= 0; i--) {
+      const o = G.objs[i];
+      if (o.t !== 'dwhirl') continue;
+      if (o.warn > 0) { o.warn -= dt; if (o.warn <= 0) emit('dwhirl', o); continue; }
+      o.life -= dt;
+      if (o.life <= 0) { G.objs.splice(i, 1); continue; }
+      for (let k = U.length - 1; k >= 0; k--) {
+        const u = U[k];
+        if (u.giant || u.rd) continue;
+        const dx = u.x - o.x, dz = (u.z - o.z) * 0.85, d = Math.hypot(dx, dz);
+        if (d > o.r) continue;
+        if (d < 0.45) { U.splice(k, 1); defUnitGone(u); if (Math.random() < 0.1) emit('swallow', o); if (fxOn() && Math.random() < 0.3) FX.swallow(u); continue; }
+        const q = 1 - d / o.r, pull = (1.5 + 6 * q) * dt / d, spin = (2 + 5 * q) * dt / d;
+        u.x = clamp(u.x - dx * pull - dz * spin, -ROAD + 0.3, ROAD - 0.3);
+        u.z += (-dz * pull + dx * spin) - u.spd * 0.55 * q * dt;
+      }
+      for (const e of G.objs) if (e.t === 'en' && !e.dead && !e.boss && Math.hypot(e.x - o.x, (e.z - o.z) * 0.85) < o.r + e.r * 0.3) {
+        e.wh = 0.1; e.x += clamp(o.x - e.x, -1, 1) * 2 * dt; e.hp -= e.max * SEA.whirlDmg * dt; if (Math.random() < dt * 6) e.hit = 0.06;
+      }
+    }
+  }
+}
+function seaInkLand(o) {
+  G.objs.push({ t: 'pool', ink: 1, id: _uid++, x: o.tx, z: o.tz, r: SEA.inkR, life: 6 });
+  emit('dinkland', o);
+}
+// 河豚：被打痛了就鼓起來，變大、變慢
+function seaPuffer(o, dt) {
+  if (o.pop > 0) o.pop -= dt * 3;
+  if (o.art === 'puffbig' || o.hp > o.max * 0.6) return;
+  const B = ENEMIES.puffbig;
+  o.art = 'puffbig'; o.r = B.r; o.h = B.h; o.spd *= 0.6; o.pop = 1;
+  emit('dpuff', o);
+}
+// 章魚大王的觸手：挑小兵比較多的那半邊；狂暴時收回來馬上再打另一邊
+function seaTent(b, side) {
+  if (!side) { let n = 0; for (const u of G.units) if (u.z > SEA.tentZ0 - 6 && u.z < SEA.tentZ1) n += u.x < 0 ? -1 : 1; side = n < 0 ? -1 : 1; b.tentN = b.phase > 1 ? 2 : 1; }
+  const T = b.phase > 1 ? 1.35 : 1.6;
+  b.tent = { side, x: side * SEA.tentX, t: T, T, down: 1.7 };
+  emit('dtent', b);
+}
+function seaTentStep(b, dt) {
+  const tn = b.tent, U = G.units;
+  if (tn.t > 0) {
+    tn.t -= dt; b.atk = 0.24;   // 舉著觸手
+    if (tn.t > 0) return;
+    for (let k = U.length - 1; k >= 0; k--) { const u = U[k]; if (u.z > SEA.tentZ0 && u.z < SEA.tentZ1 && Math.abs(u.x - tn.x) < SEA.tentW) { if (u.giant) { u.hp -= 8 * G.pow; if (u.hp > 0) continue; } U.splice(k, 1); defUnitGone(u); } }
+    G.shake = Math.max(G.shake, 0.7);
+    if (fxOn()) for (const z of [12, 18, 24]) FX.pop(tn.x, z, 0.3, 0.8);
+    emit('dtentslam', b);
+    return;
+  }
+  tn.down -= dt;
+  if (tn.down <= -0.35) { b.tent = null; if (--b.tentN > 0) seaTent(b, -tn.side); }
 }
 
 // ---------- 強化卡：每隔一段時間停下來選一張 ----------

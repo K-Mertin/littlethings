@@ -109,7 +109,9 @@ const HowTo = (() => {
   // 指令面板上那顆按鈕（名字相同、按得下去的才指；一次孵兩隻的叫「Spitter ×2」）
   function cardBtn(name) { const i = curCard.findIndex(b => b && (b.name === name || b.name.startsWith(name + ' ×')) && !b.off && !b.poor), el = i >= 0 && document.querySelector(`#cmd [data-i="${i}"]`); return el ? { el } : null; }
   // 指著地圖上的東西；跑到畫面外或被面板蓋住時改成示範拖地圖
-  const seen = (x, y, m = 26) => { const [sx, sy] = scr(x, y); return sx > m && sx < W - m && sy > m && sy < H - m && document.elementFromPoint(sx, sy) === cv; };
+  // 手指比滑鼠粗：緊貼著面板的東西，瀏覽器會把點擊算到面板上，所以上下左右 14px 也要是空的才指
+  const clear = (x, y) => document.elementFromPoint(x, y) === cv;
+  const seen = (x, y, m = 26) => { const [sx, sy] = scr(x, y); return sx > m && sx < W - m && sy > m && sy < H - m && clear(sx, sy) && clear(sx, sy + 14) && clear(sx, sy - 14) && clear(sx + 14, sy) && clear(sx - 14, sy); };
   function at(id, x, y, r) {
     const [sx, sy] = scr(x, y);
     if (!seen(x, y)) { const cx = W / 2, cy = H / 2 - 20, d = Math.hypot(sx - cx, sy - cy) || 1; return { id: 'pan', dir: [(sx - cx) / d, (sy - cy) / d] }; }

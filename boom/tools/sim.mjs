@@ -1,6 +1,7 @@
 // 砰砰小隊：模擬器。node boom/tools/sim.mjs [場數]
 // 1) 電腦對電腦打 N 場，看會不會當掉、多久分出勝負、平手比例
-// 2) 讓電腦自動玩闖關 24 關，確認每一關都過得了
+// 2) 讓電腦自動玩闖關全部關卡，確認每一關都過得了
+// 3) 無盡迷宮、每日挑戰（含玩具工廠的日子）也讓電腦玩一輪
 import { createRequire } from 'node:module';
 const C = createRequire(import.meta.url)('../core.js');
 const n = +process.argv[2] || 60;
@@ -60,5 +61,23 @@ for (let s = 0; s < C.STAGES.length; s++) {
   }
   console.log('無盡迷宮：電腦最深過了第 ' + deepest + ' 層');
   if (deepest < 5) fail++;
+}
+// 5) 每日挑戰：2026-12-20 起 45 天，每一天都過得了；玩具工廠不能早於 2026-12-28
+{
+  let toy = 0;
+  for (let k = 0; k < 45; k++) {
+    const n = +new Date(Date.UTC(2026, 11, 20 + k)).toISOString().slice(0, 10).replace(/-/g, '');
+    let ok = false;
+    for (let t = 0; t < 6 && !ok; t++) {
+      const G = C.newDaily(n), p = G.players[0]; p.bot = C.mkBot(2); G.timeLeft = Infinity;
+      if (!C.connected(G.grid)) throw new Error('每日挑戰場地不連通 ' + n);
+      if (G.world === 'toy') { if (!t) toy++; if (n < 20261228) throw new Error('玩具工廠太早出現 ' + n); }
+      let steps = 0;
+      while (!G.over && steps++ < 60 * 600) { C.step(G, 1 / 60); G.ev.length = 0; p.hearts = 99; }
+      ok = !!(G.over && G.over.win);
+    }
+    if (!ok) { fail++; console.log('每日挑戰過不了：' + n); }
+  }
+  console.log('每日挑戰：45 天都試過，其中玩具工廠 ' + toy + ' 天');
 }
 process.exit(fail ? 1 : 0);

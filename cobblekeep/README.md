@@ -4,7 +4,7 @@ A 3D fantasy first-person shooter that plays like DOOM: keys, doors, secrets, a 
 
 ## Picture guides (touch)
 For children who can't read yet. The first time stage 1 (or any story stage) is started with a finger, a hand shows the three controls one after another on the real screen, in the safe starting cabin: push the stick to walk, slide on the right side to look around, press the red button to attack. A small animated picture says what happens. Doing it ticks the step off; a step nobody tries moves on by itself, and ▶▶ skips the rest. Saved as `cobblekeep.how` (`{ n: times shown, ok: steps done }`); it stops once all three are done, it was skipped or it was shown twice, and saves with a cleared stage never see it. Mouse, keyboard and phone-controller players don't see it. The title and the pause card show the same pictures (walk and look, attack, key → door → light) on touch devices.
-- On a phone held sideways the stage-clear card puts its numbers in two columns, so the title and the Next button both fit.
+- On a phone held sideways, and on any wide screen up to 680 px tall, the stage-clear card puts its numbers in two columns, so the title and the Next button both fit.
 - `how.js`: the picture-strip engine (a copy of `boom/how.js`); `lesson.js`: ring, hand and steps (same file in `racing/` and `outpost/`); `howto.js`: what each picture shows
 
 ## Story
@@ -147,6 +147,8 @@ Five worlds, two stages each: the meadow and village, the royal castle, the dese
 
 **Retrying:** if you get bonked, the stage restarts with whatever you had when you entered it.
 
+**Ending a stage:** the short wait before the result card (won or lost) counts game time (`endSoon()` / `tickEnding()`), so pausing right then only delays it. Once the rune seal has rung nothing can hurt you any more.
+
 ## Friends and foes
 The Dark Wizard has filled Cobble Keep with monsters. They have a teen-friendly fantasy look: sculpted heads, painted almond eyes, cloth, leather, metal and crystal.
 
@@ -169,6 +171,8 @@ Pickups: hearts (+25), super hearts (+100, up to 200), magic wards (armor), mana
 - Characters, pickups and weapons are 3D models with painted cloth, leather, wood, metal and crystal. Every enemy attack has its own projectile (rune rings, fireballs, crystal shards, rocks, screech rings, sand, icicles, void orbs), with a particle trail and a hit flash. The wand and crossbow draw glowing streaks, the sword leaves a slash arc, and fireballs burst into a ring of flame.
 - The HUD and menus are HTML on top of the 3D view.
 - On slower devices the game automatically lowers resolution and then turns off shadows to keep frame rates smooth.
+- **Memory:** leaving a stage hands its shapes and bone textures back to the graphics card (`freeModel()`), and glow sprites share one picture per colour (`glowMap()`). Before, every stage added 200 or more textures that were never freed, which could make a tablet reload the page after a few stages. If you add models, let `level` hold them so they are freed with it.
+- **Haze:** monsters and pickups more than 37 tiles away are inside solid haze, so they are not posed or drawn (`inFog()`); this halves the draw calls on the big stages.
 
 ## Editing stages
 The maps are the `MAPS` array in `index.html`; stage settings (name, textures, sky, starting weapons) are in `STAGES`.

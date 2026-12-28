@@ -341,4 +341,5 @@ function buildArt() {
   if (typeof buildDefArt === 'function') buildDefArt();
   if (typeof buildVolc === 'function') buildVolc();
   if (typeof buildSky === 'function') buildSky();
+  if (typeof buildSea === 'function') buildSea();
 }

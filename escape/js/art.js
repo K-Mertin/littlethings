@@ -326,7 +326,8 @@ const A = {
   cap(y, s, size, fill, w = 700, extra = '') {
     let k = -1; for (let i = 1; i < s.length - 1; i++) if ('，。；、：'.includes(s[i]) && (k < 0 || Math.abs(i - s.length / 2) < Math.abs(k - s.length / 2))) k = i;
     if (k < 0) k = Math.ceil(s.length / 2) - 1;
-    return this.txt(500, y, s, size, fill, 'middle', w, 'class="cap1" ' + extra) + `<g class="cap2">${this.txt(500, y - size * 0.6, s.slice(0, k + 1), size, fill, 'middle', w, extra)}${this.txt(500, y + size * 0.65, s.slice(k + 1), size, fill, 'middle', w, extra)}</g>`;
+    const y1 = Math.max(y - size * 0.6, size * 1.45);   // 靠近上緣的說明，兩行一起往下讓一點，第一行才不會貼到畫面邊
+    return this.txt(500, y, s, size, fill, 'middle', w, 'class="cap1" ' + extra) + `<g class="cap2">${this.txt(500, y1, s.slice(0, k + 1), size, fill, 'middle', w, extra)}${this.txt(500, y1 + size * 1.25, s.slice(k + 1), size, fill, 'middle', w, extra)}</g>`;
   },
   gl(x, y, w, h, r = 6) { return `<rect x="${x + 4}" y="${y + 4}" width="${w * 0.5}" height="${h * 0.5}" rx="${r}" fill="url(#shine)" pointer-events="none"/>`; },
   star(cx, cy, r, fill, o = '') {
