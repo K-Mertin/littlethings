@@ -25,6 +25,9 @@
 | E | `escape/` | 八音盒謎屋 | `index.html`＋`css/`＋`js/`，美術全 SVG | — | ✓ | |
 | R | `dungeon/` | 深淵地牢 | `index.html`＋`js/` | — | ✓ | |
 | Q | `rpg/` | 曉鐘傳說 | `index.html`＋`js/` | — | ✓ | |
+| P | `windmail/` | 風的小郵差 | `index.html`＋`engine/`（從 `tools/story/engine/` 複製，用 `tools/story/sync.mjs` 同步）＋`story/`（故事稿）＋`art1.js`、`art3.js`、`brush.js`＋`img/`；改故事後跑 `node tools/story/check.mjs windmail`；存檔 `windmail:v1` | — | ✓ | |
+| F | `frame13/` | 第十三格底片 | `index.html`＋`engine/`（從 `tools/story/engine/` 複製，用 `tools/story/sync.mjs` 同步）＋`story/`（故事稿）＋`art1.js`＋`img/`；改故事後跑 `node tools/story/check.mjs frame13`；存檔 `frame13:v1` | — | ✓ | |
+| C | `thatcase/` | 那個案子 | `index.html`＋`engine/`（從 `tools/story/engine/` 複製，用 `tools/story/sync.mjs` 同步）＋`story/`（故事稿）＋`art1.js`＋`img/`；改故事後跑 `node tools/story/check.mjs thatcase`；存檔 `thatcase:v1` | — | ✓ | |
 | J | `bounce/` | 彈彈球大冒險 | `index.html`＋`levels.js`（字元地圖）＋`game.js`，Canvas 2D | — | ✓ | |
 | N | `ember/` | 燼燈 | `index.html`＋`js/`（world、core、actors、render、main），Canvas 2D | — | ✓ | |
 | A | `ricochet/` | 反彈神射手 | `index.html`＋`core.js`（物理＋回合＋解題）＋`levels.js`＋`art.js`（美術）＋`game.js`＋`gen.js`（每日挑戰）＋`hint-worker.js`；`editor.html`＋`editor.js` 關卡編輯器；Canvas 2D；改關卡後跑 `node ricochet/tools/solve.mjs` | — | ✓ | ✓ |

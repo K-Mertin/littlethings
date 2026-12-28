@@ -28,6 +28,9 @@ MW · Game Hall：MK 的瀏覽器遊戲合集，每個資料夾自成一體。�
 | [八音盒謎屋](https://littleland.mwstudio.workers.dev/escape/) | [`escape/`](escape/README.md) | 密室逃脫＋推理：14 間謎屋（8 章本篇＋2 章番外＋第二部「海港鐘塔之旅」4 章）、8 件推理事件（證詞矛盾、比對鞋印、照片找線索、排時間表、找出說謊的人、接起撕破的包裝紙）、每日「今日謎題」、計時連關、重玩時答案隨機、無提示挑戰模式與獎牌、隱藏音符與 24 個成就、每步三層提示、自動存檔，支援觸控與滑鼠 |
 | [深淵地牢](https://littleland.mwstudio.workers.dev/dungeon/) | [`dungeon/`](dungeon/README.md) | 回合制 Roguelike：17 層隨機地牢＋擊敗深淵之王後的深淵下層（第 18–25 層：溺沒古城、星骸虛空、終焉之心；深水、虛空裂谷與擊退）、6 職業（含武僧）、四座支線秘境（守護者＋獨有遺物）、頭目連戰模式、主角換裝外觀、怪物招式與法術特效、精英怪＋7 頭目、未鑑定道具、符文與共鳴、29 件遺物與 12 種羈絆、地牢人物與旅行商人、7 種樓層事件、寶箱／祭壇／試煉、深淵等級 0–10、33 個成就、圖鑑、每日＋每週挑戰、畫質自動調整、永久死亡＋自動存檔，支援點擊移動與鍵盤 |
 | [曉鐘傳說](https://littleland.mwstudio.workers.dev/rpg/) | [`rpg/`](rpg/README.md) | 經典回合制 RPG（原創劇情）：逐像素繪製的大陸與渡船、會掀屋頂的城鎮、側面戰鬥與各法術特效、劇情演出、5 位夥伴與隊伍編成、87 種怪物圖鑑、33 個成就、星之碎片、懸賞、賭場、大鬥技場、秘傳之書、交換之旅、通關後星之迴廊、新篇章「月汐群島」（新地區、伊芙、潮汐／迷途／鐘／日輪謎題、兩階段最終頭目與深淵隱藏頭目）、釣魚小遊戲、二周目、3 個記錄欄位、三種難度，支援觸控與鍵盤 |
+| [風的小郵差](https://littleland.mwstudio.workers.dev/windmail/) | [`windmail/`](windmail/README.md) | 給孩子的長篇互動故事：每一句都會唸、選項是圖卡，8 章 7 個結局，手繪粗筆卡通 |
+| [第十三格底片](https://littleland.mwstudio.workers.dev/frame13/) | [`frame13/`](frame13/README.md) | 懸疑推理的長篇互動故事：放大照片找線索、筆記本推理，10 章 8 個結局，黑白銀鹽照片的畫面 |
+| [那個案子](https://littleland.mwstudio.workers.dev/thatcase/) | [`thatcase/`](thatcase/README.md) | 職場荒謬劇的長篇互動故事：四個數值、10 章 8 個結局，三色印刷的舊刊物插畫 |
 | [彈彈球大冒險](https://littleland.mwstudio.workers.dev/bounce/) | [`bounce/`](bounce/README.md) | 橫向捲軸闖關＋解謎：控制一顆球滾動跳躍，變大浮水、變小鑽洞，箱子／壓板／柵欄、風扇、冰、岩漿、火焰棒，6 個世界 18 關、54 顆星星，Canvas 2D 程式繪圖，支援觸控與鍵盤 |
 | [燼燈](https://littleland.mwstudio.workers.dev/ember/) | [`ember/`](ember/README.md) | 給大人的探索型銀河惡魔城：一張相連的大地圖（32 個房間、6 個區域），打倒 3 個頭目拿衝刺／蹬牆跳／二段跳回頭開新路，還有選擇性的「月風高塔」，集齊印記挑戰最終頭目；篝火存檔、手把＋鍵盤＋觸控，Canvas 2D＋WebAudio |
 | [反彈神射手](https://littleland.mwstudio.workers.dev/ricochet/) | [`ricochet/`](ricochet/README.md) | 角度反彈射擊解謎（回合制）：拖曳＋微調角度發射，子彈撞牆、鏡子反彈並穿過敵人；海綿牆、炸藥桶、冰晶玻璃、傳送門、滑動牆、要救的小雪兔；哥布林射手反擊、盾牌兵、走路怪、哥布林大王；轉轉鏡、神射手、能量門、隕石、單向藤蔓、巫醫、方向泡泡、寄居蟹；8 個世界 74 關、愛心、💡 提示（解題器即時算）、每日挑戰（依日期產生並驗證）＋排行榜、換裝、關卡編輯器、玩家關卡集，Canvas 2D，支援觸控與鍵盤 |
@@ -45,7 +48,7 @@ python3 -m http.server 8000      # 只看遊戲；然後打開 http://localhost:
 npx wrangler dev --local         # 連後端 API 一起跑（http://localhost:8787）
 ```
 
-大廳鍵盤快捷鍵：`1` 遊戲小屋、`2` 大家一起玩、`L` 連線一起玩、`3` ABC Island、`4` ㄅㄆㄇ 小島、`M` 123 小島、`T` 棋牌桌遊、`5` Cobble Keep、`6` 銘甲戰記、`7` Sunny Circuit、`8` Crystal Outpost、`9` 小夥伴大作戰、`S` 空戰、`G` 千軍突圍、`D` 守塔奇兵、`B` 夜市小吃王、`E` 八音盒謎屋、`R` 深淵地牢、`Q` 曉鐘傳說、`J` 彈彈球大冒險。
+大廳鍵盤快捷鍵：`1` 遊戲小屋、`2` 大家一起玩、`L` 連線一起玩、`3` ABC Island、`4` ㄅㄆㄇ 小島、`M` 123 小島、`T` 棋牌桌遊、`5` Cobble Keep、`6` 銘甲戰記、`7` Sunny Circuit、`8` Crystal Outpost、`9` 小夥伴大作戰、`S` 空戰、`G` 千軍突圍、`D` 守塔奇兵、`B` 夜市小吃王、`E` 八音盒謎屋、`R` 深淵地牢、`Q` 曉鐘傳說、`P` 風的小郵差、`F` 第十三格底片、`C` 那個案子、`J` 彈彈球大冒險。
 
 ## 結構
 ```
@@ -74,6 +77,7 @@ shop/             index.html＋js/（依序載入，無建置步驟，不需外�
 escape/           index.html＋css/＋js/（依序載入，無建置步驟，不需外部函式庫，美術全用 SVG）
 dungeon/          index.html＋js/（依序載入，無建置步驟，不需外部函式庫）
 rpg/              index.html＋js/（依序載入，無建置步驟，不需外部函式庫）
+windmail/ frame13/ thatcase/  三款長篇互動故事，共用引擎在 tools/story/engine/（每款 engine/ 是複製品，改完跑 tools/story/sync.mjs），無建置步驟，不需外部函式庫
 bounce/           index.html＋levels.js（關卡字元地圖）＋game.js，無建置步驟，不需外部函式庫（Canvas 2D 程式繪圖）
 ember/            index.html＋js/（world 地圖資料、core、actors、render、main），無建置步驟，不需外部函式庫（Canvas 2D 程式繪圖）
 ricochet/         index.html＋core.js（物理，和解題器共用）＋levels.js＋game.js，無建置步驟，不需外部函式庫（Canvas 2D 程式繪圖）；tools/solve.mjs 檢查關卡

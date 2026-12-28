@@ -36,5 +36,5 @@ admin/               大廳簡易後台（使用紀錄：城市、裝置種類�
 wrangler.jsonc       Cloudflare 設定（Durable Objects、migrations、build.command）
 .assetsignore        不上傳到 Cloudflare 的檔案（*.md、**/tools/、worker/ …）
 docs/                給 agent 的交接文件（就是這些）
-<遊戲>/              19 款上架遊戲＋face、face3d、street（未上架，網址可進）
+<遊戲>/              28 款上架遊戲＋face、face3d、street（未上架，網址可進）
 ```
