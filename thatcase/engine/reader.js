@@ -134,7 +134,7 @@
   // 新內容比畫面高時，從新內容的開頭看起，不要直接跳到最底
   function toEnd() { requestAnimationFrame(() => { const n = textEl.lastElementChild; if (!n) return; const top = n.offsetTop - 16, end = scr.scrollHeight - scr.clientHeight; scr.scrollTo({ top: Math.min(top, end), behavior: skipping ? 'auto' : 'smooth' }); }); }
   function clearPage() { textEl.innerHTML = ''; page = []; scr.scrollTop = 0; }
-  const spoken = p => p.t === 'card' ? [p.title].concat(p.lines || []).filter(Boolean).join('。').replace(/^>/gm, '') : p.text;
+  const spoken = p => p.t === 'card' ? [p.title].concat(p.lines || []).map(x => String(x || '').replace(/^>/, '')).filter(x => SK.plain(x).trim()) : [p.text];   // 卡片一行一行唸
 
   // ---------- 一步一步往下讀 ----------
   let toastT = 0; const toasts = [];
@@ -183,13 +183,23 @@
       if (e.t === 'tobe') { skipping = false; mode = 'end'; autosave(page); tobe(e); return; }
     }
   }
+  // 接下來幾句（含選項），先把錄音抓好
+  function coming() {
+    const sc = S.scenes[st.sc], out = []; if (!sc) return out;
+    let ip = st.ip, cur = sc; for (let n = 0; n < 40 && out.length < 5; n++) {
+      const op = cur.ops[ip++]; if (!op) { cur.choices.forEach(c => c.text && out.push([c.text])); break; }
+      if (op.t === 'say') out.push([SK.fill(op.text, st.v), op.who]); else if (op.t === 'goto' && S.scenes[op.to]) { cur = S.scenes[op.to]; ip = 0; }
+    }
+    return out;
+  }
   async function voiceLine(p) {
     const my = turn, c = meta.cast[p.who] || {};
     if (!cfg.voice && !cfg.auto) return;
     const n = p.who && castEl.querySelector(`[data-w="${p.who}"]`); if (n && cfg.voice) n.classList.add('mouth');
-    const ok = await A.speak(spoken(p), c.voice);
+    const say = spoken(p); A.ahead(say.map(t => [t, p.who]).concat(coming()));
+    let ok = true; for (const t of say) { ok = await A.speak(t, c.voice, p.who); if (!ok || my !== turn) { ok = false; break; } }
     if (n) n.classList.remove('mouth');
-    if (ok && cfg.auto && my === turn && mode === 'say' && sheet.hidden && !document.hidden) { await new Promise(r => setTimeout(r, 450)); if (my === turn && sheet.hidden) advance(); }
+    if (ok && cfg.auto && my === turn && mode === 'say' && sheet.hidden && !document.hidden) { await new Promise(r => setTimeout(r, A.has(say[0], p.who) ? 240 : 450)); if (my === turn && sheet.hidden) advance(); }
   }
   function advance() {
     if (mode !== 'say' || !sheet.hidden) return;
@@ -399,7 +409,7 @@
     set: () => ({ title: '設定', html: `
       <div class="setrow"><span>字的大小</span><div class="seg">${['小', '中', '大', '特大', '最大'].map((t, i) => `<button type="button" data-size="${i}" aria-pressed="${cfg.size === i}" style="font-size:${[13, 15, 18, 21, 24][i]}px">${t}</button>`).join('')}</div></div>
       ${[['voice', '唸給我聽'], ['auto', '自動翻頁'], ['music', '音樂'], ['sfx', '音效']].concat(ui.pics ? [['two', '選項點兩次才算（先聽再選）']] : []).map(([k, t]) => `<div class="setrow"><span>${t}</span><button type="button" class="sw" role="switch" data-k="${k}" aria-checked="${!!cfg[k]}" aria-label="${t}"></button></div>`).join('')}
-      <p class="tip">語音用的是這台裝置內建的中文聲音，每台聽起來不太一樣。</p>`,
+      <p class="tip">${ui.recorded ? '故事是錄好的聲音。還沒錄到的句子，會用這台裝置內建的中文聲音。' : '語音用的是這台裝置內建的中文聲音，每台聽起來不太一樣。'}</p>`,
       wire: r => { r.querySelectorAll('[data-size]').forEach(b => b.onclick = () => { setCfg({ size: +b.dataset.size }); r.querySelectorAll('[data-size]').forEach(x => x.setAttribute('aria-pressed', x === b)); }); r.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const v = !cfg[b.dataset.k]; setCfg({ [b.dataset.k]: v }); b.setAttribute('aria-checked', v); A.sfx('hover'); }); } }),
   };
 

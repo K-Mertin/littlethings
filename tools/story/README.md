@@ -12,7 +12,8 @@
 | `sync.mjs` | 正本複製到三款。**改完引擎一定要跑**；`--check` 只檢查 |
 | `check.mjs` | 走遍所有分支：卡住、繞圈、走不到的場景／結局、打錯的名字、簡體字。`--paths` 印出每個結局的走法 |
 | `play.mjs` | 真的在瀏覽器裡隨機玩（含重新整理、回上一步） |
-| `lines.mjs` | 列出要錄音的句子 |
+| `lines.mjs` | 列出要錄音的句子（寫到 `<遊戲>/tools/voice/lines.json`） |
+| `voice/record.py` | 在 Mac 上把句子錄成自然的語音，見 `docs/audio.md` |
 
 ## 每款的檔案
 `index.html`（列出要載入的檔案，新章節要加一行）、`theme.css`、`art.js`（全部 SVG）、`story/meta.js`（角色、東西、線索、變數、章節、結局）、`story/chNN.js`（故事稿）、`tools/OUTLINE.md`（大綱，有雷，不會上傳）。

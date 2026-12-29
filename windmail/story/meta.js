@@ -1,7 +1,7 @@
 // 風的小郵差：角色、東西、會記住的事、章節、結局。大綱在 tools/OUTLINE.md（有雷）
 window.STORY = { texts: {}, art: null, meta: {
   slug: 'windmail', title: '風的小郵差', tagline: '風停了。七封信，等一個小郵差。', cover: 'cover',
-  ui: { flow: 'line', pics: true, twoTap: true, voice: true, auto: false, size: 1, recorded: false, bookName: '郵包', itemWord: '郵包裡的東西', chapterSfx: 'magic', askGo: '拿這個', askPass: '都不要', askKind: 'item.' },
+  ui: { flow: 'line', pics: true, twoTap: true, voice: true, auto: false, size: 1, recorded: true, bookName: '郵包', itemWord: '郵包裡的東西', chapterSfx: 'magic', askGo: '拿這個', askPass: '都不要', askKind: 'item.' },
   tobe: '下一章還在寫。你做過的事，山上的朋友都會知道。',
   cast: {
     he: { name: '小禾', color: '#d98a12', voice: { pitch: 1.35, rate: 1 } },

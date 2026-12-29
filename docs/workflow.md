@@ -51,7 +51,7 @@
 - 先讀那款的 `README.md`；改完更新 README 的功能描述。
 - localStorage 存檔：加欄位要相容舊存檔；改結構要寫遷移。
 - 有預錄語音的遊戲改台詞要補錄音（`docs/audio.md`）。
-- 大檔：Cloudflare 單檔上限 25 MiB、全站 20,000 個檔案（目前約 13,800）。
+- 大檔：Cloudflare 單檔上限 25 MiB、全站 20,000 個檔案（2026-12-29 約 19,600，快滿了）。
 
 ## Issue 流程（大廳小幫手 → GitHub issue → 排程整理）
 - 玩家在小幫手回報 bug／想法，確認後開 issue，標籤 `from-chatbot` + `bug|idea|question` + `game:<slug>`。

@@ -7,7 +7,7 @@
 - 部署前 Cloudflare 會跑 `wrangler.jsonc` 的 `build.command`：`node tools/release.mjs --build && node tools/offline-manifest.mjs`（產生更新紀錄合成檔和離線清單；出錯也 exit 0，不會擋部署）。
 - `.assetsignore` 決定哪些檔案**不**上傳：`.git`、`.worktrees`、`*.md`、`*.zip`、`**/tools/`、`zijia/src/`、`worker/`、`.dev.vars`…
   - 所以 README、docs、各遊戲的 `tools/` 不會出現在網站上。新增「只給開發用」的檔案就放在 `tools/` 底下。
-- 限制：單檔 ≤ 25 MiB、≤ 20,000 個檔案（目前約 13,800）。
+- 限制：單檔 ≤ 25 MiB、≤ 20,000 個檔案（2026-12-29 約 19,600，快滿了）。
 - `keep_vars: true`：Cloudflare 後台手動設的變數不會被部署蓋掉。
 - 改 `wrangler.jsonc` 前一定跑 `npx wrangler deploy --dry-run`；設定錯了整站會停在上一版。
 - 舊的 GitHub Pages（k-mertin.github.io/littlethings）可能還開著，是否關掉由 MK 決定。

@@ -26,6 +26,13 @@ python3 tools/record.py audio/phrases.tsv audio   # 只錄還沒有音檔的句�
   ```
 - 2026-10-29 檢查：math 2,903 句／2,903 檔、zhuyin 2,907 句／2,907 檔，完全對齊。
 
+## 長篇故事（windmail，frame13、thatcase 也能用）
+- 工具在 `tools/story/`：`lines.mjs <遊戲>` 產生台詞清單 `<遊戲>/tools/voice/lines.json`，`voice/record.py <遊戲>` 在 Mac 上錄音（edge-tts），誰用什麼聲音在 `<遊戲>/tools/voice/cast.json`。用法寫在 record.py 開頭。
+- id 是「誰|文字」的雜湊。改了台詞：重跑 lines.mjs，再跑 record.py，只會錄新的句子，用不到的會自動拿掉。
+- 成品是 `<遊戲>/audio/index.json`＋幾十包 mp3（好幾句接成一包，約 300 KB），不是一句一檔：全站檔案數上限 20,000，2026-12-29 已經約 19,600。
+- 同一個人連著講的句子整段一起錄再切開，語氣才會連著走。沒有錄音的句子，遊戲用裝置內建的聲音。
+- 要讓另一款也有錄音：照 windmail 寫一份 cast.json，錄好後把 meta.js 的 `ui.recorded` 改成 true。
+
 ## ABC 的注意事項
 - ABC 的 `phrases.tsv` 是手動維護的（沒有 `lines.js`），台詞散在 `abc/index.html`，有些是執行時組出來的句子。
 - 2026-10-29 檢查：有 267 個音檔（約 3.3 MB）不在 `phrases.tsv`，也有 355 句在清單裡但沒有音檔（這些會用瀏覽器語音）。因為句子是動態組的，**沒有辦法只靠靜態比對確定那 267 個沒在用**，所以暫時不刪。要清理的話：在遊戲裡記錄實際播放過的 id（或寫一支 `abc/tools/lines.mjs` 從程式列出所有句子），再比對。
