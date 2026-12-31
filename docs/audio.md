@@ -31,6 +31,8 @@ python3 tools/record.py audio/phrases.tsv audio   # 只錄還沒有音檔的句�
 - id 是「誰|文字」的雜湊。改了台詞：重跑 lines.mjs，再跑 record.py，只會錄新的句子，用不到的會自動拿掉。
 - 成品是 `<遊戲>/audio/index.json`＋幾十包 mp3（好幾句接成一包，約 300 KB），不是一句一檔：全站檔案數上限 20,000，2026-12-29 已經約 19,600。
 - 同一個人連著講的句子整段一起錄再切開，語氣才會連著走。沒有錄音的句子，遊戲用裝置內建的聲音。
+- 聲音服務時好時壞的時候，用 `record.py <遊戲> --watch 24 --push`：在背景每 15 分鐘試一次，通了就補錄、提交、推到現在的分支（在 main 上不會推）。它不屬於 Claude 的工作階段，Claude 關掉也會繼續；Mac 重開機或闔上就會停，再跑同一行會接著補。
+- 也可以用正式的 Azure Speech 錄（同樣的聲音）：設好 `AZURE_SPEECH_KEY`、`AZURE_SPEECH_REGION`，加 `--azure`。金鑰只放在自己的終端機，不要寫進檔案。
 - 要讓另一款也有錄音：照 windmail 寫一份 cast.json，錄好後把 meta.js 的 `ui.recorded` 改成 true。
 
 ## ABC 的注意事項
